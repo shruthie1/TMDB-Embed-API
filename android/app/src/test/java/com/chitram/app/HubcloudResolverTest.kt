@@ -273,9 +273,10 @@ class HubcloudResolverTest {
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
     /** A v2 page as HDPlay4u ships it: empty m3u8_url, URLs sealed in `k` with [secret]. */
-    private fun v2Page(secret: String, urls: List<String>, rv: List<String> = emptyList(), version: String = "2", n: Long = 4321, m: Long = 150_000): String {
+    private fun v2Page(secret: String, urls: List<String>, rv: List<String> = emptyList(), version: String = "2", n: Long = 4321, m: Long = 150_000,
+        thumbs: List<String> = emptyList()): String {
         val salt = "0123456789abcdef"
-        val patches = urls.mapIndexed { i, u -> """[["p","streams",$i,"m3u8_url"],"$u"]""" } +
+        val patches = urls.mapIndexed { i, u -> """[["p","streams",$i,"m3u8_url"],"$u"]""" } + thumbs +
             """[["p","item","video_url"],"${urls.first()}"]""" + """[["p","rv"],[${rv.joinToString(",") { "\"$it\"" }}]]"""
         val cipher = HubcloudResolver.keystreamXor(sha("$salt:$n:$secret".toByteArray()), "[${patches.joinToString(",")}]".toByteArray())
         val k = """{"v":$version,"s":"$salt","c":"${hex(sha("$salt$n".toByteArray()))}","m":$m,"b":"${Base64.getEncoder().encodeToString(cipher)}"}"""
@@ -298,6 +299,37 @@ class HubcloudResolverTest {
         assertEquals("https://neopulse.vip/range/Rqg7F_uwvchksm8Xo35POvjtfGEzQCynSumrNlniYto-PsmITbobOQq2-bcpA3K4ItIPqogW1ViLmiNpt0eiDIy2iTGEemtZeWS5QAbggI50qxP1ic3PJA.js", out.urls[0])
         assertEquals(listOf("https://furiosamedia.vip", "https://zephyrin.fyi", "https://motoko.vip"), out.relays)
         assertEquals(55_902L, HubcloudResolver.proofOfWork("ef5dbd6ce73118a7", "6e05dd3c34300bf27de2bc7248b5fee0203bf118932fa4ad83949a0b09bd9f3b", 150_000))
+    }
+
+    @Test fun liveV2VectorAlsoCarriesTheSeekThumbnailUrlsOnTheMasterHost() = runBlocking {
+        val out = HubcloudResolver.decodeV2(Json.parseToJsonElement(liveK) as JsonObject, HubcloudResolver.SEAL_SECRETS)
+        val t = out.thumbs[0]!!
+        assertTrue(t.first, Regex("https://neopulse\\.vip/range/[A-Za-z0-9_-]+\\.css").matches(t.first))
+        assertTrue(t.second!!, Regex("https://neopulse\\.vip/range/[A-Za-z0-9_-]+\\.html").matches(t.second!!))
+        assertEquals(t, out.itemThumbs)
+    }
+
+    @Test fun v2RowKeepsTheThumbnailUrlsWithTheRowHeadersAndNeverFetchesThem() = runBlocking {
+        pageText = v2Page(testSecret, listOf("$base/range/tok.js"), thumbs = listOf(
+            """[["p","streams",0,"thumbs_vtt_url"],"$base/range/t.css"]""", """[["p","streams",0,"thumbs_sprite_url"],"$base/range/s.html"]"""))
+        val row = resolveWith(listOf(testSecret)).single()
+        assertEquals("$base/range/t.css", row.thumbnails?.vtt)
+        assertEquals("$base/range/s.html", row.thumbnails?.sprite)
+        assertEquals(row.headers, row.thumbnails?.headers)
+        assertEquals("$base/", row.thumbnails?.headers?.get("Referer"))
+        assertTrue(requests.none { it.path!!.contains("/range/t.css") || it.path!!.contains("/range/s.html") })
+    }
+
+    @Test fun v2ItemThumbnailsStandInAndThumbnailsAloneAreNoMaster() = runBlocking {
+        pageText = v2Page(testSecret, listOf("$base/range/tok.js"), thumbs = listOf("""[["p","item","thumbs_url"],"$base/range/i.css"]"""))
+        assertEquals("$base/range/i.css", resolveWith(listOf(testSecret)).single().thumbnails?.vtt)
+        // Thumbnail URLs alone are not a master: the payload is refused like any other with no URL.
+        val salt = "0123456789abcdef"; val n = 77L
+        val plain = """[[["p","streams",0,"thumbs_vtt_url"],"$base/range/t.css"]]""".toByteArray()
+        val cipher = HubcloudResolver.keystreamXor(sha("$salt:$n:$testSecret".toByteArray()), plain)
+        val k = Json.parseToJsonElement("""{"v":2,"s":"$salt","c":"${hex(sha("$salt$n".toByteArray()))}","m":1000,"b":"${Base64.getEncoder().encodeToString(cipher)}"}""") as JsonObject
+        val refused = runCatching { HubcloudResolver.decodeV2(k, listOf(testSecret), testBase = base) }.exceptionOrNull()
+        assertTrue("$refused", refused is StepException && refused.message!!.contains("no seal secret decodes"))
     }
 
     @Test fun v2RoundTripBuildsTheRowFromTheRealMasterWithEveryTaggedTrack() = runBlocking {

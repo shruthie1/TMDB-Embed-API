@@ -24,9 +24,15 @@ internal object TvWeb {
     const val SAFE_Y = 54f
     /** --rail-icon clamp(52px,3vw,60px) = 57.6px: item height and collapsed item width. */
     const val RAIL_ICON = 57.6f
-    /** --rail-w = safe-x + rail-icon + --space-1 (4px) = 157.6px (76.96px with the web safe-x). */
-    const val RAIL_W = SAFE_X + RAIL_ICON + 4f
-    /** --rail-open-w = rail-w + clamp(150px,11vw,210px) = 157.6 + 210 = 367.6px. */
+    /**
+     * Rail left inset: the web --tv-safe-x 15.36px, as on 1.2.77 (glyphs at x 30). 1.2.80 put
+     * the rail at [SAFE_X] 96px (glyphs at x 125, content at x 189); the owner found that
+     * padding too wide on the Fire TV (2026-12-19). Pages keep [SAFE_X] on the right.
+     */
+    const val RAIL_X = 15.36f
+    /** --rail-w = rail inset + rail-icon + --space-1 (4px) = 76.96px. */
+    const val RAIL_W = RAIL_X + RAIL_ICON + 4f
+    /** --rail-open-w = rail-w + clamp(150px,11vw,210px) = 76.96 + 210 = 286.96px. */
     const val RAIL_OPEN_W = RAIL_W + 210f
     /** .app-nav-item svg 28px; padding (rail-icon - 28) / 2 = 14.8px. */
     const val RAIL_GLYPH = 28f

@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -168,7 +169,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     var isPlaying by mutableStateOf(false); private set
     var buffering by mutableStateOf(false); private set
     var videoSize by mutableStateOf(VideoSize.UNKNOWN); private set
-    var cues by mutableStateOf(""); private set
+    /** Active captions, styled: italics and bold from the cue spans survive (CueStyle). */
+    var cues by mutableStateOf(AnnotatedString("")); private set
     var tracks by mutableStateOf(Tracks.EMPTY); private set
     var positionMs by mutableStateOf(0L); private set
     var durationMs by mutableStateOf(0L); private set
@@ -280,6 +282,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
     private var firstFrameLogged = false
     private var directJob: Job? = null
+    /** 1.2.83: background check of the failover candidates while the head plays (PreCheck.scout); a new resolve cancels it. */
+    private var precheckJob: Job? = null
+    /** Row ids already checked by the background scout for this title: never probed twice. */
+    private val scouted = java.util.Collections.synchronizedSet(HashSet<String>())
     /** H13: the Telugu row merged under the playing picture, or null. */
     var pairedAudio by mutableStateOf<Source?>(null); private set
     private var pairApplied = false
@@ -382,7 +388,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 }
                 readFileTags()
             }
-            override fun onCues(cueGroup: CueGroup) { cues = cueGroup.cues.joinToString("\n") { Mojibake.fix(it.text?.toString() ?: "") }.trim() }
+            override fun onCues(cueGroup: CueGroup) { cues = CueStyle.fromCues(cueGroup.cues.map { it.text }) }
             override fun onTracksChanged(t: Tracks) { tracks = t; recordAudio(t); if (pairedAudio != null && !pairFused) applyPair(t) else pickPreferredAudio(t); if (landed) current?.let { snapshotCtx(it) } }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
         })
@@ -396,7 +402,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             ) {
                 trace("load-error", LoadTrace.load(mediaLoadData.dataType, mediaLoadData.trackType, mediaLoadData.trackFormat?.language, loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded, loadEventInfo.uri.toString()) +
                     " " + LoadTrace.error(error) + if (wasCanceled) " canceled" else "")
-                if (!wasCanceled) onLoadFailed(loadEventInfo.uri.toString(), error)
+                if (!wasCanceled) onLoadFailed(loadEventInfo.uri.toString(), error, mediaLoadData.dataType, mediaLoadData.trackType)
             }
             override fun onLoadStarted(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
@@ -584,6 +590,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         refreshedOnce = false
         manualPickId = null
         manualFallback = null
+        scouted.clear()
         lateSwitchUsed = false
         viewerChose = false
         nextUp = null
@@ -613,6 +620,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun resolve(refresh: Boolean, keepProvider: String?, startMs: Long, reuseDevice: Boolean = false) {
         val r = request ?: return
         resolveJob?.cancel()
+        precheckJob?.cancel(); precheckJob = null
         // Search-phase Try again re-asks the server only: on-device resolves keep running.
         val keep = reuseDevice && deviceJobs.isNotEmpty()
         if (!keep) {
@@ -729,7 +737,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                     else -> LastPlayed.line(r.type, r.id, saved.provider, "miss")
                 })
                 lastHitId = last?.id
-                play(startRow, startMs)
+                // C: the start row and the next rows of its language are checked at once; a refused one is skipped.
+                playChecked(listOf(startRow) + sources.filter { it.id != startRow.id }, preferred, startMs, null)
             }
         }
     }
@@ -950,7 +959,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         attempts = attempts + LoadingModel.Attempt(s.id, System.currentTimeMillis())
         current = s
         muxSwap = null
-        cues = ""
+        cues = AnnotatedString("")
         videoSize = VideoSize.UNKNOWN
         playStartedAt = System.currentTimeMillis()
         landed = false
@@ -1052,7 +1061,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (PlayPolicy.usesBaseClient(s, swap != null)) return DefaultMediaSourceFactory(OkHttpDataSource.Factory(playerHttp).setTransferListener(loadMarks.bytes)).createMediaSource(item)
         // A DASH row (MultiMovies sacdn MPD): its signature on every sacdn segment, its language in the MPD.
         val streamClient = StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s),
-            signedFrom = StreamInterceptor.signedFrom(s), audioLang = StreamInterceptor.audioLangOf(s))
+            signedFrom = StreamInterceptor.signedFrom(s), audioLang = StreamInterceptor.audioLangOf(s), readMs = PlayPolicy.segmentTimeoutMs(s))
             .let { c -> if (swap == null) c else c.newBuilder().addInterceptor(swap).build() }
             // Innermost: kept playlists from memory, a master's first playlists in parallel (PlaylistCache).
             .let { c -> com.chitram.app.resolve.PlaylistInterceptor.attach(c, g.playlists) { isoFor(desiredAudio()).toList() } }
@@ -1112,7 +1121,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // On-device merge: a donor request failed. The donor's fault, not the
         // picture's route: next donor first, the picture stays direct (m-B).
         if (!pairFused && DirectRoute.donorAtFault(http?.dataSpec?.uri?.toString(), cur, pairedAudio) && pairFailed("${e.errorCodeName}", pos)) return
-        if (DirectRoute.shouldFallBack(cur, framed = framedThisPlay, vmUp = g.api.vmUp) && cur != null) {
+        if (DirectRoute.shouldFallBack(cur, framed = framedThisPlay, vmUp = g.api.vmUp, segmentRefused = cur?.bytesRefused == true) && cur != null) {
             directFallBack(cur, pos, "${e.errorCodeName}${http?.responseCode?.let { "-$it" } ?: ""}")
             return
         }
@@ -1122,6 +1131,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             reresolve(cur, pos, "${cur.provider}: ${e.errorCodeName}", why)
             return
         }
+        if (cur != null && !framedThisPlay && backFromPick(cur, action, "${cur.provider}: ${e.errorCodeName}", why)) return
         if (action == FailPolicy.Action.DEVICE && cur != null) {
             toDevice(cur, pos, "${cur.provider}: ${e.errorCodeName}", why)
             return
@@ -1347,9 +1357,56 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        android.util.Log.i("Chitram", "failover: $reason -> ${next.provider} (lang ${ctxLang ?: "preferred"}, ${ctxHeight ?: "-"}p)")
-        play(next, pos)
-        notice = LoadingModel.failNotice(before, failed?.id, failed?.let { label(it) }, label(next), skip = why == LoadingModel.Reason.UNSUPPORTED, missingLang = missingLang)
+        // C: the next rows of the language are checked at once; the best one not refused plays.
+        val lang = languageTrial ?: ctxLang ?: desiredAudio()
+        playChecked(PlayPolicy.ordered(pool, tried, lang, ctxHeight), lang, pos, ctxHeight) { picked ->
+            android.util.Log.i("Chitram", "failover: $reason -> ${picked.provider} (lang ${ctxLang ?: "preferred"}, ${ctxHeight ?: "-"}p)")
+            notice = LoadingModel.failNotice(before, failed?.id, failed?.let { label(it) }, label(picked), skip = why == LoadingModel.Reason.UNSUPPORTED, missingLang = missingLang)
+        }
+    }
+
+    /**
+     * C (PreCheck), 1.2.83: the head of [ordered] plays at once. The next rows of its
+     * language (failover candidates, up to [PreCheck.MAX_PROBES], never probed twice
+     * per title) are checked in the background; a refused one is marked and kept, so
+     * it sinks inside its language before the next failover. 1.2.82 waited for the
+     * probes first: 1.37 s on a healthy head. A refused head still fails over at its
+     * first segment (onSegmentRefused). [then] runs after play().
+     */
+    private fun playChecked(ordered: List<Source>, lang: String?, pos: Long, height: Int?, then: (Source) -> Unit = {}) {
+        val head = ordered.firstOrNull() ?: return
+        play(head, pos)
+        then(head)
+        val r = request
+        val skip = scouted.toSet()
+        val rows = PreCheck.candidates(ordered, lang, skip)
+        if (rows.isEmpty()) return
+        scouted += rows.map { it.id }
+        val t0 = System.currentTimeMillis()
+        val refused = java.util.Collections.synchronizedList(ArrayList<String>())
+        precheckJob = viewModelScope.launch {
+            PreCheck.scout(ordered, lang, skip, onVerdict = { s, res ->
+                if (res.verdict == com.chitram.app.resolve.FirstSegment.Verdict.REFUSED && request == r) {
+                    refused += s.provider
+                    android.util.Log.i("Chitram", "[precheck] ${s.provider}: first segment http ${res.code} (${DirectRoute.host(s.directUrl ?: s.url)}), row sinks, kept")
+                    markRefused(s.id)
+                }
+            }) { s -> val f = DirectRoute.forPlay(s, directFailed); com.chitram.app.resolve.FirstSegment.probe(probeClient(f), f.url, PreCheck.CAP_MS) }
+            if (request == r) android.util.Log.i("Chitram", "[precheck] ${head.provider} played at once; background checked=${rows.size} in ${System.currentTimeMillis() - t0}ms" +
+                if (refused.isEmpty()) "" else " refused=${refused.joinToString(",")}")
+        }
+    }
+
+    /** The probe's client for a row: the player's (its headers, token, kept playlists), so its playlists are memory hits for the player. */
+    private fun probeClient(s: Source): okhttp3.OkHttpClient =
+        if (s.onDevice == null && s.headers.isEmpty() && s.segmentToken == null) playerHttp
+        else com.chitram.app.resolve.PlaylistInterceptor.attach(
+            com.chitram.app.resolve.StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s), readMs = PlayPolicy.segmentTimeoutMs(s)), g.playlists) { isoFor(desiredAudio()).toList() }
+
+    /** A row whose bytes were refused: kept, marked, ranked lower inside its language. */
+    private fun markRefused(id: String) {
+        if (sources.none { it.id == id && !it.bytesRefused }) return
+        putSources(PreCheck.mark(sources, setOf(id)))
     }
 
     /**
@@ -1366,11 +1423,14 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val alive = player.totalBufferedDuration > 0 || player.duration > 0 || player.playbackState == Player.STATE_READY
         if (alive) deliveredThisPlay = true
         val flowing = PlayPolicy.bytesFlowing(loadMarks.lastBytesAt, playStartedAt, now)
-        when (PlayPolicy.switchVerdict(now - playStartedAt, alive, frames = player.isPlaying, flowing = flowing)) {
+        // Selfheal E: a provider known slow (route table segmentTimeoutMs) gets its own no-frame limit.
+        val hardMs = PlayPolicy.hardMs(s)
+        val hardS = hardMs / 1000
+        when (PlayPolicy.switchVerdict(now - playStartedAt, alive, frames = player.isPlaying, flowing = flowing, hardMs = hardMs)) {
             PlayPolicy.Switch.LANDED -> onLanded(s, now)
             PlayPolicy.Switch.DEAD -> {
-                val reason = if (flowing) "switch: no frame in 45s, bytes flowing" else if (alive) "switch: no frame in 20s" else "switch: no response in 8s"
-                judgeDead(s, alive, reason, if (alive) LoadingModel.Reason.NO_PICTURE else LoadingModel.Reason.NO_ANSWER, if (alive) "no-frame-20s" else "no-response-8s")
+                val reason = if (flowing) "switch: no frame in ${maxOf(PlayPolicy.SWITCH_FLOWING_MAX_MS, hardMs) / 1000}s, bytes flowing" else if (alive) "switch: no frame in ${hardS}s" else "switch: no response in 8s"
+                judgeDead(s, alive, reason, if (alive) LoadingModel.Reason.NO_PICTURE else LoadingModel.Reason.NO_ANSWER, if (alive) "no-frame-${hardS}s" else "no-response-8s")
             }
             PlayPolicy.Switch.WAIT -> {}
         }
@@ -1380,13 +1440,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun judgeDead(s: Source, alive: Boolean, reason: String, why: String, directWhy: String) {
         judged = true // play() resets it; never `landed` (checkRuntime would report ok)
         android.util.Log.i("Chitram", "[switch] ${s.provider} dead: $reason")
-        if (!isOffline() && DirectRoute.shouldFallBack(s, framed = framedThisPlay, vmUp = g.api.vmUp)) {
+        if (!isOffline() && DirectRoute.shouldFallBack(s, framed = framedThisPlay, vmUp = g.api.vmUp, segmentRefused = s.bytesRefused)) {
             directFallBack(s, player.currentPosition.coerceAtLeast(0), directWhy)
             return
         }
         if (!isOffline()) dropKept(s)
         if (!isOffline() && pairFailed(reason, player.currentPosition.coerceAtLeast(0))) return
-        when (FailPolicy.onError(s, null, refreshedOnce, s.onDevice in reresolved, offline = isOffline(), twinTried = s.provider.lowercase() in twinTried, languageSelection = languageTrial != null, rowDelivered = alive || deliveredThisPlay)) {
+        val action = FailPolicy.onError(s, null, refreshedOnce, s.onDevice in reresolved, offline = isOffline(), twinTried = s.provider.lowercase() in twinTried, languageSelection = languageTrial != null, rowDelivered = alive || deliveredThisPlay)
+        if (!framedThisPlay && backFromPick(s, action, "${s.provider}: $reason", why)) return
+        when (action) {
             FailPolicy.Action.WAIT_ONLINE -> { judged = false; goOffline() }
             FailPolicy.Action.RERESOLVE -> reresolve(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why)
             FailPolicy.Action.DEVICE -> toDevice(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why)
@@ -1399,13 +1461,76 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * proxy host that refused the connection before any frame is dead now, not
      * after the 8 s watchdog (multimovies-slow-rca.md fix 3).
      */
-    private fun onLoadFailed(uri: String, error: java.io.IOException) {
+    private fun onLoadFailed(uri: String, error: java.io.IOException, dataType: Int, trackType: Int) {
         val s = current ?: return
-        if (landed || judged || offline || phase != Phase.Playing || isOffline()) return
+        if (landed || judged || phase != Phase.Playing) return
+        // B: a refused segment is an answer, so it is checked before the offline guard.
+        val code = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        if (!framedThisPlay && pairedAudio == null && PlayPolicy.segmentRefused(dataType, trackType, code)) {
+            // Direct-first (2026-12-19): a direct 403 tries the SAME row once via the proxy.
+            if (!isOffline() && DirectRoute.refusedFallsBack(s, framed = framedThisPlay, vmUp = g.api.vmUp, code = code)) {
+                judged = true
+                directFallBack(s, player.currentPosition.coerceAtLeast(0), "segment-$code")
+                return
+            }
+            onSegmentRefused(s, code!!, uri); return
+        }
+        if (offline || isOffline()) return
         val replied = generateSequence<Throwable>(error) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException }
         if (!PlayPolicy.proxyHostDead(s, uri, httpReplied = replied, framed = framedThisPlay)) return
         android.util.Log.i("Chitram", "[mm] ${s.provider}: proxy host ${DirectRoute.host(uri)} failed (${error.javaClass.simpleName}) before a frame")
         judgeDead(s, alive = false, reason = "proxy host failed", why = LoadingModel.Reason.NO_ANSWER, directWhy = "proxy-host-failed")
+    }
+
+    /**
+     * 1.2.83 (FailPolicy.backToPrevious): a row picked by hand that failed before its
+     * frame goes back to the row that was playing, at its position, with a notice.
+     * 1.2.82 sent a generic error or a no-frame verdict of a pick into REFRESH, the
+     * device twin or the list, which could take 30 s or land on another row.
+     */
+    private fun backFromPick(s: Source, action: FailPolicy.Action, reason: String, why: String): Boolean {
+        val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id && pairedAudio == null }
+        if (back == null || !FailPolicy.backToPrevious(action, pickedByHand = s.id == manualPickId, hasPrevious = true)) return false
+        manualFallback = null
+        endAttempt(LoadingModel.RowState.FAILED, why)
+        tried += s.id
+        report(s, ok = false, reason = reason)
+        android.util.Log.i("Chitram", "[switch] ${s.provider} picked by hand failed ($reason, would $action); back to ${back.first.provider}")
+        play(back.first, back.second)
+        notice = "${label(s)} did not play. Back to ${label(back.first)}."
+        return true
+    }
+
+    /**
+     * B: the row on screen got 403/404/410 on a media segment before its first frame
+     * (O.M 1384528 VidBolt: 32.1 s from the pick to HubCloud on 1.2.81). No 10 s
+     * wait for a frame, no proxy retry, no refresh of every provider, no device twin:
+     * the next row now (FailPolicy.onSegmentRefused). The row is kept and marked. A
+     * manual pick goes back to the row that was playing, as for bad segments.
+     */
+    private fun onSegmentRefused(s: Source, code: Int, uri: String) {
+        judged = true
+        directJob?.cancel()
+        val pos = player.currentPosition.coerceAtLeast(0)
+        val reason = "${s.provider}: segment http $code"
+        val why = LoadingModel.reasonFor(code, decoder = false)
+        val action = FailPolicy.onSegmentRefused(s, s.onDevice in reresolved)
+        android.util.Log.i("Chitram", "[bytes] ${s.provider}: first segment http $code (${DirectRoute.host(uri)}) before a frame -> $action, no proxy retry, no refresh")
+        if (action == FailPolicy.Action.RERESOLVE) { reresolve(s, pos, reason, why); return }
+        markRefused(s.id)
+        dropKept(s)
+        val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id }
+        manualFallback = null
+        if (back != null && pairedAudio == null) {
+            endAttempt(LoadingModel.RowState.FAILED, why)
+            tried += s.id
+            report(s, ok = false, reason = reason)
+            android.util.Log.i("Chitram", "[switch] ${s.provider} picked by hand refused its segments; back to ${back.first.provider}")
+            play(back.first, back.second)
+            notice = "${label(s)} refused to play. Back to ${label(back.first)}."
+            return
+        }
+        failover(reason, pos, why)
     }
 
     /**
@@ -1549,6 +1674,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         g.api.queueEvent(com.chitram.app.data.DeviceEvents.provider(
             name, outcome, ms = System.currentTimeMillis() - t0, rows = rows, note = note,
             type = r.type, tmdb = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis(),
+            drops = com.chitram.app.resolve.DropBook.take(name),
         ))
     }
 
@@ -1558,6 +1684,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         g.api.queueEvent(com.chitram.app.data.DeviceEvents.provider(
             name, outcome, ms = System.currentTimeMillis() - t0, rows = rows, note = note,
             type = r.type, tmdb = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis(),
+            drops = com.chitram.app.resolve.DropBook.take(name),
         ))
     }
 
@@ -1719,6 +1846,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         saveProgress()
         runEffects(journey.drop())
         resolveJob?.cancel()
+        precheckJob?.cancel()
         lateJobs.forEach { it.cancel() }
         deviceJobs.forEach { it.cancel() }
         deviceBg?.cancel()
@@ -2235,11 +2363,20 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                         .clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguages(*isoFor(desiredAudio())).build()
                     pickPreferredAudio(tracks)
                 } else {
-                    manualPickId = source.id
+                    // 1.2.83: a row already refused is not played again (O.M gdmirror VidBolt, 20:48).
+                    val pick = PlayPolicy.manualPick(source, current, framed, sources, tried, language ?: ctxLang ?: desiredAudio(), ctxHeight)
+                    if (pick == PlayPolicy.Pick.KeepCurrent) {
+                        android.util.Log.i("Chitram", "[switch] ${source.provider} picked by hand is refused; staying on ${current?.provider}")
+                        notice = "${label(source)} refused to play. Staying on ${current?.let { label(it) } ?: "this server"}."
+                        return
+                    }
+                    val row = (pick as? PlayPolicy.Pick.Instead)?.row ?: source
+                    if (row.id != source.id) android.util.Log.i("Chitram", "[switch] ${source.provider} picked by hand is refused; playing ${row.provider}")
+                    manualPickId = row.id
                     manualFallback = if (framed) current?.let { it to player.currentPosition.coerceAtLeast(0) } else null
                     beginAskedSwitch()
-                    play(source, audioLanguage = language ?: selectedAudioLanguage)
-                    notice = "Switching to ${label(source)}…"
+                    play(row, audioLanguage = language ?: selectedAudioLanguage)
+                    notice = if (row.id != source.id) "${label(source)} refused to play. Trying ${label(row)}…" else "Switching to ${label(source)}…"
                 }
             }
             // pair:<donorId>:<L>: the journey's accepted donor in L, as the server-fused master
@@ -2268,7 +2405,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             "sub" -> if (p[1] == "off") {
                 SubsPolicy.picked(g.playerPrefs, on = false)
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                cues = ""
+                cues = AnnotatedString("")
             } else {
                 SubsPolicy.picked(g.playerPrefs, on = true)
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()

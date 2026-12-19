@@ -1,6 +1,7 @@
 package com.chitram.app.data
 
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** A card in a row or search result. Shape of /api/rows/:kind and /api/search. */
 @Serializable
@@ -149,11 +150,47 @@ data class RawStream(
     val directUrl: String? = null,
     val directHeaders: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
     val route: RawRoute? = null,
+    /** Server byte check of the row (providers/multimovies.js firstSegmentRefused): ok=false sinks it. */
+    val byteCheck: RawByteCheck? = null,
+    /** Seek-bar thumbnails `{vtt, sprite?, headers}` (docs/api/thumbnails.md). Read as JSON so an odd value never fails the parse. */
+    val thumbnails: kotlinx.serialization.json.JsonElement? = null,
 )
+
+/**
+ * Seek-bar thumbnails of one row (docs/api/thumbnails.md): a WebVTT track of
+ * `url#xywh=` tiles and its sprite, fetched direct with [headers] (HubCloud's
+ * video host answers 302 to google.com without its Referer).
+ */
+@Serializable
+data class Thumbnails(val vtt: String, val sprite: String? = null, val headers: Map<String, String> = emptyMap()) {
+    companion object {
+        private val HEADER_NAMES = listOf("Referer", "Origin", "User-Agent")
+        private fun https(value: String?): String? = value?.takeIf { it.length <= 4096 && it.none { c -> c <= ' ' || c == '\u007f' } }
+            ?.toHttpUrlOrNull()
+            ?.takeIf { it.scheme == "https" && it.username.isEmpty() && it.password.isEmpty() }?.newBuilder()?.fragment(null)?.build()?.toString()
+
+        /** The server field, or null when it is missing or not an https VTT. Only Referer, Origin and User-Agent are kept. */
+        fun from(raw: kotlinx.serialization.json.JsonElement?): Thumbnails? {
+            val o = raw as? kotlinx.serialization.json.JsonObject ?: return null
+            fun str(e: kotlinx.serialization.json.JsonElement?) = (e as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            val vtt = https(str(o["vtt"])) ?: return null
+            val given = o["headers"] as? kotlinx.serialization.json.JsonObject
+            val headers = HEADER_NAMES.mapNotNull { name ->
+                str(given?.entries?.firstOrNull { it.key.equals(name, true) }?.value)
+                    ?.takeIf { it.length <= 1024 && it.none { c -> c == '\r' || c == '\n' || c == '\u0000' } }?.let { name to it }
+            }.toMap()
+            return Thumbnails(vtt, https(str(o["sprite"])), headers)
+        }
+    }
+}
+
+/** `byteCheck` of a row: ok=false means the server saw its bytes refused (e.g. "segment http 403"). */
+@Serializable
+data class RawByteCheck(val ok: Boolean? = null, val reason: String? = null)
 
 /** Per-client route for one row: "direct" or "proxy". */
 @Serializable
-data class RawRoute(val web: String? = null, val apk: String? = null)
+data class RawRoute(val web: String? = null, val apk: String? = null, val proxyOnly: Boolean = false)
 
 @Serializable
 data class StreamsResponse(

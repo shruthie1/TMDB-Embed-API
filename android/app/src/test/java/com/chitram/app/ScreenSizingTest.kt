@@ -94,10 +94,17 @@ class ScreenSizingTest {
         // 5% of 1920x1080: x 96-1824, y 54-1026 (css px = 1080p px).
         assertEquals(96f, TvWeb.SAFE_X, 0f)
         assertEquals(54f, TvWeb.SAFE_Y, 0f)
-        val railGlyphLeft = TvWeb.SAFE_X + TvWeb.RAIL_ITEM_PAD
-        assertTrue(railGlyphLeft >= 96f)
         assertTrue(TvWeb.RAIL_W + TvWeb.GUTTER >= 96f)
         assertTrue(TvWeb.DETAIL_TOP >= 54f)
+    }
+
+    @Test fun tvRailKeepsTheNarrowLeftInsetOf1_2_77() {
+        // Owner 2026-12-19 on 1.2.83: "left padding is too wide". 1.2.80 moved the rail to the
+        // 5% overscan inset: glyphs at x 125, content at x 189 of 1920. 1.2.77 had x 30.
+        assertEquals(15.36f, TvWeb.RAIL_X, 0.001f)
+        assertEquals(30.16f, TvWeb.RAIL_X + TvWeb.RAIL_ITEM_PAD, 0.01f)
+        assertEquals(76.96f, TvWeb.RAIL_W, 0.01f)
+        assertTrue("content starts at ${TvWeb.RAIL_W + TvWeb.GUTTER}", TvWeb.RAIL_W + TvWeb.GUTTER < 110f)
     }
 
     @Test fun tmdbOnlyLanguageCodesGetNames() {

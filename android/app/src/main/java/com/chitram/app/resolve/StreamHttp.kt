@@ -38,6 +38,12 @@ data class Resolved(
     val videoCodec: String? = null,
     /** Every variant's CODECS (Master.variantCodecs): the row is unsupported only when none decodes here. */
     val variantCodecs: List<String> = emptyList(),
+    /** First segment answered 4xx at resolve time (server twin: multimovies.js firstSegmentRefused). */
+    val segmentRefused: Boolean = false,
+    /** [url] is one progressive file (VidBolt `kind:"mp4"`), not a playlist. */
+    val progressive: Boolean = false,
+    /** Seek-bar thumbnails (HubCloud v2 payload); never fetched while resolving. */
+    val thumbnails: com.chitram.app.data.Thumbnails? = null,
 )
 
 /**
@@ -145,8 +151,11 @@ class StreamInterceptor(
         fun forRow(base: OkHttpClient, s: com.chitram.app.data.Source): OkHttpClient = client(base, s.headers, s.segmentToken, signedFrom(s))
 
         /** The player's client for a row with its own headers; `connectMs` null keeps [base]'s (PlayPolicy.connectTimeoutMs). */
-        fun playerClient(base: OkHttpClient, headers: Map<String, String>, token: String?, connectMs: Long?, signedFrom: String? = null, audioLang: String? = null): OkHttpClient =
+        fun playerClient(base: OkHttpClient, headers: Map<String, String>, token: String?, connectMs: Long?, signedFrom: String? = null, audioLang: String? = null, readMs: Long? = null): OkHttpClient =
             base.newBuilder().addInterceptor(StreamInterceptor(headers, token, signedFrom, audioLang))
-                .apply { if (connectMs != null) connectTimeout(connectMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.build()
+                .apply { if (connectMs != null) connectTimeout(connectMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                // Selfheal E: a provider known slow (OneTouchTV 35 s) reads longer than the base 30 s.
+                .apply { if (readMs != null && readMs > base.readTimeoutMillis) readTimeout(readMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                .build()
     }
 }

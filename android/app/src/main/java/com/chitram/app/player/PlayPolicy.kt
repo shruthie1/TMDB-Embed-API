@@ -38,9 +38,9 @@ object PlayPolicy {
      * One look at a stream that has not shown a frame yet. `alive`: any buffer,
      * a known duration or a ready player. `frames`: it is playing.
      */
-    fun switchVerdict(elapsedMs: Long, alive: Boolean, frames: Boolean, flowing: Boolean = false): Switch = when {
+    fun switchVerdict(elapsedMs: Long, alive: Boolean, frames: Boolean, flowing: Boolean = false, hardMs: Long = SWITCH_HARD_MS): Switch = when {
         frames -> Switch.LANDED
-        elapsedMs >= (if (flowing) SWITCH_FLOWING_MAX_MS else SWITCH_HARD_MS) -> Switch.DEAD
+        elapsedMs >= (if (flowing) maxOf(SWITCH_FLOWING_MAX_MS, hardMs) else hardMs) -> Switch.DEAD
         elapsedMs >= SWITCH_NO_LIFE_MS && !alive && !flowing -> Switch.DEAD
         else -> Switch.WAIT
     }
@@ -138,7 +138,18 @@ object PlayPolicy {
     }
 
     fun usesBaseClient(s: Source, tsSwap: Boolean): Boolean =
-        s.onDevice == null && !tsSwap && !s.dash && s.headers.isEmpty() && s.segmentToken == null && connectTimeoutMs(s) == null
+        s.onDevice == null && !tsSwap && !s.dash && s.headers.isEmpty() && s.segmentToken == null && connectTimeoutMs(s) == null &&
+            segmentTimeoutMs(s) == null
+
+    /**
+     * Selfheal E (2026-12-19): the provider's segment read timeout from the route
+     * table (lib/routing/providerRoutes.js segmentTimeoutMs), or null for the base
+     * client's. OneTouchTV: 35 s, its uncached segments take about 30 s.
+     */
+    fun segmentTimeoutMs(s: Source): Long? = runCatching { DirectRoute.table().segmentTimeoutMs(s.provider) }.getOrNull()
+
+    /** The no-frame limit for a row: SWITCH_HARD_MS, or longer when the provider is known slow. */
+    fun hardMs(s: Source): Long = maxOf(SWITCH_HARD_MS, segmentTimeoutMs(s) ?: 0L)
 
     /** True when the url's target (after any `?url=` wrapper) is an HLS playlist path. */
     private fun hlsTarget(url: String): Boolean {
@@ -156,6 +167,18 @@ object PlayPolicy {
     fun sideloadable(subs: List<com.chitram.app.data.SubtitleRef>): List<com.chitram.app.data.SubtitleRef> =
         subs.filter { it.url.isNotBlank() && !hlsTarget(it.url) }
 
+    /**
+     * A media segment of the film (video, audio or muxed; never a caption file or a
+     * playlist) answered 403, 404 or 410: its origin refuses the bytes. The proxy
+     * fetches the same origin (VM ts-proxy also gave 403 on O.M 1384528), a refresh
+     * returns the same master, so the row fails over at once (FailPolicy.onSegmentRefused).
+     * A playlist 403 stays a stale link (REFRESH); no reply (network, TLS) or a 5xx/429
+     * is not a refusal.
+     */
+    fun segmentRefused(dataType: Int, trackType: Int, httpCode: Int?): Boolean =
+        dataType == androidx.media3.common.C.DATA_TYPE_MEDIA && trackType != androidx.media3.common.C.TRACK_TYPE_TEXT &&
+            httpCode in com.chitram.app.resolve.FirstSegment.REFUSED_CODES
+
     // ---- Auto-advance (switchFlow.advanceTarget, deadSources.nextAlive) --------
 
     /**
@@ -165,15 +188,46 @@ object PlayPolicy {
      * playing, then list order. `lang` null: list order (the caller passes
      * the preferred language when nothing was playing yet).
      */
-    fun nextAlive(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?): Source? {
-        val want = lang?.trim()?.lowercase().orEmpty()
-        val h = height?.takeIf { it > 0 }
-        fun langRank(s: Source): Int {
-            if (want.isEmpty()) return 0
-            val langs = s.languages.filter { it.isNotBlank() }
-            if (langs.any { Ranking.sameLanguage(it, lang) }) return 0
-            return if (langs.isEmpty()) 1 else 2
+    fun nextAlive(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?): Source? =
+        ordered(sources, dead, lang, height).firstOrNull()
+
+    /** What a hand pick from the Server menu does (1.2.83). */
+    sealed interface Pick {
+        data class Play(val row: Source) : Pick
+        data class Instead(val row: Source) : Pick
+        object KeepCurrent : Pick
+    }
+
+    /**
+     * A live row plays. A row whose bytes were already refused (server byteCheck,
+     * pre-check or an earlier play) is not played again: with a picture on screen
+     * that picture stays; with none, the best row not refused in [lang] plays. When
+     * every other row is refused too, the pick plays as asked.
+     */
+    fun manualPick(picked: Source, current: Source?, framed: Boolean, sources: List<Source>, tried: Set<String>, lang: String?, height: Int?): Pick {
+        if (!picked.bytesRefused) return Pick.Play(picked)
+        if (current != null && framed && current.id != picked.id) return Pick.KeepCurrent
+        val other = ordered(sources, tried + picked.id, lang, height).firstOrNull { !it.bytesRefused && !it.unsupported }
+        return when {
+            other == null -> Pick.Play(picked)
+            // The best other row is the one already starting: let it go on.
+            other.id == current?.id -> Pick.KeepCurrent
+            else -> Pick.Instead(other)
         }
+    }
+
+    /** 0: the row carries [lang]; 1: no language tag; 2: another language. [lang] blank: 0. */
+    fun langRank(s: Source, lang: String?): Int {
+        if (lang?.trim().isNullOrEmpty()) return 0
+        val langs = s.languages.filter { it.isNotBlank() }
+        if (langs.any { Ranking.sameLanguage(it, lang) }) return 0
+        return if (langs.isEmpty()) 1 else 2
+    }
+
+    /** Every row not in [dead], in [nextAlive]'s order (PreCheck probes the first of them). */
+    fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?): List<Source> {
+        val h = height?.takeIf { it > 0 }
+        fun langRank(s: Source): Int = langRank(s, lang)
         fun dist(s: Source): Int {
             if (h == null) return 0
             val sh = Ranking.height(s)
@@ -184,9 +238,11 @@ object PlayPolicy {
             .sortedWith(
                 compareBy<IndexedValue<Source>> { if (it.value.unsupported) 1 else 0 }
                     .thenBy { langRank(it.value) }
+                    // Refused bytes sink inside the language, never below another language.
+                    .thenBy { if (it.value.bytesRefused) 1 else 0 }
                     .thenBy { dist(it.value) }
                     .thenBy { it.index },
             )
-            .firstOrNull()?.value
+            .map { it.value }
     }
 }

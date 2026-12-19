@@ -138,7 +138,8 @@ class HubcloudResolver(
                         val label = if (version == null) "HubCloud" else "HubCloud · $version"
                         val versionId = (stream["id"] as? JsonPrimitive)?.longOrNull?.toString() ?: index.toString()
                         val row = TaggedHls.row(master.body, master.url, PROVIDER, label, headers)
-                            ?.copy(key = "$PROVIDER-$versionId-${MultiMoviesResolver.masterKey(master.url)}")
+                            ?.copy(key = "$PROVIDER-$versionId-${MultiMoviesResolver.masterKey(master.url)}",
+                                thumbnails = thumbnailsFor(index, stream, item, v2, key, headers, this@HubcloudResolver.base))
                             ?: throw StepException(PROVIDER, 0, "Master has no video variants")
                         // Only a completed video playlist proves a finite shortened file.
                         val variant = Hls.parse(master.body, master.url).firstVariant
@@ -282,8 +283,28 @@ class HubcloudResolver(
         private const val BAD_HOST_NANOS = 12L * 3600 * 1_000_000_000L
         private val HEX64 = Regex("[0-9a-f]{64}")
 
-        /** Decoded v2 blob: master URL per stream index, and up to 3 relay origins (`rv`). */
-        internal data class V2(val urls: Map<Int, String>, val relays: List<String>)
+        /**
+         * Decoded v2 blob: master URL per stream index, up to 3 relay origins (`rv`), and the seek
+         * thumbnail (VTT, sprite) URLs per stream and for the item. Thumbnails never count as a master.
+         */
+        internal data class V2(val urls: Map<Int, String>, val relays: List<String>,
+            val thumbs: Map<Int, Pair<String, String?>> = emptyMap(), val itemThumbs: Pair<String, String?>? = null)
+
+        /**
+         * Seek thumbnails for stream [index] (docs/api/thumbnails.md): the stream's own (plain or
+         * sealed in the page, else v2), else the item's. Sent with the row's headers: the video
+         * host answers 302 to google.com without the Referer. URLs only; never fetched here.
+         */
+        internal fun thumbnailsFor(index: Int, stream: JsonObject, item: JsonObject, v2: V2?, key: String?, headers: Map<String, String>,
+            testBase: String = ORIGIN): com.chitram.app.data.Thumbnails? {
+            fun plain(o: JsonObject, name: String) = decodeUrl(text(o, name), key)?.takeIf { safeUrl(it, testBase) }
+            val pair = plain(stream, "thumbs_vtt_url")?.let { it to plain(stream, "thumbs_sprite_url") }
+                ?: v2?.thumbs?.get(index)
+                ?: plain(item, "thumbs_url")?.let { it to plain(item, "thumbs_sprite_url") }
+                ?: v2?.itemThumbs
+                ?: return null
+            return com.chitram.app.data.Thumbnails(pair.first, pair.second, headers)
+        }
 
         /**
          * `__PA_PLAY__.k` v2: n with sha256(s+n) == c, key = sha256("s:n:X"),
@@ -341,11 +362,14 @@ class HubcloudResolver(
             return out
         }
 
-        /** `[[["p","streams",i,"m3u8_url"],url],...,[["p","rv"],[hosts]]]`, or null when no public master is in it. */
+        /** `[[["p","streams",i,"m3u8_url"],url],...,[["p","rv"],[hosts]]]` plus thumbs_* URLs, or null when no public master is in it. */
         private fun patches(plain: ByteArray, sealKey: String?, testBase: String): V2? {
             val list = runCatching { Json.parseToJsonElement(String(plain, Charsets.UTF_8)) as? JsonArray }.getOrNull() ?: return null
             val urls = HashMap<Int, String>()
             var relays = emptyList<String>()
+            val vtts = HashMap<Int, String>(); val sprites = HashMap<Int, String>()
+            var itemVtt: String? = null; var itemSprite: String? = null
+            fun url(e: kotlinx.serialization.json.JsonElement) = decodeUrl((e as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull, sealKey)?.takeIf { safeUrl(it, testBase) }
             for (entry in list) {
                 val pair = entry as? JsonArray ?: continue
                 if (pair.size != 2) continue
@@ -354,6 +378,14 @@ class HubcloudResolver(
                     val index = path[2]?.toIntOrNull()?.takeIf { it in 0 until MAX_STREAMS } ?: continue
                     val value = (pair[1] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
                     urls[index] = decodeUrl(value, sealKey)?.takeIf { safeUrl(it, testBase) } ?: continue
+                } else if (path.size == 4 && path[0] == "p" && path[1] == "streams" && (path[3] == "thumbs_vtt_url" || path[3] == "thumbs_sprite_url")) {
+                    val index = path[2]?.toIntOrNull()?.takeIf { it in 0 until MAX_STREAMS } ?: continue
+                    val value = url(pair[1]) ?: continue
+                    if (path[3] == "thumbs_vtt_url") vtts[index] = value else sprites[index] = value
+                } else if (path == listOf("p", "item", "thumbs_url")) {
+                    itemVtt = url(pair[1])
+                } else if (path == listOf("p", "item", "thumbs_sprite_url")) {
+                    itemSprite = url(pair[1])
                 } else if (path == listOf("p", "rv")) {
                     relays = (pair[1] as? JsonArray).orEmpty().mapNotNull { host ->
                         val value = (host as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return@mapNotNull null
@@ -363,7 +395,7 @@ class HubcloudResolver(
                     }.distinct().take(MAX_RELAYS)
                 }
             }
-            return if (urls.isEmpty()) null else V2(urls, relays)
+            return if (urls.isEmpty()) null else V2(urls, relays, vtts.mapValues { (i, v) -> v to sprites[i] }, itemVtt?.let { it to itemSprite })
         }
 
         private fun retrySeconds(value: String?, serverDate: String?): Long {

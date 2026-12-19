@@ -22,7 +22,17 @@ import kotlinx.serialization.json.Json
  * device kv so a restart inside the TTL keeps it. At most [MAX_TITLES] titles;
  * the oldest written goes first.
  */
-class StreamCache(private val kv: KeyValue?, private val now: () -> Long = System::currentTimeMillis) {
+class StreamCache(
+    private val kv: KeyValue?,
+    /**
+     * The app build that keeps the rows (BuildConfig.VERSION_CODE). Rows another build
+     * kept are dropped on load: an older build's model lacks newer fields, so its copy
+     * silently loses them. O.M 1384528, 2026-12-19: 1.2.81 replayed a VM answer 1.2.80
+     * kept 19 min earlier, with no `byteCheck`, so the dead VidBolt row looked live.
+     */
+    private val appVersion: Int = runCatching { com.chitram.app.BuildConfig.VERSION_CODE }.getOrDefault(0),
+    private val now: () -> Long = System::currentTimeMillis,
+) {
 
     @Serializable
     internal data class Slot(val at: Long, val until: Long, val rows: List<Source> = emptyList(), val vm: StreamsResponse? = null,
@@ -170,7 +180,14 @@ class StreamCache(private val kv: KeyValue?, private val now: () -> Long = Syste
     private fun load() {
         if (loaded) return
         loaded = true
-        val raw = kv?.get(KV_KEY) ?: return
+        val store = kv ?: return
+        if (store.get(APP_KEY) != appVersion.toString()) {
+            // Another build kept these rows (or one from before the stamp): not trusted, fetched anew.
+            if (store.get(KV_KEY) != null) android.util.Log.i("Chitram", "[cache] rows kept by app ${store.get(APP_KEY) ?: "unstamped"} dropped: this is $appVersion")
+            runCatching { store.put(KV_KEY, null); store.put(APP_KEY, appVersion.toString()) }
+            return
+        }
+        val raw = store.get(KV_KEY) ?: return
         val stored = runCatching { json.decodeFromString(ser, raw) }.getOrNull() ?: return
         stored.entries.sortedBy { it.value.at }.forEach { (k, v) -> titles[k] = v }
         prune(now())
@@ -178,7 +195,10 @@ class StreamCache(private val kv: KeyValue?, private val now: () -> Long = Syste
 
     private fun save() {
         val store = kv ?: return
-        runCatching { store.put(KV_KEY, if (titles.isEmpty()) null else json.encodeToString(ser, titles)) }
+        runCatching {
+            store.put(APP_KEY, appVersion.toString())
+            store.put(KV_KEY, if (titles.isEmpty()) null else json.encodeToString(ser, titles))
+        }
     }
 
     /** Titles held now (tests). */
@@ -193,6 +213,8 @@ class StreamCache(private val kv: KeyValue?, private val now: () -> Long = Syste
         /** A row is treated as dead this long before its url's stated expiry (lib/urlExpiry.js DEFAULT_SKEW_MS). */
         const val EXPIRY_SKEW_MS = 30_000L
         const val KV_KEY = "streamCache.v1"
+        /** VERSION_CODE of the build that wrote [KV_KEY]. */
+        const val APP_KEY = "streamCache.app"
         const val PREFS_FILE = "chitram.streams"
         private const val VM = "vm"
         private const val VM_FULL = "vm:full"

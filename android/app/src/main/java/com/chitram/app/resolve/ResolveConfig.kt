@@ -184,6 +184,8 @@ data class ResolveConfig(
     val disabled: Set<String> = emptySet(),
     /** routes.<provider>.apk: off | direct | proxy | device. Invalid or missing entries are left out. */
     val routes: Map<String, String> = emptyMap(),
+    /** The whole `routes` block over the baked table (DirectRoute's proxy-only decision, player/RouteTable.kt). */
+    val routeTable: com.chitram.app.player.RouteTable = com.chitram.app.player.RouteTable.BAKED,
     /**
      * On-device providers resolved when a details page opens (prewarm.md), so Play
      * reuses that work. `<provider>.prewarm` in each section; no boolean `prewarm`
@@ -280,6 +282,7 @@ data class ResolveConfig(
                     (root["showsst"] as? JsonObject)?.let { showsst(it) } ?: d.showsst else d.showsst,
                 disabled = PREWARM_SECTIONS.filter { (root[it] as? JsonObject)?.bool("enabled") == false }.toSet(),
                 routes = (root["routes"] as? JsonObject)?.let { routes(it) } ?: d.routes,
+                routeTable = d.routeTable.merge(root["routes"] as? JsonObject),
                 // No boolean `prewarm` (absent section, field missing, a string or a number):
                 // the built-in default, never false. A config saved before the flag existed
                 // (6 h ttl) left every provider off (phone 1.2.48, 2026-11-22).

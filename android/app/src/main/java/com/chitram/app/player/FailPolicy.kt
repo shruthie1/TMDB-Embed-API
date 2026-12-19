@@ -55,12 +55,37 @@ object FailPolicy {
      */
     fun onError(source: Source?, httpCode: Int?, refreshedOnce: Boolean, deviceRetried: Boolean = false, offline: Boolean = false, twinTried: Boolean = false, languageSelection: Boolean = false, serverReplied: Boolean = httpCode != null, rowDelivered: Boolean = false): Action = when {
         offline && !serverReplied -> Action.WAIT_ONLINE
+        // Its bytes were refused at resolve time (mm-om-device.md): a refresh, device twin
+        // or re-resolve returns the same dead master, so move on now.
+        source?.bytesRefused == true -> Action.FAILOVER
         source?.onDevice != null -> if (deviceRetried) Action.FAILOVER else Action.RERESOLVE
         hasDeviceTwin(source?.provider) && !twinTried && !(rowDelivered && source?.provider.equals("multimovies", true)) -> Action.DEVICE
         languageSelection -> Action.FAILOVER
         (httpCode == 403 || httpCode == 410) && !refreshedOnce -> Action.REFRESH
         else -> Action.FAILOVER
     }
+
+    /**
+     * The row's first media segment answered 403/404/410 before a frame
+     * (PlayPolicy.segmentRefused): next row now. No REFRESH (same master back), no
+     * DEVICE twin and no proxy retry (same origin, same refusal). One case keeps
+     * its single re-resolve: an on-device row with a segment token (VaPlayer). That
+     * token is bound to the phone's IP, so a Wi-Fi/mobile switch gives 403 and a
+     * re-resolve mints a token for the new IP; nothing else can fix it.
+     */
+    fun onSegmentRefused(source: Source?, deviceRetried: Boolean): Action = when {
+        source?.onDevice != null && source.segmentToken != null && !source.bytesRefused && !deviceRetried -> Action.RERESOLVE
+        else -> Action.FAILOVER
+    }
+
+    /**
+     * 1.2.83: a row picked by hand that fails before its first frame goes back to
+     * the row that was playing, at its position. No REFRESH of every provider, no
+     * device twin, no walk down the list. Kept: the one re-resolve of an on-device
+     * row (VaPlayer token bound to the phone's IP) and the wait while offline.
+     */
+    fun backToPrevious(action: Action, pickedByHand: Boolean, hasPrevious: Boolean): Boolean =
+        pickedByHand && hasPrevious && action != Action.RERESOLVE && action != Action.WAIT_ONLINE
 
     enum class ResolveMiss { GO_OFFLINE, FAIL_OVER }
 

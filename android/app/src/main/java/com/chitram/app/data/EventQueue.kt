@@ -157,13 +157,16 @@ object DeviceEvents {
     }
 
     /** outcome: `ok`, `empty`, `error`, `skipped` or `timeout`. */
-    fun provider(provider: String, outcome: String, ms: Long, rows: Int, note: String?, type: String?, tmdb: Long?, id: String, at: Long): JsonObject = buildJsonObject {
+    fun provider(provider: String, outcome: String, ms: Long, rows: Int, note: String?, type: String?, tmdb: Long?, id: String, at: Long,
+                 drops: com.chitram.app.resolve.DropBook.Account? = null): JsonObject = buildJsonObject {
         put("id", id); put("at", at); put("kind", "provider")
         put("provider", provider.trim().lowercase()); put("outcome", outcome)
         put("ms", ms); put("rows", rows)
         note?.takeIf { it.isNotBlank() }?.let { put("note", it.take(80)) }
         type?.let { put("t", if (it == "tv" || it == "series") "tv" else "movie") }
         tmdb?.takeIf { it > 0 }?.let { put("tmdb", it) }
+        // Selfheal F: what the upstream listed vs what the device kept (docs/api/events.md `drops`).
+        drops?.let { put("drops", it.toJson()) }
     }
 
     /** A host heal hint: the https origin of [value], or null when it is not https. */

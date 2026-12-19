@@ -1746,7 +1746,7 @@ private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
                         else -> false
                     }
                 }
-                .padding(start = TvWeb.SAFE_X.px, end = 4f.px),
+                .padding(start = TvWeb.RAIL_X.px, end = 4f.px),
             verticalArrangement = Arrangement.spacedBy(TvWeb.RAIL_ITEM_GAP.px, Alignment.CenterVertically),
         ) {
             RAIL.forEachIndexed { i, d ->

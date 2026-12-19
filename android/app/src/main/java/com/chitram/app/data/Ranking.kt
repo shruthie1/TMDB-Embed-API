@@ -51,7 +51,7 @@ data class Source(
      * sourceAudioRenditions `uri`). Add-audio tries these donors first (I4).
      */
     val uriLanguages: List<String> = emptyList(),
-    /** Upstream url the APK may play directly (route.apk == "direct"); null = proxy only. */
+    /** Upstream url the APK plays first (DirectRoute.directOf); null = the row's `url` only. */
     val directUrl: String? = null,
     /** Headers for [directUrl] (provider Referer/Origin/UA). */
     val directHeaders: Map<String, String> = emptyMap(),
@@ -62,8 +62,17 @@ data class Source(
      * false so rows cached before 1.2.50 still parse (StreamCache).
      */
     val dash: Boolean = false,
+    /**
+     * The row's bytes were refused when it was resolved (first segment 4xx: server
+     * `byteCheck.ok == false`, or the device VidBolt check). Kept, never dropped (its
+     * language stays visible); it sinks inside its language and fails over with no
+     * refresh or re-resolve (mm-om-device.md, O.M 1384528).
+     */
+    val bytesRefused: Boolean = false,
     /** Preserve each measured rendition, including stereo/surround variants, through caches. */
     val audio: List<RawAudio> = emptyList(),
+    /** Seek-bar thumbnails (docs/api/thumbnails.md); null when the row has none. */
+    val thumbnails: Thumbnails? = null,
 )
 
 /** Answers "can this device decode this video codec family?" null = unknown. */
@@ -287,6 +296,10 @@ object Ranking {
         val url = s.url
         if (url.isNullOrEmpty()) return null
         val provider = s.provider ?: s.name ?: "Unknown"
+        // Direct first for every provider (owner rule 2026-12-19, DirectRoute.directOf).
+        val direct = com.chitram.app.player.DirectRoute.directOf(provider, url, s.directUrl,
+            s.directHeaders.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it } }.toMap(),
+            serverProxyOnly = s.route?.proxyOnly == true)
         // Tag first (language, then languageCode). A tag that is not a real language
         // ('Telugu 5.1', a name copied in by the provider, I1) is read as a label, then
         // the name is; only then does the raw tag stand, as before. A name-only value
@@ -337,10 +350,10 @@ object Ranking {
             catalogLanguages = languageLabels(s.catalogLanguages),
             netmirrorCatalog = s.netmirrorCatalog,
             uriLanguages = uriLanguages,
-            directUrl = s.directUrl?.takeIf { it.isNotBlank() && s.route?.apk == "direct" },
-            directHeaders = if (s.route?.apk == "direct") s.directHeaders.mapNotNull { (k, v) ->
-                (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it }
-            }.toMap() else emptyMap(),
+            bytesRefused = refusedBy(s.byteCheck),
+            directUrl = direct?.first,
+            directHeaders = direct?.second.orEmpty(),
+            thumbnails = Thumbnails.from(s.thumbnails),
         )
     }
 
@@ -376,6 +389,8 @@ object Ranking {
         sources.sortedWith(
             compareBy<Source> { if (it.unsupported) 1 else 0 }
                 .thenBy { tier(it, preferred) }
+                // A row whose bytes were refused sinks inside its tier (server: "row sinks").
+                .thenBy { if (it.bytesRefused) 1 else 0 }
                 // Same tier: on-device vaplayer goes after mapple and the backend
                 // rows (its token is bound to an IP that can change under CGNAT).
                 .thenBy { if (it.onDevice == VAPLAYER) 1 else 0 }
@@ -390,10 +405,23 @@ object Ranking {
      * Progressive/HLS breaks equal-quality ties; unsupported rows remain last.
      * Label it with [labels] so numbering runs once across the whole menu.
      */
+    /**
+     * The server's byte check proves the row dead only when the origin answered
+     * 403, 404 or 410 (FirstSegment.REFUSED_CODES). A timeout, network error or
+     * other status says nothing about the row (1.2.83: cineverse, gdmirror and
+     * vidrift sank on `timeout`). Such a row keeps its place.
+     */
+    fun refusedBy(c: RawByteCheck?): Boolean {
+        if (c?.ok != false) return false
+        val code = Regex("""\bhttp (\d{3})\b""").find(c.reason ?: return false)?.groupValues?.get(1)?.toIntOrNull()
+        return code in com.chitram.app.resolve.FirstSegment.REFUSED_CODES
+    }
+
     fun menuOrder(sources: List<Source>): List<Source> =
         sources.sortedWith(
             compareBy<Source> { if (it.unsupported) 1 else 0 }
                 .thenBy { if (playableAudioLanguages(it).any { lang -> sameLanguage(lang,"Telugu") }) 0 else 1 }
+                .thenBy { if (it.bytesRefused) 1 else 0 }
                 .thenByDescending { height(it) }
                 .thenBy { if (it.progressive) 1 else 0 },
         )
@@ -426,11 +454,14 @@ object Ranking {
         val wanted = { s: Source -> s.provider.equals(provider, ignoreCase = true) }
         val ok = sources.filter { !it.unsupported }
         val last = sources.filter { it.unsupported }
-        fun part(rows: List<Source>): List<Source> {
+        fun order(rows: List<Source>): List<Source> {
             if (manual) return rows.filter(wanted) + rows.filterNot(wanted)
             val best = rows.firstOrNull { it.selectableAudio }
             return listOfNotNull(best) + rows.filter { wanted(it) && it !== best } + rows.filter { !wanted(it) && it !== best }
         }
+        // A row whose bytes were refused never leads a live one, pinned or not
+        // (O.M 1384528: REFRESH pinned multimovies and played the dead VidBolt row again).
+        fun part(rows: List<Source>): List<Source> = order(rows).let { o -> o.filterNot { it.bytesRefused } + o.filter { it.bytesRefused } }
         val (inLang, other) = ok.partition { tier(it, preferred) <= 2 }
         return part(inLang) + part(other) + last
     }
@@ -472,6 +503,7 @@ object Ranking {
         val updated = ArrayList<String>()
         // Raw indexes of full rows that are the same file as a shown row: they update it, never join.
         val absorbed = HashSet<Int>()
+        var refused = false
         more.streams.forEachIndexed { i, raw ->
             val f = toSource(raw, i, codecs) ?: return@forEachIndexed
             if (f.provider.equals("netmirror", true)) return@forEachIndexed
@@ -479,9 +511,17 @@ object Ranking {
             val hits = out.indices.filter { key(out[it]) == k }
             if (hits.isEmpty()) return@forEachIndexed
             absorbed += i
-            for (j in hits) com.chitram.app.resolve.FileTags.mergeLanguages(out[j], f)?.let { out[j] = it; updated += it.provider }
+            for (j in hits) {
+                com.chitram.app.resolve.FileTags.mergeLanguages(out[j], f)?.let { out[j] = it; updated += it.provider }
+                // The full answer's byte check reaches the row already shown (same id, nothing dropped).
+                if (f.bytesRefused && !out[j].bytesRefused) {
+                    out[j] = out[j].copy(bytesRefused = true)
+                    refused = true
+                    android.util.Log.i("Chitram", "[bytes] full follow-up: ${out[j].provider} bytes refused (${raw.byteCheck?.reason ?: "?"}), row sinks, kept")
+                }
+            }
         }
-        val changed = if (updated.isEmpty()) sources else applyPin(rank(out, preferred), pin, preferred, manual)
+        val changed = if (updated.isEmpty() && !refused) sources else applyPin(rank(out, preferred), pin, preferred, manual)
         return mergeMore(changed, more.copy(streams = more.streams.filterIndexed { i, _ -> i !in absorbed }), preferred, codecs, pin, manual) to updated
     }
 

@@ -972,7 +972,7 @@ class OnDeviceResolver(
                 provider = r.provider,
                 label = r.label,
                 url = r.url,
-                progressive = false,
+                progressive = r.progressive,
                 quality = r.levels.maxByOrNull { it.height }?.quality ?: if (top > 0) "${top}p" else "Auto",
                 levels = r.levels,
                 // From the master's EXT-X-MEDIA renditions, in master order: the
@@ -997,6 +997,8 @@ class OnDeviceResolver(
                 headers = r.headers,
                 segmentToken = r.segmentToken,
                 dash = r.dash,
+                bytesRefused = r.segmentRefused,
+                thumbnails = r.thumbnails,
             )
         }
     }
