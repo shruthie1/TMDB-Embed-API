@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { playableUrl, proxiedSegment, PREFERRED_LANGUAGE } from '../backend';
+import { getPrefs, PREF_LANGS } from '../prefs';
 import { languageName } from '../subtitles';
 import { probeTsAudio, swapPids } from './tsAudio';
 import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
@@ -40,6 +41,21 @@ function channelsOf(t) {
   return Number.isFinite(n) && n > 0 ? n : 2;
 }
 
+/**
+ * The audio languages to try, best first: a language the viewer picked in the
+ * player, then their saved languages in their order. With none saved, the
+ * build default (Telugu) first, then every supported language.
+ */
+export function audioLanguageOrder(pick = null, langs = []) {
+  const label = (code) => PREF_LANGS.find(l => l.code === code)?.label || code;
+  const base = langs?.length ? langs.map(label) : [PREFERRED_LANGUAGE, ...PREF_LANGS.map(l => l.label)];
+  const out = [];
+  for (const l of [pick, ...base]) {
+    if (l && !out.some(o => String(o).toLowerCase() === String(l).toLowerCase())) out.push(l);
+  }
+  return out;
+}
+
 export function initialAudioTrack(tracks = [], preferredLanguage = PREFERRED_LANGUAGE, maxChannels = null) {
   if (!tracks.length) return -1;
   // The viewer's language wins over the manifest's DEFAULT flag.
@@ -53,8 +69,13 @@ export function initialAudioTrack(tracks = [], preferredLanguage = PREFERRED_LAN
   // Matched on the language NAME as well as the ISO code because the two
   // sources disagree: the manifest carries LANGUAGE="tel" while the API's
   // `languages` array carries "Telugu".
-  if (preferredLanguage) {
-    const want = String(preferredLanguage).trim().toLowerCase();
+  // An ordered list (the viewer's languages) is walked in order: the first
+  // language with any rendition wins. Seen 2026-12-20 on vidout (hi DEFAULT,
+  // ta) with langs te,ta,hi: matching only the first language played Hindi.
+  // Only when nothing in the order matches does the DEFAULT flag decide.
+  const order = (Array.isArray(preferredLanguage) ? preferredLanguage : [preferredLanguage]).filter(Boolean);
+  for (const preferred of order) {
+    const want = String(preferred).trim().toLowerCase();
     const matches = (t) => {
       const code = String(t.lang || '').trim().toLowerCase();
       const name = String(languageName(t.lang) || t.name || '').trim().toLowerCase();
@@ -128,8 +149,9 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
   // A ref, not a dep: this must be readable inside the hls.js event handlers
   // WITHOUT re-running the attach effect, which would tear down and rebuild
   // the player on every language pick.
-  const wantLangRef = useRef(preferredLanguage);
-  wantLangRef.current = preferredLanguage || PREFERRED_LANGUAGE;
+  // Read at each decision, so a Languages save applies without a reload.
+  const wantLangRef = useRef(null);
+  wantLangRef.current = audioLanguageOrder(preferredLanguage, getPrefs().langs);
   // Callbacks and config are new object identities on every render. Depending
   // on them re-ran this effect in a loop, destroying and rebuilding hls.js
   // until the tab ran out of memory. Only `stream` may trigger a re-attach.

@@ -207,7 +207,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /** The player's base client: the shared pool, plus the castle-demux master codec fill (MasterCodecs). */
     private val playerHttp: okhttp3.OkHttpClient = com.chitram.app.resolve.PlaylistInterceptor.attach(
-        g.api.client.newBuilder().addInterceptor(MasterCodecs).build(), g.playlists) { isoFor(desiredAudio()).toList() }
+        g.api.client.newBuilder().addInterceptor(MasterCodecs).build(), g.playlists) { audioIso() }
 
     /** First-play timing (fix D): master / variant / seg0 logged once per play(), first frame once per tap. Before [player]: its data sources report bytes to it. */
     private val loadMarks = LoadMarks()
@@ -562,6 +562,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** 1.2.55: the row (and position) on screen before a manual `src` pick, restored when the pick sends bad segments. */
     private var manualFallback: Pair<Source, Long>? = null
     private fun desiredAudio(): String = selectedAudioLanguage ?: g.prefs.preferredAudio()
+    /** Languages to try in a file, best first: [desiredAudio], then the viewer's saved order (AudioChoice.order). */
+    private fun audioOrder(): List<String> = AudioChoice.order(desiredAudio(), g.prefs.langs())
+    /** [audioOrder] as media3 and playlist language keys, order kept. */
+    private fun audioIso(): List<String> = audioOrder().flatMap { isoFor(it).toList() }.distinct()
 
     /** The playback session id of [request] (PlaybackReport.playId); new on every [start]. */
     private var playId: String? = null
@@ -994,7 +998,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // viewer last turned subtitles on (SubsPolicy); off also mutes HLS DEFAULT subtitles.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides()
-            .setPreferredAudioLanguages(*isoFor(desiredAudio()))
+            .setPreferredAudioLanguages(*audioIso().toTypedArray())
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subsStart.textDisabled)
             .build()
         if (pairAudio != null && !fused) {
@@ -1053,7 +1057,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * A muxed row (TsAudioSwap.wanted: CastleTV, vidrock, VM or device) gets the TS audio swap: the player keeps only the first AAC PID.
      */
     private fun sourceFor(s: Source, item: MediaItem): androidx.media3.exoplayer.source.MediaSource {
-        val swap = if (TsAudioSwap.wanted(s)) TsAudioSwap(desiredAudio()) { lang ->
+        val swap = if (TsAudioSwap.wanted(s)) TsAudioSwap(AudioChoice.firstCarried(audioOrder(), AudioChoice.languages(s)) ?: desiredAudio()) { lang ->
             android.util.Log.i("Chitram", "[audio] in-stream pick $lang on ${s.provider}")
         } else null
         if (swap != null && s.id == current?.id) muxSwap = swap
@@ -1064,7 +1068,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             signedFrom = StreamInterceptor.signedFrom(s), audioLang = StreamInterceptor.audioLangOf(s), readMs = PlayPolicy.segmentTimeoutMs(s))
             .let { c -> if (swap == null) c else c.newBuilder().addInterceptor(swap).build() }
             // Innermost: kept playlists from memory, a master's first playlists in parallel (PlaylistCache).
-            .let { c -> com.chitram.app.resolve.PlaylistInterceptor.attach(c, g.playlists) { isoFor(desiredAudio()).toList() } }
+            .let { c -> com.chitram.app.resolve.PlaylistInterceptor.attach(c, g.playlists) { audioIso() } }
         if (swap != null) android.util.Log.i("Chitram", "[tsaudio] ${s.provider}: swapping in ${desiredAudio()} from ${s.languages.joinToString("/")}")
         val http = OkHttpDataSource.Factory(okhttp3.Call.Factory { req ->
             if (subs.any { it.url == req.url.toString() }) g.api.client.newCall(req) else streamClient.newCall(req)
@@ -1401,7 +1405,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun probeClient(s: Source): okhttp3.OkHttpClient =
         if (s.onDevice == null && s.headers.isEmpty() && s.segmentToken == null) playerHttp
         else com.chitram.app.resolve.PlaylistInterceptor.attach(
-            com.chitram.app.resolve.StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s), readMs = PlayPolicy.segmentTimeoutMs(s)), g.playlists) { isoFor(desiredAudio()).toList() }
+            com.chitram.app.resolve.StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s), readMs = PlayPolicy.segmentTimeoutMs(s)), g.playlists) { audioIso() }
 
     /** A row whose bytes were refused: kept, marked, ranked lower inside its language. */
     private fun markRefused(id: String) {
@@ -1761,14 +1765,17 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val audio = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (audio.isEmpty()) return
         audioPickedFor = s.id
-        val want = desiredAudio()
-        fun matches(f: androidx.media3.common.Format): Boolean = Ranking.trackMatches(f.language, if (current?.audioTagsOnly == true) null else f.label, want)
-        // Every supported track in the wanted language; the most channels the
-        // device plays wins (Telugu 5.1 over 2.0, AudioChoice.best).
-        val tracks = audio.flatMapIndexed { gi, gr ->
-            (0 until gr.length).filter { gr.isTrackSupported(it) && matches(gr.getTrackFormat(it)) }
-                .map { AudioChoice.Track(gi, it, gr.getTrackFormat(it).channelCount, gr.isTrackSelected(it)) }
+        val tagsOnly = current?.audioTagsOnly == true
+        // Every supported track; the first language of the viewer's order that any
+        // track is in wins (2026-12-20: te,ta,hi on a hi+ta row played the Hindi
+        // DEFAULT). Within it the most channels the device plays (AudioChoice.best).
+        val all = audio.flatMapIndexed { gi, gr ->
+            (0 until gr.length).filter { gr.isTrackSupported(it) }.map { gi to it }
         }
+        val tracks = AudioChoice.firstInOrder(audioOrder(), all) { (gi, i), want ->
+            val f = audio[gi].getTrackFormat(i)
+            Ranking.trackMatches(f.language, if (tagsOnly) null else f.label, want)
+        }.map { (gi, i) -> AudioChoice.Track(gi, i, audio[gi].getTrackFormat(i).channelCount, audio[gi].isTrackSelected(i)) }
         if (tracks.isEmpty()) return
         val app = getApplication<Application>()
         val best = AudioChoice.best(tracks, AudioChoice.deviceMaxChannels(app, Device.isTv(app))) ?: return
@@ -2075,7 +2082,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             null -> Unit
         }
         // C5: an on-device row goes through the phone's LAN proxy (headers + token added here).
-        val lan = if (s.onDevice == null) null else try { CastProxy.start(app, s, g.api.client, g.prefs.preferredAudio()) } catch (e: Exception) {
+        val lan = if (s.onDevice == null) null else try { CastProxy.start(app, s, g.api.client,
+            AudioChoice.firstCarried(AudioChoice.order(g.prefs.preferredAudio(), g.prefs.langs()), AudioChoice.languages(s)) ?: g.prefs.preferredAudio()) } catch (e: Exception) {
             android.util.Log.w("Chitram", "[lanproxy] start failed: ${e.javaClass.simpleName}: ${e.message}"); null
         }
         if (s.onDevice == null) CastProxy.stop(app)
@@ -2360,7 +2368,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                     selectedAudioLanguage = language
                     audioPickedFor = null
                     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguages(*isoFor(desiredAudio())).build()
+                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguages(*audioIso().toTypedArray()).build()
                     pickPreferredAudio(tracks)
                 } else {
                     // 1.2.83: a row already refused is not played again (O.M gdmirror VidBolt, 20:48).

@@ -146,6 +146,20 @@ describe('useHls — audio', () => {
     expect(api.audioTracks.map(t => t.name)).toEqual(['Telugu', 'Hindi']);
   });
 
+  // 2026-12-20: langs te,ta,hi on a row with no Telugu played Hindi (DEFAULT).
+  it('walks the saved language order before the manifest DEFAULT', async () => {
+    localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['te', 'ta', 'hi'] }));
+    try {
+      harness({ masterUrl: 'https://x/m.m3u8' });
+      await flush();
+      act(() => {
+        made.last.audioTrack = -1;
+        made.last.emit('m', { audioTracks: [{ lang: 'hi', default: true }, { lang: 'ta' }] });
+      });
+      expect(made.last.audioTrack).toBe(1);
+    } finally { localStorage.removeItem('chitram:prefs:v1'); }
+  });
+
   it('follows the active track when hls.js switches it', async () => {
     const api = harness({ masterUrl: 'https://x/m.m3u8' });
     await flush();

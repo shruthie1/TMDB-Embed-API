@@ -161,7 +161,8 @@ object MasterPlaylist {
         val group = start?.audio
         val inGroup = audio(text).filter { group == null || it.group == group }
         val lang = iso.map { it.lowercase() }
-        val a = inGroup.firstOrNull { m -> m.language?.lowercase()?.let { l -> lang.any { it == l || it.take(2) == l.take(2) && l.length >= 2 } } == true }
+        // [iso] is the viewer's order: its first language with a rendition wins (PlayerVm.audioIso).
+        val a = lang.firstNotNullOfOrNull { w -> inGroup.firstOrNull { m -> m.language?.lowercase()?.let { l -> w == l || w.take(2) == l.take(2) && l.length >= 2 } == true } }
             ?: inGroup.firstOrNull { it.default } ?: inGroup.firstOrNull()
         return listOfNotNull(vs.firstOrNull()?.uri, start?.uri, a?.uri).distinct()
     }

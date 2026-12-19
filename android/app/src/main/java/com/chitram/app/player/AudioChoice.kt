@@ -39,6 +39,34 @@ object AudioChoice {
         }.getOrDefault(2)
     }
 
+    /**
+     * The audio languages to try, best first: [lead] (the player pick, else
+     * prefs.preferredAudio), then the saved [langs] codes in the viewer order.
+     * With none saved, every supported language, Telugu first (web audioLanguageOrder).
+     */
+    fun order(lead: String?, langs: List<String>): List<String> {
+        val base = langs.ifEmpty { com.chitram.app.data.LanguagePrefs.LANGS.map { it.code } }
+            .map { com.chitram.app.data.LanguagePrefs.label(it) }
+        return (listOfNotNull(lead) + base).distinctBy { it.lowercase() }
+    }
+
+    /**
+     * Every item in the first language of [order] that any item matches. Empty when
+     * none does: then media3's own pick (the manifest DEFAULT) stands. 2026-12-20:
+     * langs te,ta,hi on a hi+ta row played Hindi because only Telugu was tried.
+     */
+    fun <T> firstInOrder(order: List<String>, items: List<T>, matches: (T, String) -> Boolean): List<T> {
+        for (want in order) {
+            val hit = items.filter { matches(it, want) }
+            if (hit.isNotEmpty()) return hit
+        }
+        return emptyList()
+    }
+
+    /** The first language of [order] that [carried] (a muxed row's file languages) holds; null when none. */
+    fun firstCarried(order: List<String>, carried: List<String>): String? =
+        order.firstOrNull { w -> carried.any { com.chitram.app.data.Ranking.sameLanguage(it, w) } }
+
     fun knownLanguage(value: String?): Boolean = com.chitram.app.data.Ranking.isKnownAudioLanguage(value)
     fun languages(source: Source): List<String> = com.chitram.app.data.Ranking.playableAudioLanguages(source)
     fun index(sources: List<Source>): Map<String, List<Source>> = buildMap {
