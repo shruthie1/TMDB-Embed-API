@@ -70,15 +70,18 @@ describe('recent: digital releases in India, viewer languages first', () => {
     expect(langsAsked[3]).toBeNull();
   });
 
-  it('stops asking once the row is full (Telugu alone fills it)', async () => {
+  // Revamp 2026-12-19: chosen languages are asked together (each gets a
+  // share); other tiers are still asked only while the row is short.
+  it('stops asking other tiers once the chosen languages fill the row', async () => {
     const te = Array.from({ length: 20 }, (_, i) => mv(100 + i, 'te'));
     const te2 = Array.from({ length: 14 }, (_, i) => mv(200 + i, 'te'));
     stub(u => page(u.searchParams.get('with_original_language') === 'te'
       ? (u.searchParams.get('page') === '2' ? te2 : te) : [mv(9, 'hi')], 2));
     const out = await recentlyAdded({ langs: ['te', 'hi'], limit: 30 });
     expect(out).toHaveLength(30);
-    expect(out.every(t => t.originalLang === 'te')).toBe(true);
-    expect(tmdb()).toHaveLength(2);
+    // te and hi page 1 together, then page 2 of each (the stub says 2 pages); no other-language tier.
+    const asked = tmdb().map(u => `${u.searchParams.get('with_original_language')}:${u.searchParams.get('page')}`);
+    expect(asked.sort()).toEqual(['hi:1', 'hi:2', 'te:1', 'te:2']);
   });
 
   it('defaults to Telugu first when no languages are given', async () => {
@@ -87,10 +90,10 @@ describe('recent: digital releases in India, viewer languages first', () => {
     expect(tmdb()[0].searchParams.get('with_original_language')).toBe('te');
   });
 
-  it('M1: a TMDB outage stops at the first failed tier (1 request, not 7)', async () => {
+  it('M1: a TMDB outage costs one parallel round (5 first pages, not 7 in series)', async () => {
     stub(() => undefined);
     const r = await collectCatalog(() => recentlyAdded({ limit: 30, langs: ['te', 'ta', 'hi', 'ml', 'kn'] }));
-    expect(tmdb()).toHaveLength(1);
+    expect(tmdb()).toHaveLength(5);
     expect(r.status).toBe('error');
     expect(r.value).toEqual([]);
   });
@@ -115,7 +118,8 @@ describe('recent: digital releases in India, viewer languages first', () => {
     expect(done).not.toBeNull();
     expect(done.value.map(t => t.tmdbId)).toEqual([1]);
     expect(done.status).toBe('degraded');
-    expect(tmdb().length).toBeLessThanOrEqual(2);
+    // The 5 chosen-language first pages, asked together; nothing after.
+    expect(tmdb().length).toBeLessThanOrEqual(5);
   });
 
   it('L9: "today" is the India date, not UTC (01:30 IST on 20 Dec is 20 Dec)', async () => {

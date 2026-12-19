@@ -90,6 +90,17 @@ export async function discoverByLang(code, { type = 'movie', limit = 18 } = {}) 
 // 2026-10-15) had 10 votes on 2026-12-19 and was missed at 15.
 export const TOP10_VOTE_FLOOR = 15;
 export const TOP10_FIRST_LANG_VOTE_FLOOR = 10;
+// Fresh India OTT arrivals in the top10 pool: last 30 days, popularity >= 10.
+// Measured 2026-12-19: the 30-day pool above 10 held Ramayana 105, Chor Nikal
+// Ke Bhaga 2 42, O.M: Operation Mole 33, DNK 18, Nayyi Navelli 17, Bouma 16.
+export const TOP10_FRESH_DAYS = 30;
+export const TOP10_FRESH_POPULARITY = 10;
+
+// Dates are India dates (Asia/Kolkata, UTC+5:30, no DST): from 00:00 to 05:30
+// IST a UTC "today" is still yesterday, so a title released in India that day
+// waited until 05:30 (review L9).
+const IST_OFFSET_MS = 330 * 60e3;
+const isoDaysAgo = (days) => new Date(Date.now() + IST_OFFSET_MS - days * 864e5).toISOString().slice(0, 10);
 
 /**
  * The full top10 candidate pool in today's order (popularity, then turns by
@@ -113,9 +124,15 @@ export async function trendingIndiaPool({ langs = LANGS.map(l => l.code) } = {})
     page: String(p),
   }));
   const pages = await Promise.all([page(1, langs, TOP10_VOTE_FLOOR), page(2, langs, TOP10_VOTE_FLOOR),
-    page(1, langs.slice(0, 1), TOP10_FIRST_LANG_VOTE_FLOOR)]);
+    page(1, langs.slice(0, 1), TOP10_FIRST_LANG_VOTE_FLOOR), j(indiaDigitalUrl(langs, 1, TOP10_FRESH_DAYS))]);
+  // Fresh India OTT arrivals skip the vote floor: a title is popular in its
+  // first week long before it has votes. Chor Nikal Ke Bhaga 2 (hi, Netflix
+  // India #2 on 2026-12-19) had 9 votes and popularity 42. Popularity keeps
+  // zero-vote uploads out instead.
+  const fresh = (pages[3]?.results || []).filter(m => (m.popularity || 0) >= TOP10_FRESH_POPULARITY
+    && !(m.release_date && m.release_date > isoDaysAgo(0)));
   // One popularity order across the pages (stable: TMDB order kept on ties).
-  const raw = pages.flatMap(d => d?.results || []).map((m, i) => ({ m, i }))
+  const raw = [...pages.slice(0, 3).flatMap(d => d?.results || []), ...fresh].map((m, i) => ({ m, i }))
     .sort((a, b) => (b.m.popularity || 0) - (a.m.popularity || 0) || a.i - b.i).map(x => x.m);
   const found = dedupe(raw.map(m => fromTmdb(m, 'movie')));
   // Popularity alone is mostly Hindi and Tamil (Telugu measured 2/18), so
@@ -164,12 +181,6 @@ export async function trendingSeriesGlobal({ limit = 18 } = {}) {
   return dedupe((d?.results || []).map(m => fromTmdb(m, 'tv'))).slice(0, limit);
 }
 
-// Dates are India dates (Asia/Kolkata, UTC+5:30, no DST): from 00:00 to 05:30
-// IST a UTC "today" is still yesterday, so a title released in India that day
-// waited until 05:30 (review L9).
-const IST_OFFSET_MS = 330 * 60e3;
-const isoDaysAgo = (days) => new Date(Date.now() + IST_OFFSET_MS - days * 864e5).toISOString().slice(0, 10);
-
 /** Streaming in India on one of these apps, on a subscription (not rent/buy). */
 const onApps = (providers) => ({
   watch_region: 'IN',
@@ -183,29 +194,68 @@ const RECENT_DAYS = 60;
 // One deadline for the whole `recent` row. The web early fetch aborts at 12 s;
 // past this the route serves its last-good copy in time (review M1).
 const RECENT_DEADLINE_MS = 8000;
+// A fresh arrival takes a turn by language only at this TMDB popularity.
+// Measured 2026-12-19: Kannada had 1 of 7 arrivals above it (Premada Oorali
+// 3.2); the rest were 0-vote uploads at 0.1 to 0.6.
+export const RECENT_NOTABLE_POPULARITY = 3;
 
 /**
  * Films with a digital or streaming release in India (TMDB release types 4
- * and 5, region IN) in the last 60 days. The returned date is that India
- * digital date. Order: each of the viewer's languages in their order, then
- * other Indian languages, then the rest; most popular first inside each. A tier is
- * asked only while the row is short, so a full Telugu tier costs 2 requests.
+ * and 5, region IN) in the last `days`. The returned date is that India
+ * digital date. One URL per (languages, page, days), so `recent` and the
+ * language rails share the cached answer.
+ */
+function indiaDigitalUrl(codes, p, days = RECENT_DAYS) {
+  return tmdbUrl('/discover/movie', {
+    region: 'IN',
+    with_release_type: '4|5',
+    ...(codes ? { with_original_language: codes.join('|') } : {}),
+    // Popularity inside the window: by date, the head was 0-vote micro
+    // releases (Micro Xerox, Dark Chocolate) ahead of DNK and ENE Repeat.
+    sort_by: 'popularity.desc',
+    'release_date.gte': isoDaysAgo(days),
+    'release_date.lte': isoDaysAgo(0),
+    include_adult: 'false',
+    page: String(p),
+  });
+}
+
+/**
+ * Notable titles (popularity >= floor) take turns by language in the viewer
+ * order, each language by popularity. The rest follow, by language order.
+ */
+export function notableFirst(raw, langs, floor = RECENT_NOTABLE_POPULARITY) {
+  const today = isoDaysAgo(0);
+  // Nothing in the future: a date after today is not streaming yet.
+  const titles = dedupe(raw.filter(m => !(m.release_date && m.release_date > today))
+    .map(m => ({ ...fromTmdb(m, 'movie'), _pop: m.popularity || 0 })));
+  const head = interleaveByLang(titles.filter(t => t._pop >= floor), langs);
+  const low = titles.filter(t => t._pop < floor);
+  const tail = [...langs.flatMap(c => low.filter(t => t.originalLang === c)),
+    ...low.filter(t => !langs.includes(t.originalLang))];
+  return [...head, ...tail].map(({ _pop, ...t }) => t);
+}
+
+/**
+ * "Recent movies streaming in India": India digital arrivals in the last 60
+ * days. Every chosen language is asked at once and takes turns in the viewer
+ * order, so each language gets a share. Before 2026-12-19 the languages were
+ * asked one after another: 34 Telugu arrivals filled all 30 places, and
+ * Ramayana (hi, JioHotstar 2026-12-17, popularity 105) never showed for
+ * te,ta,hi,ml,kn. Other Indian languages, then any language, fill a short row.
  * A failed ask ends the row (the answer is degraded anyway, and TMDB down
  * would otherwise cost every tier in series), and so does the 8 s deadline.
- * The old row (OTT flatrate, primary release date) led with Hindi and had
- * 4/20 Telugu on 2026-12-19.
  */
 export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs } = {}) {
-  const today = isoDaysAgo(0);
   const deadline = Date.now() + RECENT_DEADLINE_MS;
   let failed = false;
   // Each ask gets only the time left; one that runs out counts as a failure.
   const ask = async (codes, p) => {
     const left = deadline - Date.now();
-    if (left <= 0) { noteCatalogRequest(false); return null; }
+    if (left <= 0) { noteCatalogRequest(false); failed = true; return null; }
     let timer;
     const late = Symbol('late');
-    let out = await Promise.race([askTmdb(codes, p, left),
+    let out = await Promise.race([j(indiaDigitalUrl(codes, p), Math.min(9000, left)),
       new Promise(res => { timer = setTimeout(() => res(late), left); })]);
     clearTimeout(timer);
     // Counted here, in this request's context, before the row is judged.
@@ -213,23 +263,20 @@ export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs } 
     if (out === null) failed = true;
     return out;
   };
-  const askTmdb = (codes, p, ms) => j(tmdbUrl('/discover/movie', {
-    region: 'IN',
-    with_release_type: '4|5',
-    ...(codes ? { with_original_language: codes.join('|') } : {}),
-    // Popularity inside the 60-day window: by date, the head was 0-vote micro
-    // releases (Micro Xerox, Dark Chocolate) ahead of DNK and ENE Repeat.
-    sort_by: 'popularity.desc',
-    'release_date.gte': isoDaysAgo(RECENT_DAYS),
-    'release_date.lte': today,
-    include_adult: 'false',
-    page: String(p),
-  }), Math.min(9000, ms));
-  const others = INDIAN_LANGS.filter(c => !langs.includes(c));
-  const tiers = [...langs.map(c => [c]), ...(others.length ? [others] : []), null];
   const maxPages = Math.min(3, Math.ceil(limit / 20));
-  let out = [];
-  for (const codes of tiers) {
+  // Chosen languages: first pages together, then more pages only while short.
+  const firsts = await Promise.all(langs.map(c => ask([c], 1)));
+  const byLang = firsts.map(d => [...(d?.results || [])]);
+  if (!failed && byLang.flat().length < limit) {
+    await Promise.all(langs.map(async (c, i) => {
+      const pages = Math.min(maxPages, Number(firsts[i]?.total_pages) || 1);
+      const more = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, k) => ask([c], k + 2)));
+      for (const d of more) byLang[i].push(...(d?.results || []));
+    }));
+  }
+  let out = notableFirst(byLang.flat(), langs);
+  const others = INDIAN_LANGS.filter(c => !langs.includes(c));
+  for (const codes of [...(others.length ? [others] : []), null]) {
     if (out.length >= limit || failed) break;
     const first = await ask(codes, 1);
     const results = [...(first?.results || [])];
@@ -238,9 +285,7 @@ export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs } 
       const more = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => ask(codes, i + 2)));
       for (const d of more) results.push(...(d?.results || []));
     }
-    // Nothing in the future: a date after today is not streaming yet.
-    const now = results.filter(m => !(m.release_date && m.release_date > today));
-    out = dedupe([...out, ...now.map(m => fromTmdb(m, 'movie'))]);
+    out = dedupe([...out, ...notableFirst(results, codes || [])]);
   }
   return out.slice(0, limit);
 }
@@ -261,9 +306,14 @@ export async function languageRow(lang, { limit = 30 } = {}) {
     include_adult: 'false',
     page: String(p),
   }));
-  const pages = await Promise.all([page(1), page(2)]);
-  const fresh = dedupe(pages.flatMap(d => (d?.results || []).map(m => fromTmdb(m, 'movie'))));
-  if (fresh.length >= limit) return dedupe(fresh).slice(0, limit);
+  // Head: this language's notable India OTT arrivals of the last 60 days, the
+  // same cached query `recent` asks. The 2-year pool has a vote floor of 10,
+  // so a hit in its first week (Chor Nikal Ke Bhaga 2, 9 votes) was missing.
+  const [arrivals, ...pages] = await Promise.all([j(indiaDigitalUrl([lang], 1)), page(1), page(2)]);
+  const head = notableFirst((arrivals?.results || [])
+    .filter(m => (m.popularity || 0) >= RECENT_NOTABLE_POPULARITY), [lang]);
+  const fresh = dedupe([...head, ...pages.flatMap(d => (d?.results || []).map(m => fromTmdb(m, 'movie')))]);
+  if (fresh.length >= limit) return fresh.slice(0, limit);
   // Kannada measured 5 titles in 2 years at this vote floor.
   const all = await discoverByLang(lang, { limit: limit * 2 });
   return dedupe([...fresh, ...all]).slice(0, limit);
@@ -334,7 +384,9 @@ export async function ottSeries(langs, { limit = 18, providers = INDIA_PROVIDERS
   // One detail lookup per candidate, cached 6 h like every TMDB call here.
   const details = await mapCatalogDetails(pool, m => j(tmdbUrl(`/tv/${m.id}`), 4000));
   const kept = pool.filter((m, i) => !(details[i]?.number_of_episodes > SOAP_EPISODES));
-  return dedupe(kept.map(m => fromTmdb(m, 'tv'))).slice(0, limit);
+  // Several languages take turns in the viewer order. By popularity alone the
+  // combined row was 13 of the first 15 Hindi for te,ta,hi,ml,kn (2026-12-19).
+  return interleaveByLang(dedupe(kept.map(m => fromTmdb(m, 'tv'))), [].concat(langs)).slice(0, limit);
 }
 
 export const GENRES = [
