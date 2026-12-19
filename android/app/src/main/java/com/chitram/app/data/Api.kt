@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okio.buffer
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
@@ -62,6 +63,12 @@ data class PlaybackReport(
     val connection: String? = null,
     /** `device` (on-device resolver row) or `server` (/api/streams row); null: not sent. */
     val resolvePath: String? = null,
+    /**
+     * One playback session: random per title/episode opened (PlayerVm.start), the same on
+     * every report of that session, never per device. The server counts one play per id
+     * (lib/plays/counter.js). Null: not sent.
+     */
+    val playId: String? = null,
 )
 
 class HttpException(val code: Int) : IOException("HTTP $code")
@@ -237,6 +244,8 @@ class Api(
 
         /** How long a catalog response stays fresh on the device. */
         const val CATALOG_MAX_AGE_S = 3600
+        /** How long past its max-age a stored /full is still shown while it revalidates. */
+        const val FULL_MAX_STALE_S = 7 * 24 * 3600
         const val HTTP_CACHE_BYTES = 30L * 1024 * 1024
 
         /** Only these routes are cached. Anything else (streams included) is not. */
@@ -288,8 +297,14 @@ class Api(
             val path = chain.request().url.encodedPath
             val listRoute = path.startsWith("/api/rows/") || path.startsWith("/api/search") ||
                 path.startsWith("/api/discover") || path.startsWith("/api/similar/")
+            // A network interceptor sees the body before OkHttp unzips it: read the
+            // plain JSON, or every gzipped list answer looks unparseable and is no-store.
             val body = if (res.isSuccessful && listRoute) runCatching {
-                json.parseToJsonElement(res.peekBody(1024L * 1024).string()).jsonObject
+                val peeked = res.peekBody(1024L * 1024)
+                val text = if (res.header("Content-Encoding").equals("gzip", ignoreCase = true))
+                    okio.GzipSource(peeked.source()).buffer().use { it.readUtf8() }
+                else peeked.string()
+                json.parseToJsonElement(text).jsonObject
             }.getOrNull() else null
             val state = body?.get("status")?.jsonPrimitive?.contentOrNull
             val typedGood = (state == "success" || state == "empty") &&
@@ -393,6 +408,17 @@ class Api(
         json.decodeFromString(CatalogTitles.serializer(), catalogBody(path, refresh))
 
     suspend fun titleFull(type: String, id: Long): TitleFull = getJson("/api/title/$type/$id/full", TitleFull.serializer())
+
+    /**
+     * /full from the disk cache only, fresh or up to [FULL_MAX_STALE_S] past its max-age;
+     * null when nothing is stored. No network: the details page shows it at once and
+     * [titleFull] revalidates it in the background.
+     */
+    suspend fun titleFullCached(type: String, id: Long): TitleFull? = try {
+        val req = request("/api/title/$type/$id/full").newBuilder().cacheControl(
+            CacheControl.Builder().onlyIfCached().maxStale(FULL_MAX_STALE_S, TimeUnit.SECONDS).build()).build()
+        json.decodeFromString(TitleFull.serializer(), call(catalogJsonClient, req))
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
     /** "More like this" and "Because you watched": /api/similar/:type/:id. */
     suspend fun similar(type: String, id: Long): List<Title> =
@@ -527,12 +553,30 @@ class Api(
         }
     }
 
+    /**
+     * One VM /api/streams call per title in flight (2026-12-19): the details-page
+     * prewarm and Play join the same call, so Play after a prewarm sends nothing.
+     * The call runs in [sharedScope]: a caller that leaves does not cancel it, and
+     * its answer still lands in the StreamCache. A refresh always asks on its own.
+     */
+    private val streamsShared = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<StreamsResponse>>()
+    private val sharedScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     suspend fun streams(type: String, id: Long, season: Int = 0, episode: Int = 0, refresh: Boolean = false): StreamsResponse {
-        val path = streamsPath(type, id, season, episode, refresh, full = false)
         // Kept VM answer (30 min): no call. A refresh asks again; the kept answer is
         // replaced only by the new one (gap 10.5: a failed refresh keeps it).
         val key = com.chitram.app.resolve.StreamCache.key(type, id, season, episode)
         if (!refresh) streamCache?.vm(key, full = false)?.let { android.util.Log.i("Chitram", "[cache] vm $type/$id hit: ${it.streams.size} row(s), 0 requests"); return it }
+        if (refresh) return streamsOnce(type, id, season, episode, refresh = true, key)
+        val fresh = sharedScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) { streamsOnce(type, id, season, episode, refresh = false, key) }
+        val d = streamsShared.putIfAbsent(key, fresh) ?: fresh.also { f -> f.invokeOnCompletion { streamsShared.remove(key, f) } }
+        if (d !== fresh) { fresh.cancel(); android.util.Log.i("Chitram", "[vm] streams $type/$id joined the call in flight") }
+        d.start()
+        return d.await()
+    }
+
+    private suspend fun streamsOnce(type: String, id: Long, season: Int, episode: Int, refresh: Boolean, key: String): StreamsResponse {
+        val path = streamsPath(type, id, season, episode, refresh, full = false)
         val h = vm
         if (h != null && !h.allow()) throw VmDown("VM paused for ${(h.openUntil - System.currentTimeMillis()) / 1000}s")
         if (h != null && h.halfOpen) {

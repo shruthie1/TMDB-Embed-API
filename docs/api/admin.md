@@ -78,6 +78,27 @@ The provider object above, plus `recentErrors` (last 20, newest first: `{ts, mes
 - `playback`: sources whose last report landed in range (`source_stats` keeps the latest report per source).
 - `deviceOkRate` is lifetime; `serverOkRate` covers the range.
 
+### `GET /api/admin/plays?range=24h|7d|30d`
+
+Play counts (`lib/plays`). 400 `BAD_RANGE` for another range.
+
+```
+{ range, since,
+  totals:{plays,ok,fails,failRate,teluguPlays,teluguShare},
+  byLanguage|byClient|byAppVersion|byResolvePath:[{key,plays,ok,fails}],
+  byProvider:[{key,plays,ok,fails,failRate}],
+  top:[title], recent:[title], titlesPending, persistent, retentionDays, notes }
+title = { type, tmdbId, title, posterPath, year, plays, ok, fails, lastAt, languages:[..], clients:[..], [episodes] }
+```
+
+- A play is one playback session. `ok`: a source played. `fails`: no source played; the fail sits on the last source tried. `plays` = `ok` + `fails`.
+- `teluguShare` = `teluguPlays` / `ok`: played sessions whose audio was Telugu. Null with no played session.
+- `failRate` = `fails` / `plays`, null with no plays.
+- `top`: up to 50 titles by plays. `recent`: up to 50 titles by `lastAt`. One entry per title; a TV entry sums its episodes and gives `episodes`.
+- `key` `-` means unknown (web rows carry no app version or resolve path).
+- Days are UTC: a range starts at the first UTC day it touches.
+- `title`, `posterPath`, `year` come from TMDB at read time, cached in SQLite `play_title`, at most 4 calls at once, at most 3 s of waiting per read. `titlesPending` counts titles still loading: they fill on a later read. Null `title` with `titlesPending` 0: TMDB has none or failed in the last hour.
+
 ### `GET /api/admin/system`
 
 `{ memory, loadavg, cpuCount, processErrors, processErrorsDetail, nodeVersion, configRevision, versions:{api,node,v8,betterSqlite3}, store, history }`. `processErrors` is the count of uncaught exceptions plus unhandled rejections.
@@ -103,13 +124,30 @@ Public `/api/health` is `{ok, service, time, uptimeS}`. Public `/api/status` kee
 
 | Table (migration v8) | Key | Holds |
 |---|---|---|
-| `metrics_minute` | `ts_min, provider` | calls, ok, empty, error, timeout, streams, telugu_rows, ms_sum, `hist` (JSON latency bucket counts) |
+| `metrics_minute` | `ts_min, provider` | calls, ok, empty, error, timeout, streams, telugu_rows, ms_sum, `hist` (JSON latency bucket counts); v9 adds `telugu_calls` (calls with at least one Telugu row) and `telugu_hist` (their latency buckets, null on pre-v9 rows) |
 | `requests_minute` | `ts_min` | requests, stream_requests, telugu_hits, cache_hits, cache_lookups |
 | `request_title_day` | `day, title` | hits per title per UTC day |
 
 - `ts_min` is the epoch-ms start of the minute.
+- `telugu_calls` and `telugu_hist` feed the first-answer wait set (`lib/runtime/teluguWait.js`).
 - Calls are recorded in `providers/registry.js` `createFetchFunction`. Requests are recorded in `lib/runtime/metrics.js` `requestCounter`.
 - Buckets are flushed every 60 s and on process exit. Rows older than 30 days (`METRICS_RETENTION_DAYS`) are pruned hourly.
 - Percentiles use fixed buckets: 50, 100, 250, 500 ms, 1, 2, 3, 5, 8, 12, 20, 30 s, and an overflow bucket. A percentile reports the upper bound of its bucket.
 - Self-heal canary probes are streamed as `call` events but not counted in history.
 - JSON store fallback: no history is kept. `history.persistent` is false and `history.note` says so. Numbers then cover the current minute of the process only.
+
+## Play counts
+
+| Table (migration v10) | Key | Holds |
+|---|---|---|
+| `play_day` | `day, type, tmdb_id, season, episode, provider, client, app_version, resolve_path, audio_lang` | `play_ok`, `play_fail` (sessions), `last_at` |
+| `play_title` | `type, tmdb_id` | TMDB `title`, `poster_path`, `year`, `status` (`ok`, `missing`, `error`), `resolved_at` |
+
+- Counted in `lib/plays/counter.js` from `POST /api/playback-report` (web, and the APK legacy fallback) and `play` events on `POST /api/events` (APK). No IP, IP hash, device id or playId is stored. `''` is unknown in key columns.
+- Session key: the web `playId` (random per title or episode opened) plus title; else IP + client + title, in memory, 30 min sliding. First report: ok +1 or fail +1. A later fail moves the one fail to the newest source. A later ok takes the fail back and adds ok +1. Anything after an ok is the same play.
+- Client: `/api/events` is `apk`. On `/api/playback-report`, a body with `client:"web"` or a `mediaUrl` key is `web`; else `apk`.
+- APK dedupe across routes: a play has the same fingerprint (title, provider, ok, startupMs, waitMs, stallMs) on both routes. The first route marks it in `event_seen` (7 days); the second does not count it.
+- Audio language: web `audioLang`. APK `wantLang`, unless `langOk` is false: then the first `heardLangs` track. Unknown is `''`, never a guess.
+- Rows older than 30 days are pruned with the hourly metrics prune; at most 200000 rows (`PLAY_DAY_MAX_ROWS`), newest kept. `play_title` is capped at 20000 rows.
+- JSON store fallback: no play counts (`persistent` false).
+- Daily backup: `lib/plays/backup.js` upserts the top 100 titles of the last finished UTC day into Supabase `chitram_play_daily` (`migrations/20261219_chitram_play_daily.sql`, applied by hand) and deletes rows older than 90 days. Hourly check, one push a day. Missing credentials or table: logged once, nothing sent.

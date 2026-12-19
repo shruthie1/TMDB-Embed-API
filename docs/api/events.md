@@ -71,11 +71,14 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
 | `wantLang` | string | Language asked for. ISO code (`te`) or name (`Telugu`). |
 | `heardLangs` | string[] | Audio languages read from the tracks or PMT. Max 8. |
 | `langOk` | bool or null | True when `wantLang` is in the tracks. False when it is missing. Null when not checked. |
+| `prefOk` | bool or null | Optional. True when the played row's own tags hold the preferred language (`PREFERRED_AUDIO_LANGUAGE`, default Telugu), false when they name other languages only, null when unknown. |
 | `resolvePath` | string | Optional. `device` when the row came from the on-device resolver, `server` when it came from `/api/streams`. Any other value is stored as null; the event is not rejected. |
 
-`appVersion` and `resolvePath` are written to the batch log line (`path=device:1,server:2 appv=1.2.79:3`), not to the database. Old APKs omit both.
+`appVersion` and `resolvePath` are written to the batch log line (`path=device:1,server:2 appv=1.2.79:3`) and, for `play` events, to the play counts (`play_day`, docs/api/admin.md "Play counts"). Old APKs omit both; the envelope `app` then stands in for `appVersion`.
 
 A failed `play` from one IP counts once per hour per title and provider toward `play_fails` and cache eviction. Audio evidence always lands.
+
+A successful `play` without the preferred language clears `play_fails` but does not set `played_ok_at` (the learned-ranking "confirmed" flag). Without it means `prefOk: false`, or `langOk: false` when `wantLang` is the preferred language. Null in both stays a confirmation. 656908 (2026-12-19): a Russian-only insertunit play confirmed its row and lifted it above the Hindi rows.
 
 ### kind `provider`
 
@@ -144,3 +147,7 @@ The body now carries `revision`: a 16-hex content hash of the served config. The
 ## POST /api/playback-report
 
 Unchanged for old APKs. It now has the rate limit above. New code should send `play` events instead.
+
+Optional fields for play counts: `client` (`web`) and `playId` (2 to 64 chars of `A-Z a-z 0-9 _ -`, random per title or episode opened, never per device). The web player sends both. Neither is stored.
+
+Optional `prefOk` (bool or null), same meaning and rule as in the `play` event. The web sends it on its ok report (`web/components/Player.jsx`).

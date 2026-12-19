@@ -3,6 +3,7 @@ package com.chitram.app
 import com.chitram.app.data.Api
 import com.chitram.app.data.HttpException
 import kotlinx.coroutines.runBlocking
+import okio.buffer
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -108,6 +109,50 @@ class HttpCacheTest {
         assertTrue(api.rowResult("recent").degraded)
         assertEquals(2L, api.row("recent").single().tmdbId)
         assertEquals(2L, api.row("recent").single().tmdbId)
+        assertEquals(2, server.requestCount)
+    }
+
+    /**
+     * The live server gzips JSON. A network interceptor sees the body before OkHttp
+     * unzips it, so the success check must read the decompressed bytes. Before the
+     * fix every gzipped row/search answer was marked no-store and fetched every time.
+     */
+    @Test fun gzippedListSuccessIsCached() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val plain = """{"status":"success","titles":[{"tmdbId":5}]}"""
+                val buf = okio.Buffer()
+                okio.GzipSink(buf).buffer().use { it.writeUtf8(plain) }
+                return MockResponse().setHeader("Cache-Control", "public, max-age=300")
+                    .setHeader("Content-Type", "application/json").setHeader("Content-Encoding", "gzip")
+                    .setBody(buf)
+            }
+        }
+        assertEquals(5L, api.row("top10").single().tmdbId)
+        assertEquals(5L, api.row("top10").single().tmdbId)
+        assertEquals(5L, api.search("rrr", emptyList()).single().tmdbId)
+        assertEquals(5L, api.search("rrr", emptyList()).single().tmdbId)
+        assertEquals(2, server.requestCount)
+    }
+
+    /** Past /full's max-age the stored page still shows (no request); the network call refreshes it. */
+    @Test fun staleFullIsServedFromCacheThenRevalidated() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            var n = 0
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                n++
+                return MockResponse().setHeader("Cache-Control", "public, max-age=1")
+                    .setHeader("Content-Type", "application/json").setBody("""{"tmdbId":9,"title":"v$n"}""")
+            }
+        }
+        assertNull("nothing stored yet, and no network", api.titleFullCached("movie", 9))
+        assertEquals(0, server.requestCount)
+        assertEquals("v1", api.titleFull("movie", 9).title)
+        Thread.sleep(2_200)
+        assertEquals("stale copy, no request", "v1", api.titleFullCached("movie", 9)?.title)
+        assertEquals(1, server.requestCount)
+        assertEquals("refresh goes to the network", "v2", api.titleFull("movie", 9).title)
+        assertEquals("v2", api.titleFullCached("movie", 9)?.title)
         assertEquals(2, server.requestCount)
     }
 

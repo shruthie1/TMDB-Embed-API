@@ -411,8 +411,16 @@ class DetailVm : ViewModel() {
             similar = runCatching { g.api.similar(type, id) }.getOrDefault(emptyList())
         }
         viewModelScope.launch {
-            val t = runCatching { g.api.titleFull(type, id) }.onFailure { android.util.Log.w("Chitram", "title $type/$id failed", it); error = "Could not load this title." }.getOrNull() ?: return@launch
+            // A stored /full shows at once, even past its 1 h max-age; the network answer
+            // replaces it in the background, and a failed refresh keeps the stored page.
+            val cached = g.api.titleFullCached(type, id)
+            val t = cached ?: runCatching { g.api.titleFull(type, id) }.onFailure { android.util.Log.w("Chitram", "title $type/$id failed", it); error = "Could not load this title." }.getOrNull() ?: return@launch
             full = t
+            if (cached != null) launch {
+                runCatching { g.api.titleFull(type, id) }
+                    .onSuccess { if (key == k && it != full) full = it }
+                    .onFailure { android.util.Log.w("Chitram", "title $type/$id refresh failed; stored page kept", it) }
+            }
             refreshLocal()
             // Prewarm (prewarm.md): same title and language Play passes (playRequest).
             if (t.mediaType != "tv") prewarm(t, 0, 0)
@@ -436,7 +444,9 @@ class DetailVm : ViewModel() {
     /**
      * On-device resolve of the config's prewarm providers, after [PrewarmDwell.DWELL_MS]
      * on the page (P13); the first load and a reopen alike. The dwell timer runs off
-     * the main thread. No VM call: Play reuses the jobs, the VM is asked only on Play.
+     * the main thread. The same dwell also asks the VM /api/streams (2026-12-19):
+     * Api.streams keeps one call per title, so Play joins it or reads the kept answer
+     * and sends no second request. Leaving before the dwell starts neither.
      * Never blocks the page; any failure is dropped and Play resolves as usual.
      */
     private fun prewarm(t: TitleFull, season: Int, episode: Int) {
@@ -447,9 +457,20 @@ class DetailVm : ViewModel() {
             val first = g.lastProvider.get(t.mediaType, t.tmdbId, season, episode)?.provider
             runCatching { g.onDevice.prewarm(t.mediaType, t.tmdbId, season, episode, g.codecs, g.prefs.preferredAudio(), t.title, t.originalLang, first = first) }
                 .onFailure { android.util.Log.i("Chitram", "prewarm: skipped: ${it.javaClass.simpleName}") }
+            warmVm(t.mediaType, t.tmdbId, season, episode)
         }
     }
     private val dwell = PrewarmDwell(viewModelScope)
+
+    /** The prewarm's VM call. Off while the VM breaker is open; its answer lands in the StreamCache. */
+    private fun warmVm(type: String, id: Long, season: Int, episode: Int) {
+        if (!g.api.vmUp) { android.util.Log.i("Chitram", "prewarm: vm skipped (paused)"); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { g.api.streams(type, id, season, episode) }
+                .onSuccess { android.util.Log.i("Chitram", "prewarm: vm $type/$id ${it.streams.size} row(s)") }
+                .onFailure { if (it !is kotlinx.coroutines.CancellationException) android.util.Log.i("Chitram", "prewarm: vm failed: ${it.javaClass.simpleName}") }
+        }
+    }
 
     /** TV: the user moved focus onto Play. The prewarm starts now, not after the dwell. */
     fun playFocused() { dwell.fire() }

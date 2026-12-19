@@ -253,6 +253,32 @@ Ruled out, do NOT re-tread:
   CastleTV `.jpg` segments are 74–188ms to headers, unaffected by the above
   (`looksLikeHlsSegment` skips the HEAD/probe preamble).
 
+### Faster Telugu start (2026-12-19)
+
+- Provider prior (`lib/runtime/providerPrior.js`): 7 days of Telugu
+  `source_stats`, at least 5 reports per provider. Good means reliability
+  (ok+1)/(n+2) of 0.65 or more and p50 startup of 6000 ms or less. VM copy
+  2026-12-19: castletv 22 reports, p50 2264, good; vidout 5, p50 3955, good;
+  netmirror p50 6528, not good; hubcloud 2 reports, no prior. Untagged rows
+  get no prior.
+- Telugu from a good-prior provider skips the 2500 ms floor and answers at
+  +400 ms (`answerGraceMs`, log `floor=skip-prior`).
+- `?full=1` still waits for every provider. The web asks it once after a
+  partial answer, so an early full answer would lose later rows.
+- Web prewarm also starts the `?full=1` follow-up when the answer is partial;
+  Play joins it (`fetchFullShared`, `web/lib/backend.js`).
+- APK: the details dwell also calls `Api.streams`. `Api.streams` keeps one call
+  per title in flight, so Play joins it. START_BPS is 1 Mbps (480p rung).
+- Telugu 5.1 is picked over 2.0 when the output has 6+ channels (web
+  `AudioContext.destination.maxChannelCount`; APK TV, or phone API 32+ with an
+  enabled spatializer, the media3 rule).
+- MultiMovies segment 403 via the VM is upstream, not ours. VidBolt relay
+  masters and playlists return 200 but every segment returns 403 "upstream
+  refused" with any Referer. A laptop-minted segment through the VM ts-proxy
+  returned 200 (217032 B). Rows now carry `byteCheck {ok:false, reason:
+  "segment http 403"}` and sink; they are never dropped.
+  Not fixed: `segmentsDisguised` ignores HTTP status.
+
 ## Hybrid pairing (mapple video + CastleTV audio)
 
 `movie/1290190` "Lokah Chapter 1: Chandra" — three stacked bugs, all fixed and
@@ -348,8 +374,11 @@ survival of the fleet outranks this app: never restart the fleet to fix it.
 
 | Env | Default | Effect |
 |---|---|---|
-| `FIRST_ANSWER_GRACE_MS` | 400 | With `PRIMARY_PROVIDERS` set, once a preferred-language stream exists the rest get this long, then the answer goes out with `partial: true` and they finish in the background. No Telugu stream yet: it still waits for the primaries. |
-| `PRIMARY_PROVIDERS` | unset | Recommended `castletv,netmirror` (not set on the VM as of 2026-11-20). Unset = wait for every provider. One prod call (628241, 2026-11-20): Castle Telugu at +0.8s, NetMirror 7.5s, mapple 16.0s with 0 streams, answer 16.5s. The web follows a `partial: true` answer with one `?full=1` call. |
+| `FIRST_ANSWER_GRACE_MS` | 400 | With `PRIMARY_PROVIDERS` set, once a preferred-language stream exists the rest get this long (floor 2.5 s from request start, none on a repeat play), then the answer goes out with `partial: true` and they finish in the background. No Telugu stream yet: see "First answer waits for Telugu" below. |
+| `PRIMARY_PROVIDERS` | unset | Turns the early answer on. Since 2026-12-19 it is only the cold-start seed for the wait set (VM: `castletv,netmirror`). Unset = wait for every provider. One prod call (628241, 2026-11-20): Castle Telugu at +0.8s, NetMirror 7.5s, mapple 16.0s with 0 streams, answer 16.5s. The web follows a `partial: true` answer with one `?full=1` call. |
+| `TELUGU_WAIT` | data | `static` makes `PRIMARY_PROVIDERS` the wait set again instead of the data-picked one. |
+| `PREFERRED_AUDIO_LANGUAGE` | Telugu | Server: ranking, the first-answer wait, and the confirmed rule. |
+| `NEXT_PUBLIC_PREFERRED_LANGUAGE` | Telugu | Web (`web/lib/backend.js`): tiers, remembered provider, switch-once. The APK uses its own setting (`prefs.preferredAudio()`). |
 | `PROXY_RATE_LIMIT_PER_MIN` | 600 | Per IP, shared by /m3u8-proxy, /ts-proxy, /sub-proxy. 0 = off. |
 | `SHUTDOWN_GRACE_MS` | 8000 | SIGTERM/SIGINT drain. PM2's default kill_timeout is 1600ms, so set `--kill-timeout 10000` on the app to use it. |
 | `CASTLE_DEMUX_FETCH_TIMEOUT_MS` | 8000 | Castle playlist/probe fetch on the /api/streams path. |
@@ -359,6 +388,37 @@ survival of the fleet outranks this app: never restart the fleet to fix it.
 - Boot exits 1 on an invalid port or malformed `PUBLIC_BASE_URL`; other config problems log `[startup][warning]`.
 - `utils/user-config.json` is gitignored (it held the TMDB key). The loader falls back to the tracked `utils/user-config.example.json`. The key belongs in `.env` as `TMDB_API_KEY`.
 - Web: `/api/streams` retries 5xx/429/network errors twice (0.8s, 2.5s); complete answers are cached per title in sessionStorage for 4 min; any fatal hls.js error fails over to the next source before showing an error; the stall ladder is 12/25/40s and also fails over a source that never started.
+
+
+### First answer waits for Telugu (2026-12-19)
+
+Measured on TMDB 656908, request 5e8e32e5: Castle had 0 rows at +1.0 s and
+NetMirror's breaker was open, so the old 1.5 s `SECONDARY_GRACE_MS` cut sent
+insertunit (Russian), vidout and vidrift (Hindi) at +2.5 s. MultiMovies Telugu
+came at +3.35 s, hubcloud at +4.4 s. The web played Russian and never left it.
+
+- No Telugu row in hand: wait for one (then +400 ms) or for every provider that
+  can still bring one. `REQUEST_BUDGET_MS` (12 s) caps it. Only providers with
+  20+ calls and 0 Telugu calls in the window get `SECONDARY_GRACE_MS`.
+- Wait set (`lib/runtime/teluguWait.js`): top 4 providers by Telugu hit rate x
+  share of Telugu calls within 6 s, over 7 days of `metrics_minute`
+  (`telugu_calls`, `telugu_hist`, store v9). Plus providers that gave this title
+  Telugu before (`last_known_good`), minus breaker-open or throttled ones.
+  Cached 10 min. Under 20 calls in the window: `PRIMARY_PROVIDERS` seed.
+- VM data 2026-12-19 (14 min, 48 calls): hubcloud 3/3, multimovies 3/3,
+  vidrift 1/3, castletv 1/5 Telugu. The 656908 wait set would be
+  castletv, hubcloud, multimovies, vidrift.
+- Replay of the real 656908 rows with prod timings: first answer at 3785 ms,
+  MultiMovies Telugu first.
+- Switch once (web `lib/player/lateTelugu.js` + `Player.jsx`, APK
+  `player/LateTelugu.kt` + `PlayerVm.lateSwitch`): a later Telugu row replaces
+  the playing row when its tags name other languages only and the position is
+  under 60 s. Once per title. Never after a manual server, language or track
+  pick. Never from an untagged row.
+- A play without Telugu (`prefOk: false`, or APK `langOk: false` for Telugu)
+  clears `play_fails` but does not set `played_ok_at`. It is not remembered as
+  the title's provider unless picked by hand, and an old memory without Telugu
+  never leads (web `applyLastProvider`, APK `LastPlayed.startRow`).
 
 ## Deploying the API to VM1
 

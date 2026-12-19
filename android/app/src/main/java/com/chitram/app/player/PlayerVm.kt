@@ -297,6 +297,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var audioPickedFor: String? = null
     /** Row the viewer picked by hand in this title (Server menu or Details); its provider pins outright. */
     private var manualPickId: String? = null
+    /** LateTelugu: the one late switch to a preferred-language row is spent for this title. */
+    private var lateSwitchUsed = false
+    /** LateTelugu: the viewer picked a server, language or track by hand in this title. */
+    private var viewerChose = false
 
     /** OpenSubtitles tracks for the current request (U1): Telugu, then English. */
     private var subs: List<OpenSubs.Track> = emptyList()
@@ -553,11 +557,16 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var manualFallback: Pair<Source, Long>? = null
     private fun desiredAudio(): String = selectedAudioLanguage ?: g.prefs.preferredAudio()
 
+    /** The playback session id of [request] (PlaybackReport.playId); new on every [start]. */
+    private var playId: String? = null
+
     fun start(r: PlayRequest) {
         if (request == r) return
         saveProgress()
         if (request?.id != r.id || request?.type != r.type) selectedAudioLanguage = null
         request = r
+        // A new playback session: every report of this title/episode carries this id.
+        playId = com.chitram.app.data.DeviceEvents.newId()
         checkNotes.clear()
         refreshJob?.cancel()
         refreshModel = RefreshModel()
@@ -575,6 +584,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         refreshedOnce = false
         manualPickId = null
         manualFallback = null
+        lateSwitchUsed = false
+        viewerChose = false
         nextUp = null
         notice = ""
         ctxLang = null
@@ -743,6 +754,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 val same = current?.id == row.id && request == r
                 if (!same) return@launch
                 if (LastPlayed.played(framedAt, player.currentPosition, same)) {
+                    // 656908 (2026-12-19): a row without the preferred language is remembered
+                    // only when the viewer picked it; otherwise it would lead the next start.
+                    if (!LastPlayed.remembers(row, rankCtx?.first ?: g.prefs.preferredAudio(), manual)) {
+                        android.util.Log.i("Chitram", LastPlayed.line(r.type, r.id, row.provider, "not saved: no preferred language"))
+                        return@launch
+                    }
                     g.lastProvider.put(r.type, r.id, row.provider, manual = manual, season = r.season, episode = r.episode)
                     android.util.Log.i("Chitram", LastPlayed.line(r.type, r.id, row.provider, "saved"))
                     return@launch
@@ -780,14 +797,31 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         putSources(Ranking.merge(shown, kept, preferred, pin, manualPin))
         android.util.Log.i("Chitram", "[vm] ${kept.size} row(s) joined late")
         lateAfterEnd(r, kept.size)
+        lateSwitch(r, preferred)
         if (wantsFull.get()) followFull(r, preferred, pin, manualPin)
+    }
+
+    /**
+     * LateTelugu: rows that joined late hold the preferred language and the row on
+     * screen does not. Switch once to the best of them at the same position, in the
+     * first LateTelugu.WINDOW_MS, unless the viewer chose a server, language or track.
+     */
+    private fun lateSwitch(r: PlayRequest, preferred: String) {
+        if (request != r || phase != Phase.Playing || pairedAudio != null) return
+        val playing = current ?: return
+        val at = player.currentPosition.coerceAtLeast(0)
+        val to = LateTelugu.target(sources, playing, at, preferred, lateSwitchUsed, viewerChose || manualPickId != null, tried) ?: return
+        lateSwitchUsed = true
+        android.util.Log.i("Chitram", LateTelugu.line(playing, to, at, preferred))
+        play(to, at, audioLanguage = preferred)
     }
 
     /**
      * A9: the VM answered with only its ready rows. One ?full=1 call (60s) in the
      * background, as web/lib/backend.js does; new rows join and the list is
-     * re-ranked in place. The playing source is never interrupted. A timeout or
-     * a down VM leaves the first list as it is.
+     * re-ranked in place. The row on screen is interrupted only by LateTelugu
+     * (once, early, no hand choice). A timeout or a down VM leaves the first list
+     * as it is.
      */
     private fun followFull(r: PlayRequest, preferred: String, pin: String?, manualPin: Boolean) {
         fullJob?.cancel()
@@ -802,6 +836,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             updated.forEach { android.util.Log.i("Chitram", "[lang] full follow-up languages updated on $it") }
             android.util.Log.i("Chitram", "[vm] full follow-up: ${sources.size - before} new row(s), ${updated.size} row(s) with new languages, of ${more.streams.size} in ${System.currentTimeMillis() - t0}ms")
             lateAfterEnd(r, sources.size - before)
+            lateSwitch(r, preferred)
         }
     }
 
@@ -814,6 +849,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         android.util.Log.i("Chitram", "on-device ${rows.size} row(s) joined late")
         if (framedThisPlay) readFileTags()
         lateAfterEnd(r, rows.size)
+        lateSwitch(r, preferred)
     }
 
     /** (preferred, pin, manualPin) of the running resolve: a background language change re-ranks with it. */
@@ -1485,6 +1521,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             wantLang = want, heardLangs = heard, langOk = com.chitram.app.data.DeviceEvents.langOk(want, heard),
             connection = connectionKind(),
             resolvePath = if (s.onDevice != null) "device" else "server",
+            playId = playId,
         ))
         if (ok && s.onDevice != null) reportHeal(s, r)
     }
@@ -1599,15 +1636,20 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         audioPickedFor = s.id
         val want = desiredAudio()
         fun matches(f: androidx.media3.common.Format): Boolean = Ranking.trackMatches(f.language, if (current?.audioTagsOnly == true) null else f.label, want)
-        if (audio.any { gr -> (0 until gr.length).any { gr.isTrackSelected(it) && matches(gr.getTrackFormat(it)) } }) return
-        for (gr in audio) for (i in 0 until gr.length) {
-            if (gr.isTrackSupported(i) && matches(gr.getTrackFormat(i))) {
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setOverrideForType(TrackSelectionOverride(gr.mediaTrackGroup, i)).build()
-                android.util.Log.i("Chitram", "audio: picked ${gr.getTrackFormat(i).language} on ${s.provider}")
-                return
-            }
+        // Every supported track in the wanted language; the most channels the
+        // device plays wins (Telugu 5.1 over 2.0, AudioChoice.best).
+        val tracks = audio.flatMapIndexed { gi, gr ->
+            (0 until gr.length).filter { gr.isTrackSupported(it) && matches(gr.getTrackFormat(it)) }
+                .map { AudioChoice.Track(gi, it, gr.getTrackFormat(it).channelCount, gr.isTrackSelected(it)) }
         }
+        if (tracks.isEmpty()) return
+        val app = getApplication<Application>()
+        val best = AudioChoice.best(tracks, AudioChoice.deviceMaxChannels(app, Device.isTv(app))) ?: return
+        if (best.selected) return
+        val gr = audio[best.group]
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(gr.mediaTrackGroup, best.index)).build()
+        android.util.Log.i("Chitram", "audio: picked ${gr.getTrackFormat(best.index).language} ${best.channels}ch on ${s.provider}")
     }
 
     /**
@@ -2148,6 +2190,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     fun choose(key: String) {
         val p = key.split(":")
+        if (p[0] in setOf("add", "lang", "src", "pair", "trk")) viewerChose = true
         when (p[0]) {
             "add" -> runEffects(journey.tap(key.removePrefix("add:"), sources, journeyScreen()))
             "lang" -> {

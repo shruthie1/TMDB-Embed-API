@@ -159,6 +159,9 @@ test('P6a2: audio renditions whose playlist answers an HTTP error are dropped; T
 test('P6b: the disguised-segment check does not hold up the resolve, and is cached per host', async (t) => {
     const mm = require('../providers/multimovies');
     mm._clearDisguiseCache();
+    // The row's own first-segment check (segmentCheckMs) is capped apart.
+    mm._config.segmentCheckMs = 50;
+    t.after(() => { mm._config.segmentCheckMs = 1500; });
     let segHits = 0;
     stubFetch(t, [
         [/\/api\/resolve/, KRACK_API],
@@ -179,7 +182,7 @@ test('P6b: the disguised-segment check does not hold up the resolve, and is cach
     const second = await mm.getMultimoviesStreams('784572', 'movie');
     assert.equal(second.length, 0, 'cached disguised host drops the row');
     await mm._disguiseSettled();
-    assert.equal(segHits, 1, 'one check per host');
+    assert.equal(segHits, 3, 'one disguise check per host, plus one capped row check per resolve');
 });
 
 // Recorded 2026-11-21: RRR (579974) VidBolt Telugu bridge master, signature
@@ -1035,4 +1038,48 @@ test('a reset during an old phase blocks immediate health writes and next-server
  assert.ok(!calls.some(u=>serverOf(u)==='obsolete-discovered'));assert.equal(mm._serverHealth('orion').streak,0);
  routes[0][1]=rrrVidbolt()[0][1];const fresh=await mm.getMultimoviesStreams('579974','movie');
  assert.ok(fresh.length>0);assert.equal(fresh.obsolete,undefined);
+});
+
+// Prod 2026-12-19: VidBolt's relay answered 403 {"error":"upstream refused"}
+// on every segment of some sources while the master and variants answered
+// 200 (RRR 579974 Telugu, 1003596 hi/en; header-independent). The row stays
+// (its languages are real) but carries byteCheck ok:false, so the ranking
+// sinks it inside its language group instead of serving it first.
+test('relay row whose first segment is refused is kept and marked byteCheck ok:false', async (t) => {
+    const mm = require('../providers/multimovies');
+    const { normaliseStream: norm } = require('../utils/streamSchema');
+    mm._config.audioTimeoutMs = 100;
+    mm._clearDisguiseCache();
+    t.after(() => { mm._config.audioTimeoutMs = 8000; });
+    stubFetch(t, [
+        [/\/api\/resolve/, KRACK_API],
+        [/index\.m3u8/, KRACK],
+        [/track_/, '#EXTM3U\n#EXTINF:4,\na.aac\n'],
+        [/tiles\.m3u8/, '#EXTM3U\n#EXTINF:4,\ns0.png\n'],
+        [/s0\.png/, () => new Response('{"ok":false,"error":"upstream refused","upstream":403}', { status: 403 })],
+    ]);
+    const rows = await mm.getMultimoviesStreams('784572', 'movie');
+    assert.equal(rows.length, 1, 'never dropped');
+    assert.equal(rows[0].languages[0], 'tel');
+    assert.deepEqual(rows[0].byteCheck, { ok: false, reason: 'segment http 403' });
+    assert.deepEqual(norm({ ...rows[0], provider: 'multimovies' }).byteCheck, { ok: false, reason: 'segment http 403' });
+    await mm._disguiseSettled();
+});
+
+test('relay row with a playable first segment has no byteCheck mark', async (t) => {
+    const mm = require('../providers/multimovies');
+    mm._config.audioTimeoutMs = 100;
+    mm._clearDisguiseCache();
+    t.after(() => { mm._config.audioTimeoutMs = 8000; });
+    stubFetch(t, [
+        [/\/api\/resolve/, KRACK_API],
+        [/index\.m3u8/, KRACK],
+        [/track_/, '#EXTM3U\n#EXTINF:4,\na.aac\n'],
+        [/tiles\.m3u8/, '#EXTM3U\n#EXTINF:4,\ns0.png\n'],
+        [/s0\.png/, () => new Response(Buffer.from([0x47, 0x40, 0x11, 0x10]), { status: 206 })],
+    ]);
+    const rows = await mm.getMultimoviesStreams('784572', 'movie');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].byteCheck, undefined);
+    await mm._disguiseSettled();
 });

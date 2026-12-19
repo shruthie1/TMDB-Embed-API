@@ -124,6 +124,15 @@ function rig(over = {}) {
     return { s, calls, ingest };
 }
 
+test('ingest: a play whose tracks lack the preferred language never confirms the row', () => {
+    const { s, ingest } = rig();
+    ingest(parseBatch(batch([play({ provider: 'insertunit', heardLangs: ['ru'], langOk: false })]), { now: NOW }), { ip: '1.1.1.2' });
+    ingest(parseBatch(batch([play({ id: uid(2), provider: 'vidout', wantLang: 'hi', heardLangs: ['hi'], langOk: true, prefOk: false })]), { now: NOW }), { ip: '1.1.1.3' });
+    const by = Object.fromEntries(s.sourceStatsFor({ tmdbId: 579974, type: 'movie' }).map((r) => [r.provider, r]));
+    assert.strictEqual(by.insertunit.played_ok_at, null);
+    assert.strictEqual(by.vidout.played_ok_at, null, 'prefOk:false (row tags) is not a confirmation either');
+});
+
 test('ingest: a play event lands Telugu viewer evidence and source_stats', () => {
     const { s, ingest } = rig();
     const out = ingest(parseBatch(batch([play()]), { now: NOW }), { ip: '1.1.1.1' });

@@ -129,7 +129,8 @@ describe('real route cache/error contracts', () => {
     vi.stubGlobal('fetch', vi.fn(async url => { urls.push(String(url)); return response([movie(1)]); }));
     const result = await (await GET(req('/api/discover?row=recent&langs=te'))).json();
     expect(result).toMatchObject({ row: 'recent', langs: ['te'], status: 'success' });
-    expect(new URL(urls[0]).searchParams.get('watch_region')).toBe('IN');
+    expect(new URL(urls[0]).searchParams.get('region')).toBe('IN');
+    expect(new URL(urls[0]).searchParams.get('with_release_type')).toBe('4|5');
     expect(new URL(urls[0]).searchParams.get('with_original_language')).toBe('te');
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
     expect((await GET(req('/api/discover?lang=kn'))).status).toBe(503);

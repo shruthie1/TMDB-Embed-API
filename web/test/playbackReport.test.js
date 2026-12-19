@@ -22,6 +22,15 @@ describe('reporting a playback outcome', () => {
     expect(fn).not.toMatch(/await /);
   });
 
+  it('gives every report of one title/episode the same random playId, and a new one per title/episode', () => {
+    // One play = one session (lib/plays/counter.js). Random per session, never per device.
+    expect(player).toMatch(/playIdRef = useRef\(/);
+    expect(player).toMatch(/playIdRef\.current = newPlayId\(\)/);
+    expect(player).toMatch(/playId: playIdRef\.current/);
+    expect(player).toMatch(/const playKey = `\$\{title\.mediaType\}:\$\{title\.tmdbId\}:\$\{season\}:\$\{episode\}`/);
+    expect(player).toMatch(/if \(playKeyRef\.current !== playKey\)/);
+  });
+
   it('posts to the local sink with keepalive', () => {
     // Since 2026-11-20 /api/playback-report is served by apiServer.js and
     // feeds the learned ranking (utils/store.js source_stats).

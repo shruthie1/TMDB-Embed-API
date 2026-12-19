@@ -272,7 +272,9 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
         if (d.cached) setSourcesPending(false);
       },
       // The rest of a partial answer, merged under the same identity rule as
-      // onDone. Never touches `stream`: what is playing keeps playing.
+      // onDone. Never touches `stream` here. A Telugu row that lands while a
+      // non-Telugu row plays is switched to once by the player
+      // (lib/player/lateTelugu.js, Player.jsx), not by this hook.
       onMore: (more) => {
         setSources(prev => {
           const merged = [...prev];

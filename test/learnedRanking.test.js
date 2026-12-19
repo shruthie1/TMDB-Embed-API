@@ -79,6 +79,43 @@ test('sink clamps every numeric field', async () => {
     assert.ok(row.played_ok_at > 0);
 });
 
+// 656908 (2026-12-19): a Russian-only insertunit play was reported ok, set
+// played_ok_at, and the learned ranking then lifted it above the Hindi rows.
+test('a play without the preferred language clears failures but never confirms the row', async () => {
+    const id = 656908;
+    await report({ tmdbId: id, type: 'movie', provider: 'insertunit', playedOk: false, reason: 'stall' });
+    assert.strictEqual((await report({ tmdbId: id, type: 'movie', provider: 'insertunit', playedOk: true,
+        audioLang: 'Russian', prefOk: false })).status, 200);
+    let row = getStore().sourceStatsFor({ tmdbId: id, type: 'movie' }).find((r) => r.provider === 'insertunit');
+    assert.strictEqual(row.played_ok_at, null, 'prefOk:false is not a confirmation');
+    assert.strictEqual(row.play_fails, 0, 'the bytes played: the failure count clears');
+    // APK shape: tracks read on the device lack the language asked for.
+    await report({ tmdbId: id, type: 'movie', provider: 'vidout', playedOk: true, audioLang: 'Telugu', langOk: false });
+    row = getStore().sourceStatsFor({ tmdbId: id, type: 'movie' }).find((r) => r.provider === 'vidout');
+    assert.strictEqual(row.played_ok_at, null, 'langOk:false for the preferred language is not a confirmation');
+    // Unknown stays a confirmation (untagged rows are not penalised), and a
+    // Telugu play confirms as before.
+    await report({ tmdbId: id, type: 'movie', provider: 'vidrift', playedOk: true });
+    await report({ tmdbId: id, type: 'movie', provider: 'multimovies', playedOk: true, prefOk: true });
+    const by = Object.fromEntries(getStore().sourceStatsFor({ tmdbId: id, type: 'movie' }).map((r) => [r.provider, r]));
+    assert.ok(by.vidrift.played_ok_at > 0);
+    assert.ok(by.multimovies.played_ok_at > 0);
+});
+
+test('events ingest: playedWithoutPreferred', () => {
+    const { playedWithoutPreferred: w } = require('../lib/events/ingest');
+    assert.strictEqual(w(true, false, null, null), true);
+    assert.strictEqual(w(true, null, false, 'Telugu'), true);
+    // Review home-rows 2026-12-19 3b: every wanted language, not only Telugu.
+    // A Hindi request whose tracks lack Hindi did not play well "in hi".
+    assert.strictEqual(w(true, null, false, 'Hindi'), true, 'Hindi asked for and missing: not a Hindi play');
+    assert.strictEqual(w(true, null, false, 'Tamil', 'Telugu'), true);
+    assert.strictEqual(w(true, null, true, 'Hindi'), false, 'Hindi asked for and heard');
+    assert.strictEqual(w(true, null, false, null), false, 'nothing asked for: no statement');
+    assert.strictEqual(w(true, null, null, 'Telugu'), false, 'unknown is not without');
+    assert.strictEqual(w(false, false, false, 'Telugu'), false, 'a failure is a failure');
+});
+
 test('A4: startupMs over 120000 or negative is stored as null; in range is kept', async () => {
     const cases = [[120001, null], [687390, null], [-5, null], [120000, 120000], [3179, 3179]];
     for (const [i, [sent, want]] of cases.entries()) {

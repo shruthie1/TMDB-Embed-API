@@ -9,7 +9,8 @@ import com.chitram.app.data.Source
  * remembered row starts first when it is in the list the race produced (kept,
  * prewarmed or fresh); nothing waits for it. Telugu-first still wins: an auto
  * memory leads only when its row plays the viewer's language, or when no row
- * in the list does. A manual pick (A8) leads outright, as Ranking.applyPin does.
+ * in the list does and it was picked by hand (A8). An automatic memory without
+ * the viewer's language never leads (656908, 2026-12-19).
  */
 object LastPlayed {
     /** The row to start on, or null: the list's own first row starts. */
@@ -20,8 +21,17 @@ object LastPlayed {
         if (mine.isEmpty()) return null
         // Gap 8.5: a manual pick leads only inside the viewer's language, like an automatic one.
         val inLang = { s: Source -> Ranking.tier(s, preferred) <= 2 }
-        return mine.firstOrNull(inLang) ?: mine.first().takeIf { ok.none(inLang) }
+        // 656908 (2026-12-19): an automatic memory of a row without the viewer's language
+        // never leads, even when no row in the list has it yet; a manual pick still does.
+        return mine.firstOrNull(inLang) ?: mine.first().takeIf { pin.manual && ok.none(inLang) }
     }
+
+    /**
+     * Whether a row that played [LastProviderStore.PLAYED_MS] becomes the title's memory:
+     * not when its tags name languages without [preferred], unless the viewer picked it.
+     */
+    fun remembers(row: Source, preferred: String, manual: Boolean): Boolean =
+        manual || LateTelugu.preferredState(row, preferred) != false
 
     /** True once the row on screen since its first frame has played [LastProviderStore.PLAYED_MS]. */
     fun played(framedAtMs: Long, positionMs: Long, sameRow: Boolean): Boolean =

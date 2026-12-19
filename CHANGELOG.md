@@ -6,6 +6,24 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Telugu playback starts sooner (2026-12-19).** A Telugu row from a
+  provider with a good measured startup and failure rate answers at +400 ms,
+  not at the 2.5 s floor, and ranks first inside the Telugu group. The web
+  prewarm also fetches the full answer when the first is partial. The APK
+  details page asks the VM after the dwell and Play joins that call. The APK
+  starts at the 480p rung (1 Mbps cap). Telugu 5.1 is picked when the device
+  outputs 5.1. MultiMovies rows whose first segment is refused (403) sink.
+
+- **A non-Telugu row started while Telugu existed (web and APK).** TMDB 656908,
+  2026-12-19: Castle had 0 rows and NetMirror's breaker was open, so the first
+  answer left at +2.5 s with Russian and Hindi rows; MultiMovies Telugu came at
+  +3.35 s. With no Telugu row in hand the server now waits for one (then 400 ms)
+  or for every provider that can still bring one, within the 12 s budget. The
+  wait set comes from 7 days of measured Telugu hit rate and latency (store v9,
+  `TELUGU_WAIT`). A Telugu row that arrives later replaces a non-Telugu row once,
+  in the first 60 s, unless the viewer chose by hand. A play without Telugu no
+  longer confirms its row or becomes the remembered provider.
+
 - **HubCloud (HDPlay4u) returned no rows on every title.** The page now leaves
   `streams[].m3u8_url` empty and seals the URLs in `__PA_PLAY__.k` (v2: sha256
   proof of work, then a sha256 keystream). `lib/mmhub/hubcloudV2.js` decodes it

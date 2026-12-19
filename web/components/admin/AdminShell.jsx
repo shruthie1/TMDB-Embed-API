@@ -26,7 +26,7 @@ export default function AdminShell({ children }) {
 
   if (onLogin) return <main className="st ad">{children}</main>;
 
-  const links = [['/admin', 'Overview'], ['/admin/analytics', 'Analytics']];
+  const links = [['/admin', 'Overview'], ['/admin/analytics', 'Analytics'], ['/admin/plays', 'Plays']];
   const current = (href) => (href === '/admin' ? pathname === '/admin' || pathname.startsWith('/admin/providers') : pathname.startsWith(href));
   return (
     <main className="st ad">

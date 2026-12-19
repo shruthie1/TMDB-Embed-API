@@ -210,13 +210,43 @@ export function browserOffline() {
   try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch { return false; }
 }
 
+/**
+ * The ?full=1 follow-up to a partial answer, one per title at a time, shared
+ * by the prewarm and Play (web run 2026-12-19: ?full=1 went out only at Play
+ * and waited for gdmirror at +8 s, so a late Telugu row reached the player
+ * late). The complete answer replaces the kept partial one. Never aborted by
+ * one caller: like the prewarm, its answer is kept for the next.
+ */
+const fullInflight = new Map();
+function fetchFullShared(key, type, id, season, episode) {
+  const running = fullInflight.get(key);
+  if (running) return running;
+  const p = getJson(endpoint(type, id, { season, episode, full: true }), { timeoutMs: 60000 })
+    .then((full) => { cachePut(key, full); return full; })
+    .finally(() => fullInflight.delete(key));
+  fullInflight.set(key, p);
+  return p;
+}
+/** A partial early answer, or one where a provider threw: ask ?full=1. */
+function wantsFull(d) {
+  return Boolean(d?.partial) || (Array.isArray(d?.providerErrors) && d.providerErrors.length > 0);
+}
+
 export function prewarmStreams(type, id, { season = 0, episode = 0 } = {}) {
   if (!id) return;
   const key = cacheKey(type, id, season, episode);
   if (browserOffline()) { logPrewarm('vm', 'skip offline'); return; }
   if (hasSlot(key, VM_SLOT) || inflight.has(key)) { logPrewarm('vm', 'skip kept-or-running'); return; }
   logPrewarm('vm', 'start');
-  fetchStreamsShared(key, endpoint(type, id, { season, episode })).catch(() => {});
+  fetchStreamsShared(key, endpoint(type, id, { season, episode }))
+    .then((d) => {
+      // A partial prewarm asks ?full=1 now, so Play finds the complete list
+      // (or joins the running follow-up) instead of starting it.
+      if (!hasRows(d) || !wantsFull(d)) return;
+      logPrewarm('vm', 'full start');
+      fetchFullShared(key, type, id, season, episode).catch(() => {});
+    })
+    .catch(() => {});
 }
 
 /**
@@ -426,9 +456,10 @@ export async function listSources(type, id, opts = {}) {
  * provider is a NAME, and a provider can return several rows (CastleTV: five
  * on Devara, only one the demux master with the audio menu). So its first row
  * moves to the front ONLY when it sits in the same tier as the current top
- * row: same language situation, same selectable-audio state, decodable. A
- * Hindi row of the remembered provider never jumps a Telugu row, and a stale
- * pin can never hide the language switcher. Otherwise the order is unchanged.
+ * row: same language situation, same selectable-audio state, decodable, and
+ * in the preferred language. A Hindi row of the remembered provider never
+ * jumps a Telugu row or another Hindi row, and a stale pin can never hide the
+ * language switcher. Otherwise the order is unchanged.
  *
  * Logs `[last] <key> provider=<p> hit|miss`.
  */
@@ -436,12 +467,16 @@ export function applyLastProvider(sources, provider, key = '') {
   if (!provider || !Array.isArray(sources) || !sources.length) return sources;
   const want = String(provider).toLowerCase();
   const top = sources[0];
+  // Only a row in the preferred language (tiers 0-2) is lifted. 656908
+  // (2026-12-19): a remembered Russian-only insertunit row jumped the Hindi
+  // rows; a pin older than the Player.jsx remember rule can still say so.
   const at = sources.findIndex((s) => String(s.provider).toLowerCase() === want
-    && !s.unsupported && sourceTier(s) === sourceTier(top));
+    && !s.unsupported && sourceTier(s) === sourceTier(top) && sourceTier(s) <= 2);
   const log = (what) => { try { console.info(`[last] ${key} provider=${provider} ${what}`); } catch { /* never breaks play */ } };
   if (at < 0) {
-    const any = sources.some((s) => String(s.provider).toLowerCase() === want);
-    log(`miss reason=${any ? 'not-in-chosen-language' : 'not-in-list'}`);
+    const mine = sources.filter((s) => String(s.provider).toLowerCase() === want);
+    const sameTier = mine.some((s) => !s.unsupported && sourceTier(s) === sourceTier(top));
+    log(`miss reason=${!mine.length ? 'not-in-list' : sameTier ? 'no-preferred-language' : 'not-in-chosen-language'}`);
     return sources;
   }
   log('hit');
@@ -565,12 +600,11 @@ export function resolveLive(type, id, {
       // A provider that THREW (providerErrors) is asked again the same way:
       // the backend never memoizes such an answer, so ?full=1 re-runs it and
       // a wanted server gets its url instead of staying missing.
-      const errored = Array.isArray(d?.providerErrors) && d.providerErrors.length > 0;
-      if ((d?.partial || errored) && onMore) {
-        getJson(endpoint(type, id, { season, episode, full: true }), { timeoutMs: 60000, signal: ac.signal })
+      // A prewarm that already started the follow-up is joined, not repeated.
+      if (wantsFull(d) && onMore) {
+        fetchFullShared(key, type, id, season, episode)
           .then((full) => {
             if (ac.signal.aborted) return;
-            cachePut(key, full);
             const more = sourcesFromResponse(full);
             if (more.length) onMore(more);
           })

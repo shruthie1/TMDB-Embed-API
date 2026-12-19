@@ -54,4 +54,14 @@ Decision for the user: should a drift pause the provider (today, same as any fai
 ## Verification
 
 Rung: unit tests and a debug build. No device run, so behaviour on a phone is `unverified`.
-RESULTS_PLACEHOLDER
+
+- Red first: before the wiring, `MmHealCacheTest.everyUnheardServerAnsweringLaterMakesTheKeptAnswerComplete`
+  failed with `TimeoutCancellationException: Timed out waiting for 5000 ms` (the slot never turned complete).
+  The 429, 503 and failed-master cases passed. They must stay partial.
+- Other agents ran gradle in `android/` at the same time, and runs there failed with "Could not write XML
+  test results". So the full runs used a copy of the working tree in the session scratchpad
+  (`cmp` showed the 5 changed files are byte-identical).
+- `./gradlew :app:testDebugUnitTest`: BUILD SUCCESSFUL. Result XML: 99 suites, 1032 tests, 0 failures,
+  0 errors, 9 skipped. Per class: MmHealCacheTest 6/6, LaunchAllDriftTest 4/4, MmFullAfterHealTest 7/7,
+  AuditFixes1219Test 8/8.
+- `./gradlew :app:assembleDebug`: BUILD SUCCESSFUL, `app-debug.apk` 22,366,288 bytes.

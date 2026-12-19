@@ -113,6 +113,52 @@ describe('partial answer follow-up', () => {
   });
 });
 
+describe('prewarm ?full=1 follow-up (2026-12-19)', () => {
+  // Web run: Play reused the prewarm, but ?full=1 went out only at Play and
+  // waited for the slowest provider, so a late Telugu row came late.
+  it('a partial prewarm asks full=1 at once; Play after it is served the complete list, no request', async () => {
+    const fetchMock = vi.fn(async (u) => (String(u).includes('full=1')
+      ? res(body([CASTLE, MAPPLE]))
+      : res(body([CASTLE], { partial: true }))));
+    vi.stubGlobal('fetch', fetchMock);
+    prewarmStreams('movie', 701);
+    await tick(5);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1][0])).toContain('full=1');
+    const onMore = vi.fn();
+    const out = await run(701, { onMore });
+    expect(out.ok?.sources.map((s) => s.provider).sort()).toEqual(['CastleTV', 'OneTouchTV']);
+    await tick(5);
+    expect(onMore).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('Play during the running follow-up joins it: one full=1 request, rows reach onMore', async () => {
+    let releaseFull;
+    const fetchMock = vi.fn((u) => (String(u).includes('full=1')
+      ? new Promise((r) => { releaseFull = () => r(res(body([CASTLE, MAPPLE]))); })
+      : Promise.resolve(res(body([CASTLE], { partial: true })))));
+    vi.stubGlobal('fetch', fetchMock);
+    prewarmStreams('movie', 702);
+    await tick(5);
+    const more = new Promise((r) => run(702, { onMore: r }));
+    await tick(5);
+    releaseFull();
+    const list = await more;
+    expect(list.map((s) => s.provider).sort()).toEqual(['CastleTV', 'OneTouchTV']);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('full=1'))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a complete prewarm asks nothing more', async () => {
+    const fetchMock = vi.fn(async () => res(body([CASTLE])));
+    vi.stubGlobal('fetch', fetchMock);
+    prewarmStreams('movie', 703);
+    await tick(5);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('search-phase Try again (loading-ux spec, section 3)', () => {
   // Player.jsx search-phase Try again is resolve.load(false): the old caller
   // is unsubscribed but the running /api/streams request is NOT aborted, and

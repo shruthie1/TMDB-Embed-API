@@ -23,6 +23,48 @@ describe('early home rows', () => {
     expect(seen).toHaveLength(4);
   });
 
+  it('skips rows the home page holds fresh for the same languages, fetches the rest', async () => {
+    const now = Date.now();
+    const meta = (age, ttl) => ({ fetchedAt: now - age, expiresAt: now - age + ttl });
+    const save = (query, rowMeta) => localStorage.setItem('chitram:home:v2', JSON.stringify({
+      version: 2, query, rowMeta, data: Object.fromEntries(Object.keys(rowMeta).map(k => [k, [{ tmdbId: 1, mediaType: 'movie', title: 'A', backdrop: '/b.jpg' }]])),
+    }));
+    const seen = [];
+    globalThis.fetch = vi.fn(async (u) => { seen.push(u); return { ok: true, status: 200, json: async () => ({ titles: [] }) }; });
+    // top10 fresh, recent expired, series absent.
+    save('', { top10: meta(60e3, 3600e3), recent: meta(7200e3, 3600e3) });
+    run();
+    expect(seen).toEqual(['/api/rows/recent', '/api/rows/series']);
+    // Same rule as readHome: fresh means now < expiresAt, capped at HOME_TTL_MS.
+    const { readHome } = await import('../lib/homeCache');
+    expect(readHome('').fresh).toEqual({ top10: true, recent: false });
+    // Other languages stored: nothing counts as fresh.
+    seen.length = 0; delete window.__chitramEarly;
+    localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['te'] }));
+    run();
+    expect(seen).toEqual(EARLY_ROW_KINDS.map(k => `/api/rows/${k}?langs=te`));
+    // Stored with those languages: all skipped.
+    seen.length = 0; delete window.__chitramEarly;
+    save('langs=te', { top10: meta(0, 60e3), recent: meta(0, 60e3), series: meta(0, 60e3) });
+    run();
+    expect(seen).toEqual([]);
+  });
+
+  it('a fresh stored Top 10 still starts the hero backdrop, with no request', async () => {
+    const made = [];
+    const Orig = globalThis.Image;
+    globalThis.Image = class { constructor() { made.push(this); } };
+    window.matchMedia = () => ({ matches: true });
+    const now = Date.now();
+    localStorage.setItem('chitram:home:v2', JSON.stringify({ version: 2, query: '',
+      rowMeta: { top10: { fetchedAt: now, expiresAt: now + 60e3 } }, data: { top10: [{ backdrop: '/b2.jpg' }] } }));
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    run();
+    globalThis.Image = Orig;
+    expect(globalThis.fetch.mock.calls.map(c => c[0])).not.toContain('/api/rows/top10');
+    expect(made.map(i => i.src)).toEqual([heroBackdrop('/b2.jpg', true)]);
+  });
+
   it('matches a stored language choice, cleaned the same way', async () => {
     localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['TE', 'xx', 'hi', 'te'] }));
     const seen = [];

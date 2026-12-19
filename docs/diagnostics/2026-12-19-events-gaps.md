@@ -36,6 +36,6 @@ Already present in `web/next.config.mjs` (commit a0450ab) and tested in `web/tes
 |---|---|
 | `node --test test/*.test.js` | 1343 tests, 1343 pass |
 | `cd web && npx vitest run` | 154 files, 1436 tests pass |
-| `./gradlew :app:testDebugUnitTest` | see the agent report |
+| `./gradlew :app:testDebugUnitTest --rerun` | BUILD SUCCESSFUL, 99 result files, 1032 tests, 0 failures, 9 skipped |
 
 New: `test/eventsAppVersionPath.test.js` (4), one test in `test/resolveConfig.test.js`, `android/.../EventsAppVersionPathTest.kt` (3).

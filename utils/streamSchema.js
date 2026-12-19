@@ -365,6 +365,9 @@ function normaliseStream(raw) {
         language: languages.join('/') || undefined,
 
         ...(raw.__noProxy ? { __noProxy: true } : {}),
+        // A provider's own byte verdict (multimovies firstSegmentRefused):
+        // sortStreamsCanonically sinks ok:false inside the language group.
+        ...(raw.byteCheck && typeof raw.byteCheck === 'object' ? { byteCheck: raw.byteCheck } : {}),
         // Survives normalisation so the player can pick its buffering profile.
         ...(raw.hybrid ? { hybrid: true } : {}),
     };

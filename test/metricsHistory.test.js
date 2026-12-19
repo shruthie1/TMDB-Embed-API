@@ -133,7 +133,7 @@ test('JSON store fallback: no history, a clear note, current minute only', () =>
 test('migration v8 applies on a v7 database', () => {
     const fs = require('fs'); const os = require('os'); const path = require('path');
     const { MIGRATIONS } = require('../utils/store');
-    assert.equal(MIGRATIONS.length, 8);
+    assert.ok(MIGRATIONS.length >= 9);
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'metrics-mig-')), 'learning.sqlite');
     const db = new (require('better-sqlite3'))(file);
     for (let v = 0; v < 7; v++) db.exec(MIGRATIONS[v]);
@@ -141,11 +141,37 @@ test('migration v8 applies on a v7 database', () => {
     db.prepare('insert into provider_health (provider, updated_at) values (?, ?)').run('castletv', 1);
     db.close();
     const s = openStore(file);
-    assert.equal(s.userVersion(), 8);
+    assert.equal(s.userVersion(), MIGRATIONS.length);
     assert.equal(s.metricsHistory, true);
     assert.equal(s.providerHealth('castletv').provider, 'castletv', 'v7 data kept');
     s.metricsMinuteAdd([{ ts_min: T0, provider: 'castletv', calls: 1, ok: 1, hist: B.emptyHist() }]);
     assert.equal(s.metricsMinuteRange(T0, T0 + 1)[0].calls, 1);
+    s.close();
+});
+
+test('migration v9 adds Telugu calls and their latency; a v8 row keeps telugu_hist null', () => {
+    const fs = require('fs'); const os = require('os'); const path = require('path');
+    const { MIGRATIONS } = require('../utils/store');
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'metrics-mig9-')), 'learning.sqlite');
+    const db = new (require('better-sqlite3'))(file);
+    for (let v = 0; v < 8; v++) db.exec(MIGRATIONS[v]);
+    db.pragma('user_version = 8');
+    db.prepare('insert into metrics_minute (ts_min, provider, calls, telugu_rows, hist) values (?, ?, ?, ?, ?)')
+        .run(T0 - 60000, 'multimovies', 2, 3, JSON.stringify(B.emptyHist()));
+    db.close();
+    const s = openStore(file);
+    assert.equal(s.userVersion(), MIGRATIONS.length);
+    const old = s.metricsMinuteRange(T0 - 60000, T0)[0];
+    assert.equal(old.telugu_calls, 0);
+    assert.equal(old.telugu_hist, null, 'a pre-v9 row is told apart by its null telugu_hist');
+    const h = createHistory({ store: s, now: () => T0 });
+    h.recordCall({ provider: 'multimovies', outcome: 'ok', ms: 3300, streams: 2, telugu: 1, ts: T0 });
+    h.recordCall({ provider: 'multimovies', outcome: 'ok', ms: 900, streams: 1, telugu: 0, ts: T0 });
+    h.flush();
+    const r = s.metricsMinuteRange(T0, T0 + 1)[0];
+    assert.equal(r.calls, 2);
+    assert.equal(r.telugu_calls, 1);
+    assert.equal(B.percentile(r.telugu_hist, 0.5), 5000, 'only the Telugu call is in telugu_hist');
     s.close();
 });
 

@@ -12,6 +12,7 @@ import { listSources, poster, reportPlayback } from '../lib/api';
 import { isTv as isTvMode, readOverride } from '../lib/dpad';
 import { isVidaa, mediaKeyAction, MEDIA_SEEK_SECS, tvPlayerKey } from '../lib/tvKeys';
 import { forgetProvider, rememberProvider, playedTimer } from '../lib/lastProvider';
+import { lateTeluguTarget, preferredState } from '../lib/player/lateTelugu';
 import { abortReason } from '../lib/abortReason';
 import useAudioSync from '../lib/player/useAudioSync';
 import useNetmirrorSources from '../lib/player/useNetmirrorSources';
@@ -66,6 +67,13 @@ import {
  * into a handful of shared values, and every regression was two of them
  * racing. See lib/player/README.md.
  */
+/** Random per playback session, never per device or install. */
+function newPlayId() {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID().replace(/-/g, '');
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
 function playbackDevice() {
   if (typeof navigator === 'undefined') return null;
   const ua = navigator.userAgent || '';
@@ -163,6 +171,10 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   sourceListRef.current = sources;
   currentSourceRef.current = currentSource;
   currentSourceIdRef.current = currentSourceId;
+  // lib/player/lateTelugu.js: a late Telugu row replaces a non-Telugu one at
+  // most once per title, and never after the viewer picked a server or track.
+  const lateSwitchUsedRef = useRef(false);
+  const viewerChoseRef = useRef(false);
 
   // "Refresh sources" (owner 2026-11-22): the source list's first row and the
   // failure card. Playback goes on; only the failure card starts the best new
@@ -340,8 +352,16 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // What a playback report needs, refreshed every render. Handlers below are
   // attached once per stream, so they must read this rather than close over
   // props that will be stale by the time an event fires.
+  // One playback session per title/episode opened: every report of it carries
+  // the same random playId, so the server counts one play (lib/plays/counter.js).
+  // Set during render, so the first report of a new episode already has its id.
+  const playIdRef = useRef(null);
+  const playKeyRef = useRef(null);
+  const playKey = `${title.mediaType}:${title.tmdbId}:${season}:${episode}`;
+  if (playKeyRef.current !== playKey) { playKeyRef.current = playKey; playIdRef.current = newPlayId(); }
   const reportCtx = useRef({});
   reportCtx.current = {
+    playId: playIdRef.current,
     mediaType: title.mediaType, tmdbId: title.tmdbId, season, episode,
     provider: resolve.currentSource,
     // The server reduces this to a media identity (signature dropped), so the
@@ -441,8 +461,11 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const c = reportCtx.current;
     // The last provider is remembered after 10 s of real play (P8), by the
     // timeupdate effect below, not here.
+    // prefOk false: it played, but without Telugu. The server then does not
+    // count it as a confirmation (656908: a Russian play lifted its row).
+    const row = sourceListRef.current.find((s) => s.id === currentSourceIdRef.current);
     reportPlayback({ ...c, ...(firstFrameMetricsRef.current || reportMetrics()),
-      provider: c.provider, ok: true });
+      provider: c.provider, ok: true, prefOk: preferredState(row) });
     return true;
   }, [title.runtimeMin, reportMetrics]);
 
@@ -454,6 +477,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const reached = playedTimer();
     const onTime = () => {
       if (!reached(v.currentTime) || runtimeMismatchRef.current) return;
+      // A row without Telugu is remembered only when the viewer chose it.
+      const row = sourceListRef.current.find((s) => s.id === currentSourceIdRef.current);
+      if (preferredState(row) === false && !viewerChoseRef.current) return;
       rememberProvider(title.mediaType, title.tmdbId, stream.provider, season, episode);
     };
     v.addEventListener('timeupdate', onTime);
@@ -1357,6 +1383,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // the same title deliberately keep the one-fallback guard armed.
   useEffect(() => {
     startupFallbackUsedRef.current = false;
+    lateSwitchUsedRef.current = false;
+    viewerChoseRef.current = false;
     // Row ids repeat across titles ("OneTouchTV-11"), so a new title starts clean.
     staleRefresh.reset();
   }, [title.mediaType, title.tmdbId, season, episode, staleRefresh]);
@@ -1724,6 +1752,20 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Let the recovery path above reach switchSource without reordering hooks.
   switchSourceRef.current = switchSource;
 
+  // A Telugu row that arrived after a non-Telugu row started (the ?full=1
+  // follow-up, onMore): switch once, keeping the position, in the first
+  // LATE_SWITCH_WINDOW_S seconds. lib/player/lateTelugu.js.
+  useEffect(() => {
+    const at = videoRef.current?.currentTime || 0;
+    const target = lateTeluguTarget({ sources, playingId: currentSourceId, positionS: at,
+      used: lateSwitchUsedRef.current, viewerChose: viewerChoseRef.current,
+      switching: Boolean(srcSwitch.current), dead: deadSources.current });
+    if (!target) return;
+    lateSwitchUsedRef.current = true;
+    try { console.info(`[lang] late Telugu row ${target.provider}: switching once from ${currentSource} at ${Math.round(at)}s`); } catch { /* log only */ }
+    switchSource(target, null, { at });
+  }, [sources, currentSourceId, currentSource, switchSource, videoRef]);
+
   // Actual tracks discovered during playback remain available after changing server.
   useEffect(() => {
     if (playedStreamRef.current !== stream || !hls.audioTracks?.length) return;
@@ -1832,6 +1874,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       setNotice(`Still switching to ${srcSwitch.current.label}…`);
       return undefined;
     }
+    viewerChoseRef.current = true;
     if (src?.id == null || src.id !== currentSourceId) {
       switchGuard.begin(snapshot(), rowLabel(src?.id, src?.provider));
     }
@@ -1845,6 +1888,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   }, [switchSource, switchGuard, snapshot, rowLabel, currentSourceId, setNotice, addAudioJourney]);
   const pickLanguage = useCallback((language) => {
     if (srcSwitch.current) { setNotice(`Still switching to ${srcSwitch.current.label}…`); return; }
+    viewerChoseRef.current = true;
     const track = hls.audioTracks?.find(t => audioLanguageKey(trackAudioLanguage(t)) === audioLanguageKey(language));
     setWantLang(language);
     if (track && hls.pickAudio(track.id) !== false) { addAudioJourney.cancel(); return; }
@@ -1867,11 +1911,17 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     } });  // pickSource ends any add-audio run.
     else { addAudioJourney.cancel(); setNotice(`No other ${language} stream found`); }
   }, [hls.audioTracks, hls.currentAudio, hls.pickAudio, pickSource, wantLang, videoRef, addAudioJourney]);
+  // An audio track picked in the menu is a hand choice (lib/player/lateTelugu.js).
+  const pickAudioByHand = useCallback((...args) => {
+    viewerChoseRef.current = true;
+    return hls.pickAudio(...args);
+  }, [hls.pickAudio]);
   const pickPairGuarded = useCallback((plan) => {
     if (srcSwitch.current) {
       setNotice(`Still switching to ${srcSwitch.current.label}…`);
       return false;
     }
+    viewerChoseRef.current = true;
     switchGuard.begin(snapshot(), plan?.audio?.language || 'That language');
     addAudioJourney.cancel();
     return pickPair(plan);
@@ -2209,7 +2259,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           refreshSources={refreshSources}
           audioTracks={menuAudioTracks}
           currentAudio={hls.currentAudio}
-          onPickAudio={hls.pickAudio}
+          onPickAudio={pickAudioByHand}
           onPickLanguage={pickLanguage} audioSources={sources}
           onAddAudio={addAudio} playingLanguages={pairLanguages}
           levels={hls.levels}
@@ -2268,7 +2318,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           }}
           audioTracks={menuAudioTracks}
           currentAudio={hls.currentAudio}
-          onPickAudio={hls.pickAudio}
+          onPickAudio={pickAudioByHand}
           onPickLanguage={pickLanguage} audioSources={sources}
           onPickPair={pickPairGuarded}
           onAddAudio={addAudio} playingLanguages={pairLanguages}

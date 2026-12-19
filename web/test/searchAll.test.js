@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { searchAll, recentlyAdded, ottSeries, interleaveByLang } from '../lib/catalog';
-import { INDIA_PROVIDERS } from '../lib/prefs';
 
 // Fixed TMDB fixtures; the committed local index supplies the Indian side.
 const routes = (table) => {
@@ -48,18 +47,17 @@ describe('searchAll ranking', () => {
 });
 
 describe('home rows', () => {
-  it('asks for preferred languages streaming on any India OTT app', async () => {
+  it('asks for digital releases in India, one preferred language at a time', async () => {
     const calls = routes([['/discover/movie', { results: [m(5, 'Peddi', 'te', 70, 9)] }]]);
     await recentlyAdded({ langs: ['te', 'hi'] });
     const u = new URL(calls[0]);
-    expect(u.searchParams.get('with_original_language')).toBe('te|hi');
-    expect(u.searchParams.get('watch_region')).toBe('IN');
-    expect(u.searchParams.get('with_watch_providers').split('|').map(Number))
-      .toEqual(INDIA_PROVIDERS);
-    expect(u.searchParams.get('with_watch_monetization_types')).toBe('flatrate');
+    expect(u.searchParams.get('with_original_language')).toBe('te');
+    expect(u.searchParams.get('region')).toBe('IN');
+    expect(u.searchParams.get('with_release_type')).toBe('4|5');
+    expect(new URL(calls[1]).searchParams.get('with_original_language')).toBe('hi');
   });
 
-  it('keeps recent results when the wider-window request fails', async () => {
+  it('keeps recent results when a later request fails', async () => {
     let call = 0;
     globalThis.fetch = vi.fn(async () => ++call === 1
       ? { ok: true, json: async () => ({ results: [m(5, 'Peddi', 'te', 70, 9)] }) }

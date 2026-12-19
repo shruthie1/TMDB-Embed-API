@@ -47,3 +47,24 @@ describe('initialAudioTrack', () => {
     expect(initialAudioTrack([{ lang: 'tel', default: false }])).toBe(0);
   });
 });
+
+// Owner 2026-12-19: Telugu 5.1 over Telugu 2.0 when the output can play it.
+describe('initialAudioTrack channel choice', () => {
+  const tracks = [
+    { lang: 'hi', name: 'Hindi (5.1)', channels: '6', default: true },
+    { lang: 'te', name: 'Telugu', channels: '2' },
+    { lang: 'te', name: 'Telugu (5.1)', channels: '6' },
+  ];
+  it('picks Telugu 5.1 on a 6-channel output', () => {
+    expect(initialAudioTrack(tracks, 'Telugu', 6)).toBe(2);
+  });
+  it('picks Telugu 2.0 on a stereo output', () => {
+    expect(initialAudioTrack(tracks, 'Telugu', 2)).toBe(1);
+  });
+  it('only 5.1 Telugu on a stereo output: still Telugu (downmixed), never another language', () => {
+    expect(initialAudioTrack([tracks[0], tracks[2]], 'Telugu', 2)).toBe(1);
+  });
+  it('unstated channels count as 2; ties keep manifest order', () => {
+    expect(initialAudioTrack([{ lang: 'tel' }, { lang: 'tel', channels: '2' }], 'Telugu', 6)).toBe(0);
+  });
+});

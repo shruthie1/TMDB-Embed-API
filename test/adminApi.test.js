@@ -157,7 +157,7 @@ test('overview has the contract shape; a streams request feeds the provider wind
     const o = await (await fetch(`${base}/api/admin/overview`, { headers: h })).json();
     assert.deepEqual(Object.keys(o.memory).sort(), ['arrayBuffersMB', 'externalMB', 'heapUsedMB', 'rssMB']);
     assert.equal(o.store.mode, 'sqlite');
-    assert.equal(o.store.schemaVersion, 8);
+    assert.equal(o.store.schemaVersion, require('../utils/store').MIGRATIONS.length);
     for (const k of ['requests', 'streamRequests', 'providerCalls']) assert.equal(typeof o.totals[k], 'number', k);
     assert.deepEqual(o.providers.map((p) => p.name), NAMES);
     const c = o.providers.find((p) => p.name === 'castletv');

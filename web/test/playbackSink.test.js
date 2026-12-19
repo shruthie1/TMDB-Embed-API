@@ -27,6 +27,28 @@ describe('reportPlayback sink', () => {
     expect(body.mediaUrl).toContain('m3u8-proxy');
   });
 
+  it('names the client and the playback session, so the server counts one play per session (lib/plays/counter.js)', () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    reportPlayback({ mediaType: 'movie', tmdbId: 1, provider: 'x', ok: true, playId: 'a1b2c3d4e5f6' });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.client).toBe('web');
+    expect(body.playId).toBe('a1b2c3d4e5f6');
+    reportPlayback({ mediaType: 'movie', tmdbId: 1, provider: 'x', ok: true });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).playId).toBeNull();
+  });
+
+  it('forwards prefOk from Player.jsx, so a play without the preferred language never confirms the row (review 2026-12-19 H1)', () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    reportPlayback({ mediaType: 'movie', tmdbId: 656908, provider: 'x', ok: true, prefOk: false, playId: 'abc123' });
+    reportPlayback({ mediaType: 'movie', tmdbId: 656908, provider: 'x', ok: true, prefOk: true });
+    reportPlayback({ mediaType: 'movie', tmdbId: 656908, provider: 'x', ok: true });
+    reportPlayback({ mediaType: 'movie', tmdbId: 656908, provider: 'x', ok: true, prefOk: 'no' });
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body));
+    expect(bodies.map((b) => b.prefOk)).toEqual([false, true, null, null]);
+  });
+
   it('sends langOk as null unless the caller states a boolean', () => {
     const fetchMock = vi.fn(() => Promise.resolve({ ok: true }));
     vi.stubGlobal('fetch', fetchMock);

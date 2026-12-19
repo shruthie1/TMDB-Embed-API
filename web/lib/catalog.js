@@ -3,7 +3,7 @@ import { abortReason } from './abortReason';
 import { lookupIndex } from './searchIndex';
 import { prepQuery, tierOf, rankScore, yearOf, TIER } from './searchRank';
 import { DEFAULT_PREFS, INDIA_PROVIDERS } from './prefs';
-import { catalogJson, catalogFetchOptions, mapCatalogDetails } from './catalogResult';
+import { catalogJson, catalogFetchOptions, mapCatalogDetails, noteCatalogRequest } from './catalogResult';
 
 // Server-side catalog. Runs in Next.js route handlers — plain HTTP only,
 // no browser, so it deploys to Vercel. Cinemeta first (~0.02s), TMDB for
@@ -84,28 +84,43 @@ export async function discoverByLang(code, { type = 'movie', limit = 18 } = {}) 
   return dedupe((d?.results || []).slice(0, limit).map(m => fromTmdb(m, type)));
 }
 
-export async function trendingIndia({ limit = 18, langs = LANGS.map(l => l.code) } = {}) {
+// Vote floors for the top10 pool. 15 keeps unranked uploads out for every
+// language. The viewer's first language gets one extra page at 10, the floor
+// the per-language rail (languageRow) already ships with: Ranabaali (te,
+// 2026-10-15) had 10 votes on 2026-12-19 and was missed at 15.
+export const TOP10_VOTE_FLOOR = 15;
+export const TOP10_FIRST_LANG_VOTE_FLOOR = 10;
+
+/**
+ * The full top10 candidate pool in today's order (popularity, then turns by
+ * language). web/lib/catalogRows.js re-ranks it with the play signal.
+ */
+export async function trendingIndiaPool({ langs = LANGS.map(l => l.code) } = {}) {
   // /trending is GLOBAL and its `region` parameter is ignored, so sorting its
   // results only reorders whatever Hollywood is trending that week. Measured
   // 2026-08-31: 0 of 20 results were Indian-language, and the hero banner led
   // with The Odyssey. Discover actually filters, so ask it directly.
-  const recent = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
-  const page = (p) => j(tmdbUrl('/discover/movie', {
-    with_original_language: langs.join('|'),
+  const recent = isoDaysAgo(400);
+  const page = (p, codes, floor) => j(tmdbUrl('/discover/movie', {
+    with_original_language: codes.join('|'),
     sort_by: 'popularity.desc',
     // Low enough that a regional release still qualifies - Indian films poll
     // far below Hollywood on TMDB - high enough to skip unranked uploads.
-    'vote_count.gte': '15',
+    'vote_count.gte': String(floor),
     'primary_release_date.gte': recent,
-    'primary_release_date.lte': new Date().toISOString().slice(0, 10),
+    'primary_release_date.lte': isoDaysAgo(0),
     include_adult: 'false',
     page: String(p),
   }));
-  const pages = await Promise.all([page(1), page(2)]);
-  const found = dedupe(pages.flatMap(d => (d?.results || []).map(m => fromTmdb(m, 'movie'))));
+  const pages = await Promise.all([page(1, langs, TOP10_VOTE_FLOOR), page(2, langs, TOP10_VOTE_FLOOR),
+    page(1, langs.slice(0, 1), TOP10_FIRST_LANG_VOTE_FLOOR)]);
+  // One popularity order across the pages (stable: TMDB order kept on ties).
+  const raw = pages.flatMap(d => d?.results || []).map((m, i) => ({ m, i }))
+    .sort((a, b) => (b.m.popularity || 0) - (a.m.popularity || 0) || a.i - b.i).map(x => x.m);
+  const found = dedupe(raw.map(m => fromTmdb(m, 'movie')));
   // Popularity alone is mostly Hindi and Tamil (Telugu measured 2/18), so
   // take turns by language in the viewer's order, each by popularity.
-  if (found.length >= 6) return interleaveByLang(found, langs).slice(0, limit);
+  if (found.length >= 6) return interleaveByLang(found, langs);
 
   // A quiet release window is possible; fall back to global trending with the
   // Indian titles pulled to the front rather than showing an empty banner.
@@ -114,7 +129,11 @@ export async function trendingIndia({ limit = 18, langs = LANGS.map(l => l.code)
   const codes = new Set(langs);
   return dedupe([...found,
                  ...all.filter(t => codes.has(t.originalLang)),
-                 ...all.filter(t => !codes.has(t.originalLang))]).slice(0, limit);
+                 ...all.filter(t => !codes.has(t.originalLang))]);
+}
+
+export async function trendingIndia({ limit = 18, langs = LANGS.map(l => l.code) } = {}) {
+  return (await trendingIndiaPool({ langs })).slice(0, limit);
 }
 
 /** Round-robin across `langs` in order; other languages go last. */
@@ -145,7 +164,11 @@ export async function trendingSeriesGlobal({ limit = 18 } = {}) {
   return dedupe((d?.results || []).map(m => fromTmdb(m, 'tv'))).slice(0, limit);
 }
 
-const isoDaysAgo = (days) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+// Dates are India dates (Asia/Kolkata, UTC+5:30, no DST): from 00:00 to 05:30
+// IST a UTC "today" is still yesterday, so a title released in India that day
+// waited until 05:30 (review L9).
+const IST_OFFSET_MS = 330 * 60e3;
+const isoDaysAgo = (days) => new Date(Date.now() + IST_OFFSET_MS - days * 864e5).toISOString().slice(0, 10);
 
 /** Streaming in India on one of these apps, on a subscription (not rent/buy). */
 const onApps = (providers) => ({
@@ -154,29 +177,72 @@ const onApps = (providers) => ({
   with_watch_monetization_types: 'flatrate',
 });
 
+// Indian languages on TMDB, for the `recent` tier after the viewer's own.
+export const INDIAN_LANGS = ['te', 'ta', 'hi', 'ml', 'kn', 'mr', 'bn', 'pa', 'gu', 'or', 'as'];
+const RECENT_DAYS = 60;
+// One deadline for the whole `recent` row. The web early fetch aborts at 12 s;
+// past this the route serves its last-good copy in time (review M1).
+const RECENT_DEADLINE_MS = 8000;
+
 /**
- * Newest films in the viewer's languages that are already streaming on their
- * apps. The old row asked for every language worldwide by release date and
- * measured 1/18 Indian on 2026-11-15.
+ * Films with a digital or streaming release in India (TMDB release types 4
+ * and 5, region IN) in the last 60 days. The returned date is that India
+ * digital date. Order: each of the viewer's languages in their order, then
+ * other Indian languages, then the rest; most popular first inside each. A tier is
+ * asked only while the row is short, so a full Telugu tier costs 2 requests.
+ * A failed ask ends the row (the answer is degraded anyway, and TMDB down
+ * would otherwise cost every tier in series), and so does the 8 s deadline.
+ * The old row (OTT flatrate, primary release date) led with Hindi and had
+ * 4/20 Telugu on 2026-12-19.
  */
-export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs,
-                                      providers = INDIA_PROVIDERS } = {}) {
-  const ask = (days) => j(tmdbUrl('/discover/movie', {
-    ...onApps(providers),
-    with_original_language: langs.join('|'),
-    sort_by: 'primary_release_date.desc',
-    'primary_release_date.gte': isoDaysAgo(days),
-    'primary_release_date.lte': isoDaysAgo(0),
-    'vote_count.gte': '3',
+export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs } = {}) {
+  const today = isoDaysAgo(0);
+  const deadline = Date.now() + RECENT_DEADLINE_MS;
+  let failed = false;
+  // Each ask gets only the time left; one that runs out counts as a failure.
+  const ask = async (codes, p) => {
+    const left = deadline - Date.now();
+    if (left <= 0) { noteCatalogRequest(false); return null; }
+    let timer;
+    const late = Symbol('late');
+    let out = await Promise.race([askTmdb(codes, p, left),
+      new Promise(res => { timer = setTimeout(() => res(late), left); })]);
+    clearTimeout(timer);
+    // Counted here, in this request's context, before the row is judged.
+    if (out === late) { noteCatalogRequest(false); out = null; }
+    if (out === null) failed = true;
+    return out;
+  };
+  const askTmdb = (codes, p, ms) => j(tmdbUrl('/discover/movie', {
+    region: 'IN',
+    with_release_type: '4|5',
+    ...(codes ? { with_original_language: codes.join('|') } : {}),
+    // Popularity inside the 60-day window: by date, the head was 0-vote micro
+    // releases (Micro Xerox, Dark Chocolate) ahead of DNK and ENE Repeat.
+    sort_by: 'popularity.desc',
+    'release_date.gte': isoDaysAgo(RECENT_DAYS),
+    'release_date.lte': today,
     include_adult: 'false',
-  }));
-  let d = await ask(180);
-  // A quiet half-year (or one narrow language) must not leave a bare rail.
-  if ((d?.results || []).length < 8) {
-    const wider = await ask(540);
-    if (wider) d = wider; // keep the first usable pool if widening fails
+    page: String(p),
+  }), Math.min(9000, ms));
+  const others = INDIAN_LANGS.filter(c => !langs.includes(c));
+  const tiers = [...langs.map(c => [c]), ...(others.length ? [others] : []), null];
+  const maxPages = Math.min(3, Math.ceil(limit / 20));
+  let out = [];
+  for (const codes of tiers) {
+    if (out.length >= limit || failed) break;
+    const first = await ask(codes, 1);
+    const results = [...(first?.results || [])];
+    const pages = Math.min(maxPages, Number(first?.total_pages) || 1);
+    if (pages > 1 && out.length + results.length < limit) {
+      const more = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => ask(codes, i + 2)));
+      for (const d of more) results.push(...(d?.results || []));
+    }
+    // Nothing in the future: a date after today is not streaming yet.
+    const now = results.filter(m => !(m.release_date && m.release_date > today));
+    out = dedupe([...out, ...now.map(m => fromTmdb(m, 'movie'))]);
   }
-  return dedupe((d?.results || []).map(m => fromTmdb(m, 'movie'))).slice(0, limit);
+  return out.slice(0, limit);
 }
 
 /**

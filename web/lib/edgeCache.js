@@ -15,10 +15,19 @@
 export const WEEK_S = 604800;
 export const SHORT_S = 300;
 
+/**
+ * Vercel strips s-maxage before the browser sees it, so without max-age the
+ * browser got `public` alone and asked again on every visit. BROWSER_MAX_AGE_S
+ * lets the browser keep a catalog answer for 5 min (never longer than the edge).
+ * Catalog routes only: never auth, admin, events, health or streams.
+ */
+export const BROWSER_MAX_AGE_S = 300;
+
 export function cachedJson(body, sMaxAge = WEEK_S) {
   const swr = Math.min(sMaxAge, 86400);
+  const maxAge = Math.min(sMaxAge, BROWSER_MAX_AGE_S);
   return Response.json(body, {
-    headers: { 'Cache-Control': `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}` },
+    headers: { 'Cache-Control': `public, max-age=${maxAge}, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}` },
   });
 }
 

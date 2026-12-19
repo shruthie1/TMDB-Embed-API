@@ -14,7 +14,33 @@ import { badSegmentCounter } from './fatalPolicy';
  * leave audioTrack at -1 and the video then plays silently. Keep an explicit
  * default when the provider supplied one; otherwise choose the first track.
  */
-export function initialAudioTrack(tracks = [], preferredLanguage = PREFERRED_LANGUAGE) {
+/**
+ * How many audio channels this browser's output can play, read once from
+ * AudioContext.destination.maxChannelCount (2 on laptop speakers, 6 or 8 on
+ * an HDMI or AVR output). 2 when it cannot be read.
+ */
+let outputChannelsCache = null;
+export function outputChannels() {
+  if (outputChannelsCache != null) return outputChannelsCache;
+  outputChannelsCache = 2;
+  try {
+    const Ctx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+    if (Ctx) {
+      const ctx = new Ctx();
+      const n = Number(ctx.destination?.maxChannelCount) || 2;
+      outputChannelsCache = Math.max(2, n);
+      ctx.close?.().catch?.(() => {});
+    }
+  } catch { /* no Web Audio: stereo */ }
+  return outputChannelsCache;
+}
+/** hls.js `channels` ("6", "2", "16/JOC") as a number; 2 when unstated. */
+function channelsOf(t) {
+  const n = parseInt(String(t?.channels ?? ''), 10);
+  return Number.isFinite(n) && n > 0 ? n : 2;
+}
+
+export function initialAudioTrack(tracks = [], preferredLanguage = PREFERRED_LANGUAGE, maxChannels = null) {
   if (!tracks.length) return -1;
   // The viewer's language wins over the manifest's DEFAULT flag.
   //
@@ -29,15 +55,24 @@ export function initialAudioTrack(tracks = [], preferredLanguage = PREFERRED_LAN
   // `languages` array carries "Telugu".
   if (preferredLanguage) {
     const want = String(preferredLanguage).trim().toLowerCase();
-    const wanted = tracks.findIndex((t) => {
+    const matches = (t) => {
       const code = String(t.lang || '').trim().toLowerCase();
       const name = String(languageName(t.lang) || t.name || '').trim().toLowerCase();
       // Exact name ("telugu"), exact code ("tel"), or the 3-letter prefix that
       // ISO codes use. Nothing fuzzier: a substring match would make "tel"
       // select a hypothetical "Telugu (Dubbed)" over the real thing.
       return name === want || code === want || code === want.slice(0, 3);
-    });
-    if (wanted >= 0) return wanted;
+    };
+    // Telugu 5.1 and 2.0 in one master (owner 2026-12-19): the most channels
+    // the output can play; on a stereo output the 2.0 (no downmix, fewer
+    // bytes). Equal channels keep manifest order.
+    const idx = tracks.map((t, i) => i).filter((i) => matches(tracks[i]));
+    if (idx.length) {
+      const max = maxChannels ?? (idx.length > 1 ? outputChannels() : 2);
+      const fits = idx.filter((i) => channelsOf(tracks[i]) <= max);
+      const pool = fits.length ? fits : [idx.reduce((a, b) => (channelsOf(tracks[b]) < channelsOf(tracks[a]) ? b : a))];
+      return pool.reduce((a, b) => (channelsOf(tracks[b]) > channelsOf(tracks[a]) ? b : a));
+    }
   }
   const preferred = tracks.findIndex(t => t.default === true || t.default === 'YES');
   return preferred >= 0 ? preferred : 0;

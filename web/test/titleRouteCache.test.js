@@ -24,8 +24,9 @@ const season = await import('../app/api/season/[id]/[season]/route.js');
 const person = await import('../app/api/person/[id]/route.js');
 
 const cc = r => r.headers.get('cache-control');
-const WEEK = 'public, s-maxage=604800, stale-while-revalidate=86400';
-const SHORT = 'public, s-maxage=300, stale-while-revalidate=300';
+// max-age: Vercel strips s-maxage, so the browser gets its own 5 min.
+const WEEK = 'public, max-age=300, s-maxage=604800, stale-while-revalidate=86400';
+const SHORT = 'public, max-age=300, s-maxage=300, stale-while-revalidate=300';
 
 beforeEach(() => { Object.assign(cat, { title: null, full: null, similar: [], episodes: [], person: null }); });
 
@@ -55,11 +56,11 @@ describe('catalog route edge cache', () => {
   });
   it('similar uses typed six-hour success/empty while season retains its existing contract', async () => {
     const empty = await similar.GET(new Request('http://x'), { params: { type: 'movie', id: '1001' } });
-    expect(cc(empty)).toMatch(/^public, s-maxage=21[56]\d{2}, stale-while-revalidate=3600$/);
+    expect(cc(empty)).toMatch(/^public, max-age=300, s-maxage=21[56]\d{2}, stale-while-revalidate=3600$/);
     expect((await empty.json()).status).toBe('empty');
     cat.similar = [{ tmdbId: 2 }];
     const success = await similar.GET(new Request('http://x'), { params: { type: 'movie', id: '1002' } });
-    expect(cc(success)).toMatch(/^public, s-maxage=21[56]\d{2}, stale-while-revalidate=3600$/);
+    expect(cc(success)).toMatch(/^public, max-age=300, s-maxage=21[56]\d{2}, stale-while-revalidate=3600$/);
     expect((await success.json()).status).toBe('success');
     cat.episodes = [{ episode: 1 }];
     expect(cc(await season.GET(new Request('http://x'), { params: { id: '1', season: '1' } }))).toBe(WEEK);
@@ -68,5 +69,15 @@ describe('catalog route edge cache', () => {
     expect(cc(await person.GET(new Request('http://x'), { params: { id: '1' } }))).toBe('no-store');
     cat.person = { id: 1 };
     expect(cc(await person.GET(new Request('http://x'), { params: { id: '1' } }))).toBe(WEEK);
+  });
+});
+
+describe('browser max-age beside s-maxage', () => {
+  it('catalogHeaders: max-age never longer than the edge life, none on failures', async () => {
+    const { catalogHeaders } = await import('../lib/catalogResult');
+    expect(catalogHeaders('success', 21600)['Cache-Control']).toBe('public, max-age=300, s-maxage=21600, stale-while-revalidate=3600');
+    expect(catalogHeaders('empty', 120)['Cache-Control']).toBe('public, max-age=120, s-maxage=120, stale-while-revalidate=3600');
+    expect(catalogHeaders('success', 600, Date.now() - 1000)['Cache-Control']).toBe('public, max-age=0, s-maxage=0, stale-while-revalidate=3600');
+    for (const s of ['degraded', 'error', undefined]) expect(catalogHeaders(s, 600)['Cache-Control']).toBe('no-store');
   });
 });

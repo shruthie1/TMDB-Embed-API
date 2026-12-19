@@ -22,6 +22,15 @@ class UxFollowupsTest {
 
     private fun fn(s: String, name: String) = s.substringAfter("fun $name(").substringBefore("\n    }\n")
 
+    @Test fun detailShowsStoredFullAtOnceAndRevalidatesInTheBackground() {
+        val load = fn(src("ui/common/Vms.kt").substringAfter("class DetailVm").substringBefore("class PersonVm"), "load")
+        assertTrue("stored /full first", load.indexOf("g.api.titleFullCached(type, id)") in 0 until load.indexOf("full = t"))
+        assertTrue("network only when nothing is stored", load.contains("val t = cached ?: runCatching { g.api.titleFull(type, id) }"))
+        val refresh = load.substringAfter("if (cached != null) launch {").substringBefore("refreshLocal()")
+        assertTrue("background refresh replaces the page", refresh.contains("g.api.titleFull(type, id)") && refresh.contains("full = it"))
+        assertFalse("a failed refresh keeps the stored page", refresh.contains("error ="))
+    }
+
     @Test fun detailLoadPrewarmsOnDeviceOnceOffTheMainThreadAndNeverCallsTheVm() {
         val vms = src("ui/common/Vms.kt")
         val detail = vms.substringAfter("class DetailVm").substringBefore("class PersonVm")

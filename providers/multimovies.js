@@ -83,6 +83,9 @@ const SERVER_LIST_TTL_MS = 6 * 60 * 60 * 1000;
 // Mutable for tests only.
 const _config = {
     audioTimeoutMs: 8000,
+    // Cap on the first-segment check of a row (firstSegmentRefused). It runs
+    // beside the audio check; a slower answer leaves the row unmarked.
+    segmentCheckMs: 1500,
     // Hard wall clock for the whole call, below the 20 s registry deadline.
     budgetMs: 15000,
     // Cap on the embed-page (bootstrap) call.
@@ -626,6 +629,55 @@ function disguisedHost(levelUrl) {
     return null;
 }
 
+// HTTP status when the first segment of the master's first listed variant is
+// refused (4xx/5xx), else null. Timeout or network error: null (slow is not
+// dead). Measured 2026-12-19: VidBolt's relay (proxy.vidbolt.xyz) answers
+// 403 {"error":"upstream refused"} on EVERY segment of some sources (RRR
+// 579974 Telugu, 1003596 hi/en) while the master and variants answer 200.
+// Referer, Origin, UA, Range and client IP made no difference, so no header
+// fix exists; the row must not rank as playable.
+function firstSegmentRefused(masterText, masterUrl, capMs) {
+    // The cap holds even when a fetch ignores its abort signal.
+    let timer;
+    const cap = new Promise((res) => { timer = setTimeout(() => res(null), Math.max(1, capMs)); });
+    return Promise.race([segmentStatus(masterText, masterUrl, capMs), cap]).finally(() => clearTimeout(timer));
+}
+// The first URI line of a media playlist, reading only as far as it. Relay
+// variants are 0.5-1.2 MB (1003596: 504987 b in 796 ms from the laptop).
+async function firstUri(resp) {
+    const find = (text) => text.split(/\r?\n/).slice(0, -1).map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
+    if (!resp.body || typeof resp.body.getReader !== 'function') return find(`${await resp.text()}\n`) || null;
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (value) text += dec.decode(value, { stream: !done });
+            const hit = find(done ? `${text}\n` : text);
+            if (hit || done || text.length > 256 * 1024) return hit || null;
+        }
+    } finally {
+        reader.cancel().catch(() => {});
+    }
+}
+async function segmentStatus(masterText, masterUrl, capMs) {
+    const level = hls.parseLevels(masterText, masterUrl)[0];
+    if (!level || !level.url) return null;
+    try {
+        const signal = AbortSignal.timeout(Math.max(1, capMs));
+        const v = await fetch(level.url, { headers: streamHeaders(), signal });
+        if (!v.ok) return v.status;
+        const seg = await firstUri(v);
+        if (!seg) return null;
+        const r = await fetch(hls.resolveUri(seg, level.url), { headers: { ...streamHeaders(), Range: 'bytes=0-15' }, signal });
+        if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+        return r.ok ? null : r.status;
+    } catch {
+        return null;
+    }
+}
+
 // Set of AUDIO rendition URLs whose playlist answered an error. A rendition
 // that gives no answer within `capMs` is kept, not dropped: slow is not dead,
 // and dropping it takes its language out of the ranking (CLAUDE.md rule 1;
@@ -767,6 +819,9 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             return null;
         }
         const audioCap = Math.max(0, Math.min(_config.audioTimeoutMs, leftNow()));
+        // Runs beside the audio check, which already waits for every rendition.
+        // Capped at segmentCheckMs: no answer by then is "unknown", not dead.
+        const segCheck = firstSegmentRefused(text, src.url, Math.max(1, Math.min(_config.segmentCheckMs, leftNow())));
         const dead = await deadAudioUrls(text, src.url, tmdbId, audioCap);
         // The title's language plan (MPD tags, or the last-wins fallback)
         // needs every answer and every MPD: ready after the ask phase plus
@@ -779,6 +834,12 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         if (top && top.url && disguisedHost(top.url) === true) {
             console.log(`[multimovies] segments disguised as images for ${tmdbId}, dropped`);
             return null;
+        }
+        const refused = await segCheck;
+        if (refused) {
+            // Kept, never dropped: the byte check sinks it inside its language group.
+            row.byteCheck = { ok: false, reason: `segment http ${refused}` };
+            console.log(`[multimovies] first segment refused for ${tmdbId}: http ${refused} (${hostOf(src.url) || '?'}), row sinks`);
         }
         if (row.audio.length) {
             console.log(`[multimovies] master lists ${row.audio.length} audio rendition(s): `

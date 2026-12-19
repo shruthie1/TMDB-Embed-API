@@ -44,8 +44,9 @@ class PhoneLogFixesTest {
     """.trimIndent() + "\n"
 
     @Test fun theStartVariantIsListedFirstAndNothingIsLost() {
+        // 1 Mbps start cap: no rung fits 700 kbps, so the lowest (480p) moves first.
         val out = MasterPlaylist.startFirst(rousav, StartCap.START_BPS)
-        assertEquals("video_720p.m3u8", MasterPlaylist.variants(out).first().uri)
+        assertEquals("video_480p.m3u8", MasterPlaylist.variants(out).first().uri)
         // Same variants, same attributes, same media lines: only the order moved.
         assertEquals(MasterPlaylist.variants(rousav).toSet(), MasterPlaylist.variants(out).toSet())
         assertEquals(rousav.lines().filter { it.isNotBlank() }.sorted(), out.lines().filter { it.isNotBlank() }.sorted())
@@ -80,10 +81,11 @@ class PhoneLogFixesTest {
         val c = PlaylistInterceptor.attach(OkHttpClient(), cache) { listOf("te") }
         fun get(path: String) = c.newCall(Request.Builder().url(server.url(path)).build()).execute().use { it.body!!.string() }
         val served = get("/index.m3u8")
-        assertEquals("video_720p.m3u8", MasterPlaylist.variants(served).first().uri)
-        get("/video_720p.m3u8")
+        // 1 Mbps start cap (2026-12-19): the 480p moves first.
+        assertEquals("video_480p.m3u8", MasterPlaylist.variants(served).first().uri)
+        get("/video_480p.m3u8")
         Thread.sleep(300)
-        assertEquals(1, perPath["/video_720p.m3u8"]?.get() ?: 0)
+        assertEquals(1, perPath["/video_480p.m3u8"]?.get() ?: 0)
         assertEquals("the 1080p is not fetched ahead", 0, perPath["/tiles.m3u8"]?.get() ?: 0)
         // A second Play: the kept master is the reordered one, 0 requests.
         assertEquals(served, get("/index.m3u8"))

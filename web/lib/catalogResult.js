@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { BROWSER_MAX_AGE_S } from './edgeCache.js';
 
 // Request-local accounting: concurrent searches/rails must never inherit a
 // sibling request's outage. Legacy array-returning catalog functions stay intact.
@@ -96,8 +97,9 @@ export function createCatalogCache({ freshMs, staleMs = 48 * 3600e3, max = 200 }
   };
 }
 
-export const catalogHeaders = (status, maxAge, expiresAt) => ({
-  'Cache-Control': status === 'success' || status === 'empty'
-    ? `public, s-maxage=${Number.isFinite(expiresAt) ? Math.max(0, Math.min(maxAge, Math.floor((expiresAt - Date.now()) / 1000))) : maxAge}, stale-while-revalidate=3600`
-    : 'no-store',
-});
+// max-age: Vercel strips s-maxage, so the browser needs its own (edgeCache.js BROWSER_MAX_AGE_S).
+export const catalogHeaders = (status, maxAge, expiresAt) => {
+  if (status !== 'success' && status !== 'empty') return { 'Cache-Control': 'no-store' };
+  const sMaxAge = Number.isFinite(expiresAt) ? Math.max(0, Math.min(maxAge, Math.floor((expiresAt - Date.now()) / 1000))) : maxAge;
+  return { 'Cache-Control': `public, max-age=${Math.min(sMaxAge, BROWSER_MAX_AGE_S)}, s-maxage=${sMaxAge}, stale-while-revalidate=3600` };
+};

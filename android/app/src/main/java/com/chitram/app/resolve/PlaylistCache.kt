@@ -329,14 +329,20 @@ class PlaylistInterceptor(
 
 /**
  * Start cap (fast first frame): until a play's first frame the adaptive video
- * selection sees at most [START_BPS] of bandwidth, so it starts on a lower
- * rendition (about 720p) and climbs once playback runs. It only lowers the
- * bitrate the adaptive selection may pick inside a track group: the audio
- * language and the track groups chosen do not change.
+ * selection sees at most [START_BPS] of bandwidth, so it starts on a low
+ * rendition (about 480p) and climbs once playback runs (StartCapMeter lifts
+ * the cap at the first frame). It only lowers the bitrate the adaptive
+ * selection may pick inside a track group: the audio language and the track
+ * groups chosen do not change.
  */
 object StartCap {
-    /** 0.7 of it (adaptive bandwidth fraction) is 2.1 Mbps: a 720p rendition, not 1080p. */
-    const val START_BPS = 3_000_000L
+    /**
+     * 0.7 of it (adaptive bandwidth fraction) is 700 kbps: the 480p rendition,
+     * or the lowest one when none fits. Was 3 Mbps (2.1 Mbps, 720p); the web
+     * starts on the lowest rung, and a smaller first segment is a faster first
+     * frame (owner request 2026-12-19).
+     */
+    const val START_BPS = 1_000_000L
 
     fun estimate(measured: Long, capped: Boolean): Long = if (capped) minOf(measured, START_BPS) else measured
 }

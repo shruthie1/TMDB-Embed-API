@@ -68,15 +68,17 @@ test('fan-out retries breaker-skipped providers when nothing else returned strea
     metrics.providerHealth.netmirror.consecutiveMisses = 0;
 });
 
+// With a Telugu row in hand. Without one, a secondary that may bring Telugu
+// is now waited for (test/noTeluguWait.test.js, 656908 2026-12-19).
 test('a slow secondary provider does not hold the response; its result serves the next request', async () => {
     plan[2001] = {
-        castletv: async () => [stream('CastleTV')],
-        onetouchtv: async () => { await sleep(2500); return [stream('OneTouchTV')]; },
+        castletv: async () => [{ ...stream('CastleTV'), languages: ['Telugu'] }],
+        onetouchtv: async () => { await sleep(3200); return [stream('OneTouchTV')]; },
     };
     const first = await get(2001);
-    assert.ok(first.ms < 2300, `first response took ${first.ms}ms`);
+    assert.ok(first.ms < 3000, `first response took ${first.ms}ms`);
     assert.deepEqual(first.d.streams.map((s) => s.provider), ['CastleTV']);
-    await sleep(2700); // let onetouchtv finish in the background
+    await sleep(3400); // let onetouchtv finish in the background
     const second = await get(2001);
     assert.ok(second.ms < 500, `second response took ${second.ms}ms`);
     assert.deepEqual(second.d.streams.map((s) => s.provider).sort(), ['CastleTV', 'OneTouchTV']);

@@ -137,7 +137,11 @@ object DeviceEvents {
         put("heardLangs", buildJsonArray { r.heardLangs.take(MAX_HEARD).forEach { add(it) } })
         put("langOk", r.langOk)
         r.resolvePath?.takeIf { it in RESOLVE_PATHS }?.let { put("resolvePath", it) }
+        r.playId?.takeIf { PLAY_ID.matches(it) }?.let { put("playId", it) }
     }
+
+    /** Server lib/plays/counter.js PLAY_ID_RE. */
+    val PLAY_ID = Regex("[A-Za-z0-9_-]{8,64}")
 
     /** `device`: the row came from the on-device resolver; `server`: from /api/streams. */
     val RESOLVE_PATHS = setOf("device", "server")
@@ -193,6 +197,8 @@ object DeviceEvents {
             put("audioLang", if (confirmed) s("wantLang") else null)
             put("langOk", if (confirmed) true else null)
             put("device", device); put("connection", s("connection"))
+            // The same playback session id as the event, so the legacy route counts one play too.
+            s("playId")?.let { put("playId", it) }
         }.toString()
     }
 }

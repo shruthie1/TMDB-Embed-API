@@ -70,6 +70,21 @@ class DeviceEventsTest {
         assertNull(e["mediaUrl"])
     }
 
+    // Review play analytics 2026-12-19 H2: one playback session id, so the server counts
+    // one play per session, not one per IP + title (CGNAT collapsed two viewers into one).
+    @Test fun playEventAndLegacyBodyCarryThePlaybackSessionId() {
+        val sid = DeviceEvents.newId()
+        val e = DeviceEvents.play(report().copy(playId = sid), id = "abcdef0123456789", at = t)
+        assertEquals(sid, e["playId"]!!.jsonPrimitive.content)
+        val legacy = Json.parseToJsonElement(DeviceEvents.legacyBody(e, "tv")!!).jsonObject
+        assertEquals(sid, legacy["playId"]!!.jsonPrimitive.content)
+        // No session id: none is sent (an old server ignores the field either way).
+        val none = DeviceEvents.play(report(), id = "abcdef0123456789", at = t)
+        assertNull(none["playId"])
+        // A malformed id is never sent.
+        assertNull(DeviceEvents.play(report().copy(playId = "bad id!"), id = "abcdef0123456789", at = t)["playId"])
+    }
+
     @Test fun langOkIsNullWhenNoTrackWasRead() {
         assertNull(DeviceEvents.langOk("Telugu", emptyList()))
         assertEquals(true, DeviceEvents.langOk("te", listOf("Telugu")))

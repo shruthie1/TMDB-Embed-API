@@ -3,6 +3,42 @@ package com.chitram.app.player
 import com.chitram.app.data.Source
 
 object AudioChoice {
+    /** One audio track that matches the wanted language: its place and channel count. */
+    data class Track(val group: Int, val index: Int, val channels: Int, val selected: Boolean)
+
+    /**
+     * Owner 2026-12-19: Telugu 5.1 over Telugu 2.0 when the device can play it.
+     * The most channels within [maxChannels]; equal counts keep the selected
+     * track, then list order. When none fits, the fewest channels. A channel
+     * count of -1 (unset) counts as 2.
+     */
+    fun best(tracks: List<Track>, maxChannels: Int): Track? {
+        if (tracks.isEmpty()) return null
+        fun ch(t: Track) = if (t.channels > 0) t.channels else 2
+        val fits = tracks.filter { ch(it) <= maxChannels }
+        if (fits.isEmpty()) return tracks.minByOrNull { ch(it) }
+        val top = fits.maxOf { ch(it) }
+        val atTop = fits.filter { ch(it) == top }
+        return atTop.firstOrNull { it.selected } ?: atTop.first()
+    }
+
+    /**
+     * Channels this device plays, by media3's own rule (DefaultTrackSelector
+     * 1.5.x isAudioFormatWithinAudioChannelCountConstraints, AAC): a TV is not
+     * constrained; a phone needs API 32+ and a spatializer that is supported,
+     * available and enabled. Else 2. So an emulator phone is 2: the likely
+     * reason an earlier emulator run picked 2ch over 5.1.
+     */
+    fun deviceMaxChannels(context: android.content.Context, isTv: Boolean): Int {
+        if (isTv) return 8
+        if (android.os.Build.VERSION.SDK_INT < 32) return 2
+        return runCatching {
+            val am = context.getSystemService(android.media.AudioManager::class.java) ?: return 2
+            val sp = am.spatializer
+            if (sp.immersiveAudioLevel != android.media.Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE && sp.isAvailable && sp.isEnabled) 8 else 2
+        }.getOrDefault(2)
+    }
+
     fun knownLanguage(value: String?): Boolean = com.chitram.app.data.Ranking.isKnownAudioLanguage(value)
     fun languages(source: Source): List<String> = com.chitram.app.data.Ranking.playableAudioLanguages(source)
     fun index(sources: List<Source>): Map<String, List<Source>> = buildMap {

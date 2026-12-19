@@ -292,7 +292,7 @@ export function reportPlayback({ mediaType, tmdbId, season = 0, episode = 0,
                                  stallCount = 0, stallMs = 0, recoveryCount = 0,
                                  device = null, connection = null,
                                  mediaIdentity = null, mediaUrl = null,
-                                 audioLang = null, langOk = null }) {
+                                 audioLang = null, langOk = null, prefOk = null, playId = null }) {
   if (!provider || !tmdbId) return;
   // Sink: POST /api/playback-report on the Express backend (apiServer.js),
   // which writes source_stats (learned ranking) and, when langOk is a
@@ -312,7 +312,15 @@ export function reportPlayback({ mediaType, tmdbId, season = 0, episode = 0,
         playedOk: ok === true, ok: ok === true, reason, startupMs, waitMs,
         stallCount, stallMs, recoveryCount, audioLang,
         langOk: typeof langOk === 'boolean' ? langOk : null,
+        // prefOk: the played row's own tags hold the preferred language
+        // (Player.jsx preferredState). false keeps the row unconfirmed on the
+        // server (lib/events/ingest.js playedWithoutPreferred); it never
+        // changes or clears a language label.
+        prefOk: typeof prefOk === 'boolean' ? prefOk : null,
         device, connection,
+        // Play counts (server lib/plays/counter.js): one play per playback
+        // session. playId is random per title/episode opened, never per device.
+        client: 'web', playId: typeof playId === 'string' ? playId : null,
       }),
     }).catch(() => {});
   } catch {

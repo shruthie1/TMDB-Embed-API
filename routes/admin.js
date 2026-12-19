@@ -312,6 +312,26 @@ function registerAdminRoutes(app, opts = {}) {
         if (!ANALYTICS_RANGES[range]) return res.status(400).json({ success: false, error: 'BAD_RANGE', allowed: Object.keys(ANALYTICS_RANGES) });
         send(res, () => admin.analytics(range));
     });
+    // Play counts (lib/plays, docs/api/admin.md "Plays"). Async: titles are
+    // resolved from TMDB lazily here, never on play ingest.
+    router.get('/plays', async (req, res) => {
+        const range = String(req.query.range || '24h');
+        // Own keys only: ?range=constructor must not pass (review 2026-12-19 L8).
+        if (!Object.hasOwn(ANALYTICS_RANGES, range)) return res.status(400).json({ success: false, error: 'BAD_RANGE', allowed: Object.keys(ANALYTICS_RANGES) });
+        try {
+            res.json(await require('../lib/plays/report').playsAnswer({
+                store: () => opts.store || require('../utils/store').getStore(),
+                titles: () => opts.titles || require('../lib/plays/titles').titles(),
+                range, at: Date.now(),
+                // Sessions not counted because an IP spent its new-session
+                // budget since this process started (lib/plays/counter.js, review M2).
+                capped: (opts.counter || require('../lib/plays/counter').plays()).stats().capped,
+            }));
+        } catch (e) {
+            console.error(`[admin] ${e && e.stack || e}`);
+            res.status(500).json({ success: false, error: 'INTERNAL_ERROR' });
+        }
+    });
     router.get('/system', (req, res) => send(res, () => admin.system()));
     router.get('/health', (req, res) => send(res, () => admin.healthDetail()));
     router.get('/status', (req, res) => send(res, () => admin.statusDetail()));

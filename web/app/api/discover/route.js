@@ -25,8 +25,11 @@ export async function GET(req) {
     ({ value, fetchedAt, expiresAt } = hit);
     status = value.status;
   } else {
+    // A row may shorten its own life: top10 is 600 s ranked, 60 s without the
+    // signal, like /api/rows (review M2). The cache entry and CDN follow expiresAt.
+    const info = {};
     const result = await collectCatalog(() => row
-      ? buildHomeRow(row, parseLangs(q.get('langs') || q.get('lang')), { limit: 60 })
+      ? buildHomeRow(row, parseLangs(q.get('langs') || q.get('lang')), { limit: 60, info })
       : discover({
       type: q.get('type') === 'tv' ? 'tv' : 'movie',
       langs: strs(q.get('lang')),
@@ -41,7 +44,8 @@ export async function GET(req) {
     status = result.status;
     const healthy = status === 'success' || status === 'empty';
     fetchedAt = result.fetchedAt;
-    expiresAt = healthy ? Math.min(Date.now() + 6 * 3600e3, result.expiresAt) : Date.now();
+    const ttlMs = (info.ttlSec || 6 * 3600) * 1000;
+    expiresAt = healthy ? Math.min(Date.now() + ttlMs, result.expiresAt) : Date.now();
     value = { data: result.value, status };
     if (healthy) cache.set(key, value, fetchedAt, expiresAt);
     else if (hit) {

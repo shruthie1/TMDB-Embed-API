@@ -224,7 +224,20 @@ const MIGRATIONS = [
         hits integer not null default 0,
         primary key (day, title)
      );`,
+    // v9: per-minute calls that returned at least one Telugu row and their
+    // latency histogram (lib/runtime/teluguWait.js picks the providers the
+    // first answer waits for from these). A pre-v9 row keeps telugu_hist null.
+    `alter table metrics_minute add column telugu_calls integer not null default 0;
+     alter table metrics_minute add column telugu_hist text;`,
     // ==== end metrics history ====
+    // ==== play counts (lib/plays, docs/api/admin.md "Plays") ====
+    // v10: playback sessions per UTC day per title, provider, client (web|apk),
+    // app version, resolve path and audio language; plus a lazy TMDB title
+    // cache. '' is unknown in key columns. No IP or device id. 30 days.
+    // The SQL lives in lib/plays/storeSection.js (PLAY_SCHEMA), which also runs
+    // it, idempotently, every time the store opens. Ship with v9 above.
+    require('../lib/plays/storeSection').PLAY_SCHEMA,
+    // ==== end play counts ====
 ];
 
 // ---- input shaping -------------------------------------------------------
@@ -375,8 +388,9 @@ function sqliteBackend(file) {
         ...eventsSqlite(db), // events section
         ...healLedgerSqlite(db), // heal ledger section
         ...require('../lib/metrics/storeSection').metricsSqlite(db), // metrics history section
+        ...require('../lib/plays/storeSection').playsSqlite(db), // play counts section
         // Admin analytics: playback reports (one row per source) updated since `at`.
-        playbackSince: (at) => db.prepare('select provider, startup_ms, play_fails, stall_count, updated_at from source_stats where updated_at>=?').all(at),
+        playbackSince: (at) => db.prepare('select provider, startup_ms, play_fails, stall_count, updated_at, played_ok_at, audio_lang from source_stats where updated_at>=?').all(at),
         close: () => db.close(),
     };
 }
@@ -492,6 +506,7 @@ function jsonBackend(file) {
         ...eventsJson(() => data, flush), // events section
         ...healLedgerJson(() => data, flush), // heal ledger section
         ...require('../lib/metrics/storeSection').metricsJson(), // metrics history section
+        ...require('../lib/plays/storeSection').playsJson(), // play counts section
         playbackSince: (at) => Object.values(data.source_stats).filter((r) => r.updated_at >= at),
         close: () => { if (timer) { clearTimeout(timer); flushNow(); } },
     };
@@ -798,9 +813,14 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         const k = { ...titleKey(r), provider: lc(r.provider), media_identity: String(r.mediaIdentity || '') };
         const prev = b.statsGet(k) || {};
         const at = now();
+        // r.noPreferred: it played, but in another language than the preferred
+        // one (656908, 2026-12-19: a Russian-only insertunit play confirmed the
+        // row and lifted it above the Hindi rows). Such a play clears failures
+        // (the bytes work) but never confirms the row (played_ok_at).
+        const confirms = r.ok && !r.noPreferred;
         const row = {
             ...k,
-            played_ok_at: r.ok ? at : (prev.played_ok_at ?? null),
+            played_ok_at: confirms ? at : (prev.played_ok_at ?? null),
             play_failed_at: r.ok ? (prev.play_failed_at ?? null) : at,
             play_fail_reason: r.ok ? null : (r.reason || 'unknown'),
             play_fails: r.ok ? 0 : (prev.play_fails || 0) + 1,
@@ -935,6 +955,14 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         requestTitlesCount: (sinceDay) => b.requestTitlesCount(sinceDay),
         metricsPrune: (beforeMin, beforeDay) => b.metricsPrune(beforeMin, beforeDay),
         playbackSince: (at) => b.playbackSince(at),
+        // play counts section (lib/plays/storeSection.js): false on the JSON fallback.
+        get playsHistory() { return b.playsHistory === true; },
+        playsAdd: (ops) => b.playsAdd(ops),
+        playsRange: (sinceDay) => b.playsRange(sinceDay),
+        playsPrune: (beforeDay, maxRows, perDay) => b.playsPrune(beforeDay, maxRows, perDay),
+        playsCount: () => b.playsCount(),
+        playTitleGet: (type, tmdbId) => b.playTitleGet(normType(type), Math.trunc(tmdbId)),
+        playTitlePut: (row) => b.playTitlePut(row),
         close: () => b.close(),
     };
 }

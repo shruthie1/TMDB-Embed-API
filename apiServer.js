@@ -289,6 +289,8 @@ app.get('/api/status', (req,res) => {
 // Playback capability routes (quality + audio menus) live in
 // routes/capabilities.js.
 registerCapabilityRoutes(app);
+// Home top10 ranking signal: asks and languages that played well, per title.
+require('./routes/rowsSignal').registerRowsSignalRoute(app);
 
 // Providers list
 // Bound every field of a playback report (ott server.js /api/playback-report).
@@ -340,6 +342,11 @@ function clampPlaybackReport(b) {
     audioLang: lang && /^[\p{L} ()-]+$/u.test(lang) ? lang : null,
     // Only an explicit boolean is a statement about the language.
     langOk: typeof b.langOk === 'boolean' ? b.langOk : null,
+    // prefOk: the played row's own tags hold the preferred language (web
+    // Player.jsx). A play without it never confirms the row (utils/store.js).
+    noPreferred: require('./lib/events/ingest').playedWithoutPreferred((b.playedOk ?? b.ok) === true,
+      typeof b.prefOk === 'boolean' ? b.prefOk : null, typeof b.langOk === 'boolean' ? b.langOk : null,
+      lang && /^[\p{L} ()-]+$/u.test(lang) ? lang : null),
   };
 }
 
@@ -364,9 +371,24 @@ const eventsRateLimit = createRateLimit({
 // Review 2 2026-12-19 N2: one per-IP daily play budget for both open report
 // routes, so one client cannot grow source_stats / audio_evidence without bound.
 const playGuard = require('./lib/events/ingest').createPlayGuard();
+// Play counts (lib/plays/counter.js): one session outcome per playId (web, and
+// the APK legacy body since H2) or per IP + title in a fixed 30 min window
+// (memory only). Runs BEFORE the report guard below: the counter has its own
+// per-IP new-session budget (review 2026-12-19 M2). Never fails the report.
+function countPlayReport(req, r) {
+  try {
+    const counter = require('./lib/plays/counter');
+    const b = req.body || {};
+    counter.plays().recordReport(r, { client: counter.clientOfReport(b), ip: req.ip || 'unknown',
+      playId: typeof b.playId === 'string' ? b.playId : null,
+      prefOk: typeof b.prefOk === 'boolean' ? b.prefOk : null,
+      shared: Boolean(req.headers['x-vercel-id']) });
+  } catch (e) { console.log(`[plays] count failed: ${e.message}`); }
+}
 app.post('/api/playback-report', eventsRateLimit, (req, res) => {
   const r = clampPlaybackReport(req.body);
   if (!r) return res.status(400).json({ ok: false, error: 'tmdbId and provider required' });
+  countPlayReport(req, r);
   if (!playGuard.take(req.ip || 'unknown', Date.now(), { shared: Boolean(req.headers['x-vercel-id']) })) {
     console.log(`[learn] playback-report dropped: per-IP daily cap (${r.type}/${r.tmdbId} provider=${r.provider})`);
     return res.json({ ok: true, stored: false });
@@ -388,7 +410,7 @@ app.post('/api/playback-report', eventsRateLimit, (req, res) => {
     if (!r.ok) { evictReportedRow(r); lastKnownGood.evictReported(r); }
     console.log(`[learn] playback-report ${r.ok ? 'ok' : 'fail'} ${r.type}/${r.tmdbId} s${r.season}e${r.episode} `
       + `provider=${r.provider} identity=${r.mediaIdentity ? 'yes' : 'no'} startupMs=${r.startupMs === null ? `outlier(${String(req.body && req.body.startupMs).slice(0, 12)})` : r.startupMs}`
-      + `${r.langOk === null ? '' : ` langOk=${r.langOk}`}`);
+      + `${r.langOk === null ? '' : ` langOk=${r.langOk}`}${r.noPreferred ? ' noPreferred=1 (not confirmed)' : ''}`);
     res.json({ ok: true });
   } catch (e) {
     console.error(`[learn] playback-report write failed: ${e.message}`);
@@ -403,6 +425,7 @@ require('./routes/events').registerEventRoutes(app, {
   ingest: require('./lib/events/ingest').createEventIngest({
     store: getStore,
     playGuard,
+    plays: require('./lib/plays/counter').plays(),
     evict: (r) => { evictReportedRow(r); lastKnownGood.evictReported(r); },
     // Review 2026-12-19 finding 2: device offers are public https origins only
     // (a non-443 port only for a base the provider already has), capped per provider.
@@ -448,11 +471,15 @@ app.get('/api/providers/:name', (req,res) => {
 //   overrun yields [] marked `timedOut`, recorded as a 'timeout' outcome.
 //   This replaces a second 45s race here that could never fire before the
 //   registry's 20s one.
-// - Per request: the response waits for PRIMARY_PROVIDERS (the ones the web
-//   player actually plays: castletv, netmirror) and gives the rest
-//   SECONDARY_GRACE_MS more. A secondary still running then keeps going in the
-//   background and fills providerHitCache, so the next request for the title
-//   gets it at once. If nothing at all came back, the response waits for them.
+// - Per request: a Telugu row in hand answers after FIRST_ANSWER_GRACE_MS
+//   (floor EARLY_ANSWER_FLOOR_MS). Without one, the response waits for the
+//   data-picked wait set (teluguWait below), then for a Telugu row or for
+//   every provider that can still bring one, up to REQUEST_BUDGET_MS. Only
+//   providers the data shows never return Telugu get SECONDARY_GRACE_MS.
+//   656908 (2026-12-19): the old 1.5 s cut after castletv+netmirror sent
+//   Russian and Hindi at +2.5 s; MultiMovies Telugu came at +3.35 s.
+//   A provider still running keeps going in the background and fills
+//   providerHitCache, so the next request for the title gets it at once.
 // Off by default: with PRIMARY_PROVIDERS unset every provider counts as
 // primary and the response waits for all of them (each still capped by the
 // 20s deadline). Set PRIMARY_PROVIDERS=castletv,netmirror to turn the early
@@ -461,6 +488,24 @@ const PRIMARY_LIST = (process.env.PRIMARY_PROVIDERS || '')
   .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 const isPrimary = (name) => PRIMARY_LIST.length === 0 || PRIMARY_LIST.includes(name);
 const SECONDARY_GRACE_MS = Number(process.env.SECONDARY_GRACE_MS) || 1500;
+// The wait set is picked from measured data (lib/runtime/teluguWait.js):
+// providers that delivered Telugu fast in the last 7 days, plus any provider
+// that gave this title Telugu before. PRIMARY_PROVIDERS is the cold-start
+// seed. TELUGU_WAIT=static keeps the PRIMARY_PROVIDERS list as the wait set.
+const TELUGU_WAIT_ON = String(process.env.TELUGU_WAIT || '').toLowerCase() !== 'static';
+const teluguWait = require('./lib/runtime/teluguWait').createTeluguWait({
+  readRows: (from, to) => require('./lib/metrics/history').history().minuteRows(from, to),
+  lkgFor: (title) => getStore().lkgFor(title),
+  seed: PRIMARY_LIST,
+});
+const { answerGraceMs } = require('./lib/runtime/teluguWait');
+// Measured playback per provider for preferred-language rows (source_stats,
+// 7 days, 5+ reports): ranks fast, reliable Telugu rows first and lets their
+// Telugu row skip EARLY_ANSWER_FLOOR_MS (lib/runtime/providerPrior.js).
+const providerPrior = require('./lib/runtime/providerPrior').createProviderPrior({
+  readRows: (since) => getStore().playbackSince(since),
+  language: process.env.PREFERRED_AUDIO_LANGUAGE || 'Telugu',
+});
 // Once a preferred-language stream exists, how long the rest get before the
 // answer goes out without them. Short: they keep running in the background.
 const FIRST_ANSWER_GRACE_MS = Number(process.env.FIRST_ANSWER_GRACE_MS) || 400;
@@ -798,6 +843,10 @@ function effectiveQuality(stream) {
 // `learn` names the title ({ tmdbId, type, season, episode }). Without it,
 // rows have no browser history and only quality + speed apply.
 const DEVICE_SCORE_WEIGHT = 0.2;
+// Provider prior (lib/runtime/providerPrior.js), Telugu rows only. 1.0: a
+// measured good provider (castletv 0.71 on the VM copy, 2026-12-19) outranks
+// an unmeasured one by about three quality steps (1080p -> 720p is 0.25).
+const PRIOR_WEIGHT = 1.0;
 function heightOf(q) {
   const m = String(q || '').match(/(\d{3,4})p/);
   return m ? Number(m[1]) : 0;
@@ -836,9 +885,13 @@ function learnedFacts(s, idx, ewmaCache) {
     // title, in [-0.5, 0.5]; 0 for any other provider. deviceScore: device
     // provider outcomes (device_provider_stats), same shape and bound; 0
     // below its minimum sample or when stale (lib/mmhub/ranking.js).
+    // priorScore: measured startup and failure rate of this provider's
+    // preferred-language plays across titles, in [-1, 1]; 0 below its
+    // minimum sample and for any row without the preferred language.
     score: 1.5 * (Math.min(heightOf(effectiveQuality(s)), 2160) / 2160)
       + unit(ewmaCache.get(provider)) + 1.5 * unit(startup) + mmRanking.serverScore(provider)
-      + DEVICE_SCORE_WEIGHT * mmRanking.deviceScore(provider),
+      + DEVICE_SCORE_WEIGHT * mmRanking.deviceScore(provider)
+      + (hasPreferredLanguage(s) ? PRIOR_WEIGHT * providerPrior.score(provider) : 0),
   };
 }
 
@@ -899,6 +952,9 @@ require('./lib/media/mmDash').registerMmDashRoutes(app);
 // with RESOLVE_CONFIG_URL unset it makes no request.
 require('./routes/resolveConfig').registerResolveConfigRoute(app);
 require('./lib/selfheal/config').start();
+// Daily top-title backup of play counts to Supabase (lib/plays/backup.js).
+// Logs once and does nothing without credentials or the table.
+if (require.main === module) require('./lib/plays/backup').createPlayBackup().start();
 
 // The absolute base a player should call back on. Child URLs inside a hybrid
 // master must be absolute, because hls.js resolves them against the master's
@@ -1229,17 +1285,36 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     for (const x of tasks) if (!early.has(x.name) && x.name !== GATE_PROVIDER) onLanded(x.name, x.p);
     // Answer early once a stream in the preferred language is in hand: the
     // viewer can start, and everything still running fills providerHitCache
-    // for the next request (the web app also asks NetMirror on its own after
-    // playback starts). Without a preferred-language stream it keeps waiting
-    // for the primaries, because answering then would hide the one provider
-    // that has Telugu (CLAUDE.md rule 1). Opt-in with PRIMARY_PROVIDERS, like
-    // the rest of the early answer.
+    // for the next request. Without a preferred-language stream it keeps
+    // waiting (CLAUDE.md rule 1): first for the wait set, then for a Telugu
+    // row or for every provider that can still bring one. Opt-in with
+    // PRIMARY_PROVIDERS, like the rest of the early answer.
+    //
+    // Wait set (lib/runtime/teluguWait.js): the providers that delivered
+    // Telugu fast lately, plus the ones that gave this title Telugu before,
+    // minus breaker-open or throttled ones. PRIMARY_PROVIDERS seeds a cold
+    // start. noTelugu: providers the data shows never return Telugu.
+    const tw = earlyAnswerOn && TELUGU_WAIT_ON
+      ? teluguWait.forRequest({ tmdbId, type, season, episode },
+        { skip: (n) => throttled(n) || breakerOpen(n), selected: selectedProviders })
+      : null;
+    if (tw) {
+      console.log(`[api] telugu-wait tmdbId=${tmdbId} source=${tw.source} wait=${tw.order.join(',') || '-'}`
+        + ` memory=${[...tw.memory].join(',') || '-'} noTelugu=${[...tw.noTelugu].join(',') || '-'}`);
+    }
     let foundPreferred;
+    let preferredFrom = null;
     const preferredFound = new Promise((r) => { foundPreferred = r; });
-    const primary = (name) => wantFull || isPrimary(name);
+    const primary = (name) => wantFull || (tw ? tw.wait.has(name) : isPrimary(name));
     if (earlyAnswerOn) {
-      if (gateHolds || hasPreferred(castleStreams)) foundPreferred(true);
-      for (const x of tasks) x.p.then((r) => { if (hasPreferred(r)) foundPreferred(true); });
+      if (gateHolds || hasPreferred(castleStreams)) { preferredFrom = GATE_PROVIDER; foundPreferred(true); }
+      for (const x of tasks) {
+        x.p.then((r) => {
+          if (!hasPreferred(r)) return;
+          if (!preferredFrom) preferredFrom = x.name;
+          foundPreferred(true);
+        }, () => {});
+      }
     }
     const LATE = Symbol('late');
     // ?full=1 has no budget: it is the follow-up that collects late rows.
@@ -1256,17 +1331,46 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       preferredFound,
       budgetOver.then(() => false),
     ]);
+    // The wait set settled with no Telugu row. The old code gave the rest
+    // SECONDARY_GRACE_MS (1.5 s) here, and 656908 went out with Russian and
+    // Hindi while MultiMovies' Telugu row was 0.85 s away. Now: wait for a
+    // Telugu row (then FIRST_ANSWER_GRACE_MS) or for every provider that can
+    // still bring one, up to the request budget. Only providers the data shows
+    // never return Telugu are cut at SECONDARY_GRACE_MS.
+    let lateTelugu = false;
+    if (earlyAnswerOn && !answeredEarly && !budgetSpent()) {
+      const noTelugu = tw ? tw.noTelugu : new Set();
+      const capable = tasks.filter((x) => !noTelugu.has(x.name));
+      const waitT0 = Date.now();
+      lateTelugu = await Promise.race([
+        Promise.all(capable.map((x) => Promise.resolve(x.p).then(() => {}, () => {}))).then(() => false),
+        preferredFound,
+        budgetOver.then(() => false),
+      ]);
+      console.log(`[api] no-telugu-wait tmdbId=${tmdbId} at=+${Date.now() - reqT0}ms waited=${Date.now() - waitT0}ms`
+        + ` result=${lateTelugu ? `telugu from ${preferredFrom}` : (budgetSpent() ? 'budget' : 'all-settled')}`);
+    }
+    const teluguInHand = answeredEarly || lateTelugu;
     let grace;
     // Early-answer grace counts from request start, with a floor, so the
-    // castle gate's time is not taken out of the other providers' time.
-    const graceMs = answeredEarly
-      ? Math.max(FIRST_ANSWER_GRACE_MS, EARLY_ANSWER_FLOOR_MS - (Date.now() - reqT0))
-      : SECONDARY_GRACE_MS;
+    // castle gate's time is not taken out of the other providers' time. A
+    // Telugu row from a provider that gave this title Telugu before (a
+    // repeat play) answers after FIRST_ANSWER_GRACE_MS, without the floor.
+    // A Telugu row from a provider whose measured playback is fast and
+    // reliable (providerPrior.good) skips the floor too.
+    const repeatHit = Boolean(tw && preferredFrom && tw.memory.has(preferredFrom));
+    const priorGood = Boolean(teluguInHand && preferredFrom && providerPrior.good(preferredFrom));
+    const graceMs = answerGraceMs({ teluguInHand, repeatHit, priorGood, elapsedMs: Date.now() - reqT0,
+      graceMs: FIRST_ANSWER_GRACE_MS, floorMs: EARLY_ANSWER_FLOOR_MS, secondaryMs: SECONDARY_GRACE_MS });
+    if (teluguInHand) {
+      console.log(`[api] answer-grace tmdbId=${tmdbId} at=+${Date.now() - reqT0}ms from=${preferredFrom || '-'}`
+        + ` grace=${graceMs}ms floor=${repeatHit ? 'skip-repeat' : priorGood ? 'skip-prior' : 'kept'}`);
+    }
     const graceOver = Promise.race([budgetOver, new Promise((r) => {
       grace = setTimeout(() => r(LATE), graceMs);
     })]);
     let results = await Promise.all(tasks.map((x) =>
-      Promise.race([x.p, (primary(x.name) && !answeredEarly) ? budgetOver : graceOver])));
+      Promise.race([x.p, (primary(x.name) && !teluguInHand) ? budgetOver : graceOver])));
     clearTimeout(grace);
     prewarmOpen = false;
     const late = tasks.filter((x, i) => results[i] === LATE);

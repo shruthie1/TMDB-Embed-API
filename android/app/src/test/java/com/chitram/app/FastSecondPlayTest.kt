@@ -320,12 +320,16 @@ class FastSecondPlayTest {
 
     // ---- 5. start cap ------------------------------------------------------------
 
-    @Test fun theStartIsCappedNear720pThenClimbsAndTheAudioPickIsTheViewersLanguage() {
+    @Test fun theStartIsCappedLowThenClimbsAndTheAudioPickIsTheViewersLanguage() {
+        // 1 Mbps cap (0.7 = 700 kbps): nothing here fits, so the lowest rung starts.
+        assertEquals(1_000_000L, StartCap.START_BPS)
         val vs = MasterPlaylist.variants(master)
         assertEquals("v720.m3u8", MasterPlaylist.startVariant(vs, StartCap.START_BPS)!!.uri)
-        // RRR MultiMovies master (fixture): 2.2 Mbps 1080p HEVC is above the cap, 720p is the start.
+        // RRR MultiMovies master (fixture): 2.2 Mbps 1080p HEVC and 800 kbps 720p are
+        // above the cap; the 350 kbps 480p rung is the start (720p under the old 3 Mbps cap).
         val rrr = Fixtures.read("multimovies/rrr-bridge-telugu.m3u8")
-        assertEquals(720, MasterPlaylist.startVariant(MasterPlaylist.variants(rrr), StartCap.START_BPS)!!.height)
+        assertEquals(480, MasterPlaylist.startVariant(MasterPlaylist.variants(rrr), StartCap.START_BPS)!!.height)
+        assertEquals(720, MasterPlaylist.startVariant(MasterPlaylist.variants(rrr), 3_000_000L)!!.height)
         // The Telugu rendition, not the DEFAULT Hindi one: the language pick is untouched.
         assertEquals(listOf("v1080.m3u8", "v720.m3u8", "a_te.m3u8"), MasterPlaylist.firstLoads(master, listOf("te", "Telugu"), StartCap.START_BPS))
         val meter = StartCapMeter(FakeMeter(20_000_000))
@@ -378,8 +382,10 @@ class FastSecondPlayTest {
         assertNull(LastPlayed.startRow(list, LastProviderStore.Pin("netmirror", false), "Telugu"))
         // Telugu first wins: a remembered Hindi-only row never starts ahead of a Telugu row.
         assertNull(LastPlayed.startRow(list, LastProviderStore.Pin("castletv", false), "Telugu"))
-        // No row in the viewer's language at all: the memory may lead.
-        assertEquals(hi, LastPlayed.startRow(listOf(row("d", "vidrock", "Hindi"), hi), LastProviderStore.Pin("castletv", false), "Telugu"))
+        // No row in the viewer's language at all: an automatic memory without it never leads
+        // (656908, 2026-12-19: a remembered Russian row led the Hindi rows); a manual pick does.
+        assertNull(LastPlayed.startRow(listOf(row("d", "vidrock", "Hindi"), hi), LastProviderStore.Pin("castletv", false), "Telugu"))
+        assertEquals(hi, LastPlayed.startRow(listOf(row("d", "vidrock", "Hindi"), hi), LastProviderStore.Pin("castletv", true), "Telugu"))
         // Gap 8.5 (owner rule: language still wins): a manual Hindi pick never starts ahead of a Telugu row.
         assertNull(LastPlayed.startRow(list, LastProviderStore.Pin("castletv", true), "Telugu"))
         // A manual pick inside the viewer's language leads.
