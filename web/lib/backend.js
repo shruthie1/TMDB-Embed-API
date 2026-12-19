@@ -284,6 +284,9 @@ export function toSource(s, i = 0) {
     // tries it first and falls back to masterUrl on the same row.
     webDirectUrl: s.route?.web === 'direct' && typeof s.directUrl === 'string' && s.directUrl
       ? s.directUrl : null,
+    // 'origin': this direct CDN needs a Referer; the player sends our own
+    // origin on its requests (fetch referrerPolicy). Server: providerRoutes.
+    webReferrer: s.route?.web === 'direct' && s.route?.webReferrer === 'origin' ? 'origin' : null,
     referer: null,
     // Anything not HLS goes to <video src> directly rather than through
     // hls.js - useHls branches on this.

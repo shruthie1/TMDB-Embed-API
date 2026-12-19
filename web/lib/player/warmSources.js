@@ -100,8 +100,9 @@ export function segmentIndexAt(segments = [], at = 0) {
   return Math.max(0, segments.length - 1);
 }
 
-async function get(fetchImpl, url, signal, asText) {
-  const res = await fetchImpl(url, { signal, credentials: 'omit', priority: 'low' });
+async function get(fetchImpl, url, signal, asText, referrerPolicy = null) {
+  const res = await fetchImpl(url, { signal, credentials: 'omit', priority: 'low',
+    ...(referrerPolicy ? { referrerPolicy } : {}) });
   if (!res?.ok) throw new Error(`warm ${res?.status}`);
   // Read the body to the end: the proxy caches a segment only once it has
   // all of it.
@@ -116,21 +117,24 @@ export async function warmSource(src, { at = 0, height = null, signal, fetchImpl
   const fetched = [];
   // The url the player will play: direct for a web-direct row that has not
   // failed direct, else the proxy (same decision as useHls).
-  let url = planPlayUrl(src).url;
-  let pl = parsePlaylist(await get(fetchImpl, url, signal, true), url);
+  const plan = planPlayUrl(src);
+  // Same Referer policy as the player's own requests for this row.
+  const rp = plan.referrerPolicy || null;
+  let url = plan.url;
+  let pl = parsePlaylist(await get(fetchImpl, url, signal, true, rp), url);
   fetched.push(url);
   if (pl.variants.length) {
     url = pickVariant(pl.variants, height).url;
-    pl = parsePlaylist(await get(fetchImpl, url, signal, true), url);
+    pl = parsePlaylist(await get(fetchImpl, url, signal, true, rp), url);
     fetched.push(url);
   }
   // A byte-range playlist names one file many times; warming it by url would
   // pull the whole file.
   if (pl.byteRange || !pl.segments.length) return fetched;
-  if (pl.init) { await get(fetchImpl, pl.init, signal, false); fetched.push(pl.init); }
+  if (pl.init) { await get(fetchImpl, pl.init, signal, false, rp); fetched.push(pl.init); }
   const i = segmentIndexAt(pl.segments, at);
   for (const seg of pl.segments.slice(i, i + WARM_SEGMENTS)) {
-    await get(fetchImpl, seg.url, signal, false);
+    await get(fetchImpl, seg.url, signal, false, rp);
     fetched.push(seg.url);
   }
   return fetched;

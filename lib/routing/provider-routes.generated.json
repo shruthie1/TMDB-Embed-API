@@ -11,18 +11,41 @@
       "web": "proxy",
       "apk": "direct",
       "proxyReason": "web: upstream needs UA and Referer. APK direct: VM row velvetbloomart.shop 200 x3, fMP4 init.",
-      "checkedAt": "2026-12-19"
+      "checkedAt": "2026-12-19",
+      "hosts": {
+        "silvercrestlaw.online": {
+          "web": "direct",
+          "apk": "direct",
+          "webReferrer": "origin"
+        },
+        "metrostrikefit.cfd": {
+          "web": "direct",
+          "apk": "direct",
+          "webReferrer": "origin"
+        }
+      }
     },
     "gdmirror": {
       "web": "proxy",
       "apk": "direct",
       "proxyReason": "web: upstream needs UA, Referer and Origin. APK direct: VM row 200 x3, TS 13.34 Mbit/s.",
-      "checkedAt": "2026-12-19"
+      "checkedAt": "2026-12-19",
+      "hosts": {
+        "bcdnt.hakunaymatata.com": {
+          "web": "direct",
+          "apk": "direct"
+        },
+        "globalexportgoods.shop": {
+          "web": "direct",
+          "apk": "direct",
+          "webReferrer": "origin"
+        }
+      }
     },
     "hubcloud": {
       "web": "proxy",
       "apk": "direct",
-      "proxyReason": "web: upstream needs the player Referer and Origin. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV.",
+      "proxyReason": "web: every layer (master, variant, audio, segment) 302s to google.com unless Referer is hdplay4u.tv (2026-12-20); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV.",
       "checkedAt": "2026-12-19"
     },
     "insertunit": {
@@ -52,6 +75,10 @@
       "hosts": {
         "gzip.rousav.tech": {
           "web": "proxy",
+          "apk": "direct"
+        },
+        "bcdnt.hakunaymatata.com": {
+          "web": "direct",
           "apk": "direct"
         }
       }
@@ -91,7 +118,14 @@
       "web": "proxy",
       "apk": "direct",
       "proxyReason": "web: 404 without Referer vidout.pages.dev. APK direct: VM row 200 x3, TS 5.94 Mbit/s.",
-      "checkedAt": "2026-12-19"
+      "checkedAt": "2026-12-19",
+      "hosts": {
+        "globalexportgoods.shop": {
+          "web": "direct",
+          "apk": "direct",
+          "webReferrer": "origin"
+        }
+      }
     },
     "vidrift": {
       "web": "proxy",
@@ -109,6 +143,14 @@
           "web": "proxy",
           "apk": "proxy",
           "proxyReason": "master 403 from a non-VM IP with the VM headers (Kalki, 2026-11-21); segments PNG-headed."
+        },
+        "hscow.com": {
+          "web": "direct",
+          "apk": "direct"
+        },
+        "fcxmb.com": {
+          "web": "direct",
+          "apk": "direct"
         }
       }
     }

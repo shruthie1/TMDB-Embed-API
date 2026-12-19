@@ -28,7 +28,8 @@ const BEFORE = [
     ['castletv', 'img1.hscow.com', 'direct', 'direct'],
     ['cineverse', 's36.velvetbloomart.shop', 'proxy', 'direct'],
     ['cineverse', 'hazel9.grey58.top', 'proxy', 'direct'],
-    ['gdmirror', 'globalexportgoods.shop', 'proxy', 'direct'],
+    // 2026-12-20 web direct with our origin as Referer (web-slow.md section 5).
+    ['gdmirror', 'globalexportgoods.shop', 'direct', 'direct'],
     ['hubcloud', 'neopulse.vip', 'proxy', 'direct'],
     ['insertunit', 'api.insertunit.ws', 'proxy', 'direct'],
     ['insertunit', 'cdn.interkh.com', 'proxy', 'direct'],
@@ -47,10 +48,12 @@ const BEFORE = [
     ['onetouchtv', 'te.elechnologlovin.store', 'proxy', 'direct'],
     ['showsst', 'x.surrealviews.com', 'proxy', 'direct'],
     ['vaplayer', 'example.com', 'proxy', 'direct'],
-    ['vidout', 'globalexportgoods.shop', 'proxy', 'direct'],
+    // 2026-12-20 web direct with our origin as Referer (web-slow.md section 5).
+    ['vidout', 'globalexportgoods.shop', 'direct', 'direct'],
     ['vidrift', 'embed.vidrift.net', 'proxy', 'direct'],
     ['vidrift', 'hazel9.grey58.top', 'proxy', 'direct'],
-    ['vidrock', 'img1.hscow.com', 'proxy', 'direct'],
+    // 2026-12-20 measured web direct (docs/diagnostics/2026-12-19-web-slow.md).
+    ['vidrock', 'img1.hscow.com', 'direct', 'direct'],
     ['vidrock', 'vercetti.org', 'proxy', 'proxy'],
     ['vidrock', 'cdn.vercetti.org', 'proxy', 'proxy'],
     ['vidrock', 'evilvercetti.org', 'proxy', 'direct'],

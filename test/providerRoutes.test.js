@@ -243,3 +243,58 @@ test('M4: remote hostPatterns.re with nested quantifiers or > 200 chars is rejec
     routeFor('multimovies', 'https://other.example/m.m3u8');
     assert.equal(lines.filter((l) => /^\[routes\] config multimovies\.hostPatterns re=.* rejected/.test(l)).length, 3, lines.join('\n'));
 });
+
+// 2026-12-20 web direct-first probe (docs/diagnostics/2026-12-19-web-slow.md):
+// these CDNs answered the browser's request (our Origin, no Referer, as the
+// site's <meta name="referrer" content="no-referrer"> sends it) with 200/206
+// and ACAO *. Hosts that need a Referer, a foreign-Origin-free request or
+// their own Referer for ACAO stay proxied.
+test('routeFor: web direct for CDNs that pass a no-Referer cross-origin fetch', () => {
+    assert.deepEqual(routeFor('vidrock', 'https://img1.hscow.com/hls_mps/a/index.m3u8'), { web: 'direct', apk: 'direct' });
+    assert.deepEqual(routeFor('vidrock', 'https://img1.fcxmb.com/hls_mps/a/index.m3u8'), { web: 'direct', apk: 'direct' });
+    assert.deepEqual(routeFor('multimovies', 'https://bcdnt.hakunaymatata.com/v.mp4'), { web: 'direct', apk: 'direct' });
+    assert.deepEqual(routeFor('gdmirror', 'https://bcdnt.hakunaymatata.com/v.mp4'), { web: 'direct', apk: 'direct' });
+    // Not widened: NetMirror's bcdnxw 429s without its Referer; vercetti stays proxy on both.
+    assert.deepEqual(routeFor('NetMirror', 'https://bcdnxw.hakunaymatata.com/v.mp4'), { web: 'proxy', apk: 'direct' });
+    assert.deepEqual(routeFor('vidrock', 'https://s1.vercetti.org/a.m3u8'), { web: 'proxy', apk: 'proxy' });
+    // HubCloud: every layer 302s to google.com unless Referer is hdplay4u.tv (2026-12-20).
+    assert.deepEqual(routeFor('hubcloud', 'https://vesperlyn.vip/range/x'), { web: 'proxy', apk: 'direct' });
+    // grey58 (vidrift/cineverse/gdmirror) 404s any request that carries a foreign Origin.
+    assert.deepEqual(routeFor('vidrift', 'https://hazel9.grey58.top/a.m3u8'), { web: 'proxy', apk: 'direct' });
+});
+
+// 2026-12-20 Referer-needing CDNs (docs/diagnostics/2026-12-19-web-slow.md §5):
+// vidout/gdmirror globalexportgoods.shop 404 and cineverse s36.* 403 without a
+// Referer; with the browser's own origin as Referer (hls.js fetch,
+// referrerPolicy 'origin') both played in Chrome 159 and WebKit 26.4.
+// The row says so with route.webReferrer = 'origin'; nothing is spoofed.
+test('routeFor: web direct with our origin as Referer for the measured hosts only', () => {
+    const OWN = { web: 'direct', apk: 'direct', webReferrer: 'origin' };
+    assert.deepEqual(routeFor('vidout', 'https://2zo6sb3myz7fapc.globalexportgoods.shop/a/master.m3u8'), OWN);
+    assert.deepEqual(routeFor('gdmirror', 'https://2zo6sb3myz7fapc.globalexportgoods.shop/a/master.m3u8'), OWN);
+    assert.deepEqual(routeFor('cineverse', 'https://s36.silvercrestlaw.online/x/master.txt'), OWN);
+    assert.deepEqual(routeFor('cineverse', 'https://s36.metrostrikefit.cfd/x/master.txt'), OWN);
+    // Not widened: a cineverse host not measured, the grey58 Vidrift rows, a look-alike suffix.
+    assert.deepEqual(routeFor('cineverse', 'https://s36.velvetbloomart.shop/x/master.txt'), { web: 'proxy', apk: 'direct' });
+    assert.deepEqual(routeFor('cineverse', 'https://hazel9.grey58.top/a.m3u8'), { web: 'proxy', apk: 'direct' });
+    assert.deepEqual(routeFor('vidout', 'https://evilglobalexportgoods.shop/a.m3u8'), { web: 'proxy', apk: 'direct' });
+    // HubCloud: every layer 302s to google.com unless Referer is hdplay4u.tv. Not spoofed: proxy.
+    assert.deepEqual(routeFor('hubcloud', 'https://vesperlyn.vip/range/x.js'), { web: 'proxy', apk: 'direct' });
+});
+
+test('routeStreams: a Referer-origin row carries route.webReferrer and its directUrl', () => {
+    const url = 'https://2zo6sb3myz7fapc.globalexportgoods.shop/a/master.m3u8';
+    const [row] = routeStreams([{ provider: 'vidout', url, headers: H }], SERVER,
+        { enableProxy: true, processStreamsForProxy, rememberStreams: () => {} });
+    assert.equal(row.route.web, 'direct');
+    assert.equal(row.route.webReferrer, 'origin');
+    assert.equal(row.directUrl, url);
+});
+
+test('builtInRoutesTable: the host entry keeps webReferrer for the generated table', () => {
+    const { builtInRoutesTable } = require('../lib/routing/providerRoutes');
+    const t = builtInRoutesTable();
+    assert.equal(t.vidout.hosts['globalexportgoods.shop'].webReferrer, 'origin');
+    assert.equal(t.cineverse.hosts['metrostrikefit.cfd'].webReferrer, 'origin');
+    assert.equal(t.hubcloud.hosts, undefined);
+});

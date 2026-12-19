@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { playableUrl, proxiedSegment, PREFERRED_LANGUAGE } from '../backend';
 import { languageName } from '../subtitles';
 import { probeTsAudio, swapPids } from './tsAudio';
-import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
+import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
 import { cachedPlaylistLoader } from './playlistCache';
 import { badSegmentCounter } from './fatalPolicy';
 
@@ -250,8 +250,18 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       }
 
       const src = mode === 'direct' ? url : playableUrl(url, stream.referer);
-      const { default: Hls } = await import('hls.js');
+      const hlsModule = await import('hls.js');
+      const Hls = hlsModule.default;
       if (cancelled) return;
+      // A direct CDN that needs a Referer (row webReferrer 'origin'): XHR
+      // cannot set a referrer policy, so these requests go through hls.js's
+      // FetchLoader with referrerPolicy 'origin'. The browser then sends OUR
+      // origin as Referer, overriding the site's no-referrer meta for these
+      // requests only. Measured 2026-12-20: vidout/cineverse 200 this way,
+      // fatal manifest CORS error without it (web-slow.md section 5).
+      const referrerPolicy = directReferrerPolicy(stream, mode);
+      const FetchLoader = referrerPolicy ? hlsModule.FetchLoader : null;
+      if (referrerPolicy && !FetchLoader) { fallBack('no-fetch-loader'); return; }
 
       // Chrome answers "maybe" to canPlayType for HLS without really playing
       // it, and the native path exposes no level API — which is why the menu
@@ -298,11 +308,15 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         },
       };
       muxedRef.current = muxed;
-      const base = cbRef.current.config?.fLoader || Hls.DefaultConfig?.loader;
+      const referrerCfg = FetchLoader ? {
+        loader: FetchLoader,
+        fetchSetup: (context, init) => new self.Request(context.url, { ...init, referrerPolicy }),
+      } : null;
+      const base = FetchLoader || cbRef.current.config?.fLoader || Hls.DefaultConfig?.loader;
       // P3: playlists of kept rows come from memory (playlistCache.js).
-      const pBase = cbRef.current.config?.pLoader || Hls.DefaultConfig?.loader;
+      const pBase = FetchLoader || cbRef.current.config?.pLoader || Hls.DefaultConfig?.loader;
       hls = new Hls(base
-        ? { ...cbRef.current.config, fLoader: muxedAudioLoader(base, muxed),
+        ? { ...cbRef.current.config, ...referrerCfg, fLoader: muxedAudioLoader(base, muxed),
           ...(pBase ? { pLoader: cachedPlaylistLoader(pBase) } : {}) }
         : cbRef.current.config);
       hlsRef.current = hls;
