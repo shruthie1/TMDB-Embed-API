@@ -35,50 +35,26 @@ export function homeRows(langs) {
 }
 
 /**
- * Each title appears once, in the first row (in display order) that has it,
- * as Netflix does when it assembles a page. Personal rows (Continue watching,
- * My list) are never trimmed, but their titles are not
- * repeated below them.
+ * Each title appears once, in the first row in PLAN order (display order)
+ * that has it, as Netflix does when it assembles a page. Load order does not
+ * matter: the result is recomputed from every loaded row on each call, so a
+ * row that answers late takes its titles back from rows below it.
+ * Personal rows (Continue watching, My list) and ranked rows are never
+ * trimmed, but their titles are not repeated below them. A row left under its
+ * `thin` limit is hidden and claims nothing.
  * A row still loading (undefined) is left as is and claims nothing.
  */
 const PERSONAL = new Set(['continue', 'list']);
 
-export function dedupeRows(rows, data, owners = new Map()) {
+export function dedupeRows(rows, data) {
   const key = t => `${t.mediaType}-${t.tmdbId}`;
-  const sources = new Map(rows.map(r => [r.kind, data[r.kind]]));
-  // Eviction/preferences/refresh may remove either the owner row or its title.
-  for (const [id, owner] of owners) {
-    if (!sources.get(owner)?.some(t => key(t) === id) || PERSONAL.has(owner)) owners.delete(id);
-  }
-  let out;
-  // Releasing a hidden row can make a title available to an earlier row.
-  // Settle those releases before assigning new owners (bounded by row count).
-  for (let pass = 0; pass <= rows.length; pass++) {
-    const seen = new Set();
-    let released = false;
-    out = {};
-    for (const { kind, ranked, thin = 0 } of rows) {
-      const titles = data[kind];
-      if (!titles) { out[kind] = titles; continue; }
-      const personal = PERSONAL.has(kind);
-      out[kind] = personal || ranked ? titles : titles.filter(t => {
-        const id = key(t), owner = owners.get(id);
-        return !seen.has(id) && (!owner || owner === kind);
-      });
-      if (out[kind].length < thin) {
-        for (const [id, owner] of owners) {
-          if (owner === kind) { owners.delete(id); released = true; }
-        }
-      } else {
-        for (const t of out[kind]) seen.add(key(t));
-      }
-    }
-    if (!released) break;
-  }
-  for (const { kind, thin = 0 } of rows) {
-    if (!PERSONAL.has(kind) && out[kind]?.length >= thin) {
-      for (const t of out[kind]) owners.set(key(t), kind);
-    }
+  const seen = new Set();
+  const out = {};
+  for (const { kind, ranked, thin = 0 } of rows) {
+    const titles = data[kind];
+    if (!titles) { out[kind] = titles; continue; }
+    out[kind] = PERSONAL.has(kind) || ranked ? titles : titles.filter(t => !seen.has(key(t)));
+    if (out[kind].length >= thin) for (const t of out[kind]) seen.add(key(t));
   }
   return out;
 }

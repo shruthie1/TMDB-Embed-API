@@ -93,8 +93,23 @@ export function sourceMeta(source) {
  */
 const FITS = [['width', 'Fit width'], ['contain', 'Fit whole'], ['cover', 'Fill screen'], ['fill', 'Stretch']];
 
-function SettingsSheet({ subs, currentSub, onPickSub, subLoading, subPrefs, onSubPrefs,
-                          onClose, picks, fit, onSetFit }) {
+/**
+ * Playback speed. The one setting every stream supports, so the sheet always
+ * has something to offer. Before 2026-12-19 a desktop title with no English
+ * subtitles opened a sheet with a title, a close button and an empty body.
+ */
+export const SPEEDS = [[0.5, '0.5x'], [0.75, '0.75x'], [1, 'Normal'], [1.25, '1.25x'], [1.5, '1.5x'], [2, '2x']];
+
+/** Why the Subtitles group has nothing to pick, by useSubtitles listStatus. */
+export function subsReason(status) {
+  if (status === 'loading') return 'Looking for subtitles…';
+  if (status === 'error') return 'Subtitles could not be loaded.';
+  if (status === 'none') return 'No subtitles for this title.';
+  return 'No English subtitles found for this title.';
+}
+
+function SettingsSheet({ subs, subStatus, currentSub, onPickSub, subLoading, subPrefs, onSubPrefs,
+                          onClose, picks, fit, onSetFit, speed, onSetSpeed }) {
   return (
     <>
       <div className="pmenu-sheet-head">
@@ -125,6 +140,25 @@ function SettingsSheet({ subs, currentSub, onPickSub, subLoading, subPrefs, onSu
             <Row key={mode} label={label} selected={fit === mode}
                  onClick={() => onSetFit(mode)} />
           ))}
+        </div>
+      )}
+
+      {onSetSpeed && (
+        <div className="pmenu-group">
+          <p className="pmenu-label">Playback speed</p>
+          {SPEEDS.map(([rate, label]) => (
+            <Row key={rate} label={label} selected={speed === rate}
+                 onClick={() => onSetSpeed(rate)} />
+          ))}
+        </div>
+      )}
+
+      {/* Always shown. With nothing to pick it says why (loading, none found,
+          failed) instead of vanishing and leaving the sheet blank. */}
+      {subs.length === 0 && (
+        <div className="pmenu-group">
+          <p className="pmenu-label">Subtitles</p>
+          <p className="pmenu-note" role="status">{subsReason(subStatus)}</p>
         </div>
       )}
 
@@ -246,7 +280,7 @@ export default function PlayerControls({
   labels = null, onCheckSources, checkingSources = false, onPickLanguage, audioSources = sources,
   refreshSources = null,
   audioSync = null,
-  subs = [], currentSub = null, onPickSub, subLoading = false,
+  subs = [], subStatus = 'loading', currentSub = null, onPickSub, subLoading = false,
   fit = 'width', onCycleFit, onSetFit,
   subPrefs = { scale: 1, offsetMs: 0 }, onSubPrefs,
   levels = [], currentLevel = -1, autoLevel, onPickLevel,
@@ -405,6 +439,22 @@ export default function PlayerControls({
   // Phones get a different control model: settings behind one button, and
   // seeking by double-tap rather than by two more buttons in a cramped row.
   const [compact, setCompact] = useState(false);
+  // Playback speed, read back from the element so a rate set elsewhere (or
+  // reset by a new source) shows the right tick.
+  const [speed, setSpeed] = useState(1);
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return undefined;
+    const sync = () => setSpeed(el.playbackRate || 1);
+    sync();
+    el.addEventListener('ratechange', sync);
+    return () => el.removeEventListener('ratechange', sync);
+  }, [videoRef]);
+  const pickSpeed = useCallback((rate) => {
+    const el = videoRef.current;
+    if (el) el.playbackRate = rate;
+    setSpeed(rate);
+  }, [videoRef]);
   useEffect(() => {
     const mq = window.matchMedia('(max-width:639px), (pointer:coarse) and (max-width:900px)');
     const on = () => setCompact(mq.matches);
@@ -812,7 +862,7 @@ export default function PlayerControls({
 
           <div className="pmenu-wrap pctl-picks">
             <button className="icon-btn focusable" data-focus="" aria-label="Settings"
-                    title="Source and subtitle settings"
+                    title="Speed and subtitle settings"
                     aria-haspopup="menu" aria-expanded={sheetOpen}
                     onClick={e => { e.stopPropagation(); openMenu(sheetOpen ? null : 'all'); }}>
               <Icon name="settings" size={18} />
@@ -826,7 +876,8 @@ export default function PlayerControls({
                    onScroll={touchSheet}
                    onWheel={touchSheet}>
                 <SettingsSheet
-                  subs={subs} currentSub={currentSub} onPickSub={onPickSub}
+                  subs={subs} subStatus={subStatus} currentSub={currentSub} onPickSub={onPickSub}
+                  speed={speed} onSetSpeed={pickSpeed}
                   subLoading={subLoading}
                   subPrefs={subPrefs} onSubPrefs={onSubPrefs}
                   onClose={() => openMenu(null)}

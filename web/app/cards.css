@@ -74,3 +74,35 @@ html:not([data-tv="true"]) .rail{
 html[data-tv="true"]{--rail-focus-pad:var(--space-6)}
 html[data-tv="true"] .card.focusable:focus .poster,
 html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--lift-shadow)}
+
+/* ── Fluid rails (2026-12-19) ───────────────────────────────────────────────
+   Card width comes from the row's own width (container units), so every row
+   shows N whole cards plus 40% of the next one at any screen size. N steps
+   up as the row widens; between steps the cards grow with the screen. Before
+   this, cards were a fixed 132/176px and the last card showed anywhere from
+   10% to 95% (820px tablet: 14%). The visible strip is the row width plus the
+   rail's inline padding on the right (12px, TV 16px), see the rules above. */
+.rail-wrap{container:rail / inline-size}
+html .rail{--rail-n:2;--rail-peek:.4;--rail-gap:var(--space-2-5);--rail-over:var(--space-3);gap:var(--rail-gap)}
+@media (min-width:560px){ html .rail{--rail-gap:var(--space-4)} }
+html .rail > *{flex-basis:calc((100cqi + var(--rail-over) - var(--rail-n) * var(--rail-gap)) / (var(--rail-n) + var(--rail-peek)))}
+@container rail (min-width:440px){ html .rail{--rail-n:3} }
+@container rail (min-width:620px){ html .rail{--rail-n:4} }
+@container rail (min-width:820px){ html .rail{--rail-n:5} }
+@container rail (min-width:1040px){ html .rail{--rail-n:6} }
+@container rail (min-width:1280px){ html .rail{--rail-n:7} }
+@container rail (min-width:1560px){ html .rail{--rail-n:8} }
+@container rail (min-width:2000px){ html .rail{--rail-n:9} }
+@container rail (min-width:2600px){ html .rail{--rail-n:10} }
+/* TV: about 7.4 cards on a 720p or 1080p panel (the 2026-11-15 compact
+   target), more on a wider one. */
+html[data-tv="true"] .rail{--rail-n:5;--rail-gap:var(--space-4);--rail-over:var(--space-4);gap:var(--rail-gap)}
+html[data-tv="true"] .rail > *{flex-basis:calc((100cqi + var(--rail-over) - var(--rail-n) * var(--rail-gap)) / (var(--rail-n) + var(--rail-peek)))}
+@container rail (min-width:900px){ html[data-tv="true"] .rail{--rail-n:6} }
+@container rail (min-width:1100px){ html[data-tv="true"] .rail{--rail-n:7} }
+@container rail (min-width:2000px){ html[data-tv="true"] .rail{--rail-n:8} }
+@container rail (min-width:2250px){ html[data-tv="true"] .rail{--rail-n:9} }
+@container rail (min-width:2500px){ html[data-tv="true"] .rail{--rail-n:10} }
+@container rail (min-width:2800px){ html[data-tv="true"] .rail{--rail-n:11} }
+@container rail (min-width:3100px){ html[data-tv="true"] .rail{--rail-n:12} }
+@container rail (min-width:3400px){ html[data-tv="true"] .rail{--rail-n:13} }

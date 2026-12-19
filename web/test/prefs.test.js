@@ -55,26 +55,21 @@ describe('homeRows', () => {
     expect(homeRows(['te']).find(r => r.kind === 'recent').href).toBe('/browse?row=recent&lang=te&sort=primary_release_date.desc');
   });
 
-  it('keeps card ownership stable when an earlier rail arrives late', () => {
+  it('gives a title to the earlier plan row even when that row arrives late', () => {
     const t = id => ({ mediaType: 'movie', tmdbId: id });
     const rows = [{ kind: 'recent', thin: 2 }, { kind: 'top10', thin: 2 }];
-    const owners = new Map();
-    dedupeRows(rows, { top10: [t(1), t(2)] }, owners);
-    const loaded = dedupeRows(rows, { recent: [t(1), t(3), t(4)], top10: [t(1), t(2)] }, owners);
-    expect(loaded.recent).toEqual([t(3), t(4)]);
-    expect(loaded.top10).toEqual([t(1), t(2)]);
-    // Removing a title from its producer releases ownership for its sibling.
-    const refreshed = dedupeRows(rows, { recent: [t(1), t(3), t(4)], top10: [t(2)] }, owners);
-    expect(refreshed.recent).toEqual([t(1), t(3), t(4)]);
-    expect(owners.get('movie-2')).toBeUndefined(); // hidden thin row releases
+    expect(dedupeRows(rows, { top10: [t(1), t(2)] }).top10).toEqual([t(1), t(2)]);
+    const loaded = dedupeRows(rows, { recent: [t(1), t(3), t(4)], top10: [t(1), t(2)] });
+    expect(loaded.recent).toEqual([t(1), t(3), t(4)]);
+    expect(loaded.top10).toEqual([t(2)]); // under thin: hidden, claims nothing
   });
-  it('releases hidden thin row ownership before settling earlier siblings', () => {
+  it('a hidden thin row claims nothing, so later rows keep its titles', () => {
     const t = id => ({ mediaType: 'movie', tmdbId: id });
-    const rows = [{ kind: 'recent', thin: 2 }, { kind: 'top10', thin: 2 }];
-    const owners = new Map([['movie-1', 'top10']]);
-    const result = dedupeRows(rows, { recent: [t(1), t(2)], top10: [t(1)] }, owners);
+    const rows = [{ kind: 'recent', thin: 2 }, { kind: 'top10', thin: 2 }, { kind: 'te', thin: 1 }];
+    const result = dedupeRows(rows, { recent: [t(1), t(2)], top10: [t(1), t(3)], te: [t(3)] });
     expect(result.recent).toEqual([t(1), t(2)]);
-    expect(owners.get('movie-1')).toBe('recent');
+    expect(result.top10).toEqual([t(3)]);
+    expect(result.te).toEqual([t(3)]);
   });
   it('dedupes visible rows without letting a hidden thin row consume titles', () => {
     const t = (id) => ({ mediaType: 'movie', tmdbId: id });

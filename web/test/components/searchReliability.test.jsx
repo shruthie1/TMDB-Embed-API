@@ -74,3 +74,30 @@ it('Enter while loading moves to the next current-query result without opening i
  await act(async()=>resolve(ok('Delayed title')));
  expect(document.activeElement).toBe(screen.getByRole('link',{name:'Delayed title'}));
 });
+
+it('an abort the page did not ask for ends loading with a retry, not a stuck skeleton', async () => {
+ // getJson reports aborted:true for any AbortError (a browser-level cancel,
+ // a frozen tab). Only this page's own controller means "superseded".
+ mocks.search.mockResolvedValueOnce({ ok: false, status: 0, aborted: true, error: 'The operation was aborted.' });
+ fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ramayana' } }); await tick();
+ expect(screen.queryByLabelText('Loading search results')).toBeNull();
+ expect(screen.getByText('Search unavailable')).toBeTruthy();
+ mocks.search.mockResolvedValueOnce(ok('Ramayana: Rise of a Legend'));
+ fireEvent.click(screen.getByRole('button', { name: 'Try again' })); await tick();
+ expect(screen.getByRole('link', { name: 'Ramayana: Rise of a Legend' })).toBeTruthy();
+});
+
+it('the loading skeleton keeps the same gap under the search box as the results', async () => {
+ const fs = await import('node:fs'); const path = await import('node:path');
+ const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
+ // The focus ring (2px + 2px offset) drew onto a skeleton with no top margin.
+ expect(css).toMatch(/\.search-results\{[^}]*margin-top:var\(--space-7\)/);
+ let resolve; mocks.search.mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+ fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ramayana' } });
+ const skel = screen.getByLabelText('Loading search results');
+ expect(skel.classList.contains('search-results')).toBe(true);
+ await tick(); await act(async () => resolve(ok('Ramayana')));
+ const results = screen.getByRole('link', { name: 'Ramayana' }).closest('section');
+ expect(results.classList.contains('search-results')).toBe(true);
+ expect(results.getAttribute('style')).toBeNull();
+});

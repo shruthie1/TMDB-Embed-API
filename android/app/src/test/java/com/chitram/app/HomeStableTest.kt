@@ -51,14 +51,14 @@ class HomeStableTest {
 
     @Test fun vmKeepsRowsAndResetsOnLanguageChange() {
         val vm = src("ui/common/Vms.kt").substringAfter("class HomeVm").substringBefore("class DetailVm")
-        assertTrue(vm.contains("rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw, owners), kept)"))
+        assertTrue(vm.contains("rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw), kept)"))
         assertTrue(vm.contains("recs = emptyList(); kept.clear()"))
     }
 
     @Test fun rowStatesAreOneCardTallOnPhoneAndTv() {
         val phone = src("ui/phone/PhoneApp.kt")
         val row = phone.substringAfter("private fun PhoneRow(").substringBefore("\n}\n")
-        assertTrue("phone error row reserves a card", row.contains("CardSkeleton(CARD_W, Modifier.alpha(0f))"))
+        assertTrue("phone error row reserves a card", row.contains("CardSkeleton(cardW, Modifier.alpha(0f))"))
         assertTrue("phone empty kept row reserves a card", row.contains("item(key = \"reserve\")"))
         val sk = phone.substringAfter("private fun CardSkeleton(").substringBefore("\n}\n")
         assertTrue("phone skeleton lines are text lines like PosterCard", sk.contains("Text(\" \", fontSize = 12.sp") && sk.contains("Text(\" \", fontSize = 11.sp"))

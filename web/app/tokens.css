@@ -185,7 +185,16 @@
   --detail-band-overlap:var(--space-18); /* title + meta sit on the band's faded bottom edge */
   /* Hero height: enough of a 16:9 backdrop to read the whole frame.
      Phone ~ 16:9 x 1.25; desktop up to the full 16:9 height; TV 70vh. */
-  --hero-height:min(62vh, 70vw);
+  /* One formula from 640px up (the 640-719 band used min(62vh, 70vw), so the
+     hero dropped 503 -> 405px at 720). Under 640 the phone hero has its own
+     height; the detail page sets its own. */
+  --hero-height:min(78vh, 56.25vw);
+  /* Wordmark: grows with the screen, 18px at 320 to 24px at 1440, 30px max.
+     The Telugu wordmark is .65 of it (em), everywhere including TV. */
+  --brand-size:clamp(18px, calc(17.33px + .463vw), 30px);
+  --brand-te-ratio:.65em;
+  /* Grid poster minimum: 136px up to ~950px wide, ~195px at 1920. */
+  --grid-card-min:clamp(136px, calc(6vw + 80px), 260px);
   --hero-title-size:28px;
   --btn-h:40px;
   --btn-font:15px;

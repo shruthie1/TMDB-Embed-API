@@ -47,9 +47,6 @@ export default function Home() {
   const [refresh, setRefresh] = useState(0);
   const generation = useRef(0);
   const rowRequests = useRef(new Map());
-  const titleOwners = useRef(new Map());
-  const ownerQuery = useRef(query);
-  if (ownerQuery.current !== query) { titleOwners.current.clear(); ownerQuery.current = query; }
   const retryControllers = useRef(new Map());
   const rows = useMemo(() => (prefs ? homeRows(effectiveLangs(prefs)) : []), [prefs]);
 
@@ -234,9 +231,11 @@ export default function Home() {
     }
     return out;
   }, [rows, recs]);
+  // Recomputed from every loaded row on each arrival: a title belongs to the
+  // first row in plan order, whatever order the rows answer in.
   const shown = useMemo(() => dedupeRows(display, {
     ...data, ...Object.fromEntries(recs.map(r => [r.key, r.titles])),
-  }, titleOwners.current), [display, data, recs]);
+  }), [display, data, recs]);
 
   return (
     <div className="home-page">

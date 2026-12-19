@@ -68,7 +68,10 @@ export default function Search() {
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       const res = await searchTitles(query, { signal: ctrl.signal, langs: effectiveLangs(getPrefs()), force: retry > 0 });
-      if (ctrl.signal.aborted || version !== request.current || res.aborted) return;
+      // Only this page's own cancel means "superseded". getJson also reports
+      // aborted:true for a browser-level AbortError; returning then left
+      // loading=true and the skeleton up for good.
+      if (ctrl.signal.aborted || version !== request.current) return;
       const degraded = res.body?.status === 'degraded' || res.body?.stale;
       setState({ loading: false, titles: res.ok ? (res.body?.titles || []) : [], done: true, resultsFor: query,
         error: !res.ok ? 'Search is unavailable. Please try again.' : degraded ? 'Some results may be unavailable. Try again to refresh.' : null });
@@ -169,7 +172,7 @@ export default function Search() {
       )}
 
       {loading && (
-        <section className="row-sec search-results-skel" aria-busy="true" aria-label="Loading search results">
+        <section className="row-sec search-results search-results-skel" aria-busy="true" aria-label="Loading search results">
           <div className="row-head">
             <Skeleton variant="text" width={92} height="1.2em" />
           </div>
@@ -183,7 +186,7 @@ export default function Search() {
         <>
           {/* ONE list in rank order. Splitting films from series hid the best
               match whenever it was a series, below a full grid of films. */}
-          <section className="row-sec" style={{ marginTop: 26 }}>
+          <section className="row-sec search-results">
             <div className="grid-titles" data-focus-group="">
               {state.titles.map((t, i) => (
                 <Card key={`${t.mediaType}-${t.tmdbId}`} title={t} i={i} showType />

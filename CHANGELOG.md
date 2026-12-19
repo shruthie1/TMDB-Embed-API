@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Web and APK polish, APK 1.2.80 (2026-12-19).** Web: search shows a
+  skeleton while results load, the player Settings sheet is no longer empty,
+  sizes are fluid across widths, and the wordmark scales with the brand
+  tokens. Home rows: Recent and Top 10 follow the selected languages and drop
+  titles already shown higher up. APK (versionCode 93): TV search no longer
+  crashes and its keyboard works with the remote, screens size for phone,
+  tablet and TV (`ScreenSizing.kt`), and home rows dedupe without a race.
+  This release has no server code change: the 2026-12-19 provider and
+  play-count work is in the earlier commits. The Supabase
+  `chitram_play_daily` SQL is still not applied.
+
 - **Telugu playback starts sooner (2026-12-19).** A Telugu row from a
   provider with a good measured startup and failure rate answers at +400 ms,
   not at the 2.5 s floor, and ranks first inside the Telugu group. The web

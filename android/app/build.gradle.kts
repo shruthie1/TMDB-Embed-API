@@ -22,8 +22,8 @@ android {
         applicationId = "com.chitram.app"
         minSdk = 25
         targetSdk = 35
-        versionCode = 92
-        versionName = "1.2.79"
+        versionCode = 93
+        versionName = "1.2.80"
         // One versioned discovery descriptor for the web, phone and TV.
         val discoveryContract = rootProject.file("../web/lib/contracts/discovery.v1.json").readText()
             .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")

@@ -2330,6 +2330,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
             deltaSeconds: pairPadding?.deltaSeconds || 0,
           }}
           subs={subtitles.subs}
+          subStatus={subtitles.listStatus}
           currentSub={subtitles.currentSub}
           subLoading={subtitles.subLoading}
           fit={fit} onCycleFit={cycleFit} onSetFit={applyFit}

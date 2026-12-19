@@ -17,8 +17,8 @@ class TvWebLayoutTest {
     private fun dp(cssPx: Float) = cssPx * TvWeb.CSS_PX_DP
 
     @Test fun webSizesResolveAt1920AndHalveToDp() {
-        assertEquals(38.48f, dp(TvWeb.RAIL_W), 0.01f)      // --rail-w 76.96px
-        assertEquals(143.48f, dp(TvWeb.RAIL_OPEN_W), 0.01f) // --rail-open-w 286.96px
+        assertEquals(78.8f, dp(TvWeb.RAIL_W), 0.01f)       // safe-x 96 + rail-icon 57.6 + 4 = 157.6px
+        assertEquals(183.8f, dp(TvWeb.RAIL_OPEN_W), 0.01f) // rail-w + 210 = 367.6px
         assertEquals(28.8f, dp(TvWeb.RAIL_ICON), 0.01f)     // --rail-icon 57.6px
         assertEquals(15.36f, dp(TvWeb.GUTTER), 0.01f)       // --tv-gap 30.72px
         assertEquals(109.44f, dp(TvWeb.CARD_W), 0.01f)      // --tv-card-w 218.88px
@@ -66,5 +66,15 @@ class TvWebLayoutTest {
         val small = tvAnchoredMenu(320f, 180f)
         assertTrue(small.minWidth <= small.maxWidth && small.maxWidth + 2 * small.margin <= 320f)
         assertTrue(small.maxHeight + 2 * small.margin <= 180f)
+    }
+
+    @Test fun detailOverviewStaysOnTheLeftScrim() {
+        // Visual QA 2026-12-19: RRR's overview ran to x=1414 of 1920 over bright art
+        // (TvDetail's horizontal scrim is transparent from 0.62 of the screen width).
+        // Web caps .detail-overview at 60ch; at 1080p (960 dp) the copy must end before the scrim does.
+        val start = dp(TvWeb.RAIL_W) + dp(TvWeb.GUTTER) + dp(TvWeb.DETAIL_POSTER_W) + dp(TvWeb.DETAIL_POSTER_GAP)
+        assertEquals(193.16f, start, 0.01f) // 386 px: the safe-area rail moved it from 306 px
+        val end = start + dp(TvWeb.DETAIL_OVERVIEW_MAX_W)
+        assertTrue("overview ends at $end dp, scrim clears at ${0.62f * 960f} dp", end < 0.62f * 960f)
     }
 }

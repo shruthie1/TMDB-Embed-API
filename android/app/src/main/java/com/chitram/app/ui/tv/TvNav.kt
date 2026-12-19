@@ -13,13 +13,20 @@ internal object TvWeb {
     const val CSS_PX_DP = 0.5f
 
     // nav.css: left rail.
-    /** --tv-safe-x clamp(8px,.8vw,16px) = 15.36px. */
-    const val SAFE_X = 15.36f
+    /**
+     * Overscan safe area, 5% of each edge (2026-12-19): x 96-1824, y 54-1026 at 1920x1080.
+     * Was the web --tv-safe-x 15.36px: rail icons sat at x 30, the wordmark at y 18 and the
+     * right edge of rows, grids and the detail wordmark at 1873-1889, clipped on TVs that
+     * overscan. The rail starts here and pages end here on the right ([SAFE_X]); page tops
+     * and the wordmark start at [SAFE_Y]. Backdrops still run to the screen edges.
+     */
+    const val SAFE_X = 96f
+    const val SAFE_Y = 54f
     /** --rail-icon clamp(52px,3vw,60px) = 57.6px: item height and collapsed item width. */
     const val RAIL_ICON = 57.6f
-    /** --rail-w = safe-x + rail-icon + --space-1 (4px) = 76.96px. */
+    /** --rail-w = safe-x + rail-icon + --space-1 (4px) = 157.6px (76.96px with the web safe-x). */
     const val RAIL_W = SAFE_X + RAIL_ICON + 4f
-    /** --rail-open-w = rail-w + clamp(150px,11vw,210px) = 76.96 + 210 = 286.96px. */
+    /** --rail-open-w = rail-w + clamp(150px,11vw,210px) = 157.6 + 210 = 367.6px. */
     const val RAIL_OPEN_W = RAIL_W + 210f
     /** .app-nav-item svg 28px; padding (rail-icon - 28) / 2 = 14.8px. */
     const val RAIL_GLYPH = 28f
@@ -107,8 +114,8 @@ internal object TvWeb {
     const val HERO_COUNT = 6
 
     // Detail page (nav.css, globals.css .hero / .hero-inner, tv-compact.css).
-    /** .detail padding-top --space-4 + 3vh = 16 + 32.4 = 48.4px. */
-    const val DETAIL_TOP = 48.4f
+    /** .detail padding-top --space-4 + 3vh = 16 + 32.4 = 48.4px, raised to the safe area [SAFE_Y] 54px. */
+    const val DETAIL_TOP = SAFE_Y
     /** .detail-back 21px, min 56px. */
     const val BACK_FONT = 21f
     /** .hero-inner padding --space-11 44px top, --space-7 28px bottom; poster 168px 2/3; gap 30px. */
@@ -120,6 +127,12 @@ internal object TvWeb {
     const val DETAIL_TITLE = 52f
     const val TAGLINE = 14.5f
     const val DETAIL_OVERVIEW = 24f
+    /**
+     * .detail-overview max-width 60ch at 24px; Roboto "0" advance 0.5615em, so 60 * 0.5615 * 24 = 808.6px.
+     * 800px (59.4ch) since the safe-area rail moved the copy 81px right: it still ends at
+     * 1186 of 1920, before the left scrim turns transparent at 0.62 (1190).
+     */
+    const val DETAIL_OVERVIEW_MAX_W = 800f
     const val DETAIL_META = 20f
     /** .ep-still 220px 16/9; .ep-body b 24px; .ep-meta 19px. */
     const val EP_W = 220f
@@ -191,3 +204,26 @@ internal fun searchEntry(query: String, resultsFor: String, loading: Boolean, co
     failed -> SearchEntry.RETRY
     else -> SearchEntry.FIELD
 }
+
+/**
+ * TV search field value (2026-12-19). BasicTextField(String) built
+ * TextFieldValue(query), cursor 0, each time TvSearch came back (Back from
+ * Detail) while SearchVm kept the query. The TV keyboard then showed no text
+ * before the cursor and Backspace deleted nothing. [openSearchField] fixes that:
+ * the keyboard only ever opens through it, with the cursor at the end.
+ *
+ * Text set from outside (recent chip, Back from Detail, Clear) gets the cursor
+ * at 0, never at its end. Crash 2026-12-19: a recent chip set "RRR" with the
+ * cursor at 3; the chip left composition and focus fell to the field in the same
+ * frame, before the field had laid out the new text. Compose 1.7.6 then asked the
+ * old layout (of "") for the box at offset 2 (CoreTextField focus ->
+ * bringSelectionEndIntoView): IllegalArgumentException offset(2) out of bounds
+ * [0, 0). Offset 0 never reads the layout. The field's own edits stay as they are.
+ */
+internal fun syncSearchField(prev: androidx.compose.ui.text.input.TextFieldValue?, query: String): androidx.compose.ui.text.input.TextFieldValue =
+    if (prev != null && prev.text == query) prev
+    else androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange.Zero)
+
+/** Opening the keyboard: the whole old query, cursor at the end, so Backspace clears it. */
+internal fun openSearchField(v: androidx.compose.ui.text.input.TextFieldValue): androidx.compose.ui.text.input.TextFieldValue =
+    androidx.compose.ui.text.input.TextFieldValue(v.text, androidx.compose.ui.text.TextRange(v.text.length))

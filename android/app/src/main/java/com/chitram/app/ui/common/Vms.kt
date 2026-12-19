@@ -88,36 +88,20 @@ object HomeRows {
     }
 
     /**
-     * Each title shows once, in the first row that has it (web dedupeRows).
+     * Each title shows once, in the first row in PLAN order that has it (web dedupeRows).
+     * Load order does not matter: the VM recomputes from every loaded row on each
+     * arrival, so a row that answers late takes its titles back from rows below it.
      * Personal rows and the ranked Top 10 keep every title but still claim them.
+     * A row under its thin limit is hidden and claims nothing.
      */
-    fun dedupe(rows: List<Row>, raw: Map<String, List<Title>>, owners: MutableMap<String, String>? = null): List<Row> {
-        val claims = owners ?: HashMap()
-        val sources = rows.associate { it.kind to if (it.personal) it.titles else raw[it.kind] }
-        claims.entries.removeAll { (key, kind) -> sources[kind]?.none { it.key == key } != false }
-        var result = rows
-        // A hidden thin rail must release ownership, including to an earlier rail.
-        // Each pass can release a rail; no new owners are assigned until it settles.
-        for (pass in 0..rows.size) {
-            val seen = HashSet<String>()
-            var released = false
-            result = rows.map { r ->
-                val src = sources[r.kind] ?: return@map r
-                val out = if (r.personal || r.ranked) src else src.filter {
-                    it.key !in seen && (claims[it.key] == null || claims[it.key] == r.kind)
-                }
-                if (!r.personal && !r.keep && out.size < maxOf(1, r.thin)) {
-                    val removed = claims.entries.removeAll { it.value == r.kind }
-                    released = released || removed
-                } else out.forEach { seen += it.key }
-                r.copy(titles = out)
-            }
-            if (!released) break
+    fun dedupe(rows: List<Row>, raw: Map<String, List<Title>>): List<Row> {
+        val seen = HashSet<String>()
+        return rows.map { r ->
+            val src = (if (r.personal) r.titles else raw[r.kind]) ?: return@map r
+            val out = if (r.personal || r.ranked) src else src.filter { it.key !in seen }
+            if (r.personal || r.keep || out.size >= maxOf(1, r.thin)) out.forEach { seen += it.key }
+            r.copy(titles = out)
         }
-        result.filter { !it.personal && (it.keep || it.titles.size >= maxOf(1, it.thin)) }.forEach { r ->
-            r.titles.forEach { claims[it.key] = r.kind }
-        }
-        return result
     }
 
     /**
@@ -162,7 +146,6 @@ class HomeVm(
     private var recs: List<Row> = emptyList()
     /** Rows shown loaded this session (HomeRows.keepShown); reset when languages change. */
     private val kept = HashSet<String>()
-    private val owners = HashMap<String, String>()
 
     /** Raw catalogue rows as fetched; `rows` shows them deduplicated in order. */
     private val raw = HashMap<String, List<Title>>()
@@ -186,7 +169,7 @@ class HomeVm(
             currentGeneration = generation.next()
             jobs.values.forEach { it.cancel() }; jobs.clear(); recJob?.cancel()
             loadedFor = chosen
-            raw.clear(); failed.clear(); stale.clear(); recs = emptyList(); kept.clear(); owners.clear(); local.clear()
+            raw.clear(); failed.clear(); stale.clear(); recs = emptyList(); kept.clear(); local.clear()
             seedsFor = null
             base = HomeRows.plan(chosen)
             heroTitles = null
@@ -287,7 +270,7 @@ class HomeVm(
         val finished = progressStore.seeds(200).filter { it.mediaType == "movie" && it.finished }
             .map { "${it.mediaType}:${it.tmdbId}" }.toSet()
         val visibleRaw = raw.mapValues { (_, titles) -> titles.filterNot { it.key in finished } }
-        rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw, owners), kept)
+        rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw), kept)
         // Use the same filtered pools for the hero; raw pools stay available after history changes.
         if ("top10" in raw || "top10" in failed) {
             val pool = HomeRows.heroPool(local["continue"]?.titles.orEmpty(), visibleRaw["top10"].orEmpty(), (visibleRaw["recent"].orEmpty() + visibleRaw["series"].orEmpty()))

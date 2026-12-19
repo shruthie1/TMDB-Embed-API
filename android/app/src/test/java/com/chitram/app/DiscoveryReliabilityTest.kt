@@ -55,27 +55,26 @@ class DiscoveryReliabilityTest {
         assertEquals("type=tv&row=series&langs=te,hi&page=2", rows.first { it.kind == "series" }.seeAll!!.apiQuery(2))
     }
 
-    @Test fun lateEarlierRailCannotStealFocusedCardAndRemovalReleasesOwnership() {
-        val owners = mutableMapOf<String, String>()
+    @Test fun lateEarlierRailTakesItsTitleBackAndRemovalReleasesIt() {
         val rows = listOf(com.chitram.app.ui.common.Row("recent", "Recent", thin = 1),
             com.chitram.app.ui.common.Row("genre", "Genre", thin = 1))
-        HomeRows.dedupe(rows, mapOf("genre" to listOf(title(1))), owners)
-        val next = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(1), title(2)), "genre" to listOf(title(1))), owners)
-        assertEquals(listOf(2L), next[0].titles.map { it.tmdbId })
-        assertEquals(listOf(1L), next[1].titles.map { it.tmdbId })
-        val removed = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(1), title(2)), "genre" to emptyList()), owners)
-        assertEquals(listOf(1L, 2L), removed[0].titles.map { it.tmdbId })
+        assertEquals(listOf(1L), HomeRows.dedupe(rows, mapOf("genre" to listOf(title(1))))[1].titles.map { it.tmdbId })
+        val next = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(1), title(2)), "genre" to listOf(title(1), title(3))))
+        assertEquals(listOf(1L, 2L), next[0].titles.map { it.tmdbId }) // plan order, not load order
+        assertEquals(listOf(3L), next[1].titles.map { it.tmdbId })
+        val removed = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(2)), "genre" to listOf(title(1), title(3))))
+        assertEquals(listOf(1L, 3L), removed[1].titles.map { it.tmdbId })
     }
 
-    @Test fun hiddenThinOwnerReleasesToEarlierRailThenNextPoolCanFillNormally() {
-        val owners = mutableMapOf("movie:1" to "genre")
+    @Test fun hiddenThinRailClaimsNothingSoLaterRailKeepsItsTitles() {
         val rows = listOf(com.chitram.app.ui.common.Row("recent", "Recent", thin = 1),
-            com.chitram.app.ui.common.Row("genre", "Genre", thin = 2))
-        val first = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(1), title(2)), "genre" to listOf(title(1))), owners)
-        assertEquals(listOf(1L, 2L), first[0].titles.map { it.tmdbId })
-        assertEquals("recent", owners["movie:1"])
-        val next = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(1), title(2)), "genre" to listOf(title(1), title(3), title(4))), owners)
-        assertEquals(listOf(3L, 4L), next[1].titles.map { it.tmdbId })
+            com.chitram.app.ui.common.Row("genre", "Genre", thin = 2, loading = false),
+            com.chitram.app.ui.common.Row("te", "Telugu", thin = 1))
+        val out = HomeRows.dedupe(rows, mapOf("recent" to listOf(title(1), title(2)),
+            "genre" to listOf(title(1), title(3)), "te" to listOf(title(3))))
+        assertEquals(listOf(1L, 2L), out[0].titles.map { it.tmdbId })
+        assertFalse(out[1].shown)
+        assertEquals(listOf(3L), out[2].titles.map { it.tmdbId })
     }
 
     @Test fun recommendationsRespectLanguageOrderExcludeSeedsAndFinishedMovies() {

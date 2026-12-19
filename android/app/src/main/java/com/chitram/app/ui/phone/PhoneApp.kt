@@ -118,6 +118,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chitram.app.ui.common.CatalogResume
@@ -159,10 +160,11 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import com.chitram.app.ui.common.DetailLayout
+import com.chitram.app.ui.common.PhoneSizing
 import kotlinx.coroutines.delay
 
 private val GUTTER = 16.dp
-private val CARD_W = 112.dp
+// Card width: PhoneSizing.cardWidth of the space a row gets (was a fixed 112 dp).
 
 @Composable
 fun PhoneApp(nav: Nav) {
@@ -256,11 +258,17 @@ private fun PhoneHome(nav: Nav, listState: LazyListState) {
     CatalogResume { vm.load() }
     val shown = vm.rows.filter { it.shown }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Landscape: the hero is the visible height above the tab bar, so Watch now stays in view.
-        val wideHeroH = if (DetailLayout.mode(maxWidth.value, maxHeight.value) == DetailLayout.Mode.WIDE) maxHeight else null
+        // Sizes follow the space above the tab bar (PhoneSizing): the hero leaves room for the
+        // first row, cards show a set count plus a peek, logo and wordmark scale with width.
+        val w = maxWidth.value; val h = maxHeight.value
+        val wide = DetailLayout.mode(w, h) == DetailLayout.Mode.WIDE
+        val heroH = PhoneSizing.heroHeight(w, h).dp
+        val (logoW, logoH) = PhoneSizing.heroLogo(w, h)
+        val cardW = PhoneSizing.cardWidth(w, h).dp
+        val markSp = PhoneSizing.wordmarkSp(w, h).sp
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            item(key = "hero") { Box { HeroCarousel(vm.heroTitles, nav, wideHeroH); HomeHeader(nav) } }
-            items(shown, key = { it.kind }) { row -> PhoneRow(row, nav, onRetry = { vm.retry(row.kind) }) }
+            item(key = "hero") { Box { HeroCarousel(vm.heroTitles, nav, heroH, wide, logoW.dp, logoH.dp); HomeHeader(nav, markSp) } }
+            items(shown, key = { it.kind }) { row -> PhoneRow(row, nav, cardW, onRetry = { vm.retry(row.kind) }) }
 
         }
         // Once the hero scrolls away, a solid strip keeps the status bar readable.
@@ -271,13 +279,13 @@ private fun PhoneHome(nav: Nav, listState: LazyListState) {
 
 /** Only the app name, over the hero, below the status bar. It scrolls away with the hero; Languages is a bottom tab. */
 @Composable
-private fun HomeHeader(nav: Nav) {
+private fun HomeHeader(nav: Nav, markSp: TextUnit) {
     Row(
         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Tok.bg.copy(alpha = 0.75f), Color.Transparent)))
             .statusBarsPadding().padding(start = GUTTER, end = 4.dp, top = 4.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Chitram", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Tok.text, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+        Text("Chitram", fontSize = markSp, fontWeight = FontWeight.Bold, color = Tok.text, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
     }
 }
 
@@ -300,11 +308,10 @@ private fun reducedMotion(): Boolean {
 /** Web Hero: up to 6 titles, swipe, auto-advance every 8 s, dots. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HeroCarousel(titles: List<Title>?, nav: Nav, wideHeight: Dp? = null) {
-    // Portrait: 4:5. Landscape: 4:5 of the width is taller than the screen, so the
-    // hero takes [wideHeight] (the height above the tab bar) instead.
-    val wide = wideHeight != null
-    val mod = if (wideHeight != null) Modifier.fillMaxWidth().height(wideHeight) else Modifier.fillMaxWidth().aspectRatio(0.8f)
+private fun HeroCarousel(titles: List<Title>?, nav: Nav, height: Dp, wide: Boolean, logoW: Dp, logoH: Dp) {
+    // PhoneSizing.heroHeight: 4:5 of the width at most in portrait, at most 72% of the
+    // height in landscape, and short enough that the first row shows below it.
+    val mod = Modifier.fillMaxWidth().height(height)
     if (titles == null) {
         Box(mod.background(Tok.surfaceSolid))
         return
@@ -328,7 +335,7 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, wideHeight: Dp? = null)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.75f to Tok.bg.copy(alpha = 0.75f), 1f to Tok.bg)))
                 if (wide) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Tok.bg.copy(alpha = 0.8f), 0.45f to Color.Transparent)))
                 Column(Modifier.align(Alignment.BottomStart).padding(start = GUTTER, end = GUTTER, bottom = 34.dp).then(if (wide) Modifier.widthIn(max = 460.dp) else Modifier)) {
-                    HeroTitle(rememberHeroLogo(t), t.title, maxW = 260.dp, maxH = if (wide) 64.dp else 88.dp) {
+                    HeroTitle(rememberHeroLogo(t), t.title, maxW = logoW, maxH = logoH) {
                         Text(t.title, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Tok.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     MetaRow(t.year, null, t.rating, t.originalLang, Modifier.padding(top = 8.dp))
@@ -396,7 +403,7 @@ private fun RowHeader(label: String, onSeeAll: (() -> Unit)? = null, action: Str
 }
 
 @Composable
-private fun PhoneRow(row: HomeRow, nav: Nav, onRetry: () -> Unit) {
+private fun PhoneRow(row: HomeRow, nav: Nav, cardW: Dp, onRetry: () -> Unit) {
     Column {
         val seeAll: (() -> Unit)? = when {
             row.kind == "list" -> ({ nav.tab(Screen.MyList) })
@@ -411,7 +418,7 @@ private fun PhoneRow(row: HomeRow, nav: Nav, onRetry: () -> Unit) {
         // never changes height as it loads, fails or loses titles, and Home stays put.
         if (row.error && row.titles.isEmpty()) {
             Box(Modifier.padding(horizontal = GUTTER), contentAlignment = Alignment.CenterStart) {
-                CardSkeleton(CARD_W, Modifier.alpha(0f))
+                CardSkeleton(cardW, Modifier.alpha(0f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Couldn't load this section.", color = Tok.textMuted, fontSize = 14.sp)
                     TextButton(onClick = onRetry) { Text("Retry", color = Color.White) }
@@ -420,10 +427,10 @@ private fun PhoneRow(row: HomeRow, nav: Nav, onRetry: () -> Unit) {
             return@Column
         }
         LazyRow(contentPadding = PaddingValues(horizontal = GUTTER), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (row.loading) items(6) { CardSkeleton(CARD_W) }
-            else if (row.titles.isEmpty()) item(key = "reserve") { CardSkeleton(CARD_W, Modifier.alpha(0f)) }
+            if (row.loading) items(6) { CardSkeleton(cardW) }
+            else if (row.titles.isEmpty()) item(key = "reserve") { CardSkeleton(cardW, Modifier.alpha(0f)) }
             else itemsIndexed(row.titles, key = { _, t -> t.key }) { i, t ->
-                PosterCard(t, Modifier.width(CARD_W), progress = row.progress[t.key], rank = if (row.ranked) i + 1 else null) { nav.open(t) }
+                PosterCard(t, Modifier.width(cardW), progress = row.progress[t.key], rank = if (row.ranked) i + 1 else null) { nav.open(t) }
             }
         }
     }
@@ -518,6 +525,7 @@ private fun PhoneDetail(nav: Nav, type: String, id: Long, rowPoster: String? = n
         val sideS = side.calculateStartPadding(ld)
         val sideE = side.calculateEndPadding(ld)
         val padS = sideS + GUTTER
+        val cardW = PhoneSizing.cardWidth(maxWidth.value - sideS.value - sideE.value, maxHeight.value).dp
         val padE = sideE + GUTTER
         val pastPx = with(LocalDensity.current) { (if (wide) heroH * 0.7f else 150.dp).roundToPx() }
         val pastArt by remember(detailList, pastPx) { derivedStateOf { detailList.firstVisibleItemIndex > 0 || detailList.firstVisibleItemScrollOffset > pastPx } }
@@ -615,8 +623,8 @@ private fun PhoneDetail(nav: Nav, type: String, id: Long, rowPoster: String? = n
                 Column(Modifier.padding(top = 24.dp)) {
                     Box(Modifier.padding(start = sideS, end = sideE)) { RowHeader("More like this") }
                     LazyRow(rowClip, contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (sim == null) items(6) { CardSkeleton(CARD_W) }
-                        else items(sim, key = { it.key }) { s -> PosterCard(s, Modifier.width(CARD_W)) { nav.open(s) } }
+                        if (sim == null) items(6) { CardSkeleton(cardW) }
+                        else items(sim, key = { it.key }) { s -> PosterCard(s, Modifier.width(cardW)) { nav.open(s) } }
                     }
                 }
             }

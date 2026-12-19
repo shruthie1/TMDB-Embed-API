@@ -57,6 +57,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -114,6 +115,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.chitram.app.ui.common.TvScale
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -185,6 +189,8 @@ private val RAIL_W = TvWeb.RAIL_W.px
 private val RAIL_OPEN_W = TvWeb.RAIL_OPEN_W.px
 /** Page side margin next to the rail (web --tv-gap). */
 private val GUTTER = TvWeb.GUTTER.px
+/** Right page margin: the 5% overscan safe area (TvWeb.SAFE_X), so nothing focusable ends past x 1824 of 1920. */
+private val END_GUTTER = TvWeb.SAFE_X.px
 private val CARD_W = TvWeb.CARD_W.px
 private val POSTER_H = TvWeb.POSTER_H.px
 private val CARD_GAP = TvWeb.CARD_GAP.px
@@ -226,9 +232,33 @@ private fun Modifier.bleedVertical(pad: Dp) = layout { m, c ->
     layout(placeable.width, (placeable.height - 2 * p).coerceAtLeast(0)) { placeable.place(0, -p) }
 }
 
+/**
+ * Every TV screen is the 960x540 dp design page (TvScale): 720p, 1080p and 4K at
+ * any dpi (Jio and other boxes report 160 or 213) draw the same layout scaled to
+ * the panel. LocalConfiguration follows, so code that reads screenWidthDp (home
+ * focus geometry, player menus) agrees with the density.
+ */
+@Composable
+private fun TvScaled(content: @Composable () -> Unit) {
+    val cfg = LocalConfiguration.current
+    val d = LocalDensity.current
+    val wPx = (cfg.screenWidthDp * d.density).roundToInt()
+    val hPx = (cfg.screenHeightDp * d.density).roundToInt()
+    val s = TvScale.density(wPx, hPx)
+    val scaled = remember(cfg, s) {
+        android.content.res.Configuration(cfg).apply {
+            screenWidthDp = (wPx / s).roundToInt()
+            screenHeightDp = (hPx / s).roundToInt()
+            smallestScreenWidthDp = minOf(screenWidthDp, screenHeightDp)
+            densityDpi = (s * 160f).roundToInt()
+        }
+    }
+    CompositionLocalProvider(LocalDensity provides Density(s, d.fontScale), LocalConfiguration provides scaled, content = content)
+}
+
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
-fun TvApp(nav: Nav) {
+fun TvApp(nav: Nav) = TvScaled {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Color.White, onPrimary = Tok.bg, background = Tok.bg, onBackground = Tok.text,
@@ -237,6 +267,8 @@ fun TvApp(nav: Nav) {
     ) {
         // Where focus was on Home, so Back lands on the same card.
         val restore = remember { mutableStateOf<String?>(null) }
+        // The search result opened last, so Back from its detail lands on it (not the first card).
+        val searchOpened = remember { mutableStateOf<String?>(null) }
         val homeList = rememberLazyListState()
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
         val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -285,7 +317,7 @@ fun TvApp(nav: Nav) {
                 ) {
                     when (s) {
                         Screen.Home -> TvHome(nav, restore, homeList)
-                        Screen.Search -> TvSearch(nav)
+                        Screen.Search -> TvSearch(nav, searchOpened)
                         Screen.MyList -> TvGrid(nav, "My list", App.instance.myList.all(), empty = "Titles you add show up here.")
                         is Screen.Langs -> TvLangs { nav.pop() }
                         is Screen.Detail -> TvDetail(nav, s.type, s.id)
@@ -471,7 +503,7 @@ private fun TvHome(nav: Nav, restore: MutableState<String?>, listState: LazyList
                 item(key = HERO) {
                     if (vm.heroTitles == null) HeroSkeleton()
                     else if (hasHero) TvHero(pool!!, heroAt, onIndex = { heroAt = it }, nav, restore, geo, onDown = { move(HERO, 1) }, onFocusTop = { pinTop() })
-                    else Brand(Modifier.padding(start = GUTTER, top = 9.dp, bottom = 9.dp))
+                    else Brand(Modifier.padding(start = GUTTER, top = TvWeb.SAFE_Y.px, bottom = 9.dp))
                 }
                 itemsIndexed(visible, key = { _, r -> r.kind }) { _, row ->
                     val fr = rowFocus.getOrPut(row.kind) { FocusRequester() }
@@ -550,13 +582,13 @@ private fun TvHero(pool: List<Title>, at: Int, onIndex: (Int) -> Unit, nav: Nav,
     val density = LocalDensity.current
     var actionsH by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxWidth().height(TvWeb.HERO_H.px).onFocusChanged { paused = it.hasFocus }) {
-        Brand(Modifier.padding(start = GUTTER, top = 9.dp))
+        Brand(Modifier.padding(start = GUTTER, top = TvWeb.SAFE_Y.px))
         Crossfade(t, animationSpec = tween(400, easing = ControlEase), label = "hero-copy", modifier = Modifier.align(Alignment.BottomStart)) { shown ->
             // The copy ends above the button row: its measured height (at least
             // the web .btn min-height) plus the web .actions margin-top. A fixed
             // guess left the overview drawn through the buttons (Fire TV, 1.2.17).
             Column(
-                Modifier.padding(start = GUTTER, end = GUTTER, top = TvWeb.HERO_PAD_TOP.px,
+                Modifier.padding(start = GUTTER, end = END_GUTTER, top = TvWeb.HERO_PAD_TOP.px,
                     bottom = TvWeb.HERO_PAD_BOTTOM.px + actionsH.coerceAtLeast(TvWeb.BTN_H.px) + TvWeb.HERO_ACTIONS_TOP.px)
                     .widthIn(max = TvWeb.HERO_MAX_W.px),
             ) {
@@ -648,7 +680,7 @@ private fun TvRow(
         val seeAll = remember { FocusRequester() }
         // Min height = the "See all" pill, which lands only after the row loads; without
         // it the header grew a few px on load and every row below shifted.
-        Row(Modifier.fillMaxWidth().padding(start = GUTTER, end = GUTTER, bottom = 6.dp).heightIn(min = TvWeb.CHIP_H.px), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = GUTTER, end = END_GUTTER, bottom = 6.dp).heightIn(min = TvWeb.CHIP_H.px), verticalAlignment = Alignment.CenterVertically) {
             Text(row.label, style = TextStyle(color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(bottom = TvWeb.ROW_LABEL_BOTTOM.px))
             if (headLink) {
@@ -688,7 +720,7 @@ private fun TvRow(
                     }
                 },
             // Room above and below for the focus lift and frame.
-            contentPadding = PaddingValues(start = GUTTER, end = GUTTER, top = FOCUS_PAD, bottom = FOCUS_PAD),
+            contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = FOCUS_PAD, bottom = FOCUS_PAD),
             horizontalArrangement = Arrangement.spacedBy(CARD_GAP),
         ) {
             if (row.error && row.titles.isEmpty()) {
@@ -749,7 +781,7 @@ private fun CardSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun DetailSkeleton() {
     fun Modifier.bar(wf: Float, h: Dp) = this.fillMaxWidth(wf).height(h).background(Tok.surfaceSolid, RADIUS)
-    Row(Modifier.padding(start = GUTTER, end = GUTTER, top = TvWeb.DETAIL_PAD_TOP.px), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_PAD_TOP.px), verticalAlignment = Alignment.Bottom) {
         Box(Modifier.size(TvWeb.DETAIL_POSTER_W.px, (TvWeb.DETAIL_POSTER_W * 1.5f).px).background(Tok.surfaceSolid, RADIUS))
         Column(Modifier.padding(start = TvWeb.DETAIL_POSTER_GAP.px).fillMaxWidth(0.7f)) {
             Box(Modifier.bar(0.6f, TvWeb.DETAIL_TITLE.px))
@@ -904,6 +936,9 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
     DisposableEffect(type, id) { onDispose { vm.leftPage() } }
     val t = vm.full
     val playFocus = remember { FocusRequester() }
+    // Down from the action row: the selected season chip, else episode 1 (geometry picked E2: Play sits right of the poster).
+    val seasonFocus = remember { FocusRequester() }
+    val firstEpFocus = remember { FocusRequester() }
     val railEntry = LocalRailEntry.current
     // P13: the page puts focus on Play itself when it opens; that first focus is not the
     // viewer's choice. A later focus on Play (the viewer moved back to it) starts the prewarm now.
@@ -967,7 +1002,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                 // loading and the loaded state, so Back and the wordmark stay put
                 // (no remount, no flicker) when the title lands.
                 item(key = "top") {
-                    Row(Modifier.padding(horizontal = GUTTER), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = GUTTER, end = END_GUTTER), verticalAlignment = Alignment.CenterVertically) {
                         BackPill { nav.pop() }
                         Spacer(Modifier.weight(1f))
                         Brand()
@@ -985,7 +1020,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                         }
                         return@item
                     }
-                    Column(Modifier.padding(horizontal = GUTTER)) {
+                    Column(Modifier.padding(start = GUTTER, end = END_GUTTER)) {
                         // Hero: poster + text column, settled to the bottom of a 70vh block.
                         Box(Modifier.fillMaxWidth().heightIn(min = (TvWeb.HERO_H - TvWeb.BTN_H - TvWeb.DETAIL_PAD_BOTTOM - 66f).px), contentAlignment = Alignment.BottomStart) {
                             Row(Modifier.padding(top = TvWeb.DETAIL_PAD_TOP.px), verticalAlignment = Alignment.Bottom) {
@@ -1008,7 +1043,9 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                                     var clamped by remember(t.tmdbId) { mutableStateOf(false) }
                                     Text(t.overview.orEmpty(), color = Tok.textSecondary, fontSize = TvWeb.DETAIL_OVERVIEW.pxSp, lineHeight = (TvWeb.DETAIL_OVERVIEW * 1.5f).pxSp,
                                         minLines = 3, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                                        onTextLayout = { if (!open) clamped = it.hasVisualOverflow })
+                                        onTextLayout = { if (!open) clamped = it.hasVisualOverflow },
+                                        // Web max-width 60ch: keeps the copy on the left scrim, off bright art.
+                                        modifier = Modifier.widthIn(max = TvWeb.DETAIL_OVERVIEW_MAX_W.px))
                                     // Read more only when the clamp hides text (web data-clamped).
                                     if (clamped || open) TvLink(if (open) "Show less" else "Read more", 15f) { open = !open }
                                 }
@@ -1021,7 +1058,13 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     // While loading the skeleton has a poster box, so the row keeps the same start.
                     // Play is the same node in every state (DetailFocus): it holds focus from entry.
                     val failed = t == null && vm.error != null
-                    Row(Modifier.padding(start = GUTTER + (if (t == null || t.poster != null) (TvWeb.DETAIL_POSTER_W + TvWeb.DETAIL_POSTER_GAP).px else 0.dp), top = 6.dp, bottom = TvWeb.DETAIL_PAD_BOTTOM.px),
+                    Row(Modifier.padding(start = GUTTER + (if (t == null || t.poster != null) (TvWeb.DETAIL_POSTER_W + TvWeb.DETAIL_POSTER_GAP).px else 0.dp), top = 6.dp, bottom = TvWeb.DETAIL_PAD_BOTTOM.px).onPreviewKeyEvent { e ->
+                            val series = t != null && t.mediaType == "tv" && t.seasonList.isNotEmpty()
+                            if (series && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                val target = if (t!!.seasonList.count { it.number > 0 } > 1) seasonFocus else firstEpFocus
+                                runCatching { target.requestFocus() }.isSuccess
+                            } else false
+                        },
                         horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
                         TvButton(DetailFocus.label(t != null, failed, vm.playLabel()), primary = true, modifier = Modifier.focusRequester(playFocus)
                         .onPreviewKeyEvent { e ->
@@ -1065,9 +1108,10 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                         Column(Modifier.padding(top = TvWeb.ROW_GAP.px)) {
                             TvSection("Episodes")
                             val seasons = t.seasonList.filter { it.number > 0 }
-                            if (seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(horizontal = GUTTER, vertical = 6.dp)) {
+                            if (seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = 6.dp, bottom = 6.dp)) {
                                 items(seasons, key = { it.number }) { s ->
-                                    TvChip(s.name.ifEmpty { "Season ${s.number}" }, selected = s.number == vm.season) { vm.selectSeason(s.number) }
+                                    TvChip(s.name.ifEmpty { "Season ${s.number}" }, selected = s.number == vm.season,
+                                        modifier = if (s.number == vm.season) Modifier.focusRequester(seasonFocus) else Modifier) { vm.selectSeason(s.number) }
                                 }
                             }
                         }
@@ -1076,9 +1120,9 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                         val epW = TvWeb.EP_W.px
                         val epH = (TvWeb.EP_W * 9f / 16f).px
                         CompositionLocalProvider(LocalBringIntoViewSpec provides CenterScroll) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(horizontal = GUTTER, vertical = FOCUS_PAD), modifier = Modifier.bleedVertical(FOCUS_PAD / 2)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = FOCUS_PAD, bottom = FOCUS_PAD), modifier = Modifier.bleedVertical(FOCUS_PAD / 2)) {
                                 if (vm.episodesLoading) items(5) { Box(Modifier.size(epW, epH).background(Tok.surfaceSolid, RADIUS)) }
-                                else items(vm.episodes, key = { "${it.season}-${it.episode}" }) { ep ->
+                                else itemsIndexed(vm.episodes, key = { _, it -> "${it.season}-${it.episode}" }) { i, ep ->
                                     val p = vm.episodeProgress(ep)
                                     val r = vm.resume
                                     val isNext = r != null && r.season == ep.season && r.episode == ep.episode
@@ -1087,7 +1131,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                                     Column(Modifier.width(epW).cardLift(focused)) {
                                         Card(
                                             onClick = { vm.playRequest(ep)?.let { nav.push(Screen.Player(it)) } },
-                                            modifier = Modifier.returnTarget().size(epW, epH),
+                                            modifier = Modifier.returnTarget().then(if (i == 0) Modifier.focusRequester(firstEpFocus) else Modifier).size(epW, epH),
                                             shape = CardDefaults.shape(RADIUS),
                                             scale = CardDefaults.scale(focusedScale = 1f),
                                             border = CardDefaults.border(focusedBorder = cardRing),
@@ -1118,7 +1162,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     Column(Modifier.padding(top = TvWeb.ROW_GAP.px)) {
                         TvSection("Cast")
                         CompositionLocalProvider(LocalBringIntoViewSpec provides CenterScroll) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(horizontal = GUTTER, vertical = FOCUS_PAD), modifier = Modifier.bleedVertical(FOCUS_PAD / 2)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = FOCUS_PAD, bottom = FOCUS_PAD), modifier = Modifier.bleedVertical(FOCUS_PAD / 2)) {
                                 items(t.credits, key = { it.id }) { c -> TvCastCard(c) { nav.push(Screen.Person(c.id, c.name)) } }
                             }
                         }
@@ -1129,7 +1173,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     Column(Modifier.padding(top = TvWeb.ROW_GAP.px)) {
                         TvSection("More like this")
                         CompositionLocalProvider(LocalBringIntoViewSpec provides CenterScroll) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(horizontal = GUTTER, vertical = FOCUS_PAD), modifier = Modifier.bleedVertical(FOCUS_PAD)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = FOCUS_PAD, bottom = FOCUS_PAD), modifier = Modifier.bleedVertical(FOCUS_PAD)) {
                                 if (sim == null) items(6) { CardSkeleton() }
                                 else items(sim, key = { it.key }) { s -> PosterCard(s) { nav.push(Screen.Detail(s.mediaType, s.tmdbId)) } }
                             }
@@ -1151,7 +1195,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     } else false
                 }.focusable()
                         .fillMaxWidth()
-                        .padding(start = GUTTER, end = GUTTER, top = 40f.px, bottom = 48.dp)) {
+                        .padding(start = GUTTER, end = END_GUTTER, top = 40f.px, bottom = 48.dp)) {
                         Box(Modifier.fillMaxWidth().height(0.5.dp).background(Tok.border))
                         FlowRow(Modifier.fillMaxWidth().padding(top = 24f.px), maxItemsInEachRow = 4,
                             horizontalArrangement = Arrangement.spacedBy(32f.px), verticalArrangement = Arrangement.spacedBy(22f.px)) {
@@ -1223,7 +1267,7 @@ private fun TvPerson(nav: Nav, id: Long, name: String) {
     LaunchedEffect(d) { if (d?.titles?.isNotEmpty() == true) first.focusWhenAttached() }
     LazyVerticalGrid(
         GridCells.Adaptive(CARD_W), Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = GUTTER, end = GUTTER, top = TvWeb.DETAIL_TOP.px, bottom = 32.dp),
+        contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP),
     ) {
         full("head") {
@@ -1259,7 +1303,7 @@ private fun TvBrowse(nav: Nav, initial: BrowseFilters) {
     val f = vm.filters
     LazyVerticalGrid(
         GridCells.Adaptive(CARD_W), Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = GUTTER, end = GUTTER, top = TvWeb.DETAIL_TOP.px, bottom = 32.dp),
+        contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP),
     ) {
         full("head") {
@@ -1314,7 +1358,7 @@ private val TV_SUGGEST = listOf(
 
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
-private fun TvSearch(nav: Nav) {
+private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     val vm: SearchVm = viewModel()
     CatalogResume { vm.refreshPreferences() }
     val field = remember { FocusRequester() }
@@ -1322,6 +1366,8 @@ private fun TvSearch(nav: Nav) {
     val retry = remember { FocusRequester() }
     val recentEntry = remember { FocusRequester() }
     val suggestEntry = remember { FocusRequester() }
+    val clearBtn = remember { FocusRequester() }
+    val openedCard = remember { FocusRequester() }
     val railEntry = LocalRailEntry.current
     val contentEntry = LocalContentEntry.current
     val grid = rememberLazyGridState()
@@ -1341,16 +1387,28 @@ private fun TvSearch(nav: Nav) {
     var editing by remember { mutableStateOf(false) }
     var firstPlacedFor by remember { mutableStateOf<String?>(null) }
     var firstFocused by remember { mutableStateOf(false) }
+    // The field owns its cursor (TvNav.syncSearchField): text from outside lands with
+    // the cursor at 0 (safe before the field lays it out); openKeyboard moves it to the end.
+    var fieldValue by remember { mutableStateOf(syncSearchField(null, vm.query)) }
+    val shown = syncSearchField(fieldValue, vm.query)
+    if (shown !== fieldValue) fieldValue = shown
+    // Open the keyboard on the whole old query, cursor at the end, so Backspace clears it.
+    fun openKeyboard() { fieldValue = openSearchField(fieldValue); editing = true; kb?.show() }
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    // Back from Detail: the card that was opened, when it is still in the results.
+    val openedAt = vm.results.indexOfFirst { it.key == opened.value }
     val entry = when (searchEntry(vm.query, vm.resultsFor, vm.loading, vm.results.size, vm.error != null, vm.recent.size)) {
-        SearchEntry.RESULT -> firstCard
+        SearchEntry.RESULT -> if (openedAt > 0) openedCard else firstCard
         SearchEntry.RECENT -> recentEntry
         SearchEntry.SUGGESTION -> suggestEntry
         SearchEntry.RETRY -> retry
         SearchEntry.FIELD -> field
     }
     SideEffect { contentEntry.value = entry }
-    LaunchedEffect(Unit) { entry.focusWhenAttached() }
+    LaunchedEffect(Unit) {
+        if (entry === openedCard) grid.scrollToItem(openedAt)
+        entry.focusWhenAttached()
+    }
     LaunchedEffect(editing) {
         if (editing) { field.focusWhenAttached(landed = { fieldFocused }); kb?.show() }
     }
@@ -1371,7 +1429,7 @@ private fun TvSearch(nav: Nav) {
         toResults = hasResults()
         if (!toResults) contentEntry.value?.requestFocus()
     }
-    Column(Modifier.fillMaxSize().padding(start = GUTTER, end = GUTTER, top = TvWeb.DETAIL_TOP.px)
+    Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)
         .onPreviewKeyEvent { e ->
             if (!fieldFocused && e.key == Key.Back) {
                 if (e.type == KeyEventType.KeyUp) nav.pop()
@@ -1379,9 +1437,15 @@ private fun TvSearch(nav: Nav) {
             } else false
         }) {
         val searchSize = TvWeb.SEARCH_INPUT.pxSp
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicTextField(
-            value = vm.query,
-            onValueChange = { vm.onQuery(it); toResults = false; editing = true },
+            value = fieldValue,
+            onValueChange = {
+                // Cursor-only changes (focus loss) keep the keyboard as it is.
+                val typed = it.text != fieldValue.text
+                fieldValue = it
+                if (typed) { vm.onQuery(it.text); opened.value = null; toResults = false; editing = true }
+            },
             singleLine = true,
             readOnly = !editing,
             textStyle = TextStyle(color = Tok.text, fontSize = searchSize),
@@ -1424,11 +1488,13 @@ private fun TvSearch(nav: Nav) {
                         e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft -> {
                             railEntry.value?.requestFocus(); true
                         }
+                        // Right reaches Clear when there is text, else the content.
                         e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight -> {
-                            contentEntry.value?.requestFocus(); true
+                            if (vm.query.isNotEmpty()) runCatching { clearBtn.requestFocus() } else contentEntry.value?.requestFocus()
+                            true
                         }
                         // D-pad centre opens the on-screen keyboard.
-                        e.type == KeyEventType.KeyUp && (e.key == Key.DirectionCenter || e.key == Key.Enter) -> { editing = true; kb?.show(); true }
+                        e.type == KeyEventType.KeyUp && (e.key == Key.DirectionCenter || e.key == Key.Enter) -> { openKeyboard(); true }
                         else -> false
                     }
                 },
@@ -1449,6 +1515,13 @@ private fun TvSearch(nav: Nav) {
                 }
             },
         )
+        // Clear (phone has the same X): empties the query and opens the keyboard on the empty field.
+        if (vm.query.isNotEmpty()) TvChip("Clear", icon = Icons.Filled.Close, modifier = Modifier.focusRequester(clearBtn)) {
+            // The chip leaves with the text: focus goes to the field even when editing was already set.
+            vm.onQuery(""); fieldValue = syncSearchField(null, ""); toResults = false; editing = true
+            scope.launch { field.focusWhenAttached(landed = { fieldFocused }) }
+        }
+        }
         Spacer(Modifier.height(10.dp))
         when {
             vm.error != null -> {
@@ -1491,7 +1564,9 @@ private fun TvSearch(nav: Nav) {
                     .onFocusChanged {
                         firstFocused = it.isFocused
                         if (it.isFocused) toResults = false
-                    } else Modifier, showType = true) { vm.remember(); nav.push(Screen.Detail(t.mediaType, t.tmdbId)) }
+                    } else if (i == openedAt) Modifier.focusRequester(openedCard) else Modifier, showType = true) {
+                    opened.value = t.key; vm.remember(); nav.push(Screen.Detail(t.mediaType, t.tmdbId))
+                }
             }
         }
     }
@@ -1499,7 +1574,7 @@ private fun TvSearch(nav: Nav) {
 
 @Composable
 private fun TvGrid(nav: Nav, title: String, titles: List<Title>, empty: String) {
-    Column(Modifier.fillMaxSize().padding(start = GUTTER, end = GUTTER, top = TvWeb.DETAIL_TOP.px)) {
+    Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)) {
         Text(title, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
         if (titles.isEmpty()) Text(empty, color = Tok.textMuted, fontSize = 22f.pxSp)
         // Same lift room as TvSearch: FOCUS_PAD clears the ~20px card scale and ring overflow.

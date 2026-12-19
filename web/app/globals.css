@@ -152,15 +152,17 @@ html[data-tv="true"] .enter{animation-duration:.14s;animation-delay:0s}
   background:linear-gradient(var(--ink) 62%,transparent);
 }
 .brand{
-  display:inline-flex;align-items:baseline;gap:var(--space-2);
-  font-family:var(--display);font-weight:200;font-size:24px;letter-spacing:-.03em;
+  display:inline-flex;align-items:baseline;gap:var(--space-2);white-space:nowrap;
+  font-family:var(--display);font-weight:200;font-size:var(--brand-size);letter-spacing:-.03em;
 }
-/* Telugu wordmark beside the Latin — both scripts share one serif voice. */
+/* Telugu wordmark beside the Latin — both scripts share one serif voice.
+   Sized in em, so it keeps one ratio to the Latin on phone, desktop and TV
+   (it was 13/19, 15/24 and 15/36), and it shows on phones too: Telugu is the
+   app's main language. */
 .brand-te{
-  font-family:var(--telugu);font-size:15px;font-weight:300;
+  font-family:var(--telugu);font-size:var(--brand-te-ratio);font-weight:300;
   color:var(--dim);letter-spacing:.02em;
 }
-@media (max-width:520px){ .brand-te{display:none} }
 .brand em{font-style:normal;font-weight:600}
 .nav{display:flex;gap:var(--space-4-5)}
 .nav-link{
@@ -562,7 +564,6 @@ main{padding:0 var(--space-5) var(--space-24)}
 [data-tv="true"] body{font-size:18px}
 [data-tv="true"] main{padding:0 var(--space-12) var(--space-18)}
 [data-tv="true"] .topbar{padding:var(--space-6) var(--space-12)}
-[data-tv="true"] .brand{font-size:32px}
 [data-tv="true"] .nav-link{font-size:18px}
 [data-tv="true"] .row-label{font-size:18px;margin-bottom:var(--space-4)}
 /* TV cards scale with the viewport rather than using one oversized fixed
@@ -768,9 +769,11 @@ main{padding:0 var(--space-5) var(--space-24)}
 
 .grid-titles{
   display:grid;gap:var(--gap);
-  grid-template-columns:repeat(auto-fill,minmax(136px,1fr));
+  /* The minimum grows with the screen (it was a fixed 136px, so every column
+     settled at ~141px from 1280 to 2560 wide). */
+  grid-template-columns:repeat(auto-fill,minmax(var(--grid-card-min),1fr));
 }
-@media (max-width:560px){ .grid-titles{grid-template-columns:repeat(2,1fr)} }
+@media (max-width:559px){ .grid-titles{grid-template-columns:repeat(2,1fr)} }
 /* SIX per row on a 1080p screen, not eight.
    Measured 8 columns at 207px, which is a lot of small targets from three
    metres and slow to cross with a D-pad - every other TV interface uses five
@@ -962,6 +965,9 @@ kbd{
 .search-page .search-field .icon-btn{flex:none}
 .search-idle{margin-top:var(--space-7);display:flex;flex-direction:column;gap:var(--space-6)}
 .search-summary{margin:var(--space-3-5) 0 0;color:var(--dim);font-size:12px;letter-spacing:.02em}
+/* Skeleton and results share one gap under the box, so the 2px focus ring
+   plus its 2px offset never draws onto the first skeleton. */
+.search-results{margin-top:var(--space-7)}
 
 /* Local playback lab: a compact, state-led search and play surface. */
 .lab-shell{max-width:960px;margin:0 auto;padding-bottom:var(--space-10)}
@@ -1796,9 +1802,9 @@ kbd{
    so repeating them up top wasted the width the wordmark needs. Search stays,
    as an icon, where people reach for it. */
 @media (max-width:559px){
-  .topbar{ padding:var(--space-3) var(--space-5); }
-  .brand{ font-size:19px }
-  .brand-te{ font-size:13px }
+  /* Same 16px side gutter as main below, so the wordmark lines up with row
+     titles and posters (it sat 4px right of them at 20px). */
+  .topbar{ padding:var(--space-3) var(--space-4); }
   /* The earlier mobile block hides .nav outright; bring it back so Search can
      live top-right, and hide only the links the bottom tabs already carry. */
   .nav{ display:flex;gap:0 }

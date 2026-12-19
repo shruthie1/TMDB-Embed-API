@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -142,13 +143,16 @@ fun Art(path: String?, size: String, modifier: Modifier = Modifier, contentDescr
  * Hero title: the TMDB logo when there is one, else [text]. The text shows
  * until the logo has decoded, and again if it fails, so the hero is never
  * blank. The logo keeps its aspect inside [maxW] x [maxH], anchored bottom-left
- * where the text starts.
+ * where the text starts. It fills that box (2026-12-19): at its own size a w500 png
+ * is 500 px / density, 167 dp on a 360 dp phone and 250 dp on a tablet, so the box
+ * that scales with the screen (PhoneSizing.heroLogo) never mattered.
  */
 @Composable
 fun HeroTitle(logo: String?, title: String, maxW: androidx.compose.ui.unit.Dp, maxH: androidx.compose.ui.unit.Dp, text: @Composable () -> Unit) {
     val url = Api.image(logo, Api.LOGO)
     var shown by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
     var failed by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
+    var ratio by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf<Float?>(null) }
     if (url == null || failed) { text(); return }
     Box {
         if (!shown) text()
@@ -158,8 +162,14 @@ fun HeroTitle(logo: String?, title: String, maxW: androidx.compose.ui.unit.Dp, m
             contentDescription = title,
             contentScale = ContentScale.Fit,
             alignment = androidx.compose.ui.Alignment.BottomStart,
-            modifier = Modifier.sizeIn(maxWidth = maxW, maxHeight = maxH).graphicsLayer { alpha = if (shown) 1f else 0f },
-            onSuccess = { shown = true },
+            modifier = Modifier.sizeIn(maxWidth = maxW, maxHeight = maxH)
+                .then(ratio?.let { Modifier.aspectRatio(it) } ?: Modifier)
+                .graphicsLayer { alpha = if (shown) 1f else 0f },
+            onSuccess = { s ->
+                val px = s.painter.intrinsicSize
+                if (px.width > 0f && px.height > 0f && px.width.isFinite() && px.height.isFinite()) ratio = px.width / px.height
+                shown = true
+            },
             onError = { failed = true },
         )
     }
@@ -217,9 +227,16 @@ fun runtimeText(min: Int?): String? = when {
 /** Language name for a code, e.g. "te" -> "Telugu", "en" -> "English". */
 fun langName(code: String?): String? = when {
     code.isNullOrEmpty() -> null
+    // TMDB codes that are not ISO 639-1 (visual QA 2026-12-19: a series showed "cn").
+    code == "xx" -> null
     else -> com.chitram.app.data.LanguagePrefs.LANGS.firstOrNull { it.code == code }?.label
-        ?: java.util.Locale(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { code }
+        ?: TMDB_LANGS[code]
+        ?: java.util.Locale(code).getDisplayLanguage(java.util.Locale.ENGLISH).takeIf { it.isNotEmpty() && it != code }
+        ?: code
 }
+
+/** TMDB original_language values that java.util.Locale does not name. */
+private val TMDB_LANGS = mapOf("cn" to "Cantonese", "sh" to "Serbo-Croatian", "mo" to "Moldavian")
 
 fun metaLine(year: Int?, rating: Double?, extra: String? = null): String =
     listOfNotNull(year?.toString(), rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }, extra).joinToString("  ·  ")

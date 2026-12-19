@@ -52,6 +52,10 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
   // Baahubali 2, 7 of them rejected - and with no indication of that the
   // viewer cannot tell a slow load from a broken one.
   const [subLoading, setSubLoading] = useState(false);
+  // Where the subtitle LIST stands: loading | ok | empty | error | none (no
+  // imdbId). The settings sheet shows it as a reason when there is nothing to
+  // pick, so an empty list never reads as an empty, broken sheet.
+  const [listStatus, setListStatus] = useState('loading');
 
   useEffect(() => { setPrefsState(getSubPrefs()); }, []);
 
@@ -90,12 +94,14 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
       } catch { /* SSR, or a locked-down window */ }
     };
     note('start');
-    if (!imdbId) { note('no-imdb-id'); return; }
+    setListStatus('loading');
+    if (!imdbId) { note('no-imdb-id'); setListStatus('none'); return; }
     const ac = new AbortController();
     listSubtitles({ imdbId, season, episode,
                     runtimeMin: runtimeRef.current, signal: ac.signal })
       .then((list) => {
         setSubs(list);
+        setListStatus(list.length ? 'ok' : 'empty');
         // An empty list and a failed fetch used to look identical from the
         // outside: listSubtitles turns every error into `[]`, and the caller
         // swallowed the rest. That made "no Subtitles section" a dead end -
@@ -106,6 +112,7 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
       .catch((err) => {
         // An abort is not a failure: React runs effects twice in dev, and a
         // source switch re-runs this one. Only a real error matters.
+        if (!ac.signal.aborted) setListStatus('error');
         note(ac.signal.aborted ? 'aborted' : 'error',
              { message: String(err?.message || err).slice(0, 120) });
       });
@@ -226,5 +233,5 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
     };
   }, [currentSub, subs, prefs.offsetMs, onError]);
 
-  return { subs, currentSub, setCurrentSub: chooseSub, subUrl, subLoading, prefs, updatePrefs };
+  return { subs, listStatus, currentSub, setCurrentSub: chooseSub, subUrl, subLoading, prefs, updatePrefs };
 }
