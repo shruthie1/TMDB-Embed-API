@@ -17,13 +17,14 @@ test('routeFor: matrix values per provider', () => {
     assert.deepEqual(routeFor('OneTouchTV', 'https://akm-cdn-play.hitv.ltd/a.m3u8'), { web: 'proxy', apk: 'direct' });
     assert.deepEqual(routeFor('showsst', 'https://a.surrealviews.com/v.mp4'), { web: 'proxy', apk: 'direct' });
     assert.deepEqual(routeFor('NetMirror', 'https://bcdnxw.hakunaymatata.com/v.mp4'), { web: 'proxy', apk: 'direct' });
-    assert.deepEqual(routeFor('vidrock', 'https://x.nucleardaydream.lol/a.m3u8'), { web: 'proxy', apk: 'proxy' });
+    // 2026-12-19 direct-first: vidrock is APK direct except on vercetti.org.
+    assert.deepEqual(routeFor('vidrock', 'https://x.nucleardaydream.lol/a.m3u8'), { web: 'proxy', apk: 'direct' });
     assert.deepEqual(routeFor('vidrock', 'https://s1.vercetti.org/a.m3u8'), { web: 'proxy', apk: 'proxy' });
 });
 
-test('routeFor: unknown provider or bad url -> proxy both (safe default)', () => {
-    assert.deepEqual(routeFor('someNewProvider', 'https://a.b/c.m3u8'), { web: 'proxy', apk: 'proxy' });
-    assert.deepEqual(routeFor(undefined, 'https://a.b/c.m3u8'), { web: 'proxy', apk: 'proxy' });
+test('routeFor: unknown provider -> web proxy, APK direct (default since 2026-12-19)', () => {
+    assert.deepEqual(routeFor('someNewProvider', 'https://a.b/c.m3u8'), { web: 'proxy', apk: 'direct' });
+    assert.deepEqual(routeFor(undefined, 'https://a.b/c.m3u8'), { web: 'proxy', apk: 'direct' });
     assert.deepEqual(routeFor('CastleTV', 'not a url'), { web: 'direct', apk: 'direct' });
 });
 
@@ -78,14 +79,15 @@ test('apk-only direct row (showsst) also carries directUrl; route says web proxy
     assert.deepEqual(r.route, { web: 'proxy', apk: 'direct' });
 });
 
-test('proxy-both row (vidrock, unknown) gets no direct fields', () => {
-    for (const provider of ['vidrock', 'mystery']) {
-        const r = route([{ url: 'https://s1.vercetti.org/a.m3u8', provider, headers: H }]).out[0];
-        assert.match(r.url, /m3u8-proxy/);
-        assert.equal(r.directUrl, undefined);
-        assert.equal(r.directHeaders, undefined);
-        assert.deepEqual(r.route, { web: 'proxy', apk: 'proxy' });
-    }
+test('proxy-only row (vidrock on vercetti.org) gets no direct fields; an unknown provider gets them', () => {
+    const r = route([{ url: 'https://s1.vercetti.org/a.m3u8', provider: 'vidrock', headers: H }]).out[0];
+    assert.match(r.url, /m3u8-proxy/);
+    assert.equal(r.directUrl, undefined);
+    assert.equal(r.directHeaders, undefined);
+    assert.deepEqual(r.route, { web: 'proxy', apk: 'proxy', proxyOnly: true });
+    const m = route([{ url: 'https://s1.vercetti.org/a.m3u8', provider: 'mystery', headers: H }]).out[0];
+    assert.equal(m.directUrl, 'https://s1.vercetti.org/a.m3u8');
+    assert.deepEqual(m.route, { web: 'proxy', apk: 'direct' });
 });
 
 test('headerless row stays direct and untouched (enableProxy off)', () => {

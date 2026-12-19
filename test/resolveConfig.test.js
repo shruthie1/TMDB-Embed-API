@@ -36,6 +36,7 @@ function literal(src) {
   if (consts[s] !== undefined) return consts[s];
   if (/^\w+\(\)$/.test(s)) return null; // nested config, checked on its own
   if (s === 'DEFAULT_PREWARM') return null; // per-section `prewarm`, checked on its own
+  if (/RouteTable\.BAKED$/.test(s)) return null; // `routes` table, test/routesTable.test.js
   if (/^listOf\(/.test(s)) return [...s.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   if (/^mapOf\(/.test(s)) {
     return Object.fromEntries([...s.matchAll(/"([^"]+)" to ([\d_]+)L?/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));
@@ -135,10 +136,14 @@ test('Task 3: new provider sections equal the provider constants', async () => {
 
 test('Task 3: unknown top-level keys survive the merge', async () => {
   const builtin = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'routes', 'resolve-config.json'), 'utf8'));
-  const source = selfhealConfig.createConfig({ builtin: { ...builtin, routes: { castletv: { web: 'direct' } }, zzz: [1] } });
+  const source = selfhealConfig.createConfig({ builtin: { ...builtin, routes: { hubcloud: { web: 'direct' }, newprov: { apk: 'proxy' } }, zzz: [1] } });
   const cfg = JSON.parse((await serve(source)).body);
   assert.deepStrictEqual(cfg.zzz, [1]);
-  assert.deepStrictEqual(cfg.routes, { castletv: { web: 'direct' } });
+  // Centralised routes (2026-12-19): `routes` is served as the effective table
+  // (lib/routing/providerRoutes.js routesTable) over this source, not passed through.
+  assert.equal(cfg.routes.hubcloud.web, 'direct');
+  assert.equal(cfg.routes.newprov.apk, 'proxy');
+  assert.equal(cfg.routes.vidrock.hosts['vercetti.org'].apk, 'proxy');
 });
 
 test('Task 3: a snapshot that cannot be built is a 500', async () => {

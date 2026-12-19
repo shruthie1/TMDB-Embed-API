@@ -41,9 +41,21 @@ function tmdbKey() {
     const k = String(keys[0] || process.env.TMDB_API_KEY || '').trim();
     return k || null;
 }
-/** The served document without `revision`: snapshot plus the serve-time tmdb block. */
+// `routes` (centralised routes, 2026-12-19): the effective per-provider
+// proxy/direct table from lib/routing/providerRoutes.js after remote overrides
+// (routesTable), replacing the raw remote `routes` block. The APK's
+// DirectRoute reads it; older APKs read only `routes.<p>.apk`, which keeps its
+// words (off/device/direct/proxy). Serve-time only, like tmdb: the static
+// files never carry it, because a built-in `routes` block would feed
+// cfg('routes', p) as an override of every provider.
+function routesOf(doc, source) {
+    const raw = doc && doc.routes && typeof doc.routes === 'object' && !Array.isArray(doc.routes) ? Object.keys(doc.routes) : [];
+    return require('../lib/routing/providerRoutes').routesTable(raw, source);
+}
+/** The served document without `revision`: snapshot plus the serve-time routes and tmdb blocks. */
 function servedDoc(source) {
-    const doc = sourceOf(source).snapshot();
+    const doc = { ...sourceOf(source).snapshot() };
+    doc.routes = routesOf(doc, sourceOf(source));
     const key = tmdbKey();
     return key ? { ...doc, tmdb: { apiKey: key } } : doc;
 }

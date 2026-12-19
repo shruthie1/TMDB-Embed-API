@@ -1,0 +1,116 @@
+{
+  "generatedBy": "node scripts/gen-provider-routes.js (source: lib/routing/providerRoutes.js). Do not edit.",
+  "routes": {
+    "castletv": {
+      "web": "direct",
+      "apk": "direct",
+      "proxyReason": null,
+      "checkedAt": "2026-12-19"
+    },
+    "cineverse": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: upstream needs UA and Referer. APK direct: VM row velvetbloomart.shop 200 x3, fMP4 init.",
+      "checkedAt": "2026-12-19"
+    },
+    "gdmirror": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: upstream needs UA, Referer and Origin. APK direct: VM row 200 x3, TS 13.34 Mbit/s.",
+      "checkedAt": "2026-12-19"
+    },
+    "hubcloud": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: upstream needs the player Referer and Origin. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV.",
+      "checkedAt": "2026-12-19"
+    },
+    "insertunit": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: segments bound to the User-Agent (410 with another), a browser cannot set it. APK direct: interkh.com 200 x3, 3.04 Mbit/s.",
+      "checkedAt": "2026-12-19"
+    },
+    "mapple": {
+      "web": "off",
+      "apk": "device",
+      "proxyReason": "web: never used (surface none). APK resolves on device; VM row 200 from the laptop, not IP-bound.",
+      "checkedAt": "2026-12-19"
+    },
+    "multimovies": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: hosts need a Referer (gzip.rousav.tech nginx 403 without one); VidBolt bridge browser 16/16 direct. proxy.vidbolt.xyz segment 403 from laptop and VM: the proxy does not fix it.",
+      "checkedAt": "2026-12-19",
+      "hostPatterns": [
+        {
+          "re": "^dash-hls-bridge\\.(johndoes[a-z0-9]*|john1mc)\\.workers\\.dev$",
+          "web": "direct",
+          "apk": "direct"
+        }
+      ],
+      "hosts": {
+        "gzip.rousav.tech": {
+          "web": "proxy",
+          "apk": "direct"
+        }
+      }
+    },
+    "netmirror": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: bcdnxw mp4 429 without Referer. APK direct: TV log 3.7-4.9 Mbit/s.",
+      "checkedAt": "2026-12-19"
+    },
+    "nexus": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: upstream needs UA plus server headers. Dead today (rate limited, canary 670/670 fail); APK default direct with proxy fallback.",
+      "checkedAt": "2026-12-19"
+    },
+    "onetouchtv": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: Akamai 403s any foreign Referer. Init CDN elechnologlovin.store timed out from laptop and VM (524 after 16.6 s): the proxy does not help.",
+      "checkedAt": "2026-12-19",
+      "segmentTimeoutMs": 35000
+    },
+    "showsst": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: surrealviews.com mp4 browser 0/13 (403). APK 13/13 direct (2026-11). 0 rows today.",
+      "checkedAt": "2026-12-19"
+    },
+    "vaplayer": {
+      "web": "off",
+      "apk": "device",
+      "proxyReason": "web: never used (surface none). APK resolves on device: segment token bound to the resolver /24; VM has no apiToken.",
+      "checkedAt": "2026-12-19"
+    },
+    "vidout": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: 404 without Referer vidout.pages.dev. APK direct: VM row 200 x3, TS 5.94 Mbit/s.",
+      "checkedAt": "2026-12-19"
+    },
+    "vidrift": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: Orion masters 403 to a foreign Origin. APK direct: grey58.top 200 x3, fMP4 init.",
+      "checkedAt": "2026-12-19"
+    },
+    "vidrock": {
+      "web": "proxy",
+      "apk": "direct",
+      "proxyReason": "web: upstream needs UA, Referer and Origin. APK direct: Castle CDN img1.hscow.com 200 x3, 5.83 Mbit/s.",
+      "checkedAt": "2026-12-19",
+      "hosts": {
+        "vercetti.org": {
+          "web": "proxy",
+          "apk": "proxy",
+          "proxyReason": "master 403 from a non-VM IP with the VM headers (Kalki, 2026-11-21); segments PNG-headed."
+        }
+      }
+    }
+  }
+}

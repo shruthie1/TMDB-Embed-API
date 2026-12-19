@@ -102,6 +102,8 @@ class App : Application(), ImageLoaderFactory {
             api.client, Api.BASE + ResolveConfigStore.PATH, kv,
             remoteUrl = Api.BASE + ResolveConfigStore.REMOTE_PATH, vmUp = { api.vmUp },
         )
+        // Centralised routes: proxy-only hosts come from the served `routes`, else the baked table.
+        com.chitram.app.player.DirectRoute.table = { resolveConfig.current().routeTable }
         val hosts = HostBook(kv)
         onDevice = OnDeviceResolver(
             api, resolveConfig,
@@ -136,7 +138,9 @@ class App : Application(), ImageLoaderFactory {
     }
 
     /** Prewarm's top row: its master and first playlists into memory, no segments. Never a VM url. */
-    private suspend fun warmPlaylists(row: com.chitram.app.data.Source, preferred: String) {
+    private suspend fun warmPlaylists(top: com.chitram.app.data.Source, preferred: String) {
+        // Direct-first (2026-12-19): warm the form the player will play (no directFailed yet).
+        val row = com.chitram.app.player.DirectRoute.forPlay(top, emptySet())
         val host = com.chitram.app.player.DirectRoute.host(row.url)
         if (host == com.chitram.app.player.DirectRoute.host(com.chitram.app.data.Api.VM) || row.progressive || row.dash) return
         val t0 = System.currentTimeMillis()

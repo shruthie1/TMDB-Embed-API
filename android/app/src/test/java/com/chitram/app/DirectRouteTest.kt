@@ -41,13 +41,17 @@ class DirectRouteTest {
         assertFalse(s.progressive)
     }
 
-    @Test fun apkProxyRouteGivesNoDirectUrl() {
+    // Direct-first (2026-12-19, DirectFirstTest): route.apk "proxy" alone no longer
+    // blocks direct; only route.proxyOnly or the route table (RouteTable) does.
+    @Test fun apkProxyRouteWithoutProxyOnlyStillGivesDirectUrl() {
         val raw = parse("""{"url":"$proxy","provider":"vidrock","directUrl":"$direct","route":{"web":"proxy","apk":"proxy"}}""")
-        assertNull(Ranking.toSource(raw, 0, codecs)!!.directUrl)
+        assertEquals(direct, Ranking.toSource(raw, 0, codecs)!!.directUrl)
+        val only = parse("""{"url":"$proxy","provider":"vidrock","route":{"web":"proxy","apk":"proxy","proxyOnly":true}}""")
+        assertNull(Ranking.toSource(only, 0, codecs)!!.directUrl)
     }
 
-    @Test fun oldServerWithoutRouteGivesNoDirectUrl() {
-        assertNull(Ranking.toSource(parse("""{"url":"$proxy","provider":"CastleTV"}"""), 0, codecs)!!.directUrl)
+    @Test fun oldServerWithoutRouteUnwrapsTheProxiedUrl() {
+        assertEquals(direct, Ranking.toSource(parse("""{"url":"$proxy","provider":"CastleTV"}"""), 0, codecs)!!.directUrl)
     }
 
     @Test fun forPlayPicksDirectWithHeaders() {
@@ -68,7 +72,7 @@ class DirectRouteTest {
     }
 
     @Test fun forPlayLeavesRowsWithoutDirectAndOnDeviceRowsAlone() {
-        val s = Ranking.toSource(parse("""{"url":"$proxy","provider":"CastleTV"}"""), 0, codecs)!!
+        val s = Ranking.toSource(parse("""{"url":"$direct","provider":"CastleTV"}"""), 0, codecs)!!
         assertSame(s, DirectRoute.forPlay(s, emptySet()))
         val dev = Ranking.toSource(parse(castle), 0, codecs)!!.copy(onDevice = "castle")
         assertSame(dev, DirectRoute.forPlay(dev, emptySet()))

@@ -1,12 +1,17 @@
 package com.chitram.app.player
 
 import com.chitram.app.data.Source
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * APK direct-vs-proxy decision for one backend row (owner rule 2026-11-21:
- * proxy only when required; the server's provider config says when).
+ * APK direct-vs-proxy decision for one backend row (owner rules 2026-11-21 and
+ * 2026-12-19: proxy only for providers that do not support direct play).
  *
- * A row the config marks apk-direct carries `directUrl` + `directHeaders`. It
+ * Every row plays direct first: the server's `directUrl` + `directHeaders`, or
+ * the upstream inside its proxied `url` ([unwrap]), unless the server marked it
+ * `route.proxyOnly` or the route table says proxy for its host ([proxyOnly]). It
  * plays from the upstream with those headers (StreamInterceptor on the
  * OkHttp data source). If it fails before the first frame, the SAME row is
  * retried once through its proxied `url` before FailPolicy runs (refresh,
@@ -65,8 +70,13 @@ object DirectRoute {
     /**
      * Retry the same row via proxy: only a direct play that never reached a frame,
      * and only while the VM (the proxy) is up (gap 6.4); else the normal failover.
+     * Kept for no answer at all (connect, TLS, timeout, reset): the phone's route to
+     * the origin failed and the VM's may not. Not for [segmentRefused]: the origin
+     * answered 403/404/410, and the proxy asks that same origin (O.M 1384528: VM
+     * ts-proxy 403 too, 10 s lost on each try).
      */
-    fun shouldFallBack(s: Source?, framed: Boolean, vmUp: Boolean = true): Boolean = isDirect(s) && !framed && vmUp
+    fun shouldFallBack(s: Source?, framed: Boolean, vmUp: Boolean = true, segmentRefused: Boolean = false): Boolean =
+        isDirect(s) && !framed && vmUp && !segmentRefused
 
     /**
      * The no-first-frame check ([stallReason]). [playing] is `current` now, which recordAudio
@@ -87,6 +97,68 @@ object DirectRoute {
         // The donor plays from its pairAudio url only, never its directUrl (m-C).
         return h == host(donor.url)
     }
+
+    /**
+     * Owner rule 2026-12-19: "avoid proxy wherever it's possible. Proxy is just for
+     * some providers who just don't support directly." Which provider hosts the APK
+     * never plays direct comes from the one server table
+     * (lib/routing/providerRoutes.js): the fetched config's `routes`, else the
+     * generated copy baked in at build time ([RouteTable.BAKED]). App points this
+     * at the ResolveConfigStore; tests may replace it.
+     */
+    @Volatile var table: () -> RouteTable = { RouteTable.BAKED }
+
+    /** True when the table routes [provider] on [url]'s host through the proxy for the APK. */
+    fun proxyOnly(provider: String?, url: String?, routes: RouteTable = table()): Boolean {
+        val h = host(url)
+        return routes.apk(provider, if (h == "?") "" else h) == RouteTable.PROXY
+    }
+
+    /** Wrapper params that change nothing the APK needs: codecs= is a CODECS hint MasterCodecs adds itself. */
+    private val UNWRAP_PARAMS = setOf("url", "headers", "codecs")
+
+    /**
+     * The upstream url and headers inside this server's own proxy wrapper
+     * (`/m3u8-proxy?url=&headers=` or `/ts-proxy?url=&headers=`, any host, as
+     * proxyServer.extractOriginalUrl). Null for anything else, and for a wrapper
+     * with any other param (hybrid `rebase`/`pts`, ts-proxy range options): those
+     * need the VM. A server that predates directUrl on every row still lets the
+     * APK go direct this way.
+     */
+    fun unwrap(proxied: String?): Pair<String, Map<String, String>>? {
+        val u = proxied?.toHttpUrlOrNull() ?: return null
+        val last = u.pathSegments.lastOrNull()
+        if (last != "m3u8-proxy" && last != "ts-proxy") return null
+        if (u.queryParameterNames.any { it !in UNWRAP_PARAMS }) return null
+        val inner = u.queryParameter("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return null
+        if (inner.toHttpUrlOrNull() == null) return null
+        val headers = runCatching {
+            com.chitram.app.data.Api.json.parseToJsonElement(u.queryParameter("headers") ?: "{}").jsonObject
+                .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }.toMap()
+        }.getOrDefault(emptyMap())
+        return inner to headers
+    }
+
+    /**
+     * The direct form of a parsed row: the server's directUrl + directHeaders, else
+     * the upstream inside the proxy wrapper. Null when the server marked the row
+     * proxy-only (`route.proxyOnly`, measured) or the route table does ([proxyOnly]).
+     */
+    fun directOf(provider: String?, url: String, serverDirect: String?, serverHeaders: Map<String, String>, serverProxyOnly: Boolean): Pair<String, Map<String, String>>? {
+        if (serverProxyOnly) return null
+        val d = serverDirect?.takeIf { it.isNotBlank() }?.let { it to serverHeaders } ?: unwrap(url) ?: return null
+        return d.takeIf { !proxyOnly(provider, it.first) }
+    }
+
+    /**
+     * A media segment answered [code] on a direct play before its first frame. 403:
+     * the SAME row once via the proxy (a token bound to the resolving IP, or a host
+     * that refuses this network). 404/410, or a row the VM itself saw refused
+     * (server byteCheck, [Source.bytesRefused]): the proxy asks the same origin, so
+     * no proxy try (O.M 1384528, VidBolt: VM ts-proxy 403 too).
+     */
+    fun refusedFallsBack(s: Source?, framed: Boolean, vmUp: Boolean, code: Int?): Boolean =
+        code == 403 && shouldFallBack(s, framed, vmUp, segmentRefused = s?.bytesRefused == true)
 
     fun host(url: String?): String = runCatching { java.net.URI(url).host }.getOrNull() ?: "?"
 
