@@ -7,6 +7,7 @@ import com.chitram.app.resolve.MappleResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.OneTouchTvResolver
 import com.chitram.app.resolve.ResolveConfigStore
+import com.chitram.app.resolve.ShapeDriftException
 import com.chitram.app.resolve.ShowsstResolver
 import com.chitram.app.resolve.StepException
 import com.chitram.app.resolve.VaplayerResolver
@@ -88,6 +89,17 @@ class ShowsstOneTouchApkTest {
         assertEquals("https://player.vidqueen.st", api.getHeader("Origin"))
         assertEquals("cors", api.getHeader("Sec-Fetch-Mode"))
         assertEquals("en-US,en;q=0.9", api.getHeader("Accept-Language"))
+    }
+
+    // 2026-12-19: only an explicit {"source":null} is a catalogue miss; any other
+    // answer without a source url is a changed shape and must fail as drift, not empty.
+    @Test fun showsstChangedAnswerShapeIsDriftNotEmpty() = runBlocking {
+        for (bodyText in listOf("{}", """{"source":{"label":"x"}}""", """{"data":{"url":"u"}}""")) {
+            seen.clear()
+            serve { p -> if (p.startsWith("/movie")) MockResponse().setBody(bodyText) else MockResponse().setResponseCode(404) }
+            val err = runCatching { ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("movie", 1, 0, 0) }.exceptionOrNull()
+            assertTrue("$bodyText must throw drift, got $err", err is ShapeDriftException)
+        }
     }
 
     @Test fun showsstTvAsksSeasonAndEpisodeSpelledOut() = runBlocking {

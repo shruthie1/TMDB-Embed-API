@@ -60,6 +60,8 @@ data class PlaybackReport(
     val langOk: Boolean? = null,
     /** `wifi`, `cellular` or `ethernet`. */
     val connection: String? = null,
+    /** `device` (on-device resolver row) or `server` (/api/streams row); null: not sent. */
+    val resolvePath: String? = null,
 )
 
 class HttpException(val code: Int) : IOException("HTTP $code")
@@ -122,7 +124,7 @@ class Api(
     private val eventSender: EventSender by lazy {
         EventSender(
             reportClient, eventsUrl = "$vmBase/api/events", legacyUrl = "$base/api/playback-report", queue = events,
-            app = runCatching { com.chitram.app.BuildConfig.VERSION_NAME }.getOrNull(),
+            app = appVersion,
             dev = deviceKind,
             cfgRev = { configRevision?.invoke() },
             onCfgRev = { onConfigBehind?.invoke() },
@@ -130,6 +132,9 @@ class Api(
             allow = { vmUp },
         )
     }
+
+    /** BuildConfig.VERSION_NAME: the envelope `app` and each event's `appVersion`. */
+    private val appVersion: String? by lazy { runCatching { com.chitram.app.BuildConfig.VERSION_NAME }.getOrNull() }
 
     /** Send queued events now, in the background (app start, network back, VM back, after a play). */
     fun flushEvents(why: String) = eventSender.flushAsync(why)
@@ -420,7 +425,7 @@ class Api(
     fun queueEvent(e: kotlinx.serialization.json.JsonObject?) {
         if (e == null) return
         // Disk and JSON work on the sender's IO scope, never the caller's (main) thread.
-        eventSender.enqueue(e, "new event")
+        eventSender.enqueue(DeviceEvents.stamp(e, appVersion), "new event")
     }
 
     /**

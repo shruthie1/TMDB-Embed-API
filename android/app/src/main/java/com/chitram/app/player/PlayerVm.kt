@@ -1484,6 +1484,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             device = if (Device.isTv(getApplication<Application>())) "tv" else "mobile",
             wantLang = want, heardLangs = heard, langOk = com.chitram.app.data.DeviceEvents.langOk(want, heard),
             connection = connectionKind(),
+            resolvePath = if (s.onDevice != null) "device" else "server",
         ))
         if (ok && s.onDevice != null) reportHeal(s, r)
     }

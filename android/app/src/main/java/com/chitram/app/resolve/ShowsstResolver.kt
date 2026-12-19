@@ -3,6 +3,7 @@ package com.chitram.app.resolve
 import com.chitram.app.data.SubtitleRef
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -67,6 +68,14 @@ class ShowsstResolver(
         if (body == null || mirror == null) throw StepException("showsst", (last as? StepException)?.code ?: 0, "all ${mirrors.size} mirrors failed for $tmdbId")
         val source = body["source"] as? JsonObject
         val sourceUrl = source?.let { str(it, "url") }
+        // Only an explicit {"source":null} is a catalogue miss (server parity,
+        // providers/showsst.js 2026-12-19). Any other answer without a source
+        // url is a changed shape: a drift failure, never an empty answer.
+        if (body["source"] !is JsonNull && sourceUrl.isNullOrBlank()) {
+            val host = runCatching { java.net.URI(mirror.api).host }.getOrNull() ?: mirror.api
+            throw ShapeDriftException(ShapeDrift("showsst", tmdbId, host,
+                if (body.containsKey("source")) "source without url" else "no source field", listOf("source.url")))
+        }
         if (source == null || sourceUrl.isNullOrBlank()) return emptyList<DeviceRow>().also { log("no source url for $tmdbId") }
 
         val subtitles = (body["subtitles"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

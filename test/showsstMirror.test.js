@@ -126,6 +126,21 @@ test('showsst returns [] on a null source without trying other mirrors', async (
     assert.equal(calls.length, 1);
 });
 
+// 2026-12-19: only an explicit {"source":null} is a catalogue miss. Any other
+// shape without a source url is a changed answer and must classify as drift,
+// or a format change would hide as "upstream empty" in the canary and ledger.
+for (const [name, body] of [['an empty object', {}], ['a source without url', { source: { label: 'x' } }], ['a non-object', 'ok']]) {
+    test(`showsst throws drift on ${name} instead of reporting not listed`, async () => {
+        global.fetch = async (url) => { calls.push({ url: String(url) }); return json(body); };
+        const { getShowsstStreams } = load();
+        const { explain } = require('../lib/selfheal/classify');
+        let err;
+        try { await getShowsstStreams('1', 'movie'); } catch (e) { err = e; }
+        assert.ok(err, 'a changed answer shape must throw');
+        assert.deepEqual(explain({ message: err.message, status: err.status }), { kind: 'drift', rule: 'unexpected' });
+    });
+}
+
 test('showsst treats a per-quality list as mp4 when the probe fails', async () => {
     global.fetch = async (url) => {
         const host = new URL(url).hostname;

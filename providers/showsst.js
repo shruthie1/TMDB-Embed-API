@@ -249,6 +249,14 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
         throw Object.assign(new AggregateError(failures, `showsst: all ${order.length} mirrors failed for ${tmdbId}${status ? ` (HTTP ${status})` : ''}: ${failures.map((e) => [e.message, e.code, e.cause?.code, e.cause?.message].filter(Boolean).join(' ')).join('; ')}`), { status, hostFailure });
     }
     const source = body && body.source;
+    // Only an explicit {"source":null} is a catalogue miss. Any other answer
+    // without a source url is a changed shape: throw so it classifies as drift
+    // and is not hidden as "upstream empty" (2026-12-19).
+    const explicitNull = body !== null && typeof body === 'object' && !Array.isArray(body)
+        && Object.prototype.hasOwnProperty.call(body, 'source') && body.source === null;
+    if (!explicitNull && (!source || !source.url)) {
+        throw new Error(`showsst: unexpected answer shape for ${tmdbId} from ${mirror.api} (no source field or source without url)`);
+    }
     if (!source || !source.url) {
         // The mirror answered without a source: not in this catalogue, which
         // must not count toward the breaker.

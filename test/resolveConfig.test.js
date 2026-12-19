@@ -201,3 +201,14 @@ test('tmdb: key configured -> tmdb block served, revision covers it, static file
   for (const t of before) assert.ok(!('tmdb' in JSON.parse(t)), 'static files carry no tmdb block');
   assert.ok(files.length >= 1);
 });
+
+// 2026-12-19: the static web copy (APK fallback, ResolveConfigStore.REMOTE_PATH)
+// carries `revision` too, so a device on that copy reports a real cfgRev. Same
+// hash as the route (revisionOf ignores `revision` itself). After an edit, rerun:
+//   node -e "const f='web/public/resolve-config.json',fs=require('fs'),{revisionOf}=require('./routes/resolveConfig');const d=JSON.parse(fs.readFileSync(f,'utf8'));d.revision=revisionOf(d);fs.writeFileSync(f,JSON.stringify(d,null,2)+'\n')"
+test('web copy: revision is the revisionOf hash of its own content', () => {
+  const { revisionOf } = require('../routes/resolveConfig');
+  const web = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'public', 'resolve-config.json'), 'utf8'));
+  assert.match(String(web.revision), /^[0-9a-f]{16}$/);
+  assert.strictEqual(web.revision, revisionOf(web), 'stale revision: rerun the node -e line above this test');
+});

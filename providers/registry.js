@@ -181,7 +181,7 @@ function keyHealFactory(providerInfo, module) {
   };
 }
 
-function noteUpstream(providerInfo, module, outcome, ctx, err = null) {
+function noteUpstream(providerInfo, module, outcome, ctx, err = null, { notListed = false } = {}) {
   const u = module && module.UPSTREAM;
   if (!u) return;
   if (outcome === 'ok') { upstream.noteOk(u.name); keys.noteKeyOk(u.name); return; }
@@ -214,6 +214,14 @@ function noteUpstream(providerInfo, module, outcome, ctx, err = null) {
   // An empty answer on the validation title: the host answered with nothing.
   // The canary calls that drift (rule empty); so does the request path now.
   // Prod 2026-12-12..19: vidrift's 103 rediscovers came from these empties.
+  // Exception, same rule as the canary (lib/selfheal/canary.js SECOND_TITLE):
+  // ShowsSt answering HTTP 200 JSON source:null (notListed) is upstream-empty,
+  // not drift. The canary checks a second title; one request cannot, so no
+  // ledger write here. Any other empty or page shape stays drift.
+  if (outcome === 'empty' && notListed && require('../lib/selfheal/canary').SECOND_TITLE[providerInfo.name]) {
+    console.warn(`[heal] ${u.name} upstream-empty on validation title ${ctx.tmdbId} (source null): no drift, no rediscover`);
+    return;
+  }
   if (outcome === 'empty') {
     console.warn(`[heal] ${u.name} empty on validation title ${ctx.tmdbId}: drift, no rediscover`);
     healLedger().noteDrift(u.name, { rule: 'empty', error: `0 rows for ${ctx.tmdbId}` });
@@ -430,7 +438,7 @@ function createFetchFunction(providerInfo) {
       if (!Array.isArray(result)) return [];
       if (result.obsolete) throw Object.assign(new Error(result.upstreamError || 'provider configuration changed'), { obsolete: true });
       if (!(result.upstreamError && result.length === 0)) {
-        noteUpstream(providerInfo, module, result.length ? 'ok' : 'empty', ctx);
+        noteUpstream(providerInfo, module, result.length ? 'ok' : 'empty', ctx, null, { notListed: result.notListed === true });
       }
 
       // A provider marks `upstreamError` on its result when part of its

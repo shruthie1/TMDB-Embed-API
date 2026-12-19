@@ -74,6 +74,28 @@ class StreamCache(private val kv: KeyValue?, private val now: () -> Long = Syste
         put(title, slot, rows = merged, vm = null, expiry = expiryOf(merged), ttlMs = PARTIAL_TTL_MS, partial = true, configFingerprint = configFingerprint)
     }
 
+    /**
+     * A partial answer turned complete in the background (MultiMovies "now full", server
+     * twin: apiServer.js partialHeal handler). The live partial slot that holds one of
+     * [anchors] (urls of the rows that answer returned) loses its partial mark in place:
+     * every row stays, [late] rows it lacks join it, no row stays `incomplete`, and the
+     * slot keeps its end (only an earlier url expiry of a joined row shortens it).
+     * A missing, complete, other-config or other-answer slot is left alone. True when healed.
+     */
+    fun healDevice(title: String, name: String, preferred: String, anchors: Set<String>, late: List<Source>, configFingerprint: String?): Boolean = synchronized(lock) {
+        load()
+        val slot = deviceSlot(name, preferred)
+        val t = titles[title] ?: return@synchronized false
+        val s = t.slots[slot]?.takeIf { it.until > now() } ?: return@synchronized false
+        if (!s.partial || s.configFingerprint != configFingerprint || s.rows.none { it.url in anchors }) return@synchronized false
+        val add = late.filter { r -> s.rows.none { it.id == r.id || it.url == r.url } }
+        val until = minOf(s.until, (expiryOf(add) ?: Long.MAX_VALUE) - EXPIRY_SKEW_MS)
+        val rows = (s.rows + add).map { if (it.incomplete) it.copy(incomplete = false) else it }
+        titles[title] = t.copy(slots = t.slots + (slot to s.copy(until = until, rows = rows, partial = false)))
+        save()
+        true
+    }
+
     private fun expiryOf(rows: List<Source>): Long? = rows.flatMap { listOfNotNull(it.url, it.directUrl) }.mapNotNull { UrlExpiry.at(it, now()) }.minOrNull()
 
     /** The VM answer for [title]: the ?full=1 one when kept ([full] false takes it over the first answer too). */

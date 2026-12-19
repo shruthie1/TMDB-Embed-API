@@ -136,6 +136,20 @@ object DeviceEvents {
         r.wantLang?.let { put("wantLang", it) }
         put("heardLangs", buildJsonArray { r.heardLangs.take(MAX_HEARD).forEach { add(it) } })
         put("langOk", r.langOk)
+        r.resolvePath?.takeIf { it in RESOLVE_PATHS }?.let { put("resolvePath", it) }
+    }
+
+    /** `device`: the row came from the on-device resolver; `server`: from /api/streams. */
+    val RESOLVE_PATHS = setOf("device", "server")
+
+    /**
+     * [e] with `appVersion` (the app that recorded it, BuildConfig.VERSION_NAME). An event
+     * that already has one keeps it: a queued event can outlive an upgrade.
+     */
+    fun stamp(e: JsonObject, appVersion: String?): JsonObject {
+        val v = appVersion?.trim()?.take(24)?.takeIf { it.isNotEmpty() } ?: return e
+        if (e.containsKey("appVersion")) return e
+        return JsonObject(e + ("appVersion" to JsonPrimitive(v)))
     }
 
     /** outcome: `ok`, `empty`, `error`, `skipped` or `timeout`. */

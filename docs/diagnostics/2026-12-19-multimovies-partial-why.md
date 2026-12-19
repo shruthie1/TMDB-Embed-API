@@ -76,3 +76,26 @@ What remains, and whether "full" is achievable:
 2. Raise the phase cap from 5 s to about 12 s, keeping `budgetMs` 15 s (`:85`, `:87`, `:914`). Apply the cap from the ask start, not the call start, so bootstrap time is not taken off it. Target: the 15 step-cap partials. Basis: November times of 9.2-14.1 s. The apiServer grace (`apiServer.js:497`, `:1324`) already serves the Telugu primaries first, so a slower MM costs a late follow-up, not a blank screen. Measure comet and quantum first-answer times after step 1 before you choose the number.
 3. Clear the partial label when a late heal completes the set. When every unheard server answers 2xx in the background (`multimovies.js:976-1003`), drop `partialError` on the cached entry (`apiServer.js:625`). Also let carried rows from a server that answered on an earlier run count as heard (`:1016`). Then a healed answer reads full on the same 5 min entry. Add a 0-row path: with no anchors, store the late rows under the title so the next cache read finds them.
 4. Keep 429 and dead servers partial. On a plain-resolve 429, one retry after `Retry-After` is the most that is honest. Do not relabel these as full.
+
+## 5. Fix applied (2026-12-19, local only, not deployed)
+
+Recommendations 2, 3 and 4 are now in local code. Rec 1 (`settleMs: null`) was already local.
+
+| Change | Where | Basis |
+| --- | --- | --- |
+| Per-server wait 5 s to 12 s, measured from when the asks go out. The embed page keeps its own 5 s cap (`bootstrapStepMs`) | `providers/multimovies.js` `_config.resolveStepMs`, cap timer after the bootstrap | 16 prod asks timed out at 5 s. Nov: vega 9.2 s, quantum 10.8 s |
+| Phase also ends at `budgetMs` minus `masterReserveMs` (2.5 s, never more than half the budget). `budgetMs` stays 15 s | same, `budgetTimer` | Prod after-phase time with rows: median 1.06 s, p90 2.46 s, 101 of 110 runs within 2.5 s |
+| A partial run reports "healed" when every unheard server answers 2xx late and its masters build | `providers/multimovies.js` late-heal block, `lib/mmhub/partialHeal.js` (new) | Rec 3 |
+| apiServer drops `partialError` in place on the cached entry that holds the run's rows. It keeps the 5 min expiry. A 0-row run gets its late rows cached for 5 min, unlabelled | `apiServer.js` `partialHeal.onHealed` | Rec 3, 0-row case |
+| No heal on 429, paused 429, throttle, timeout, 5xx or a master blip (in phase or late) | same | Rec 4 |
+| APK twin: same wait, reserve and bootstrap cap. `resolveAll(onHealed = …)` reports a heal | `android/.../resolve/MultiMoviesResolver.kt` | Port |
+
+Not done:
+- Carried rows from an earlier run still do not count as heard.
+- A 0-row run that heals with no rows does not write the empty cache.
+- The APK `onHealed` has no caller yet. `OnDevice.keepLate` still marks late rows `incomplete`. Wiring needs `OnDevice.kt` and `StreamCache`, which were out of scope.
+
+Evidence:
+- `node --test test/*.test.js`: 1333 tests, 1333 pass, 0 fail. New files: `test/mmFullAfterHeal.test.js` (10 tests) and `test/mmPartialHealCache.test.js` (3 tests).
+- `./gradlew :app:testDebugUnitTest --rerun`: 1012 tests, 0 failures, 9 skipped. New file: `MmFullAfterHealTest.kt` (7 tests).
+- One live provider call at 10:16:25Z, 857598 (Pushpa 2), made directly with `getMultimoviesStreams`, not through a server. Result: all 11 asks answered in 3772 ms, a full answer, 2 rows in 5800 ms. One row has `te`. No heal was needed, so the heal path is **unverified** on live traffic.

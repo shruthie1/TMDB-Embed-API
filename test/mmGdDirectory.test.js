@@ -50,3 +50,18 @@ test('GD cancellation before lookup sends no requests; cancellation with a respo
   assert.equal(calls,preaborted?0:1);
  }
 });
+
+// Prod 2026-12-19 08:42 Saiyaara 1241634: three "GD mirror IMDb identity not
+// verified" errors with no way to tell, from the log, whether the page named
+// another film or the TMDB IMDb lookup came back empty. The rejection stays;
+// the message now names both ids and the page.
+test('IMDb identity rejection names the page id, the TMDB id (or none) and the page; still rejects',async()=>{
+ const gdm=require('../lib/mmhub/gdDirectory');
+ const page='https://streams.theneozen.com/embed/movie/tt0000001';
+ const html='let FinalID="tt0000001";let idType="imdbid";let api_url="streams.theneozen.com";';
+ const read=async()=>{throw new Error('no request expected');};
+ await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:'tt28037987'},{read}),
+  e=>/^GD mirror IMDb identity not verified/.test(e.message)&&e.message.includes('page tt0000001')&&e.message.includes('TMDB tt28037987')&&e.message.includes(page));
+ await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:null},{read}),
+  e=>/^GD mirror IMDb identity not verified/.test(e.message)&&e.message.includes('TMDB none'));
+});

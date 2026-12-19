@@ -126,7 +126,9 @@ class AuditFixes1219Test {
         withTimeout(5_000) { while (cache.device(key, OnDeviceResolver.MULTIMOVIES, "Telugu").orEmpty().none { "late.m3u8" in it.url }) delay(25) }
         val kept = cache.device(key, OnDeviceResolver.MULTIMOVIES, "Telugu")!!
         assertTrue("the first rows stay", kept.any { "/a.m3u8" in it.url })
-        assertTrue("the slot stays partial: a later Play still refreshes", cache.devicePartial(key, OnDeviceResolver.MULTIMOVIES, "Telugu"))
+        // Every unheard server answered and its master built: the slot is then complete (MmHealCacheTest).
+        withTimeout(5_000) { while (cache.devicePartial(key, OnDeviceResolver.MULTIMOVIES, "Telugu")) delay(25) }
+        assertEquals(2, cache.device(key, OnDeviceResolver.MULTIMOVIES, "Telugu")!!.size)
         assertEquals("kept with no second resolve", asked, asks.get())
     }
 

@@ -117,3 +117,16 @@ test('a plain HTML page (parked host) on the API still reads as host, not blocke
  global.fetch=async()=>new Response('<!DOCTYPE html><html><body>parked</body></html>',{status:200,headers:{'content-type':'text/html'}});
  await assert.rejects(require('../providers/showsst').getShowsstStreams(27205),e=>{assert.equal(explain(e).kind,'host');return true;});
 });
+
+test('canary state empty (upstream-empty) shows its own verdict, not failing',()=>{
+ const h={hit:563,empty:0,error:13,timeout:0,consecutiveMisses:0,lastOkAt:100};
+ const heal={state:'empty',kind:'empty',lastRunAt:200,lastOkAt:100};
+ assert.equal(providerVerdict(h,heal,300),'upstream-empty');
+ assert.equal(providerVerdict(null,heal,300),'upstream-empty');
+ // Rows served after the canary run: the request metrics decide.
+ assert.equal(providerVerdict({...h,lastOkAt:250},heal,300),'healthy');
+ // Current request failures, quarantine and an open breaker still win.
+ assert.equal(providerVerdict({...h,lastErr:'HTTP410',consecutiveMisses:5},heal,300),'failing');
+ assert.equal(providerVerdict({...h,trippedUntil:500},heal,300),'failing');
+ assert.equal(providerVerdict(h,{...heal,quarantined:true},300),'quarantined');
+});

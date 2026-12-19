@@ -301,3 +301,59 @@ test('a run that throws inside the canary never escapes tick(); a second tick wh
     await first;
     assert.equal(slow.calls.length, 1);
 });
+
+// 2026-12-19 ShowsSt check (docs/diagnostics/2026-12-19-showsst-check.md):
+// the upstream answered HTTP 200 JSON source:null for Inception on 27 canary
+// runs while it served other titles. One null on Inception says the title,
+// not the host. ShowsSt tries a second mainstream title (634649: 3 prod
+// passes, 0 nulls) before it records anything; two nulls are "upstream empty".
+const NULL_SOURCE = () => Object.assign([], { notListed: true });
+const { createLedger } = require('../lib/selfheal/ledger');
+
+test('showsst: source null on 27205 and 634649 is upstream empty (no drift, no heal), 2 upstream calls, due +6 h', async () => {
+    const p = fakeProvider('showsst', { default: NULL_SOURCE });
+    const s = setup([p]);
+    await s.canary.tick();
+    assert.deepEqual(p.calls, ['27205', '634649']);
+    assert.equal(s.heals.length, 0);
+    const row = s.store.canaryGet('showsst');
+    assert.equal(row.state, 'empty');
+    assert.equal(row.kind, 'empty');
+    assert.match(row.last_error, /upstream empty/);
+    assert.equal(row.next_due_at, s.now() + HEALTHY_MS);
+    const l = createLedger({ store: s.store, now: s.now, log: () => {} }).get('showsst');
+    assert.notEqual(l.state, 'drift');
+    assert.equal(l.failed, 0);
+    assert.ok(s.lines.some((x) => /^\[canary\] upstream-empty showsst titles=27205,634649/.test(x)));
+    assert.ok(!s.lines.some((x) => /kind=drift/.test(x)));
+    s.store.close();
+});
+
+test('showsst: source null on 27205, rows on 634649 is a pass', async () => {
+    const p = fakeProvider('showsst', { 27205: NULL_SOURCE, 634649: EN });
+    const s = setup([p]);
+    await s.canary.tick();
+    assert.deepEqual(p.calls, ['27205', '634649']);
+    assert.equal(s.store.canaryGet('showsst').state, 'ok');
+    assert.deepEqual(s.outcomes, [['showsst', 'hit']]);
+    s.store.close();
+});
+
+test('showsst: a host error on the second title is recorded with no heal, so the tick stays at 2 upstream calls', async () => {
+    const p = fakeProvider('showsst', { 27205: NULL_SOURCE, 634649: new Error('getaddrinfo ENOTFOUND api.example') });
+    const s = setup([p]);
+    await s.canary.tick();
+    assert.deepEqual(p.calls, ['27205', '634649']);
+    assert.equal(s.heals.length, 0);
+    assert.equal(s.store.canaryGet('showsst').state, 'host');
+    s.store.close();
+});
+
+test('a provider with no second title still runs its one validation title on an empty answer', async () => {
+    const p = fakeProvider('castletv', { default: NULL_SOURCE });
+    const s = setup([p]);
+    await s.canary.tick();
+    assert.deepEqual(p.calls, ['27205']);
+    assert.equal(s.store.canaryGet('castletv').state, 'drift');
+    s.store.close();
+});

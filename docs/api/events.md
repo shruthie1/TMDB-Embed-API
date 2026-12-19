@@ -22,7 +22,8 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
      "provider": "multimovies", "identity": "cdn.example.net/hls/abc/index.m3u8",
      "ok": true, "reason": null, "startupMs": 2100, "waitMs": 4200,
      "stalls": 0, "stallMs": 0, "recoveries": 0, "connection": "wifi",
-     "wantLang": "te", "heardLangs": ["te", "hi"], "langOk": true},
+     "wantLang": "te", "heardLangs": ["te", "hi"], "langOk": true,
+     "appVersion": "1.2.79", "resolvePath": "device"},
     {"id": "...", "at": 1766131200000, "kind": "provider",
      "provider": "netmirror", "outcome": "error", "ms": 6000, "rows": 0,
      "note": "throttled", "t": "movie", "tmdb": 579974},
@@ -50,6 +51,7 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
 | `id` | string | Required. Random per event (UUID). 8 to 64 chars of `A-Z a-z 0-9 _ -`. Dedupe key, kept 7 days. Never per install. |
 | `at` | int | Epoch ms when it happened. Optional. Older than 7 days or more than 5 min in the future: rejected `stale`. |
 | `kind` | string | `play`, `provider` or `heal`. |
+| `appVersion` | string | Optional. The app version that recorded the event (APK `BuildConfig.VERSION_NAME`). A queued event can outlive an upgrade, so it can differ from the envelope `app`. 1 to 24 chars of `A-Z a-z 0-9 . _ + -`, starting with a letter or digit. Any other value is stored as null; the event is not rejected. |
 
 ### kind `play`
 
@@ -69,6 +71,9 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
 | `wantLang` | string | Language asked for. ISO code (`te`) or name (`Telugu`). |
 | `heardLangs` | string[] | Audio languages read from the tracks or PMT. Max 8. |
 | `langOk` | bool or null | True when `wantLang` is in the tracks. False when it is missing. Null when not checked. |
+| `resolvePath` | string | Optional. `device` when the row came from the on-device resolver, `server` when it came from `/api/streams`. Any other value is stored as null; the event is not rejected. |
+
+`appVersion` and `resolvePath` are written to the batch log line (`path=device:1,server:2 appv=1.2.79:3`), not to the database. Old APKs omit both.
 
 A failed `play` from one IP counts once per hour per title and provider toward `play_fails` and cache eviction. Audio evidence always lands.
 
@@ -109,6 +114,16 @@ Do not send a device id, account, email, or IP. Never send a full stream url: si
 ```
 
 - Drop every event of the batch from the queue, including duplicates and rejected ones. A rejected event will not pass on retry.
+
+Per-event `rejected[].error`:
+
+| `error` | When |
+|---|---|
+| `bad_event`, `bad_id` | The event is not an object, or `id` is missing or invalid. |
+| `bad_kind`, `stale` | Unknown `kind`, or `at` out of the window. |
+| `bad_tmdb`, `bad_provider`, `bad_ok`, `bad_outcome`, `unsupported_field`, `bad_value` | A required field of the kind is missing or invalid. |
+| `unknown_provider` | A `provider` or `heal` event names a provider that is not in `providers/registry.js` and is not `vidbolt` (`lib/events/ingest.js` `registryProvider`). Never returned for `play`. |
+| `store_failed` | The write failed. The id is not marked seen, so a resend can land. |
 - When `cfgRev` differs from the device copy, fetch `/api/resolve-config` now.
 
 Errors (whole batch):

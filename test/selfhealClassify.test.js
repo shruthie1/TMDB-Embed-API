@@ -148,3 +148,9 @@ test('I1 status in the message classifies by that status; shouldHeal gate', () =
     assert.strictEqual(shouldHeal(explain({ message: 'HTTP 429' })), false);
     assert.strictEqual(shouldHeal(explain({ message: 'HTTP 503' })), false);
 });
+
+test('upstream empty (ShowsSt source null on two mainstream titles) routes to wait, never a host heal', () => {
+    const { healRoute, shouldHeal: sh } = require('../lib/selfheal/classify');
+    assert.strictEqual(healRoute({ kind: 'empty', rule: 'upstream-empty' }), 'wait');
+    assert.strictEqual(sh({ kind: 'empty', rule: 'upstream-empty' }), false);
+});

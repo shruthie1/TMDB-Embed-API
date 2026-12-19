@@ -288,7 +288,8 @@ class OnDeviceResolver(
             // The resolver keeps its masters inside the budget and returns what finished;
             // this outer cap is only a backstop (review I5).
             val r = withTimeoutOrNull(MULTIMOVIES_BUDGET_MS + 2_000) { m.resolveAll(type, id, season, episode, originalLang, budgetMs = MULTIMOVIES_BUDGET_MS,
-                onLate = { rows -> keepLate(type, id, season, episode, preferred, rows.map { toSource(it, codecs).copy(incomplete = true) }, lease) }).also { timedOut = false } }
+                onLate = { rows -> keepLate(type, id, season, episode, preferred, rows.map { toSource(it, codecs).copy(incomplete = true) }, lease) },
+                onHealed = { anchors, rows -> keepHealed(type, id, season, episode, preferred, anchors, rows.map { toSource(it, codecs) }, lease) }).also { timedOut = false } }
             if (timedOut) throw StepException(MULTIMOVIES, 0, "budget ${MULTIMOVIES_BUDGET_MS}ms spent")
             r.orEmpty().map { toSource(it, codecs) }
         }.orEmpty()
@@ -298,7 +299,8 @@ class OnDeviceResolver(
      * A MultiMovies late-heal answer, kept in the StreamCache when it lands (server twin:
      * late-settled answers are cached on arrival), so the next Play has it with no
      * request. Rows stay `incomplete`: the slot stays partial and merges with the kept
-     * rows (StreamCache.putDevice), never dropping one. Not kept under a replaced config.
+     * rows (StreamCache.putDevice), never dropping one; [keepHealed] lifts the partial
+     * mark once every unheard server answered. Not kept under a replaced config.
      */
     private fun keepLate(type: String, id: Long, season: Int, episode: Int, preferred: String, rows: List<Source>, lease: ResolveConfigStore.Lease?) {
         val c = cache ?: return
@@ -306,6 +308,23 @@ class OnDeviceResolver(
         val key = StreamCache.key(type, id, season, episode)
         val put = { c.putDevice(key, MULTIMOVIES, preferred, rows, lease?.fingerprint); android.util.Log.i("Chitram", "[cache] $MULTIMOVIES $type/$id late rows kept: ${rows.size}") }
         if (lease == null) put() else config.ifCurrent(lease) { put() }
+    }
+
+    /**
+     * MultiMovies "now full" (server twin: lib/mmhub/partialHeal.js + apiServer.js heal
+     * handler): every server unheard at return answered 2xx later and its masters built.
+     * The kept answer holding one of [anchors] loses its partial mark; its rows and its
+     * expiry stay (StreamCache.healDevice). A 429, timeout, 5xx or failed master never
+     * calls this, so those answers stay partial. Not applied under a replaced config.
+     */
+    private fun keepHealed(type: String, id: Long, season: Int, episode: Int, preferred: String, anchors: List<String>, rows: List<Source>, lease: ResolveConfigStore.Lease?) {
+        val c = cache ?: return
+        val key = StreamCache.key(type, id, season, episode)
+        val heal = {
+            val healed = c.healDevice(key, MULTIMOVIES, preferred, anchors.toSet(), rows, lease?.fingerprint)
+            android.util.Log.i("Chitram", "[cache] $MULTIMOVIES $type/$id ${if (healed) "partial-healed: kept answer complete" else "heal not applied: no partial slot with its rows"}")
+        }
+        if (lease == null) heal() else config.ifCurrent(lease) { heal() }
     }
 
     /** Every Vidrift Orion master as its own row (one per language). */

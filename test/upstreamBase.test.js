@@ -215,14 +215,41 @@ test('registry: an empty answer on a non-mainstream title does not count as a fa
         const p = getProvider('showsst');
         assert.deepEqual([...await p.fetch({ type: 'movie', tmdbId: '999999' })], []);
         assert.equal(up.failStreak('showsst'), 0);
-        // On the validation title an empty is drift (2026-12-19 audit item 1):
-        // heal-needed in the ledger, no host streak.
+        // On the validation title, HTTP 200 JSON source:null is upstream-empty
+        // (2026-12-19), as in the canary: no drift, no host streak.
         assert.deepEqual([...await p.fetch({ type: 'movie', tmdbId: '27205' })], []);
         assert.equal(up.failStreak('showsst'), 0);
-        assert.equal(require('../lib/selfheal/ledger').ledger().get('showsst').state, 'drift');
+        assert.notEqual(require('../lib/selfheal/ledger').ledger().get('showsst').state, 'drift');
     } finally {
         global.fetch = realFetch;
     }
+});
+
+test('registry: showsst source:null on the validation title writes no ledger drift', () => {
+    const { _noteUpstream } = require('../providers/registry');
+    const L = require('../lib/selfheal/ledger').ledger();
+    _noteUpstream({ name: 'showsst' }, { UPSTREAM: { name: 'showsst' } }, 'empty', { tmdbId: '27205' }, null, { notListed: true });
+    assert.equal(L.get('showsst').state, 'ok');
+    assert.equal(up.failStreak('showsst'), 0);
+});
+
+test('registry: an empty that is not a source:null answer on the validation title is still drift', () => {
+    const { _noteUpstream } = require('../providers/registry');
+    const L = require('../lib/selfheal/ledger').ledger();
+    // showsst with no notListed marker: the canary would call it drift too.
+    _noteUpstream({ name: 'showsst' }, { UPSTREAM: { name: 'showsst' } }, 'empty', { tmdbId: '27205' });
+    assert.equal(L.get('showsst').state, 'drift');
+    // A provider the canary gives no second title keeps drift on notListed.
+    _noteUpstream({ name: 'castletv' }, { UPSTREAM: { name: 'castletv' } }, 'empty', { tmdbId: '27205' }, null, { notListed: true });
+    assert.equal(L.get('castletv').state, 'drift');
+});
+
+test('registry: showsst unexpected page shape on the validation title is still drift', () => {
+    const { _noteUpstream } = require('../providers/registry');
+    const L = require('../lib/selfheal/ledger').ledger();
+    const err = Object.assign(new Error('no embedMeta on the page'), { status: 200 });
+    _noteUpstream({ name: 'showsst' }, { UPSTREAM: { name: 'showsst' } }, 'fail', { tmdbId: '27205' }, err);
+    assert.equal(L.get('showsst').state, 'drift');
 });
 
 test('mapple, castletv and vaplayer read their host per call', async () => {
