@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Released
+
+- **APK 1.2.85 (versionCode 98) (2026-12-19).** Ships HEAD 82533e1:
+  - Direct-first playback. The APK plays a row direct and falls back once
+    to the proxy before the first frame.
+  - One provider route table (`lib/routing/providerRoutes.js`). The APK
+    reads it from `/api/resolve-config` `routes`, else the baked copy.
+  - VidBolt MP4 rows and ShowsSt sources revived on server and APK.
+  - Self-heal: no false-dead marks on 403/429, bounded canary checks,
+    daily quota backoff.
+  - Seek-bar thumbnails, fetched direct with the row headers.
+  - Captions in the HubCloud look, 2-line folding, mojibake fix.
+  - Subtitles from the wrong film are dropped (rule below).
+  - TV left rail at its narrow 1.2.77 inset.
+
 ### Fixed
 
 - **APK subtitles from the wrong film are dropped (2026-12-19).** OpenSubtitles
