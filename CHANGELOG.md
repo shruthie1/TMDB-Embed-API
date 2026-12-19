@@ -6,6 +6,47 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **APK subtitles from the wrong film are dropped (2026-12-19).** OpenSubtitles
+  lists 8 files for Baahubali 2 (tt4849438) that hold Power Rangers (2017)
+  text, one of them tagged Telugu. The APK now applies the web rule before
+  a file reaches the player: at least 20 cues, and the last cue at 0.88 of
+  the runtime or later. A file that cannot be read in 4 s is kept.
+
+- **TV left rail back to its narrow inset, APK 1.2.84 (2026-12-19).** APK
+  (versionCode 97). 1.2.80 moved the rail to the 5% overscan inset: icons at
+  x 125 and content at x 189 of 1920. The rail is back at the 1.2.77 inset:
+  icons at x 30, content at x 108. The right margin and the top inset stay.
+
+- **Picking another server works or says why, APK 1.2.83 (2026-12-19).**
+  APK (versionCode 96). On 1.2.82, 3 of 4 hand picks on O.M failed. Fixes:
+  - A row already known as refused is not played again. The current picture
+    stays, with a notice. With nothing on screen, the best live row plays.
+  - A hand pick that fails before its first frame goes back to the row that
+    was playing, at its position. No refresh of every provider, no device
+    twin. On-device rows keep their one re-resolve.
+  - Only a server `byteCheck` of HTTP 403, 404 or 410 sinks a row. A
+    `timeout` or network error no longer does.
+  - Play starts the top row at once. The next rows of its language are
+    checked in the background. 1.2.82 waited 1.4 s for that check.
+
+- **A dead link is skipped in about a second, APK 1.2.82 (2026-12-19).**
+  APK (versionCode 95). On 1.2.81, picking VidBolt on O.M took 32.1 s to
+  reach HubCloud. Three fixes:
+  - Rows kept by an older app build are dropped after an update. 1.2.81
+    replayed a VM answer kept by 1.2.80, which had no `byteCheck`.
+  - A media segment answering 403, 404 or 410 before the first frame moves
+    to the next row at once: no 10 s wait, no proxy retry, no refresh. A
+    manual pick goes back to the row that was playing.
+  - On Play and on each failover, the first segment of the next 2 to 3 rows
+    in the same language is checked at once (1.5 s cap). The best row not
+    refused plays. Language order never changes. Refused rows are kept.
+
+- **VidBolt rows with a refused segment no longer stall playback, APK 1.2.81
+  (2026-12-19).** APK (versionCode 94): the app reads the server `byteCheck`.
+  A VidBolt row whose first segment answers 403 ranks lower inside its
+  language, and on a 403 the player moves straight to the next row with no
+  refresh or re-resolve. Telugu stays first. No server change.
+
 - **Web and APK polish, APK 1.2.80 (2026-12-19).** Web: search shows a
   skeleton while results load, the player Settings sheet is no longer empty,
   sizes are fluid across widths, and the wordmark scales with the brand

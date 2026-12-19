@@ -86,12 +86,12 @@ class V121Test {
         server.start()
         val client = OkHttpClient()
         val base = server.url("").toString().trimEnd('/')
-        assertEquals(3, OpenSubs.fetch(client, "tt8178634", 0, 0, 187, base).size)
-        assertTrue(OpenSubs.fetch(client, "tt8178634", 0, 0, 187, base).isEmpty())
+        assertEquals(3, OpenSubs.fetch(client, "tt8178634", 0, 0, 187, base, load = { null }).size)
+        assertTrue(OpenSubs.fetch(client, "tt8178634", 0, 0, 187, base, load = { null }).isEmpty())
         assertEquals("/subtitles/movie/tt8178634.json", server.takeRequest().path)
         server.shutdown()
         // Nothing listening: empty list, no exception.
-        assertTrue(OpenSubs.fetch(client, "tt8178634", 0, 0, 187, base).isEmpty())
+        assertTrue(OpenSubs.fetch(client, "tt8178634", 0, 0, 187, base, load = { null }).isEmpty())
     }
 
     // ---- U2: within a tier the server's learned order stands ------------------
