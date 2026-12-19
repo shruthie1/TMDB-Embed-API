@@ -31,7 +31,10 @@ import { useEffect, useRef, useState } from 'react';
  * <v Speaker> names are dropped: the voice is audible.
  */
 export function parseCueText(text) {
-  return String(text).split('\n').map((line) => {
+  // ASS/SSA override blocks ({\an8}, {\i1}) survive some SRT/WebVTT
+  // conversions; the UA hides them, so must we (prod O.M 1384528 painted
+  // "{\an8}Victory..." literally). Only blocks that start with a backslash.
+  return String(text).replace(/\{\\[^}]*\}/g, '').split('\n').map((line) => {
     const out = [];
     // Tag or run-of-text, one at a time.
     const re = /<\/?([a-zA-Z]?)[^>]*>|[^<]+/g;
@@ -307,6 +310,24 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true 
      * The <track> element React renders is the authority: its .track property
      * IS the TextTrack, so there is no guessing.
      */
+    /**
+     * Keep ONLY our overlay painting, for the life of the track.
+     *
+     * Duplicate captions (prod 2026-12-19, HubCloud): hls.js adds the
+     * master's own subtitle track AFTER ours was attached and shows it, so
+     * the UA painted the same cue small at ~60% height under our overlay.
+     * Measured on prod O.M 1384528: [subtitles:hidden:English,
+     * subtitles:showing:English (WEB-DL)]. Any track added or switched later
+     * is silenced here; ours goes back to 'hidden' if a <track default>
+     * reset shows it.
+     */
+    const silence = () => {
+      if (!track) return;
+      for (const t of video.textTracks || []) {
+        if (t === track) { if (t.mode === 'showing') t.mode = 'hidden'; }
+        else if (t.mode === 'showing') t.mode = 'disabled';
+      }
+    };
     const attach = () => {
       const el = video.querySelector('track');
       const t = el?.track
@@ -322,6 +343,8 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true 
         if (other !== track) other.mode = 'disabled';
       }
       track.addEventListener('cuechange', onChange);
+      video.textTracks?.addEventListener?.('addtrack', silence);
+      video.textTracks?.addEventListener?.('change', silence);
       video.addEventListener('timeupdate', onChange);
       video.addEventListener('seeked', onChange);
       onChange();
@@ -334,12 +357,16 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true 
       tl?.addEventListener('addtrack', onAdd);
       return () => {
         tl?.removeEventListener('addtrack', onAdd);
+        tl?.removeEventListener?.('addtrack', silence);
+        tl?.removeEventListener?.('change', silence);
         track?.removeEventListener('cuechange', onChange);
         video.removeEventListener('timeupdate', onChange);
         video.removeEventListener('seeked', onChange);
       };
     }
     return () => {
+      video.textTracks?.removeEventListener?.('addtrack', silence);
+      video.textTracks?.removeEventListener?.('change', silence);
       track?.removeEventListener('cuechange', onChange);
       video.removeEventListener('timeupdate', onChange);
       video.removeEventListener('seeked', onChange);

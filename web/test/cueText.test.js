@@ -46,4 +46,13 @@ describe('parseCueText', () => {
   it('returns an empty structure for empty text', () => {
     expect(parseCueText('')).toEqual([[]]);
   });
+
+  it('drops ASS override tags such as {\\an8} instead of printing them', () => {
+    // Prod 2026-12-19, O.M 1384528 (HubCloud "English (WEB-DL)"): the overlay
+    // painted "{\an8}Victory to Surya Pratap Naidu!" literally.
+    expect(flat('{\\an8}<i>Victory to Surya Pratap Naidu!</i>')).toEqual(['Victory to Surya Pratap Naidu!']);
+    expect(flat('{\\i1}a{\\i0} b')).toEqual(['a b']);
+    // A plain brace that is not an override tag stays.
+    expect(flat('{laughs}')).toEqual(['{laughs}']);
+  });
 });
