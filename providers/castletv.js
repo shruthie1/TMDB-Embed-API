@@ -11,7 +11,7 @@ const { knownLanguage } = require('../utils/streamSchema');
 
 // Seed only; castleBase() is the live host (utils/upstreamBase.js).
 const CASTLE_BASE = 'https://api.hlowb.com';
-const UPSTREAM = { name: 'castletv' };
+const UPSTREAM = { name: 'castletv', get extra() { return selfheal.cfg('castletv', 'bases', CONFIG_DEFAULTS.bases).slice(1); } };
 // Today's values; routes/resolve-config.json carries the same (provider
 // self-heal Task 3). Remote config or a heal may replace them per call.
 const CONFIG_DEFAULTS = {
@@ -429,7 +429,19 @@ function relabel(stream, langs) {
 // { languages } from PMT tags, or { languages: [] } for a readable untagged
 // file. An unreadable file is no verdict and is not kept.
 const FILE_TTL_MS = 30 * 60 * 1000;
+// Upper bound on kept verdicts. Expired entries were only dropped when the same
+// file was read again, so every distinct file stayed resident.
+const FILE_VERDICTS_MAX = 500;
 const fileVerdicts = new Map();
+function rememberVerdict(url, value) {
+    const key = fileKey(url);
+    fileVerdicts.delete(key);
+    fileVerdicts.set(key, { value, expiresAt: Date.now() + FILE_TTL_MS });
+    if (fileVerdicts.size <= FILE_VERDICTS_MAX) return;
+    const now = Date.now();
+    for (const [k, v] of fileVerdicts) if (v.expiresAt < now) fileVerdicts.delete(k);
+    while (fileVerdicts.size > FILE_VERDICTS_MAX) fileVerdicts.delete(fileVerdicts.keys().next().value);
+}
 function fileKey(url) { try { const u = new URL(url); return `${u.hostname}${u.pathname}`; } catch { return String(url); } }
 function cachedVerdict(url) {
     const hit = fileVerdicts.get(fileKey(url));
@@ -463,7 +475,7 @@ async function readVerdict(s, get, probe) {
         const r = await get(s.url, s.headers || {}, 5000);
         if (r.status === 200 && hls.isMedia(r.text)) {
             const found = await probe(r.text, s.url, s.headers || {});
-            if (found) fileVerdicts.set(fileKey(s.url), { value: found, expiresAt: Date.now() + FILE_TTL_MS });
+            if (found) rememberVerdict(s.url, found);
             return found;
         }
     } catch (e) { /* unreadable: no verdict */ }
@@ -733,4 +745,4 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
     }
 }
 
-module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts } };
+module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };

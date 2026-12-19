@@ -21,7 +21,7 @@ import { PREF_LANGS, prefsQuery, cleanLangs } from './prefs';
 // lib/api.js IMG; not imported, as api.js imports this file.
 const TMDB_IMG = 'https://image.tmdb.org/t/p';
 
-export const EARLY_ROW_KINDS = ['top10', 'recent', 'trending'];
+export const EARLY_ROW_KINDS = ['top10', 'recent', 'series'];
 
 export const EARLY_ROWS_SCRIPT = `(function(){try{
 var codes=${JSON.stringify(PREF_LANGS.map(l => l.code))},l=[];
@@ -30,8 +30,9 @@ try{var p=JSON.parse(localStorage.getItem('chitram:prefs:v1')||'null');
 var q=l.length?'?'+new URLSearchParams({langs:l.join(',')}).toString():'';
 var e=window.__chitramEarly=window.__chitramEarly||{};
 ${JSON.stringify(EARLY_ROW_KINDS)}.forEach(function(k){var u='/api/rows/'+k+q;
-e[u]=fetch(u).then(function(r){return r.json().then(function(b){
-if(k==='top10'&&r.ok)art(b);return{ok:r.ok,status:r.status,body:b};});}).catch(function(){return null;});});
+var c=new AbortController(),t=setTimeout(function(){c.abort();},12000);
+e[u]=fetch(u,{signal:c.signal}).then(function(r){return r.json().then(function(b){
+if(k==='top10'&&r.ok)art(b);return{ok:r.ok,status:r.status,body:b};});}).catch(function(){return null;}).finally(function(){clearTimeout(t);});});
 function art(b){try{var t=(b.titles||[]).filter(function(x){return x&&x.backdrop;})[0];if(!t)return;
 var n=window.matchMedia&&matchMedia('(max-width:719px)').matches,p=t.backdrop;
 var i=new Image();i.fetchPriority='high';i.src=p.indexOf('http')===0?p:'${TMDB_IMG}/'+(n?'w1280':'original')+p;}catch(x){}}
@@ -49,10 +50,11 @@ var i=new Image();i.fetchPriority='high';i.src=p.indexOf('http')===0?p:'${TMDB_I
 export const EARLY_TITLE_SCRIPT = `(function(){try{
 var m=location.pathname.match(/^\\/title\\/(movie|tv)\\/(\\d+)\\/?$/);if(!m)return;
 var u='/api/title/'+m[1]+'/'+m[2]+'/full',e=window.__chitramEarly=window.__chitramEarly||{};
-e[u]=fetch(u).then(function(r){return r.json().then(function(b){
+var c=new AbortController(),t=setTimeout(function(){c.abort();},12000);
+e[u]=fetch(u,{signal:c.signal}).then(function(r){return r.json().then(function(b){
 if(r.ok&&b&&b.backdrop){var n=window.matchMedia&&matchMedia('(max-width:719px)').matches,p=b.backdrop;
 var i=new Image();i.fetchPriority='high';i.src=p.indexOf('http')===0?p:'${TMDB_IMG}/'+(n?'w1280':'original')+p;}
-return{ok:r.ok,status:r.status,body:b};});}).catch(function(){return null;});
+return{ok:r.ok,status:r.status,body:b};});}).catch(function(){return null;}).finally(function(){clearTimeout(t);});
 }catch(e){}})();`;
 
 /** The url the script requests for one row; kept in step by the tests. */

@@ -24,6 +24,13 @@ open class StepException(val step: String, val code: Int, detail: String) : IOEx
  */
 interface SelfImposedSkip
 
+/**
+ * A provider-wide rate limit with a window (HTTP 429 + Retry-After). Server twin
+ * lib/runtime/metrics.js recordProviderThrottle: the provider is skipped for
+ * [retryAfterMs] and the breaker counts no miss.
+ */
+class ProviderThrottled(step: String, val retryAfterMs: Long, detail: String) : StepException(step, 429, detail)
+
 /** NetMirror's own pause or budget, thrown before any request. */
 class NetmirrorSkip(detail: String) : StepException("netmirror", 0, detail), SelfImposedSkip
 

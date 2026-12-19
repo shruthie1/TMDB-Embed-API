@@ -115,3 +115,20 @@ test('404 after a good answer does not trip the breaker', async () => {
     assert.equal(m.breakerOpen('onetouchtv_lastgood_test'), false);
     assert.equal(m.metrics.providerHealth.onetouchtv_lastgood_test.consecutiveMisses, 0);
 });
+
+test('a pinned candidate cannot use cached search/detail or an old last-good row; normal recovery still works',async()=>{
+ const up=require('../utils/upstreamBase');
+ episodeReply=()=>ok(EPISODE);const before=await getOnetouchtvStreams(1,'movie');assert.ok(before.length);
+ episodeReply=()=>fail(404);
+ const same=_internal.mainUrl ? _internal.mainUrl() : 'https://api3.devcorp.me';
+ const oldCalls={...calls};
+ await assert.rejects(up.withBase('onetouchtv',same,()=>getOnetouchtvStreams(1,'movie')),/HTTP 404/);
+ assert.equal(calls.episode-oldCalls.episode,1,'no candidate retry');
+ assert.ok(calls.search>oldCalls.search,'candidate cannot use old metadata cache');
+ const recovered=await getOnetouchtvStreams(1,'movie');assert.equal(recovered[0].url,before[0].url);
+});
+test('a host change cannot restore another host last-good row',async()=>{
+ const up=require('../utils/upstreamBase');
+ episodeReply=()=>ok(EPISODE);await getOnetouchtvStreams(1,'movie');episodeReply=()=>fail(404);
+ await assert.rejects(up.withBase('onetouchtv','https://new-host.test',()=>getOnetouchtvStreams(1,'movie')),/HTTP 404/);
+});

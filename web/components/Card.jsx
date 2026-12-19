@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { poster, posterSrcSet, CARD_SIZES } from '../lib/api';
 import { intentProps } from '../lib/prefetch';
 import { seedOnClick } from '../lib/titleSeed';
+import { languageName } from '../lib/subtitles';
 
 /**
  * Skeleton is the SAME shape as the card, so nothing shifts when data lands.
@@ -43,8 +44,14 @@ export function Card({ title, i = 0, progressPct, showType = false, rank = null 
   const src = poster(title.poster, 'w342');
   const srcSet = posterSrcSet(title.poster);
   const [imageFailed, setImageFailed] = useState(false);
-  const meta = [title.year, title.runtimeMin ? `${title.runtimeMin} min` : null]
-    .filter(Boolean).join(' · ');
+  // Grids mix languages, films and series (search, browse). Show the title's
+  // ORIGINAL language and year: a plain metadata fact, not a claim that the
+  // stream carries that audio. Home rows keep year · runtime.
+  const origLang = showType && title.originalLang ? languageName(title.originalLang) : null;
+  const meta = showType
+    ? [origLang, title.year].filter(Boolean).join(' · ')
+    : [title.year, title.runtimeMin ? `${title.runtimeMin} min` : null]
+        .filter(Boolean).join(' · ');
 
   return (
     <Link

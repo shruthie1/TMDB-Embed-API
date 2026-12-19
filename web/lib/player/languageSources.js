@@ -45,7 +45,10 @@ export const isResolvedLanguage = value => Boolean(value) && knownLanguageNames(
 // Codec, channel and caption words that collide with ISO codes: 'HE-AAC' is not
 // Hebrew, '2CH' is not Chamorro.
 const CODE_STOPLIST = new Set(['HE', 'LC', 'AAC', 'AC', 'EAC', 'DD', 'DDP', 'DTS', 'ATMOS', 'CH', 'SD', 'HD', 'SDH',
-  'DV', 'PCM', 'HI', 'AD', 'VO', 'ORI', 'LAT', 'ALT', 'BR', 'IN', 'MA']);
+  'DV', 'PCM', 'HI', 'AD', 'VO', 'ORI', 'LAT', 'ALT', 'BR', 'IN', 'MA',
+  // English words in all-caps labels. The server and the APK never read these
+  // bare 2-letter codes as languages; ITA, IND and ARA still map (2026-12-19).
+  'IT', 'ID', 'AR']);
 
 /**
  * Language named in a track label: 'Telugu 5.1', 'TEL - Stereo', 'HE-AAC Telugu'.

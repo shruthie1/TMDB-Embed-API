@@ -7,6 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chitram.app.App
 import com.chitram.app.data.BrowseFilters
+import com.chitram.app.data.DiscoveryContract
+import com.chitram.app.data.CatalogGeneration
+import com.chitram.app.data.CatalogSnapshotStore
+import com.chitram.app.data.PrefsKeyValue
 import com.chitram.app.data.Episode
 import com.chitram.app.data.LanguagePrefs
 import com.chitram.app.data.PersonResponse
@@ -39,6 +43,8 @@ data class Row(
     val seeAll: BrowseFilters? = null,
     /** Shown once loaded this session: stays on Home so rows never collapse under the viewer. */
     val keep: Boolean = false,
+    /** Last-good catalog shown while refresh is unavailable. */
+    val stale: Boolean = false,
 ) {
     val personal: Boolean get() = kind == "continue" || kind == "list"
 
@@ -52,59 +58,66 @@ data class Row(
 }
 
 object HomeRows {
-    /** Genre rows on Home (web GENRE_ROWS). */
-    val GENRES = listOf(28 to "Action", 53 to "Thrillers", 35 to "Comedy", 10749 to "Romance", 10751 to "Family")
+    private val contract get() = DiscoveryContract.bundled
+    val GENRES get() = contract.genreRows.map { it.id to it.label }
 
-    /**
-     * Port of web/lib/homeRows.js: Continue watching, Top 10, New on OTT,
-     * Trending, then per language "Latest X movies" and "Popular X shows",
-     * genre rows, My list, Coming soon. `chosen` empty means every language.
-     */
+    /** Both surfaces consume the same build-time versioned row/query descriptors. */
     fun plan(chosen: List<String>): List<Row> {
         val langs = chosen.ifEmpty { LanguagePrefs.LANGS.map { it.code } }
+        fun row(d: DiscoveryContract.Descriptor, codes: List<String> = langs): Row {
+            val personal = d.kind == "continue" || d.kind == "list"
+            return Row(d.kind, d.label, loading = !personal, thin = d.thin,
+                seeAll = if (personal) null else BrowseFilters(type = d.type, langs = codes, sort = d.sort, row = d.kind))
+        }
         return buildList {
-            add(Row("continue", "Continue watching", loading = false))
-            add(Row("top10", "Top 10 in India today", ranked = true, thin = 5))
-            add(Row("recent", "New on OTT", thin = 4, seeAll = BrowseFilters(langs = langs, sort = "primary_release_date.desc")))
-            add(Row("trending", "Trending now", thin = 4, seeAll = BrowseFilters()))
-            for (c in langs) {
-                val l = LanguagePrefs.label(c)
-                add(Row(c, "Latest $l movies", thin = 4, seeAll = BrowseFilters(langs = listOf(c))))
-                add(Row("series-$c", "Popular $l shows", thin = 6, seeAll = BrowseFilters(type = "tv", langs = listOf(c))))
-            }
-            for ((id, l) in GENRES) add(Row("genre-$id", l, thin = 6, seeAll = BrowseFilters(langs = langs, genres = listOf(id))))
-            add(Row("list", "My list", loading = false))
-            add(Row("upcoming", "Coming soon", thin = 4))
+            addAll(contract.leadingRows.map { row(it) })
+            for (c in langs) for (d in contract.languageRows) add(row(d.copy(
+                kind = d.kind.replace("{code}", c), label = d.label.replace("{language}", LanguagePrefs.label(c))), listOf(c)))
+            for (g in contract.genreRows) add(Row("genre-${g.id}", g.label, thin = 6,
+                seeAll = BrowseFilters(langs = langs, genres = listOf(g.id), row = "genre-${g.id}")))
+            addAll(contract.tailRows.map { row(it) })
         }
     }
 
-    /**
-     * "Because you watched" rows: the first after Trending now, the next ones
-     * after the first and second "Popular X shows" rows (web Home `display`).
-     */
-    fun withRecs(base: List<Row>, recs: List<Row>): List<Row> {
-        val anchors = listOf("trending") + base.filter { it.kind.startsWith("series-") }.map { it.kind }
-        val out = ArrayList<Row>()
+    /** One useful personalized rail near the top; additional seeds diversify its candidates. */
+    fun withRecs(base: List<Row>, recs: List<Row>): List<Row> = buildList {
         for (r in base) {
-            out += r
-            val at = anchors.indexOf(r.kind)
-            if (at >= 0 && at < recs.size) out += recs[at]
+            add(r)
+            if (r.kind == contract.personalizedAfter) addAll(recs.take(1))
         }
-        return out
     }
 
     /**
      * Each title shows once, in the first row that has it (web dedupeRows).
      * Personal rows and the ranked Top 10 keep every title but still claim them.
      */
-    fun dedupe(rows: List<Row>, raw: Map<String, List<Title>>): List<Row> {
-        val seen = HashSet<String>()
-        return rows.map { r ->
-            val src = if (r.personal) r.titles else raw[r.kind] ?: return@map r
-            val out = if (r.personal || r.ranked) src else src.filter { it.key !in seen }
-            out.forEach { seen += it.key }
-            r.copy(titles = out)
+    fun dedupe(rows: List<Row>, raw: Map<String, List<Title>>, owners: MutableMap<String, String>? = null): List<Row> {
+        val claims = owners ?: HashMap()
+        val sources = rows.associate { it.kind to if (it.personal) it.titles else raw[it.kind] }
+        claims.entries.removeAll { (key, kind) -> sources[kind]?.none { it.key == key } != false }
+        var result = rows
+        // A hidden thin rail must release ownership, including to an earlier rail.
+        // Each pass can release a rail; no new owners are assigned until it settles.
+        for (pass in 0..rows.size) {
+            val seen = HashSet<String>()
+            var released = false
+            result = rows.map { r ->
+                val src = sources[r.kind] ?: return@map r
+                val out = if (r.personal || r.ranked) src else src.filter {
+                    it.key !in seen && (claims[it.key] == null || claims[it.key] == r.kind)
+                }
+                if (!r.personal && !r.keep && out.size < maxOf(1, r.thin)) {
+                    val removed = claims.entries.removeAll { it.value == r.kind }
+                    released = released || removed
+                } else out.forEach { seen += it.key }
+                r.copy(titles = out)
+            }
+            if (!released) break
         }
+        result.filter { !it.personal && (it.keep || it.titles.size >= maxOf(1, it.thin)) }.forEach { r ->
+            r.titles.forEach { claims[it.key] = r.kind }
+        }
+        return result
     }
 
     /**
@@ -132,17 +145,24 @@ object HomeRows {
     }
 }
 
-class HomeVm : ViewModel() {
-    private val g = App.instance
+class HomeVm(
+    private val api: com.chitram.app.data.Api = App.instance.api,
+    private val prefs: LanguagePrefs = App.instance.prefs,
+    private val progressStore: com.chitram.app.data.ProgressStore = App.instance.progress,
+    private val myList: com.chitram.app.data.MyListStore = App.instance.myList,
+    private val snapshots: CatalogSnapshotStore = CatalogSnapshotStore(PrefsKeyValue(App.instance, "catalog")),
+    private val scope: kotlinx.coroutines.CoroutineScope? = null,
+) : ViewModel() {
     /** Every planned row, deduplicated; render `rows.filter { it.shown }`. */
     var rows by mutableStateOf<List<Row>>(emptyList()); private set
-    /** null until Continue watching and Top 10 are in (web shows a skeleton). */
+    /** null until the popular candidate pool has answered (web shows a skeleton). */
     var heroTitles by mutableStateOf<List<Title>?>(null); private set
     private var loadedFor: List<String>? = null
     private var base: List<Row> = emptyList()
     private var recs: List<Row> = emptyList()
     /** Rows shown loaded this session (HomeRows.keepShown); reset when languages change. */
     private val kept = HashSet<String>()
+    private val owners = HashMap<String, String>()
 
     /** Raw catalogue rows as fetched; `rows` shows them deduplicated in order. */
     private val raw = HashMap<String, List<Title>>()
@@ -150,47 +170,108 @@ class HomeVm : ViewModel() {
     private val overviews = HashMap<String, String>()
     private val overviewAsked = HashSet<String>()
 
+    private val generation = CatalogGeneration()
+    private var currentGeneration = 0L
+    private val jobs = HashMap<String, Job>()
+    private val rowGenerations = HashMap<String, CatalogGeneration>()
+    private var recJob: Job? = null
+    private var seedsFor: String? = null
+    private val stale = HashSet<String>()
+    private fun pool(kind: String) = "$kind|${loadedFor.orEmpty().joinToString(",")}"
+
+    /** Called on route entry/resume. Keep layout while expired pools refresh individually. */
     fun load(force: Boolean = false) {
-        val chosen = g.prefs.langs()
-        if (!force && loadedFor == chosen) { refreshLocal(); return }
-        loadedFor = chosen
-        raw.clear(); failed.clear(); recs = emptyList(); kept.clear()
-        base = HomeRows.plan(chosen)
-        heroTitles = null
-        rebuild()
+        val chosen = prefs.effective()
+        if (loadedFor != chosen) {
+            currentGeneration = generation.next()
+            jobs.values.forEach { it.cancel() }; jobs.clear(); recJob?.cancel()
+            loadedFor = chosen
+            raw.clear(); failed.clear(); stale.clear(); recs = emptyList(); kept.clear(); owners.clear(); local.clear()
+            seedsFor = null
+            base = HomeRows.plan(chosen)
+            heroTitles = null
+            for (r in base) if (!r.personal) snapshots.get(pool(r.kind))?.let {
+                raw[r.kind] = it.titles
+                if (!snapshots.fresh(pool(r.kind))) stale += r.kind
+            }
+        }
         refreshLocal()
-        for (r in base) if (!r.personal) fetch(r.kind)
+        for (r in base) if (!r.personal && (force || r.kind in failed || r.kind in stale || !snapshots.fresh(pool(r.kind)))) fetch(r.kind, force)
         loadRecs()
     }
 
     fun retry(kind: String) {
         failed.remove(kind)
-        raw.remove(kind)
         rebuild()
-        fetch(kind)
+        fetch(kind, true)
     }
 
-    private fun fetch(kind: String) {
-        viewModelScope.launch {
-            val res = runCatching { g.api.row(kind, g.prefs.query()) }
-            res.onSuccess { raw[kind] = it }.onFailure { if (it is CancellationException) throw it; failed += kind }
-            rebuild()
+    private fun fetch(kind: String, force: Boolean = false) {
+        if (!force && jobs[kind]?.isActive == true) return
+        jobs.remove(kind)?.cancel()
+        val id = currentGeneration
+        val rowGeneration = rowGenerations.getOrPut(kind) { CatalogGeneration() }
+        val requestId = rowGeneration.next()
+        fun current() = generation.current(id) && rowGeneration.current(requestId)
+        val query = "langs=" + loadedFor.orEmpty().joinToString(",")
+        jobs[kind] = (scope ?: viewModelScope).launch {
+            try {
+                val result = api.rowResult(kind, query, refresh = force || kind in stale)
+                if (!current()) return@launch
+                if (result.degraded) {
+                    // Prefer the last-good pool to a partial replacement; do not renew its age.
+                    if (kind !in raw) raw[kind] = result.titles
+                    stale += kind
+                    failed += kind
+                } else {
+                    snapshots.put(pool(kind), result)
+                    raw[kind] = result.titles
+                    failed.remove(kind); stale.remove(kind)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (!current()) return@launch
+                // A hard bound: expired last-good content is not retained forever in memory.
+                if (snapshots.get(pool(kind)) == null) raw.remove(kind)
+                failed += kind
+                if (kind in raw) stale += kind
+            }
+            if (current()) rebuild()
         }
     }
 
     private fun loadRecs() {
-        val seeds = g.progress.seeds(3)
-        if (seeds.isEmpty()) return
-        viewModelScope.launch {
-            val out = ArrayList<Row>()
+        val watched = progressStore.seeds(3)
+        val seeds = if (watched.isNotEmpty()) watched.map { p ->
+            val known = raw.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.mediaType == p.mediaType && it.tmdbId == p.tmdbId } }
+            Title(p.tmdbId, p.mediaType, p.title, p.poster, p.backdrop, originalLang = known?.originalLang)
+        } else myList.all().take(1)
+        val signature = (if (watched.isNotEmpty()) "watched:" else "list:") +
+            seeds.joinToString("|") { it.key } + watched.joinToString("|") { it.updatedAt.toString() }
+        if (signature == seedsFor) return
+        seedsFor = signature
+        recJob?.cancel()
+        recs.forEach { raw.remove(it.kind) }
+        recs = emptyList()
+        if (seeds.isEmpty()) { rebuild(); return }
+        val id = currentGeneration
+        val langs = loadedFor.orEmpty()
+        recJob = (scope ?: viewModelScope).launch {
+            val candidates = ArrayList<Title>()
             for (s in seeds) {
-                val t = runCatching { g.api.similar(s.mediaType, s.tmdbId) }.getOrNull().orEmpty()
-                if (t.isEmpty()) continue
-                val kind = "rec-${s.mediaType}-${s.tmdbId}"
-                raw[kind] = t
-                out += Row(kind, "Because you watched ${s.title}", thin = 4, rec = true)
+                try { candidates += api.similar(s.mediaType, s.tmdbId) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Other independent seed candidates remain useful. */ }
             }
-            recs = out
+            if (!generation.current(id) || seedsFor != signature) return@launch
+            val finished = progressStore.seeds(200).filter { it.mediaType == "movie" && it.finished }
+                .map { "${it.mediaType}:${it.tmdbId}" }.toSet()
+            val titles = com.chitram.app.data.DiscoveryRanking.recommendations(candidates, langs, seeds.first(), finished,
+                seeds.map { it.key }.toSet()).take(40)
+            if (titles.isNotEmpty()) {
+                raw["rec-personal"] = titles
+                recs = listOf(Row("rec-personal", "${if (watched.isNotEmpty()) "Because you watched" else "Inspired by your list"} ${seeds.first().title}", thin = 4, rec = true))
+            } else seedsFor = null // A failure must not prevent a later successful resume.
             rebuild()
         }
     }
@@ -199,34 +280,42 @@ class HomeVm : ViewModel() {
 
     private fun rebuild() {
         val planned = HomeRows.withRecs(base, recs).map { r ->
-            local[r.kind] ?: r.copy(loading = r.kind !in raw && r.kind !in failed, error = r.kind in failed)
+            local[r.kind] ?: r.copy(loading = r.kind !in raw && r.kind !in failed, error = r.kind in failed, stale = r.kind in stale)
         }
-        rows = HomeRows.keepShown(HomeRows.dedupe(planned, raw), kept)
-        // Web waits for Continue watching and Top 10, then fills from Trending.
+        // Private completion signals filter the view, never the shared/cached catalog pools.
+        // Preserve Continue watching and My list; completed episodes do not hide an entire series.
+        val finished = progressStore.seeds(200).filter { it.mediaType == "movie" && it.finished }
+            .map { "${it.mediaType}:${it.tmdbId}" }.toSet()
+        val visibleRaw = raw.mapValues { (_, titles) -> titles.filterNot { it.key in finished } }
+        rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw, owners), kept)
+        // Use the same filtered pools for the hero; raw pools stay available after history changes.
         if ("top10" in raw || "top10" in failed) {
-            val pool = HomeRows.heroPool(local["continue"]?.titles.orEmpty(), raw["top10"].orEmpty(), raw["trending"].orEmpty())
+            val pool = HomeRows.heroPool(local["continue"]?.titles.orEmpty(), visibleRaw["top10"].orEmpty(), (visibleRaw["recent"].orEmpty() + visibleRaw["series"].orEmpty()))
             if (pool != heroTitles) heroTitles = pool
         }
     }
 
-    fun refreshLocal() {
-        val cw = g.progress.continueWatching()
-        val listed = g.myList.all()
+    fun refreshLocal(refreshRecommendations: Boolean = true) {
+        val cw = progressStore.continueWatching()
+        val listed = myList.all()
         val titles = HomeRows.continueTitles(cw) { key ->
             overviews[key] ?: raw.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.key == key }?.overview }
                 ?: listed.firstOrNull { it.key == key }?.overview
         }
         // Progress saved before 1.0.1 has no overview: fetch it once (HTTP-cached).
+        val id = currentGeneration
         titles.filter { it.overview == null && overviewAsked.add(it.key) }.forEach { t ->
-            viewModelScope.launch {
-                runCatching { g.api.titleFull(t.mediaType, t.tmdbId) }.getOrNull()?.overview?.let {
-                    overviews[t.key] = it
-                    refreshLocal()
-                }
+            (scope ?: viewModelScope).launch {
+                try {
+                    val overview = api.titleFull(t.mediaType, t.tmdbId).overview
+                    if (generation.current(id) && overview != null) { overviews[t.key] = overview; refreshLocal(refreshRecommendations = false) }
+                } catch (e: CancellationException) { overviewAsked.remove(t.key); throw e }
+                catch (_: Exception) { overviewAsked.remove(t.key) }
             }
         }
         local["continue"] = Row("continue", "Continue watching", titles, cw.associateBy { "${it.mediaType}:${it.tmdbId}" }, loading = false)
         local["list"] = Row("list", "My list", listed, loading = false)
+        if (refreshRecommendations) loadRecs()
         rebuild()
     }
 
@@ -519,8 +608,10 @@ class PersonVm : ViewModel() {
     }
 }
 
-class BrowseVm : ViewModel() {
-    private val g = App.instance
+class BrowseVm(
+    private val api: com.chitram.app.data.Api = App.instance.api,
+    private val scope: kotlinx.coroutines.CoroutineScope? = null,
+) : ViewModel() {
     var filters by mutableStateOf(BrowseFilters()); private set
     var titles by mutableStateOf<List<Title>>(emptyList()); private set
     var total by mutableStateOf<Int?>(null); private set
@@ -530,6 +621,7 @@ class BrowseVm : ViewModel() {
     private var totalPages = 1
     private var job: Job? = null
     private var started = false
+    private val generation = CatalogGeneration()
 
     val hasMore: Boolean get() = page < totalPages
 
@@ -541,7 +633,7 @@ class BrowseVm : ViewModel() {
     }
 
     fun set(f: BrowseFilters) {
-        filters = f
+        filters = if (filters.row != null && f.copy(row = null) != filters.copy(row = null)) f.copy(row = null) else f
         page = 0
         totalPages = 1
         titles = emptyList()
@@ -549,87 +641,116 @@ class BrowseVm : ViewModel() {
         loadMore(reset = true)
     }
 
-    fun loadMore(reset: Boolean = false) {
-        if (!reset && (loading || !hasMore)) return
+    fun loadMore(reset: Boolean = false, refresh: Boolean = false) {
+        if (!reset && (loading || !hasMore || error != null)) return
         job?.cancel()
         val f = filters
         val next = page + 1
+        val id = generation.next()
         loading = true
         error = null
-        job = viewModelScope.launch {
+        job = (scope ?: viewModelScope).launch {
             try {
-                val r = g.api.discover(f, next)
-                // Pages can repeat a title; keep the first.
-                titles = (titles + r.titles).distinctBy { it.key }
-                page = next
+                val r = api.discover(f, next, refresh)
+                if (!generation.current(id)) return@launch
+                if (r.status == "degraded" || r.stale) {
+                    // Keep prior complete pages. Retry this page, not the following page.
+                    if (titles.isEmpty()) titles = r.titles
+                    error = "Some catalog sources are unavailable. Try again."
+                } else {
+                    titles = (if (next == 1) r.titles else titles + r.titles).distinctBy { it.key }
+                    page = next
+                }
                 totalPages = r.totalPages
                 total = r.totalResults
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                error = "Could not load titles."
+                if (generation.current(id)) error = "Could not load titles."
             }
-            loading = false
+            if (generation.current(id)) loading = false
         }
     }
 
-    fun retry() = if (titles.isEmpty()) set(filters) else loadMore()
+    fun retry() = loadMore(reset = true, refresh = true)
 }
 
-class SearchVm : ViewModel() {
-    private val g = App.instance
+class SearchVm(
+    private val searchApi: suspend (String, List<String>, Boolean) -> com.chitram.app.data.CatalogTitles =
+        { q, langs, refresh -> App.instance.api.searchResult(q, langs, refresh) },
+    private val prefs: () -> List<String> = { App.instance.prefs.effective() },
+    private val recents: com.chitram.app.data.RecentSearchStore = App.instance.recent,
+    private val scope: kotlinx.coroutines.CoroutineScope? = null,
+) : ViewModel() {
     var query by mutableStateOf(""); private set
     var results by mutableStateOf<List<Title>>(emptyList()); private set
-    /** The trimmed query `results` belong to; lags `query` while debouncing. */
+    /** The trimmed query results belong to; old results are removed as soon as input changes. */
     var resultsFor by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
-    var recent by mutableStateOf(g.recent.all()); private set
+    var degraded by mutableStateOf(false); private set
+    var recent by mutableStateOf(recents.all()); private set
     private var job: Job? = null
+    private val generation = CatalogGeneration()
+    private var languages = prefs()
+    private var inFlight: String? = null
 
     fun onQuery(q: String) {
         query = q
-        search(debounceMs = 300) // debounce typing on the on-screen keyboard
+        search(debounceMs = 300)
     }
 
-    /** IME Search: run now, skipping the debounce, unless done or in flight. */
+    /** Called on route entry/resume after changing language preferences. */
+    fun refreshPreferences() {
+        recent = recents.all()
+        val next = prefs()
+        if (next != languages) { languages = next; search(debounceMs = 0) }
+    }
+
     fun submit() {
         val q = query.trim()
         remember(q)
-        if ((resultsFor == q && !loading) || inFlight == q) return
+        if ((resultsFor == q && !loading && error == null && !degraded) || inFlight == q) return
         search(debounceMs = 0)
     }
-    private var inFlight: String? = null
-    /** Try again after a failed search (submit skips a query that already has an answer). */
-    fun retry() = search(debounceMs = 0)
 
-    /** Saved when the viewer submits or opens a result, not on every keystroke. */
-    fun remember(q: String = query) { g.recent.add(q); recent = g.recent.all() }
-    fun forget(q: String) { g.recent.remove(q); recent = g.recent.all() }
-    fun clearRecent() { g.recent.clear(); recent = emptyList() }
+    fun retry() = search(debounceMs = 0, refresh = true)
+    fun remember(q: String = query) { recents.add(q); recent = recents.all() }
+    fun forget(q: String) { recents.remove(q); recent = recents.all() }
+    fun clearRecent() { recents.clear(); recent = emptyList() }
 
-    private fun search(debounceMs: Long) {
+    private fun search(debounceMs: Long, refresh: Boolean = false) {
         val q = query.trim()
+        val langs = prefs()
+        languages = langs
+        val id = generation.next()
         job?.cancel()
-        if (q.length < 2) { results = emptyList(); resultsFor = q; loading = false; error = null; return }
-        job = viewModelScope.launch {
+        inFlight = null
+        // Results are actionable cards: never let an old query's cards be opened for new input.
+        results = emptyList(); resultsFor = ""; error = null; degraded = false
+        if (q.length < 2) { resultsFor = q; loading = false; return }
+        loading = true // Includes debounce; TV must not announce no matches yet.
+        job = (scope ?: viewModelScope).launch {
             delay(debounceMs)
-            loading = true
-            error = null
+            if (!generation.current(id)) return@launch
             inFlight = q
-            // A newer query cancels this job: let that through, it is not a failure.
-            val found = try { g.api.search(q, g.prefs.effective()) }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { null }
-                finally { if (inFlight == q) inFlight = null }
-            if (found == null) error = "Search failed. Check the connection."
-            results = found ?: emptyList()
-            resultsFor = q
-            loading = false
+            try {
+                val found = searchApi(q, langs, refresh)
+                if (!generation.current(id)) return@launch
+                results = found.titles
+                degraded = found.degraded
+                if (degraded) error = "Some search sources are unavailable. Try again."
+                resultsFor = q
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (generation.current(id)) { error = "Search failed. Check the connection."; resultsFor = q }
+            } finally {
+                if (generation.current(id)) { inFlight = null; loading = false }
+            }
         }
     }
 }
 
 /** TV Search focus: move to the first card once results for this query are in. */
 object SearchFocus {
-    fun ready(pending: Boolean, query: String, resultsFor: String, loading: Boolean, count: Int): Boolean =
-        pending && !loading && count > 0 && resultsFor == query.trim()
+    fun ready(pending: Boolean, query: String, resultsFor: String, loading: Boolean, count: Int, placedFor: String? = resultsFor, windowFocused: Boolean = true): Boolean =
+        pending && !loading && count > 0 && resultsFor == query.trim() && placedFor == resultsFor && windowFocused
 }

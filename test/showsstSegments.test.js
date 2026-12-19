@@ -33,7 +33,7 @@ function stub(segment) {
     global.fetch = async (url) => {
         calls.push(String(url));
         const host = new URL(url).hostname;
-        if (host === 'api.vidqueen.st') {
+        if (host === 'q.vidgold.vip') {
             return new Response(JSON.stringify(HLS), { status: 200, headers: { 'content-type': 'application/json' } });
         }
         if (host === 'cdn.ngcloud.app') {

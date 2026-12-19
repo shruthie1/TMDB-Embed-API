@@ -104,9 +104,9 @@ class HostHealApkTest {
     }
 
     /** Records each URL and answers 500, so no request leaves the test. */
-    private fun recorder(urls: MutableList<String>) = OkHttpClient.Builder().addInterceptor { chain ->
+    private fun recorder(urls: MutableList<String>, embed: Boolean = false) = OkHttpClient.Builder().addInterceptor { chain ->
         urls += chain.request().url.toString()
-        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(500).message("x").body("".toResponseBody()).build()
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(if (embed && chain.request().url.encodedPath.startsWith("/movie/")) 200 else 500).message("x").body("".toResponseBody()).build()
     }.build()
 
     @Test fun defaultConfigKeepsTodaysUrls() = runBlocking {
@@ -114,7 +114,7 @@ class HostHealApkTest {
         runCatching { CastleResolver(recorder(urls)).resolve("movie", "Mirai", 2025, 0, 0, "Telugu") }
         assertEquals("https://api.hlowb.com/v0.1/system/getSecurityKey/1?channel=IndiaA&clientType=1&lang=en-US", urls.first())
         urls.clear()
-        runCatching { MultiMoviesResolver(recorder(urls)).resolveAll("movie", 579974, 0, 0) }
+        runCatching { MultiMoviesResolver(recorder(urls, embed = true)).resolveAll("movie", 579974, 0, 0) }
         assertTrue(urls.toString(), "https://vidbolt.xyz/api/resolve?type=movie&id=579974" in urls)
         assertTrue(urls.toString(), urls.all { it.startsWith("https://vidbolt.xyz/") })
         // App wiring: the parsed default config starts on the same hosts.
@@ -252,9 +252,11 @@ class HostHealApkTest {
     @Test fun multiMoviesTimeoutKeepsTheHostAndThrows() = runBlocking {
         a.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =
-                MockResponse().setBody("{}").setHeadersDelay(MultiMoviesResolver.RESOLVE_STEP_MS + 2000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                MockResponse().setBody("{}").setHeadersDelay(3_000, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
-        val m = MultiMoviesResolver(OkHttpClient(), baseA, hosts = hosts, config = { MultiMoviesConfig(bases = listOf(baseA, baseB)) })
+        // Short waits (defaults are 5 s embed + 12 s asks): every call outlives them.
+        val m = MultiMoviesResolver(OkHttpClient(), baseA, hosts = hosts, config = { MultiMoviesConfig(bases = listOf(baseA, baseB)) },
+            resolveStepMs = 1_000, lateAskMs = null, bootstrapStepMs = 1_000)
         assertTrue(runCatching { m.resolveAll("movie", 1, 0, 0) }.isFailure)
         assertEquals(0, b.requestCount)
         assertNull(hosts.healed(MultiMoviesResolver.NAME))
@@ -287,4 +289,19 @@ class HostHealApkTest {
         clock = HostBook.TTL_MS + 1
         assertNull(book.healed(MultiMoviesResolver.NAME))
     }
+    @Test fun castleConfiguredSearchVersionIsUsedAfterSecurityHandshake()=runBlocking{
+        val paths=CopyOnWriteArrayList<String>()
+        b.dispatcher=object:Dispatcher(){override fun dispatch(r:RecordedRequest):MockResponse{
+            paths+=r.path.orEmpty()
+            return when{
+                r.path!!.startsWith("/v0.1/system/getSecurityKey")->MockResponse().setBody("""{"code":200,"data":"$sec"}""")
+                r.path!!.startsWith("/film-api/v3.1.0/movie/searchByKeyword")->MockResponse().setBody("""{"data":"${encrypt("""{"code":200,"data":{"rows":[]}}""",CastleResolver.KEY_SUFFIX)}"}""")
+                else->MockResponse().setResponseCode(404)
+            }
+        }}
+        val c=CastleResolver(OkHttpClient(),hosts=hosts,config={CastleConfig(bases=listOf(baseB),apiVersions=com.chitram.app.resolve.CastleApiVersions(search="v3.1.0"))})
+        assertNull(c.resolve("movie","Mirai",2025,0,0,"Telugu"))
+        assertTrue(paths.any{it.startsWith("/film-api/v3.1.0/")});assertTrue(paths.none{it.startsWith("/film-api/v1.1.0/")})
+    }
+
 }

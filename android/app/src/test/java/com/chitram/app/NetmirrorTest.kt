@@ -2,6 +2,7 @@ package com.chitram.app
 
 import com.chitram.app.data.CodecSupport
 import com.chitram.app.data.MemoryKeyValue
+import com.chitram.app.resolve.HostBook
 import com.chitram.app.player.StartRace
 import com.chitram.app.resolve.*
 import kotlinx.coroutines.CompletableDeferred
@@ -122,6 +123,27 @@ class NetmirrorTest {
      * Play (tap false) stops at the first catalogue with rows (1.2.66 cheapest plan).
      */
     private suspend fun resolve(r: NetmirrorResolver, config: NetmirrorConfig = cfg, fresh: Boolean = false, tap: Boolean = true) = r.resolve(config, if (series) "tv" else "movie", "Test Movie", 2024, 2, 2, fresh, tap = tap)
+
+    /** 2026-12-19 (server utils/dohResolver.js): a mirror with no DNS record is skipped 6 h once another one answered. */
+    @Test fun aMirrorWithNoDnsRecordIsSkippedForSixHours() = runBlocking {
+        val asked = CopyOnWriteArrayList<String>()
+        val nx = client.newBuilder().dns(object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> {
+                if (hostname == "gone.invalid") { asked += hostname; throw java.net.UnknownHostException("$hostname: dns rcode 3") }
+                return okhttp3.Dns.SYSTEM.lookup(hostname)
+            }
+        }).build()
+        val kv = MemoryKeyValue()
+        val c = cfg.copy(domains = listOf("http://gone.invalid", base))
+        assertEquals(3, resolve(NetmirrorResolver(nx, now = { clock }, kv = kv), c).size)
+        assertEquals(1, asked.size)
+        // A new resolver (cold start) discovers again: the dead mirror is not asked.
+        assertEquals(3, resolve(NetmirrorResolver(nx, now = { clock }, kv = kv), c).size)
+        assertEquals(1, asked.size)
+        clock += HostBook.NX_TTL_MS + 1
+        resolve(NetmirrorResolver(nx, now = { clock }, kv = kv), c)
+        assertEquals("asked again after 6 h", 2, asked.size)
+    }
 
     @Test fun authenticatesOnceCarriesTokenEverywhereAndPreservesCatalogs() = runBlocking {
         val r = resolver()

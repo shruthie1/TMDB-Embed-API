@@ -24,11 +24,14 @@ data class BrowseFilters(
     val decade: String? = null,
     val minRating: Int? = null,
     val sort: String = "popularity.desc",
+    /** Exact Home pool; changing an explicit browse filter leaves this scope. */
+    val row: String? = null,
 ) {
     /** /api/discover query, as web/app/browse/page.jsx builds it (decade -> from/to). */
     fun apiQuery(page: Int): String = buildList {
         add("type=$type")
-        if (langs.isNotEmpty()) add("lang=${langs.joinToString(",")}")
+        row?.let { add("row=$it") }
+        if (langs.isNotEmpty()) add("${if (row != null) "langs" else "lang"}=${langs.joinToString(",")}")
         if (genres.isNotEmpty()) add("genre=${genres.joinToString(",")}")
         decade?.split("-")?.takeIf { it.size == 2 }?.let { (f, t) -> add("from=$f"); add("to=$t") }
         minRating?.let { add("min=$it") }
@@ -38,13 +41,13 @@ data class BrowseFilters(
 
     /** Active filters as removable chips (web FilterBar). */
     fun active(): List<Pair<String, BrowseFilters>> = buildList {
-        langs.forEach { c -> add(LanguagePrefs.label(c) to copy(langs = langs - c)) }
-        genres.forEach { g -> add((BrowseOptions.GENRES.firstOrNull { it.id == g }?.name ?: "$g") to copy(genres = genres - g)) }
-        decade?.let { d -> add((BrowseOptions.DECADES.firstOrNull { it.id == d }?.name ?: d) to copy(decade = null)) }
-        minRating?.let { add("★ $it+" to copy(minRating = null)) }
+        langs.forEach { c -> add(LanguagePrefs.label(c) to copy(langs = langs - c, row = null)) }
+        genres.forEach { g -> add((BrowseOptions.GENRES.firstOrNull { it.id == g }?.name ?: "$g") to copy(genres = genres - g, row = null)) }
+        decade?.let { d -> add((BrowseOptions.DECADES.firstOrNull { it.id == d }?.name ?: d) to copy(decade = null, row = null)) }
+        minRating?.let { add("★ $it+" to copy(minRating = null, row = null)) }
     }
 
-    fun cleared() = copy(langs = emptyList(), genres = emptyList(), decade = null, minRating = null)
+    fun cleared() = copy(langs = emptyList(), genres = emptyList(), decade = null, minRating = null, row = null)
 }
 
 /** Recent searches, newest first, max 8 (web/lib/recent.js). */

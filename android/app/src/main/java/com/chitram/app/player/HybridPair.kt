@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import com.chitram.app.data.CodecSupport
+import com.chitram.app.data.anyVariantPlays
 import com.chitram.app.data.Ranking
 import com.chitram.app.data.Source
 
@@ -50,7 +51,7 @@ object HybridPair {
     fun candidate(current: Source, sources: List<Source>, want: String, codecs: CodecSupport, audioDecoders: Set<String>?): Source? {
         if (current.hybrid || current.unsupported) return null
         if (current.languages.any { Ranking.sameLanguage(it, want) }) return null
-        if (codecs.supports(current.videoCodec, current.codecString) == false) return null
+        if (!codecs.anyVariantPlays(current.videoCodec, current.codecString, current.levels)) return null
         return sources.asSequence()
             .filter { it.id != current.id && !it.unsupported && !it.hybrid }
             .filter { !it.provider.equals(current.provider, true) }

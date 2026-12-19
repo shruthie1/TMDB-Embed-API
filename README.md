@@ -83,7 +83,7 @@ http://localhost:8787/
 curl http://localhost:8787/api/health
 ```
 
-**Default credentials (first run):** `admin` / `change-me` — **change them immediately** from the dashboard or via `POST /auth/change-password`.
+**Admin credentials:** run `node scripts/admin-set-password.js --env` to put `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in `.env`. There is no default password.
 
 ---
 
@@ -191,7 +191,7 @@ Container health relies on `GET /api/health`. If you disable or modify that rout
 ## 🔐 Authentication
 The root (`/`) serves the login page. After successful login a session cookie (`session`) is issued (HttpOnly; 12h lifetime). All admin pages (e.g. `config.html`) require an active session.
 
-Credentials are stored in `utils/auth-users.json` (auto-created on first run with `admin` / `change-me`). Passwords are hashed with PBKDF2-SHA512 (100,000 iterations, random salt). There is no `PASSWORD_HASH` / `ADMIN_USERNAME` environment override — manage users directly in this file or via the change-password endpoint.
+Credentials come from `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` in `.env` (preferred), else the untracked `utils/auth-users.json`. Passwords are hashed with PBKDF2-SHA512 (100,000 iterations, random salt). With neither present, admin login is disabled.
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
@@ -403,7 +403,7 @@ The **Server Status** panel shows live metrics, the endpoint list, and a per-pro
 - Cache-control headers disable storing sensitive pages.
 - Login is rate limited with escalating lockouts (5 attempts per window).
 - Password change endpoint enforces minimum length (8+).
-- Default credentials (`admin` / `change-me`) are generated on first run — change them immediately.
+- No default credentials: set `ADMIN_PASSWORD_HASH` in `.env` with `scripts/admin-set-password.js --env`.
 
 ---
 
@@ -413,7 +413,7 @@ The **Server Status** panel shows live metrics, the endpoint list, and a per-pro
 | Node Version | 18+ LTS |
 | Reverse Proxy | Terminate TLS (e.g., Nginx) and forward to API port |
 | Persistent Config | Mount / persist `utils/user-config.json` |
-| Auth Users | Persist `utils/auth-users.json` so credentials survive restarts |
+| Auth Users | Set `ADMIN_PASSWORD_HASH` in `.env` (or persist `utils/auth-users.json`) |
 | Logs | Pipe stdout to centralized logger |
 | Scaling | Use a single instance unless providers are CPU bound |
 

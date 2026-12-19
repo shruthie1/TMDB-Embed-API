@@ -101,7 +101,7 @@ export function logoUrl(path) {
 export const JSON_TIMEOUT_MS = 10000;
 export const TITLE_HEDGE_MS = 2500;
 
-async function getJsonOnce(url, { timeoutMs, signal }) {
+async function getJsonOnce(url, { timeoutMs, signal, force = false }) {
   const ctrl = new AbortController();
   let timedOut = false;
   // Always abort WITH a reason: a bare abort() reports as "signal is aborted
@@ -114,7 +114,7 @@ async function getJsonOnce(url, { timeoutMs, signal }) {
     else signal.addEventListener('abort', onAbort, { once: true });
   }
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { signal: ctrl.signal, ...(force ? { cache: 'reload' } : {}) });
     if (!res.ok) return { ok: false, status: res.status, body: await res.json().catch(() => null) };
     return { ok: true, status: res.status, body: await res.json() };
   } catch (err) {
@@ -174,15 +174,21 @@ function getJsonHedged(url, opts, hedgeMs) {
   });
 }
 
-async function getJson(url, { timeoutMs = JSON_TIMEOUT_MS, signal, hedgeMs = 0 } = {}) {
+async function getJson(url, { timeoutMs = JSON_TIMEOUT_MS, signal, hedgeMs = 0, force = false } = {}) {
+  if (signal?.aborted) return { ok: false, status: 0, aborted: true };
   // Home's first rows may already be on the way from the HTML (earlyRows.js).
-  const early = takeEarly(url);
+  const early = force ? null : takeEarly(url);
   if (early) {
-    const res = await early;
-    if (res && !signal?.aborted) return res;
+    const res = await new Promise(resolve => {
+      const onAbort = () => { signal?.removeEventListener('abort', onAbort); resolve(null); };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      early.then(value => { signal?.removeEventListener('abort', onAbort); resolve(value); }, () => { signal?.removeEventListener('abort', onAbort); resolve(null); });
+    });
+    if (signal?.aborted) return { ok: false, status: 0, aborted: true };
+    if (res) return res;
   }
-  if (hedgeMs > 0) return getJsonHedged(url, { timeoutMs, signal }, hedgeMs);
-  return getJsonRetry(url, { timeoutMs, signal });
+  if (hedgeMs > 0) return getJsonHedged(url, { timeoutMs, signal, force }, hedgeMs);
+  return getJsonRetry(url, { timeoutMs, signal, force });
 }
 
 /** Fast record for cards: Cinemeta-first, ~0.02s warm. */

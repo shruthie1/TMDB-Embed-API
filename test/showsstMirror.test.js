@@ -47,19 +47,19 @@ test('showsst resolves through api.vidqueen.st with browser fetch headers', asyn
     global.fetch = async (url, opts = {}) => {
         calls.push({ url: String(url), headers: opts.headers || {} });
         const host = new URL(url).hostname;
-        if (host === 'api.vidqueen.st') return json(MOVIEBOX);
+        if (host === 'q.vidgold.vip') return json(MOVIEBOX);
         if (host === 'frame.example') return new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
         throw new Error(`getaddrinfo ENOTFOUND ${host}`);
     };
     const { getShowsstStreams } = load();
     const streams = await getShowsstStreams('155', 'movie');
 
-    const api = calls.find((c) => c.url.startsWith('https://api.vidqueen.st/movie?id=155&mode=json'));
+    const api = calls.find((c) => c.url.startsWith('https://q.vidgold.vip/movie?id=155&mode=json'));
     assert.ok(api, `api.vidqueen.st was called: ${calls.map((c) => c.url).join(', ')}`);
     for (const h of ['Sec-Fetch-Site', 'Sec-Fetch-Mode', 'Sec-Fetch-Dest', 'sec-ch-ua', 'Accept-Language', 'priority']) {
         assert.ok(api.headers[h], `API request sends ${h}`);
     }
-    assert.equal(api.headers.Origin, 'https://player.vidqueen.st');
+    assert.equal(api.headers.Origin, 'https://vidqueen.st');
 
     // HEVC is dropped: most browsers cannot decode it.
     assert.deepEqual(streams.map((s) => s.quality), ['2160p', '720p']);
@@ -78,14 +78,14 @@ test('showsst fails over to api.vidmario.net when the first mirror errors', asyn
     global.fetch = async (url, opts = {}) => {
         calls.push({ url: String(url), headers: opts.headers || {} });
         const host = new URL(url).hostname;
-        if (host === 'api.vidqueen.st') return new Response('forbidden', { status: 403 });
-        if (host === 'api.vidmario.net') return json(MOVIEBOX);
+        if (host === 'q.vidgold.vip') return new Response('forbidden', { status: 403 });
+        if (host === 'm.vidgold.vip') return json(MOVIEBOX);
         if (host === 'frame.example') return new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
         throw new Error(`getaddrinfo ENOTFOUND ${host}`);
     };
     const { getShowsstStreams } = load();
     const streams = await getShowsstStreams('1399', 'tv', 1, 2);
-    const mario = calls.find((c) => c.url.startsWith('https://api.vidmario.net/tv?id=1399&season=1&episode=2&mode=json'));
+    const mario = calls.find((c) => c.url.startsWith('https://m.vidgold.vip/tv?id=1399&season=1&episode=2&mode=json'));
     assert.ok(mario, 'second mirror was tried with the TV route');
     assert.equal(mario.headers.Origin, 'https://player.vidmario.net');
     assert.equal(streams.length, 2);
@@ -94,7 +94,7 @@ test('showsst fails over to api.vidmario.net when the first mirror errors', asyn
 test('showsst keeps an HLS source as hls with no fragment', async () => {
     global.fetch = async (url) => {
         const host = new URL(url).hostname;
-        if (host === 'api.vidqueen.st') {
+        if (host === 'q.vidgold.vip') {
             return json({ source: { label: 'VidAPI', url: 'https://cdn.example/api?d=M' }, subtitles: [] });
         }
         // The provider reads the first segment (dead-segment check, 2026-11-24): serve real TS there.
@@ -129,7 +129,7 @@ test('showsst returns [] on a null source without trying other mirrors', async (
 test('showsst treats a per-quality list as mp4 when the probe fails', async () => {
     global.fetch = async (url) => {
         const host = new URL(url).hostname;
-        if (host === 'api.vidqueen.st') return json(MOVIEBOX);
+        if (host === 'q.vidgold.vip') return json(MOVIEBOX);
         throw new Error('The operation was aborted due to timeout');
     };
     const { getShowsstStreams } = load();

@@ -69,7 +69,12 @@ class App : Application(), ImageLoaderFactory {
         // 1.2.52: a slow DNS lookup is asked again on the phone's other network (Wi-Fi + LTE).
         // 1.2.63: and of public resolvers over UDP; no lookup waits more than 10 s.
         val dns = com.chitram.app.data.HedgedDns(okhttp3.Dns.SYSTEM, { otherNetworkDns(cm) }, direct = com.chitram.app.data.UdpDns())
-        api = Api(Api.buildClient(dns), httpCache = Api.httpCache(cacheDir), vm = com.chitram.app.data.VmHealth(kv), streamCache = streamCache)
+        api = Api(Api.buildClient(dns), httpCache = Api.httpCache(cacheDir), vm = com.chitram.app.data.VmHealth(kv), streamCache = streamCache,
+            // Settings come from here, not App.instance: the events queue file, the config revision, the device kind.
+            eventsKv = PrefsKeyValue(this, com.chitram.app.data.EventQueue.PREFS_FILE),
+            configRevision = { kv.get(ResolveConfigStore.KEY)?.let(Api::revisionOf) },
+            onConfigBehind = { if (::resolveConfig.isInitialized) { val store = resolveConfig; kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { store.refresh() } } },
+            deviceKind = if (Device.isTv(this)) "tv" else "mobile")
         // 1.2.52: a default-network change drops the pooled connections (a dead one hung /api/title 30 s).
         val watch = com.chitram.app.data.NetworkWatch { why ->
             api.networkChanged(why)
@@ -102,6 +107,13 @@ class App : Application(), ImageLoaderFactory {
             api, resolveConfig,
             MappleResolver(api.client, hosts, kv),
             VaplayerResolver(api.client, hosts) { runCatching { assets.open("va.wasm").use { it.readBytes() } }.getOrNull() },
+            // 2026-12-19: IMDb ids kept 30 days on the device; TMDB direct when the server is down.
+            imdbFor = com.chitram.app.resolve.ImdbLookup(
+                server = { t, i -> api.titleFull(if (t == "tv") "tv" else "movie", i).imdbId },
+                tmdb = com.chitram.app.resolve.TmdbClient(api.client),
+                key = { resolveConfig.current().tmdb.apiKey },
+                cache = com.chitram.app.resolve.ImdbIdCache(kv),
+            ).let { l -> { t, i -> l.lookup(t, i) } },
             castle = com.chitram.app.resolve.CastleResolver(api.client, hosts = hosts, config = { resolveConfig.current().castletv }),
             multimovies = com.chitram.app.resolve.MultiMoviesResolver(api.client, hosts = hosts, config = { resolveConfig.current().multimovies }),
             netmirror = com.chitram.app.resolve.NetmirrorResolver(api.client, otp = { kv.get("netmirror.otp") ?: "111111" }, kv = kv),

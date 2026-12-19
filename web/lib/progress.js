@@ -1,6 +1,7 @@
 // Watch progress. Local-first so it works with the VM or Supabase down;
 // Supabase sync lands in M3.
 const KEY = 'chitram:progress:v1';
+export const PROGRESS_EVENT = 'chitram:progress';
 
 function read() {
   try { return JSON.parse(localStorage.getItem(KEY) || '{}'); }
@@ -8,6 +9,7 @@ function read() {
 }
 function write(all) {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* private mode */ }
+  try { window.dispatchEvent(new Event(PROGRESS_EVENT)); } catch { /* server */ }
 }
 
 const idOf = (t, id, s = 0, e = 0) => `${t}:${id}:${s}:${e}`;
@@ -152,4 +154,10 @@ export function getSeeds(limit = 3) {
     .slice(0, limit)
     .map(p => ({ mediaType: p.mediaType, tmdbId: p.tmdbId, title: p.title,
                  originalLang: p.originalLang || null }));
+}
+
+/** Completed movies are a negative discovery signal, separate from resume state. */
+export function getFinishedMovieKeys() {
+  return new Set(Object.values(read()).filter(p => p.mediaType === 'movie' && p.finished)
+    .map(p => `${p.mediaType}:${p.tmdbId}`));
 }

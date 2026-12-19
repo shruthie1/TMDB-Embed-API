@@ -53,4 +53,8 @@ describe('reportPlayback sink', () => {
   it('is routed to the Express backend, not answered by Next', () => {
     expect(nextConfig).toMatch(/source: '\/api\/playback-report',\s*destination: `\$\{origin\}\/api\/playback-report`/);
   });
+
+  it('routes batched device events (/api/events) to the Express backend too', () => {
+    expect(nextConfig).toMatch(/source: '\/api\/events',\s*destination: `\$\{origin\}\/api\/events`/);
+  });
 });

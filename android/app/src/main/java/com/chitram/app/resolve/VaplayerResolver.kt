@@ -65,15 +65,19 @@ class VaplayerResolver(
         val fromConf = (conf?.get("apiToken") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotEmpty() }
         if (fromRegex == null && fromConf != null) android.util.Log.i("Chitram", "vaplayer: token via CONFIG for $imdb (regex missed)")
         val apiToken = fromRegex ?: fromConf
-            ?: throw StepException("vaplayer player", page.code, "no apiToken on the player page (IP blocked?)")
+        if (apiToken == null && maintenancePage(page.body))
+            throw StepException("vaplayer", 503, "Upstream service is under maintenance")
+        if (apiToken == null)
+            throw StepException("vaplayer player", page.code, "no apiToken on the player page (IP blocked?)")
 
         // 3. api.php: the page's CONFIG.streamDataApiUrl when it names one; else the
         // configured url, or streamdata.<new host> after a wrapper heal.
         val pageApi = (conf?.get("streamDataApiUrl") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             ?.takeIf { Regex("^https://[^/\\s]+/\\S*$").matches(it) }
-        val api = pageApi
-            ?: if (wrapper == cfg.wrapperBases.first().trimEnd('/')) cfg.apiUrl
-               else "https://streamdata.${wrapper.toHttpUrlOrNull()!!.host}/api.php"
+        val wrapperHost = wrapper.toHttpUrlOrNull()!!.host
+        val defaultApi = VaplayerConfig().apiUrl
+        val api = pageApi ?: if (wrapper == cfg.wrapperBases.first().trimEnd('/') && (cfg.apiUrl != defaultApi || cfg.apiUrl.toHttpUrlOrNull()?.host == "streamdata.$wrapperHost")) cfg.apiUrl
+            else "https://streamdata.$wrapperHost/api.php"
         val qs = buildString {
             append("imdb=").append(enc(imdb)).append("&type=").append(apiType)
             if (tv) append("&season=$season&episode=$episode")
@@ -105,7 +109,7 @@ class VaplayerResolver(
             val master = applyToken(u, token, cfg.tokenPlaceholder)
             try {
                 val m = check(cfg, master, token)
-                return Resolved(NAME, "VaPlayer", master, streamHeaders(cfg), token, m.audio, m.levels, m.codecs)
+                return Resolved(NAME, "VaPlayer", master, streamHeaders(cfg), token, m.audio, m.levels, m.codecs, variantCodecs = m.variantCodecs)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 lastError = e
@@ -193,6 +197,11 @@ class VaplayerResolver(
     }
 
     companion object {
+        /** Match the visible notice, not comments, CSS or script strings. */
+        internal fun maintenancePage(html: String): Boolean {
+            val visible = html.replace(Regex("""(?is)<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>"""), "")
+            return Regex("""(?is)<h[1-6]\b[^>]*>\s*Our\s+service\s+is\s+under\s+maintenance\s*</h[1-6]\s*>""").containsMatchIn(visible)
+        }
         const val NAME = "VaPlayer"
 
         /**

@@ -14,6 +14,7 @@ import com.chitram.app.player.PlayRequest
 import com.chitram.app.player.WvcCast
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -108,41 +109,47 @@ class V121Test {
             raw("Castle", "1080p", listOf("Hindi")), raw("Mp4", "2160p", listOf("Telugu"), container = "mp4"),
         )
         val menu = Ranking.menuOrder(s)
-        assertEquals(listOf("Castle-1080p", "Net-720p", "Castle-480p", "Mp4-2160p"), menu.map { "${it.provider}-${it.quality}" })
-        assertEquals(listOf("Castle 1", "Net", "Castle 2", "Mp4"), Ranking.labels(menu))
+        assertEquals(listOf("Mp4-2160p", "Net-720p", "Castle-480p", "Castle-1080p"), menu.map { "${it.provider}-${it.quality}" })
+        assertEquals(listOf("Mp4", "Net", "Castle 1", "Castle 2"), Ranking.labels(menu))
     }
 
     // ---- U4: playback report, fire-and-forget ---------------------------------
 
-    @Test fun playbackReportPostsWebPayload() {
+    @Test fun playbackReportPostsPlayEventToVm() {
         val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"v":1,"accepted":1}"""))
         server.start()
-        val api = Api(OkHttpClient(), server.url("").toString().trimEnd('/'))
+        val base = server.url("").toString().trimEnd('/')
+        val api = Api(OkHttpClient(), base, vmBase = base, eventsKv = com.chitram.app.data.MemoryKeyValue(), configRevision = { "r1" }, onConfigBehind = {})
         api.reportPlayback(PlaybackReport(type = "tv", tmdbId = 42, season = 1, episode = 2, provider = "Castle", ok = false,
-            reason = "switch: no life", startupMs = 0, waitMs = 9000, mediaUrl = "https://vm/x.m3u8", audioLang = "Telugu", device = "mobile"))
+            reason = "switch: no life", startupMs = 0, waitMs = 9000, mediaUrl = "https://vm/x_12.m3u8?t=secret", device = "mobile",
+            wantLang = "Telugu", heardLangs = listOf("Hindi"), langOk = false))
         val req = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("POST", req.method)
-        assertEquals("/api/playback-report", req.path)
-        val body = Json.parseToJsonElement(req.body.readUtf8()).jsonObject
-        assertEquals("42", body["tmdbId"]!!.jsonPrimitive.content)
-        assertEquals("tv", body["type"]!!.jsonPrimitive.content)
-        assertEquals("Castle", body["provider"]!!.jsonPrimitive.content)
-        assertEquals("false", body["ok"]!!.jsonPrimitive.content)
-        assertEquals("false", body["playedOk"]!!.jsonPrimitive.content)
-        assertEquals("switch: no life", body["reason"]!!.jsonPrimitive.content)
-        assertEquals("https://vm/x.m3u8", body["mediaUrl"]!!.jsonPrimitive.content)
-        assertEquals("Telugu", body["audioLang"]!!.jsonPrimitive.content)
-        assertNotNull(body["stallCount"])
+        assertEquals("/api/events", req.path)
+        val text = req.body.readUtf8()
+        assertTrue(text, !text.contains("secret"))
+        val body = Json.parseToJsonElement(text).jsonObject
+        assertEquals("r1", body["cfgRev"]!!.jsonPrimitive.content)
+        val e = body["events"]!!.jsonArray.single().jsonObject
+        assertEquals("42", e["tmdb"]!!.jsonPrimitive.content)
+        assertEquals("tv", e["t"]!!.jsonPrimitive.content)
+        assertEquals("castle", e["provider"]!!.jsonPrimitive.content)
+        assertEquals("false", e["ok"]!!.jsonPrimitive.content)
+        assertEquals("switch: no life", e["reason"]!!.jsonPrimitive.content)
+        assertEquals("vm/x.m3u8", e["identity"]!!.jsonPrimitive.content)
+        assertEquals("false", e["langOk"]!!.jsonPrimitive.content)
         server.shutdown()
     }
 
-    @Test fun playbackReportNeverBlocksWhenVmDown() {
+    @Test fun playbackReportNeverBlocksWhenVmDownAndStaysQueued() {
         val server = MockWebServer(); server.start(); val base = server.url("").toString().trimEnd('/'); server.shutdown()
-        val api = Api(OkHttpClient(), base)
+        val api = Api(OkHttpClient(), base, vmBase = base, eventsKv = com.chitram.app.data.MemoryKeyValue(), configRevision = { null }, onConfigBehind = {})
         val t0 = System.nanoTime()
         api.reportPlayback(PlaybackReport(type = "movie", tmdbId = 1, provider = "x", ok = true))
         assertTrue((System.nanoTime() - t0) / 1_000_000 < 200)
+        Thread.sleep(1500)
+        assertEquals(1, api.events.size())
     }
 
     // ---- U5: runtime check ----------------------------------------------------

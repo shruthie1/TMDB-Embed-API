@@ -21,7 +21,7 @@ object FailPolicy {
     enum class Action { REFRESH, RERESOLVE, FAILOVER, WAIT_ONLINE, DEVICE }
 
     /** Providers with an on-device resolver for VM rows (OnDeviceResolver.CASTLE, MULTIMOVIES, SHOWSST, ONETOUCH, VIDRIFT, INSERTUNIT, VIDOUT). */
-    private val DEVICE_TWINS = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "insertunit", "vidout")
+    private val DEVICE_TWINS = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "insertunit", "vidout", "hubcloud")
 
     /** A CDN timeout cannot be repaired by attaching the identical NetMirror URL again. */
     fun unchangedNetmirrorRetry(previous: Source, fresh: Source): Boolean {

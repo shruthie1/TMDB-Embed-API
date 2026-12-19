@@ -10,7 +10,7 @@
 // instance starts with an empty Map - so on that platform this is defence in
 // depth behind the password check, not a real throttle.
 
-const { authenticate, issueSession, requireAuth, getSession, updatePassword } = require('../utils/auth');
+const { authenticate, issueSession, requireAuth, getSession, updatePassword, SESSION_TTL_MS } = require('../utils/auth');
 
 // --- Simple In-Memory Rate Limiting for /auth/login ---
 const loginAttempts = new Map(); // key: ip, value: { count, first, last, lockedUntil }
@@ -18,8 +18,17 @@ const MAX_ATTEMPTS_WINDOW = 5; // attempts allowed
 const WINDOW_MS = 10 * 60 * 1000; // 10 minutes window
 const BASE_LOCK_MS = 5 * 60 * 1000; // 5 minutes base lock
 
+// req.ip honours Express `trust proxy` (apiServer.js sets 1: nginx). The old
+// key, the FIRST x-forwarded-for entry, is whatever the client sends, so an
+// attacker reset the limiter by changing one header per attempt.
 function getClientIp(req){
-  return (req.headers['x-forwarded-for'] || req.connection.remoteAddress || '').split(',')[0].trim();
+  return req.ip || (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+// HttpOnly always; Secure when the request reached nginx over https (req.secure
+// reads X-Forwarded-Proto under trust proxy). Plain-http localhost keeps working.
+function sessionCookie(req, value, maxAgeS){
+  return `session=${value}; HttpOnly;${req.secure ? ' Secure;' : ''} SameSite=Lax; Path=/; Max-Age=${maxAgeS}`;
 }
 
 function recordLoginFailure(ip){
@@ -78,7 +87,7 @@ function registerAuthRoutes(app) {
         res.setHeader('Retry-After', String(attemptState.retryAfter));
         return res.status(429).json({ success:false, error:'TOO_MANY_ATTEMPTS', retryAfter: attemptState.retryAfter });
       }
-      if (!username || !password) return res.status(400).json({ success:false, error:'MISSING_CREDENTIALS' });
+      if (!username || !password || typeof username !== 'string' || typeof password !== 'string') return res.status(400).json({ success:false, error:'MISSING_CREDENTIALS' });
       if (!authenticate(username, password)) {
         const entry = recordLoginFailure(ip);
         if (entry.lockedUntil && Date.now() < entry.lockedUntil) {
@@ -90,16 +99,17 @@ function registerAuthRoutes(app) {
       }
       recordLoginSuccess(ip);
       const token = issueSession(username);
-      res.setHeader('Set-Cookie', `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${12*60*60}`);
+      res.setHeader('Set-Cookie', sessionCookie(req, token, Math.round(SESSION_TTL_MS / 1000)));
       res.json({ success:true, username });
     });
 
     app.post('/auth/logout', (req,res) => {
-      res.setHeader('Set-Cookie', 'session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+      res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
       res.json({ success:true });
     });
 
     app.get('/auth/session', (req,res) => {
+      res.set('Cache-Control', 'no-store');
       const sess = getSession(req);
       if (!sess) return res.json({ authenticated:false });
       res.json({ authenticated:true, username: sess.u });
@@ -116,4 +126,4 @@ function registerAuthRoutes(app) {
     });
 }
 
-module.exports = { registerAuthRoutes, getClientIp };
+module.exports = { registerAuthRoutes, getClientIp, _resetLoginAttempts: () => loginAttempts.clear() };

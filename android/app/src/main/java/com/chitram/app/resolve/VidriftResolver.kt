@@ -29,6 +29,14 @@ import java.util.concurrent.TimeUnit
  * ([teluguClaimWinner]). A label ending in sub/subs/subbed/subtitles is never
  * an audio language.
  *
+ * BigBang (live 2026-12-19, server twin): RRR and most titles moved from Orion
+ * to one embedMeta.bigbangUrl master (+ bigbangFallback, another CDN; orionStreams
+ * null). It is one more row, fetched with the page host's headers. Its AUDIO
+ * renditions say NAME="Telugu" with no LANGUAGE: a NAME that is only a language
+ * is that language. No CODECS: bigbangCodec ("h264") gives [Resolved.videoCodec].
+ * Only a page with neither Orion nor BigBang is "not listed"; a page with a
+ * stream field this file does not read is a [ShapeDrift], never "not listed".
+ *
  * Hosts: tried in order, a dead page moves to the next. The host that last
  * answered goes first while fresh ([HEAL_TTL_MS]), the twin of the server's
  * healed-host-in-front list; the configured first host clears it.
@@ -38,6 +46,12 @@ class VidriftResolver(
     private val bases: List<String> = BASES,
     private val pageStepMs: Long = PAGE_STEP_MS,
     private val masterStepMs: Long = MASTER_STEP_MS,
+    /**
+     * The heal ledger (HostBook, PrefsKeyValue in the app): a page walk where every host
+     * failed backs off 30 min doubling to 24 h, quarantines after 6, and a page pass
+     * clears it (server lib/selfheal/ledger.js). Null: no ledger (tests, no kv).
+     */
+    private val hosts: HostBook? = null,
 ) {
     internal val http = client.newBuilder()
         .connectTimeout(com.chitram.app.data.Api.DEVICE_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -57,7 +71,7 @@ class VidriftResolver(
      * `originalLang` is accepted for the caller and not used ([pageLanguage]).
      */
     @Suppress("UNUSED_PARAMETER")
-    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, originalLang: String? = null, budgetMs: Long = BUDGET_MS): List<Resolved> = coroutineScope {
+    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, originalLang: String? = null, budgetMs: Long = BUDGET_MS, cfg: VidriftConfig? = null): List<Resolved> = coroutineScope {
         val t0 = System.currentTimeMillis()
         val tv = type == "tv" || type == "series"
         if (tv && (season <= 0 || episode <= 0)) {
@@ -65,22 +79,28 @@ class VidriftResolver(
             return@coroutineScope emptyList()
         }
         fun left() = budgetMs - (System.currentTimeMillis() - t0)
-        val configured = bases.map { it.trimEnd('/') }
-        val order = (listOfNotNull(healed()) + configured).distinct()
+        val configured = (if (bases != BASES) bases else cfg?.bases ?: bases).map { it.trimEnd('/') }
+        val identity = "$configured|${cfg?.moviePath}|${cfg?.tvPath}"
+        hosts?.checkQuarantine(NAME, configured)
+        // Inside the back-off only the healed and the first configured host are asked.
+        val fullWalk = hosts?.walkAllowed(NAME, configured) ?: true
+        val order = (listOfNotNull(healed(identity)) + if (fullWalk) configured else configured.take(1)).distinct()
 
-        // Page: first host whose page carries embedMeta with an orionStreams array.
+        // Page: first host whose page carries embedMeta with an orionStreams array or a BigBang master.
         val errors = mutableListOf<String>()
-        var page: Pair<String, JsonArray>? = null
+        var page: Pair<String, JsonObject>? = null
+        // A host whose page has a stream field this resolver does not read (self-heal signal).
+        var drift: ShapeDrift? = null
         var lastCode = 0
         // A host said orionStreams null: the title has no rows there yet (server twin titleEmpty).
-        var titleEmpty = false
+        var nullHosts = 0
         for (base in order) {
             val step = minOf(pageStepMs, left())
             if (step <= 0) { errors += "$base: budget spent"; break }
             val p0 = System.currentTimeMillis()
             val msg = try {
                 val r = withTimeoutOrNull(step) {
-                    capped(step).fetch(Request.Builder().url(embedUrl(base, tmdbId, tv, season, episode))
+                    capped(step).fetch(Request.Builder().url(if (cfg == null) embedUrl(base, tmdbId, tv, season, episode) else base + (if (tv) cfg.tvPath else cfg.moviePath).replace("{id}",tmdbId.toString()).replace("{s}",season.toString()).replace("{e}",episode.toString()))
                         .header("User-Agent", UA).header("Referer", PAGE_REFERER).build())
                 }
                 when {
@@ -89,11 +109,21 @@ class VidriftResolver(
                     else -> {
                         val meta = parseEmbedMeta(r.body)
                         val streams = meta?.get("orionStreams")
+                        val bigbang = meta?.let(::bigbangUrls).orEmpty()
+                        // Nothing this file reads: any other stream field is drift, not "not listed".
+                        val unread = if (meta != null && bigbang.isEmpty() && (streams as? JsonArray).isNullOrEmpty()) unparsedStreamFields(meta) else emptyList()
                         when {
                             meta == null -> "no embedMeta in page"
-                            streams is kotlinx.serialization.json.JsonNull -> { titleEmpty = true; "orionStreams null" }
-                            streams !is JsonArray -> "orionStreams missing"
-                            else -> { page = base to streams; null }
+                            unread.isNotEmpty() -> {
+                                drift = drift ?: ShapeDrift("vidrift", tmdbId, base, "unparsed stream field", unread)
+                                "page shape changed: ${unread.joinToString(",")}"
+                            }
+                            bigbang.isNotEmpty() || streams is JsonArray -> { page = base to meta; null }
+                            streams is kotlinx.serialization.json.JsonNull -> { nullHosts++; "orionStreams null" }
+                            else -> {
+                                drift = drift ?: ShapeDrift("vidrift", tmdbId, base, "orionStreams missing", listOf("orionStreams"))
+                                "orionStreams missing"
+                            }
                         }
                     }
                 }
@@ -103,20 +133,31 @@ class VidriftResolver(
             }
             if (msg == null) {
                 android.util.Log.i("Chitram", "[vidrift] page $base ${System.currentTimeMillis() - p0}ms")
-                remember(base, configured)
+                remember(base, configured, identity)
+                hosts?.healPassed(NAME)
                 break
             }
             errors += "$base: $msg"
-            android.util.Log.i("Chitram", "[vidrift] host $base failed for $tmdbId (${System.currentTimeMillis() - p0}ms): $msg")
+            val outcome = if (msg == "orionStreams null") "not-listed" else "failed"
+            android.util.Log.i("Chitram", "[vidrift] host $base $outcome for $tmdbId (${System.currentTimeMillis() - p0}ms): $msg")
         }
-        if (page == null && titleEmpty) throw VidriftTitleEmpty("every host failed for $tmdbId: ${errors.joinToString("; ")}")
-        val (pageBase, streams) = page ?: throw StepException("vidrift page", lastCode, "every host failed for $tmdbId: ${errors.joinToString("; ")}")
+        drift?.takeIf { page == null }?.let { throw ShapeDriftException(it) }
+        if (page == null && nullHosts > 0 && nullHosts == errors.size) {
+            android.util.Log.i("Chitram", "[vidrift] not-listed $tmdbId: orionStreams null on $nullHosts host(s)")
+            return@coroutineScope emptyList()
+        }
+        if (page == null && nullHosts > 0) throw VidriftTitleEmpty("every host failed for $tmdbId: ${errors.joinToString("; ")}")
+        // Every host failed the page: a failed heal, unless our budget ran out or a 429 asked us to wait.
+        if (page == null && fullWalk && lastCode != 429 && errors.none { it.endsWith("budget spent") }) hosts?.healFailed(NAME, configured)
+        val (pageBase, meta) = page ?: throw StepException("vidrift page", lastCode, "every host failed for $tmdbId: ${errors.joinToString("; ")}")
         val hosts = listOf(pageBase) + order.filter { it != pageBase }
 
-        val entries = streams.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+        val entries = ((meta["orionStreams"] as? JsonArray) ?: JsonArray(emptyList())).mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val path = str(o, "url")?.takeIf { it.isNotEmpty() } ?: str(o, "proxyUrl")?.takeIf { it.isNotEmpty() }
             path?.takeIf { (str(o, "type") ?: "hls").ifEmpty { "hls" } == "hls" }?.let { Entry(str(o, "name").orEmpty(), it) }
-        }
+        }.toMutableList()
+        // BigBang: no page language, its master names each rendition (server twin).
+        bigbangUrls(meta).takeIf { it.isNotEmpty() }?.let { entries += Entry("", it.first(), server = "BigBang", urls = it, codec = str(meta, "bigbangCodec")) }
         if (entries.isEmpty()) {
             android.util.Log.i("Chitram", "[vidrift] page lists no orion streams for $tmdbId")
             return@coroutineScope emptyList()
@@ -131,10 +172,11 @@ class VidriftResolver(
             if (dropLabel) android.util.Log.i("Chitram", "[vidrift] telugu-claim dropped for $tmdbId: entry $i \"${e.name}\" listed Telugu, kept entry $winner (listed later)")
             async {
                 val errs = mutableListOf<String>()
-                for (base in hosts) {
+                // BigBang: each absolute master (primary, then fallback) with the page host's headers.
+                val tries = e.urls?.map { it to pageBase } ?: hosts.mapNotNull { base -> resolveAgainst("$base/", e.path)?.let { it to base } }
+                for ((url, base) in tries) {
                     val cap = minOf(masterStepMs, left())
                     if (cap <= 0) { errs += "${hostOf(base)} budget spent"; break }
-                    val url = resolveAgainst("$base/", e.path) ?: continue
                     val m0 = System.currentTimeMillis()
                     val got = try {
                         withTimeoutOrNull(cap) {
@@ -146,9 +188,9 @@ class VidriftResolver(
                         if (x is java.io.InterruptedIOException) "no answer in ${System.currentTimeMillis() - m0}ms" else x.message ?: x.javaClass.simpleName
                     }
                     if (got is Resolved) return@async got
-                    errs += "${hostOf(base)} $got"
+                    errs += "${hostOf(if (e.urls != null) url else base)} $got"
                 }
-                "\"${e.name}\" ${errs.joinToString(", ")}"
+                "\"${e.name.ifEmpty { e.server }}\" ${errs.joinToString(", ")}"
             }
         }
         val results = jobs.map { it.await() }
@@ -163,7 +205,8 @@ class VidriftResolver(
         if (failed.isNotEmpty()) rows.map { it.copy(incomplete = true) } else rows
     }
 
-    internal class Entry(val name: String, val path: String)
+    /** One master to fetch. BigBang: [urls] absolute (primary, fallback), [codec] the page's bigbangCodec. */
+    internal class Entry(val name: String, val path: String, val server: String = "Orion", val urls: List<String>? = null, val codec: String? = null)
 
     companion object {
         /** Server BASES, same order. */
@@ -173,14 +216,16 @@ class VidriftResolver(
         const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         /** Server budgetMs / pageTimeoutMs / masterTimeoutMs. */
         const val BUDGET_MS = 15_000L
+        /** HostBook ledger name. */
+        const val NAME = "vidrift"
         const val PAGE_STEP_MS = 5_000L
         const val MASTER_STEP_MS = 5_000L
         const val HEAL_TTL_MS = 7 * 24 * 3600 * 1000L
 
-        @Volatile private var healedHost: Pair<String, Long>? = null
-        internal fun healed(): String? = healedHost?.takeIf { System.currentTimeMillis() - it.second < HEAL_TTL_MS }?.first
-        internal fun remember(base: String, configured: List<String>) {
-            healedHost = if (base == configured.firstOrNull()) null else base to System.currentTimeMillis()
+        @Volatile private var healedHost: Triple<String, Long, String?>? = null
+        internal fun healed(identity: String? = null): String? = healedHost?.takeIf { System.currentTimeMillis() - it.second < HEAL_TTL_MS && (identity == null || it.third == identity) }?.first
+        internal fun remember(base: String, configured: List<String>, identity: String? = null) {
+            healedHost = if (base == configured.firstOrNull()) null else Triple(base, System.currentTimeMillis(), identity)
         }
         /** Tests only. */
         internal fun resetHeal() { healedHost = null }
@@ -212,6 +257,58 @@ class VidriftResolver(
                 }
             }
             return null
+        }
+
+        /** Server bigbangUrls: embedMeta.bigbangUrl then bigbangFallback, absolute https only, no repeats. */
+        internal fun bigbangUrls(meta: JsonObject): List<String> =
+            listOf("bigbangUrl", "bigbangFallback").mapNotNull { str(meta, it) }.filter { it.startsWith("https://") }.distinct()
+
+        /** The embedMeta keys this file reads for streams. */
+        private val READ_STREAM_KEYS = setOf("orionStreams", "bigbangUrl", "bigbangFallback")
+        private val STREAM_KEY = Regex("""(url|urls|stream|streams|source|sources|manifest|manifests|dubs)$""", RegexOption.IGNORE_CASE)
+        private val MEDIA_URL = Regex("""^https?://|\.(m3u8|mpd|mp4)(?=$|[?#&])""", RegexOption.IGNORE_CASE)
+
+        private fun hasContent(v: kotlinx.serialization.json.JsonElement?): Boolean = when (v) {
+            is JsonPrimitive -> v.isString && v.content.isNotBlank()
+            is JsonArray -> v.any(::hasContent)
+            is JsonObject -> v.values.any(::hasContent)
+            else -> false
+        }
+        private fun hasMediaUrl(v: kotlinx.serialization.json.JsonElement?): Boolean = when (v) {
+            is JsonPrimitive -> v.isString && MEDIA_URL.containsMatchIn(v.content)
+            is JsonArray -> v.any(::hasMediaUrl)
+            is JsonObject -> v.values.any(::hasMediaUrl)
+            else -> false
+        }
+
+        /**
+         * Self-heal: embedMeta keys, other than the ones read, that carry a stream
+         * (a non-empty *Url / *Streams / *Sources / *Manifests / *Dubs value, or any
+         * http(s) or .m3u8/.mpd/.mp4 value). Subtitle keys are not streams. Recorded
+         * pages have none: evionUrl "", vexonUrl "", selfhostUrl null, orionDubs [],
+         * warmManifests {} / null, parent "m1.multimovies.courses" (no scheme).
+         */
+        internal fun unparsedStreamFields(meta: JsonObject): List<String> = meta.entries
+            .filter { (k, v) -> k !in READ_STREAM_KEYS && !k.contains("subtitle", true) && ((STREAM_KEY.containsMatchIn(k) && hasContent(v)) || hasMediaUrl(v)) }
+            .map { it.key }
+
+        /**
+         * Server videoCodecOf: the master's CODECS family wins; else hevc named in
+         * the URL; else the page's codec (bigbangCodec "h264" -> avc). Null when none says.
+         */
+        internal fun videoCodecOf(codecs: String?, url: String, pageCodec: String?): String? {
+            val stated = codecs?.split(',')?.map { it.trim().lowercase() }?.firstNotNullOfOrNull {
+                when { it.startsWith("hvc1") || it.startsWith("hev1") -> "hevc"; it.startsWith("avc1") || it.startsWith("avc3") -> "avc"; it.startsWith("av01") -> "av1"; it.startsWith("vp09") -> "vp9"; else -> null }
+            }
+            if (stated != null) return stated
+            val u = url + " " + runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault("")
+            if (Regex("(h265|hevc|x265|hvc1|hev1)", RegexOption.IGNORE_CASE).containsMatchIn(u)) return "hevc"
+            val p = pageCodec.orEmpty()
+            return when {
+                Regex("^(h265|hevc|x265|hvc1|hev1)$", RegexOption.IGNORE_CASE).matches(p) -> "hevc"
+                Regex("^(h264|avc|avc1|x264)$", RegexOption.IGNORE_CASE).matches(p) -> "avc"
+                else -> null
+            }
         }
 
         /** Server LABEL_LANG. */
@@ -290,9 +387,15 @@ class VidriftResolver(
             val m = Hls.parse(text, url)
             if (m.levels.isEmpty()) return null
             val pageLang = if (dropLabel) null else pageLanguage(e.name).first
-            val audio = withPageLanguage(m.audio, pageLang)
-            if (m.audio.size == 1 && pageLang != null) {
-                val stated = langName(m.audio[0].language)
+            // LANGUAGE first, else a NAME that is only a language ("Telugu", BigBang);
+            // "Audio" names none (server twin trackNameLanguage).
+            val named = m.audio.map { a ->
+                if (langName(a.language) != null) a
+                else com.chitram.app.data.Ranking.trackNameLanguage(a.name)?.let { a.copy(language = it) } ?: a
+            }
+            val audio = withPageLanguage(named, pageLang)
+            if (named.size == 1 && pageLang != null) {
+                val stated = langName(named[0].language)
                 if (stated != null && stated != pageLang) android.util.Log.i("Chitram", "[vidrift] page says $pageLang, master says $stated for ${e.name} - master wins")
             }
             // Audio muxed (no rendition): the page language names the stream.
@@ -310,9 +413,11 @@ class VidriftResolver(
                 audio = audio,
                 levels = m.levels.sortedByDescending { it.height },
                 codecs = m.codecs,
+                variantCodecs = m.variantCodecs,
                 key = rowKey(url),
                 subtitles = subtitles,
                 languages = languages,
+                videoCodec = if (e.urls != null) videoCodecOf(m.codecs, url, e.codec) else null,
             )
         }
     }

@@ -134,6 +134,97 @@ const MIGRATIONS = [
         primary key (tmdb_id, type, season, episode, provider, media_identity)
      );
      create index if not exists last_known_good_expires on last_known_good (expires_at);`,
+    // v5: verified provider configuration, shared by all host/key/path/catalog heals.
+    `create table if not exists provider_heal_state (
+        namespace text primary key,
+        document text not null,
+        updated_at integer not null
+     );`,
+    // ==== events (device events v1, lib/events, docs/api/events.md) ====
+    // v6: event ids already applied (7-day dedupe window), the device
+    // dimension of provider health (never the server breaker), and device
+    // heal hints (adopted only after the server's own title proof).
+    `create table if not exists event_seen (
+        id text primary key,
+        at integer not null
+     );
+     create index if not exists event_seen_at on event_seen (at);
+     create table if not exists device_provider_stats (
+        provider text primary key,
+        ok integer not null default 0,
+        empty integer not null default 0,
+        error integer not null default 0,
+        skipped integer not null default 0,
+        timeout integer not null default 0,
+        last_outcome text,
+        last_note text,
+        last_ms integer,
+        last_at integer not null
+     );
+     create table if not exists device_heal_hint (
+        provider text not null,
+        field text not null,
+        value text not null,
+        status text not null,
+        count integer not null default 0,
+        first_at integer not null,
+        last_at integer not null,
+        primary key (provider, field, value)
+     );`,
+    // ==== end events ====
+    // ==== heal ledger (lib/selfheal/ledger.js) ====
+    // v7: one row per provider: heal attempts, consecutive failed heals, last
+    // result, next allowed heal time (exponential back-off) and quarantine.
+    `create table if not exists provider_heal_ledger (
+        provider text primary key,
+        state text,
+        kind text,
+        attempts integer not null default 0,
+        failed integer not null default 0,
+        waits integer not null default 0,
+        fail_since integer,
+        last_result text,
+        last_error text,
+        last_attempt_at integer,
+        next_allowed_at integer,
+        last_ok_at integer,
+        quarantined_at integer,
+        heal_how text,
+        updated_at integer not null
+     );`,
+    // ==== end heal ledger ====
+    // ==== metrics history (lib/metrics/history.js, docs/api/admin.md) ====
+    // v8: per-minute provider call outcomes and request counters for the admin
+    // API, plus distinct titles per day. Pruned to 30 days by the history job.
+    `create table if not exists metrics_minute (
+        ts_min integer not null,
+        provider text not null,
+        calls integer not null default 0,
+        ok integer not null default 0,
+        empty integer not null default 0,
+        error integer not null default 0,
+        timeout integer not null default 0,
+        streams integer not null default 0,
+        telugu_rows integer not null default 0,
+        ms_sum integer not null default 0,
+        hist text,
+        primary key (ts_min, provider)
+     );
+     create table if not exists requests_minute (
+        ts_min integer primary key,
+        requests integer not null default 0,
+        stream_requests integer not null default 0,
+        telugu_hits integer not null default 0,
+        cache_hits integer not null default 0,
+        cache_lookups integer not null default 0
+     );
+     create table if not exists request_title_day (
+        day integer not null,
+        title text not null,
+        hits integer not null default 0,
+        primary key (day, title)
+     );`,
+    // ==== end metrics history ====
 ];
 
 // ---- input shaping -------------------------------------------------------
@@ -187,6 +278,8 @@ function sqliteBackend(file) {
     migrate();
 
     const q = {
+        healsGet: db.prepare('select document from provider_heal_state where namespace=?'),
+        healsPut: db.prepare('insert into provider_heal_state (namespace,document,updated_at) values (?,?,?) on conflict(namespace) do update set document=excluded.document, updated_at=excluded.updated_at'),
         statsGet: db.prepare(`select * from source_stats where tmdb_id=? and type=? and season=? and episode=?
                               and provider=? and media_identity=?`),
         statsForTitle: db.prepare('select * from source_stats where tmdb_id=? and type=? and season=? and episode=?'),
@@ -256,6 +349,8 @@ function sqliteBackend(file) {
 
     return {
         kind: 'sqlite',
+        healsGet: key => safeParse(q.healsGet.get(key)?.document) ?? null,
+        healsPut: (key, doc) => { q.healsPut.run(key, JSON.stringify(doc), Date.now()); },
         userVersion: () => db.pragma('user_version', { simple: true }),
         statsGet: (k) => q.statsGet.get(k.tmdb_id, k.type, k.season, k.episode, k.provider, k.media_identity),
         statsForTitle: (k) => q.statsForTitle.all(k.tmdb_id, k.type, k.season, k.episode),
@@ -277,6 +372,11 @@ function sqliteBackend(file) {
         lkgEvict: (k, provider, id) => q.lkgEvict.run(k.tmdb_id, k.type, k.season, k.episode, provider, id).changes,
         lkgPrune: (at) => q.lkgPrune.run(at).changes,
         playStatsByProvider: () => q.playStatsByProvider.all(),
+        ...eventsSqlite(db), // events section
+        ...healLedgerSqlite(db), // heal ledger section
+        ...require('../lib/metrics/storeSection').metricsSqlite(db), // metrics history section
+        // Admin analytics: playback reports (one row per source) updated since `at`.
+        playbackSince: (at) => db.prepare('select provider, startup_ms, play_fails, stall_count, updated_at from source_stats where updated_at>=?').all(at),
         close: () => db.close(),
     };
 }
@@ -289,7 +389,8 @@ function sqliteBackend(file) {
 
 function jsonBackend(file) {
     const empty = () => ({ version: MIGRATIONS.length, source_stats: {}, audio_evidence: [], provider_health: {},
-        castle_demux_job: {}, provider_canary: {}, last_known_good: {} });
+        castle_demux_job: {}, provider_canary: {}, last_known_good: {}, provider_heal_state: {},
+        ...EVENTS_JSON_EMPTY() });
     let data = empty();
     let writable = file !== ':memory:';
     if (writable) {
@@ -320,6 +421,13 @@ function jsonBackend(file) {
 
     return {
         kind: 'json',
+        healsGet: key => data.provider_heal_state[key] == null ? null : JSON.parse(JSON.stringify(data.provider_heal_state[key])),
+        healsPut: (key, doc) => {
+            data.provider_heal_state[key] = JSON.parse(JSON.stringify(doc));
+            if (timer) clearTimeout(timer);
+            flushNow();
+            if (file !== ':memory:' && !writable) throw new Error('Provider heal store is not persistent');
+        },
         userVersion: () => data.version,
         statsGet: (k) => data.source_stats[statsId(k)],
         statsForTitle: (k) => Object.values(data.source_stats).filter((r) =>
@@ -381,9 +489,283 @@ function jsonBackend(file) {
             }
             return [...m.values()];
         },
+        ...eventsJson(() => data, flush), // events section
+        ...healLedgerJson(() => data, flush), // heal ledger section
+        ...require('../lib/metrics/storeSection').metricsJson(), // metrics history section
+        playbackSince: (at) => Object.values(data.source_stats).filter((r) => r.updated_at >= at),
         close: () => { if (timer) { clearTimeout(timer); flushNow(); } },
     };
 }
+
+// ==== events: backend pieces and store API (lib/events) ====================
+//
+// Device events v1 (docs/api/events.md). Additive: tables from migration v6,
+// one helper set per backend, one API object spread into the store.
+
+const DEVICE_OUTCOMES = ['ok', 'empty', 'error', 'skipped', 'timeout'];
+const EVENTS_JSON_EMPTY = () => ({ event_seen: {}, device_provider_stats: {}, device_heal_hint: {} });
+
+function eventsSqlite(db) {
+    const q = {
+        seenAdd: db.prepare('insert or ignore into event_seen (id, at) values (?, ?)'),
+        seenDel: db.prepare('delete from event_seen where id=?'),
+        seenPrune: db.prepare('delete from event_seen where at < ?'),
+        devGet: db.prepare('select * from device_provider_stats where provider=?'),
+        devAll: db.prepare('select * from device_provider_stats'),
+        devPut: db.prepare(`insert into device_provider_stats
+            (provider,ok,empty,error,skipped,timeout,last_outcome,last_note,last_ms,last_at)
+            values (@provider,@ok,@empty,@error,@skipped,@timeout,@last_outcome,@last_note,@last_ms,@last_at)
+            on conflict (provider) do update set ok=excluded.ok, empty=excluded.empty, error=excluded.error,
+             skipped=excluded.skipped, timeout=excluded.timeout, last_outcome=excluded.last_outcome,
+             last_note=excluded.last_note, last_ms=excluded.last_ms, last_at=excluded.last_at`),
+        hintGet: db.prepare('select * from device_heal_hint where provider=? and field=? and value=?'),
+        hintAll: db.prepare('select * from device_heal_hint order by last_at desc'),
+        hintPut: db.prepare(`insert into device_heal_hint (provider,field,value,status,count,first_at,last_at)
+            values (@provider,@field,@value,@status,@count,@first_at,@last_at)
+            on conflict (provider,field,value) do update set status=excluded.status, count=excluded.count,
+             last_at=excluded.last_at`),
+        seenCount: db.prepare('select count(*) n from event_seen'),
+        seenCap: db.prepare('delete from event_seen where id in (select id from event_seen order by at desc, id desc limit -1 offset ?)'),
+        devCount: db.prepare('select count(*) n from device_provider_stats'),
+        devCap: db.prepare('delete from device_provider_stats where provider in (select provider from device_provider_stats order by last_at desc, provider limit -1 offset ?)'),
+        hintCount: db.prepare('select count(*) n from device_heal_hint'),
+        hintCap: db.prepare(`delete from device_heal_hint where rowid in
+            (select rowid from device_heal_hint order by last_at desc, rowid desc limit -1 offset ?)`),
+        hintPrune: db.prepare('delete from device_heal_hint where last_at < ?'),
+        // Review 2 2026-12-19 N2: what the open report routes write.
+        statsCount: db.prepare('select count(*) n from source_stats'),
+        statsCap: db.prepare(`delete from source_stats where rowid in
+            (select rowid from source_stats order by updated_at desc, rowid desc limit -1 offset ?)`),
+        statsPrune: db.prepare('delete from source_stats where updated_at < ?'),
+        devEvCount: db.prepare(`select count(*) n from audio_evidence where ${DEVICE_EVIDENCE_SQL}`),
+        devEvCap: db.prepare(`delete from audio_evidence where id in (select id from audio_evidence
+            where ${DEVICE_EVIDENCE_SQL} order by at desc, id desc limit -1 offset ?)`),
+        devEvPrune: db.prepare(`delete from audio_evidence where ${DEVICE_EVIDENCE_SQL} and at < ?`),
+    };
+    return {
+        eventSeenAdd: (id, at) => q.seenAdd.run(id, at).changes === 1,
+        eventSeenDel: (id) => { q.seenDel.run(id); },
+        eventSeenPrune: (before) => q.seenPrune.run(before).changes,
+        deviceProviderGet: (name) => q.devGet.get(name),
+        deviceProviderAll: () => q.devAll.all(),
+        deviceProviderPut: (row) => { q.devPut.run(row); },
+        healHintGet: (k) => q.hintGet.get(k.provider, k.field, k.value),
+        healHintAll: () => q.hintAll.all(),
+        healHintPut: (row) => { q.hintPut.run(row); },
+        eventSeenCount: () => q.seenCount.get().n,
+        eventSeenCap: (max) => q.seenCap.run(max).changes,
+        deviceProviderCount: () => q.devCount.get().n,
+        deviceProviderCap: (max) => q.devCap.run(max).changes,
+        healHintCount: () => q.hintCount.get().n,
+        healHintCap: (max) => q.hintCap.run(max).changes,
+        healHintPrune: (before) => q.hintPrune.run(before).changes,
+        statsCount: () => q.statsCount.get().n,
+        statsCap: (max) => q.statsCap.run(max).changes,
+        statsPrune: (before) => q.statsPrune.run(before).changes,
+        deviceEvidenceCount: () => q.devEvCount.get().n,
+        deviceEvidenceCap: (max) => q.devEvCap.run(max).changes,
+        deviceEvidencePrune: (before) => q.devEvPrune.run(before).changes,
+    };
+}
+
+// Device audio evidence: the legacy `viewer` rows (old /api/playback-report)
+// and manifest rows marked detail.by='device' (lib/events/ingest.js, apiServer).
+const DEVICE_EVIDENCE_SQL = `(source='viewer' or (source='manifest' and detail like '%"by":"device"%'))`;
+function isDeviceEvidenceRow(r) {
+    if (r.source === 'viewer') return true;
+    if (r.source !== 'manifest' || !r.detail) return false;
+    const d = typeof r.detail === 'string' ? safeParse(r.detail) : r.detail;
+    return Boolean(d && d.by === 'device');
+}
+
+// Keep the newest `max` entries of an object map, by `atOf(value)`. Returns the count removed.
+function capJsonMap(obj, max, atOf) {
+    const keys = Object.keys(obj);
+    if (keys.length <= max) return 0;
+    keys.sort((a, b) => atOf(obj[b]) - atOf(obj[a]) || (a < b ? 1 : -1));
+    for (const k of keys.slice(max)) delete obj[k];
+    return keys.length - max;
+}
+
+function eventsJson(data, flush) {
+    const hintId = (k) => [k.provider, k.field, k.value].join('|');
+    const devEv = () => data().audio_evidence.filter(isDeviceEvidenceRow);
+    const dropEv = (rows) => {
+        if (!rows.length) return 0;
+        const gone = new Set(rows);
+        data().audio_evidence = data().audio_evidence.filter((r) => !gone.has(r));
+        flush();
+        return rows.length;
+    };
+    return {
+        statsCount: () => Object.keys(data().source_stats).length,
+        statsCap: (max) => { const n = capJsonMap(data().source_stats, max, (r) => r.updated_at); if (n) flush(); return n; },
+        statsPrune: (before) => {
+            let n = 0;
+            for (const [k, r] of Object.entries(data().source_stats)) if (r.updated_at < before) { delete data().source_stats[k]; n++; }
+            if (n) flush();
+            return n;
+        },
+        deviceEvidenceCount: () => devEv().length,
+        deviceEvidenceCap: (max) => dropEv(devEv().sort((a, b) => b.at - a.at || b.id - a.id).slice(max)),
+        deviceEvidencePrune: (before) => dropEv(devEv().filter((r) => r.at < before)),
+        eventSeenAdd: (id, at) => {
+            if (data().event_seen[id] != null) return false;
+            data().event_seen[id] = at; flush(); return true;
+        },
+        eventSeenDel: (id) => { delete data().event_seen[id]; flush(); },
+        eventSeenPrune: (before) => {
+            let n = 0;
+            for (const [id, at] of Object.entries(data().event_seen)) if (at < before) { delete data().event_seen[id]; n++; }
+            if (n) flush();
+            return n;
+        },
+        deviceProviderGet: (name) => data().device_provider_stats[name],
+        deviceProviderAll: () => Object.values(data().device_provider_stats),
+        deviceProviderPut: (row) => { data().device_provider_stats[row.provider] = { ...row }; flush(); },
+        healHintGet: (k) => data().device_heal_hint[hintId(k)],
+        healHintAll: () => Object.values(data().device_heal_hint).sort((a, b) => b.last_at - a.last_at),
+        healHintPut: (row) => { data().device_heal_hint[hintId(row)] = { ...row }; flush(); },
+        eventSeenCount: () => Object.keys(data().event_seen).length,
+        eventSeenCap: (max) => { const n = capJsonMap(data().event_seen, max, (at) => at); if (n) flush(); return n; },
+        deviceProviderCount: () => Object.keys(data().device_provider_stats).length,
+        deviceProviderCap: (max) => { const n = capJsonMap(data().device_provider_stats, max, (r) => r.last_at); if (n) flush(); return n; },
+        healHintCount: () => Object.keys(data().device_heal_hint).length,
+        healHintCap: (max) => { const n = capJsonMap(data().device_heal_hint, max, (r) => r.last_at); if (n) flush(); return n; },
+        healHintPrune: (before) => {
+            let n = 0;
+            for (const [k, r] of Object.entries(data().device_heal_hint)) if (r.last_at < before) { delete data().device_heal_hint[k]; n++; }
+            if (n) flush();
+            return n;
+        },
+    };
+}
+
+// Review 2026-12-19 finding 4: the endpoint is open, so every events table is
+// bounded. Caps keep the newest rows; the ingest prunes by age on a timer.
+const EVENT_SEEN_MAX = 200000;
+const HEAL_HINT_MAX = 500;
+const DEVICE_PROVIDER_MAX = 100;
+const HEAL_HINT_TTL_MS = 30 * 86400000;
+// Review 2 2026-12-19 N2: source_stats and device audio evidence are written
+// by the open report routes. Newest rows kept; older than the TTL pruned.
+const SOURCE_STATS_MAX = 200000;
+const DEVICE_EVIDENCE_MAX = 100000;
+const LEARNING_TTL_MS = 180 * 86400000;
+
+function eventsApi(b, now) {
+    let seenAdds = 0;
+    return {
+        EVENT_SEEN_MAX, HEAL_HINT_MAX, DEVICE_PROVIDER_MAX, SOURCE_STATS_MAX, DEVICE_EVIDENCE_MAX, LEARNING_TTL_MS,
+        /** True when `id` is new (and now marked); false for a duplicate. */
+        markEventSeen: (id, at = now()) => {
+            const added = b.eventSeenAdd(String(id), Math.trunc(at));
+            // Cheap count check every 1000 adds keeps event_seen under its cap
+            // between timer prunes.
+            if (added && ++seenAdds % 1000 === 0 && b.eventSeenCount() > EVENT_SEEN_MAX) b.eventSeenCap(EVENT_SEEN_MAX);
+            return added;
+        },
+        /** Forget an id whose apply failed, so the device retry lands. */
+        unmarkEventSeen: (id) => b.eventSeenDel(String(id)),
+        pruneEventsSeen: (before) => b.eventSeenPrune(Math.trunc(before)),
+        /**
+         * Age and size prune of every events table. before: event_seen cutoff
+         * (ms). Returns the event_seen rows removed.
+         */
+        pruneEvents({ before, maxSeen = EVENT_SEEN_MAX, at = now(), maxStats = SOURCE_STATS_MAX,
+            maxDeviceEvidence = DEVICE_EVIDENCE_MAX } = {}) {
+            let n = before != null ? b.eventSeenPrune(Math.trunc(before)) : 0;
+            if (b.eventSeenCount() > maxSeen) n += b.eventSeenCap(maxSeen);
+            b.healHintPrune(Math.trunc(at - HEAL_HINT_TTL_MS));
+            if (b.healHintCount() > HEAL_HINT_MAX) b.healHintCap(HEAL_HINT_MAX);
+            if (b.deviceProviderCount() > DEVICE_PROVIDER_MAX) b.deviceProviderCap(DEVICE_PROVIDER_MAX);
+            b.statsPrune(Math.trunc(at - LEARNING_TTL_MS));
+            if (b.statsCount() > maxStats) b.statsCap(maxStats);
+            b.deviceEvidencePrune(Math.trunc(at - LEARNING_TTL_MS));
+            if (b.deviceEvidenceCount() > maxDeviceEvidence) b.deviceEvidenceCap(maxDeviceEvidence);
+            return n;
+        },
+        /** Rows the open report routes can grow (review 2 N2). */
+        learningCounts: () => ({ sourceStats: b.statsCount(), deviceEvidence: b.deviceEvidenceCount() }),
+        /** Device-seen provider outcome. Never read by the server breaker. */
+        recordDeviceProviderOutcome({ provider, outcome, ms = null, note = null }) {
+            if (!DEVICE_OUTCOMES.includes(outcome)) throw new Error(`bad device outcome: ${outcome}`);
+            const key = lc(provider);
+            const prev = b.deviceProviderGet(key) || { provider: key, ok: 0, empty: 0, error: 0, skipped: 0, timeout: 0 };
+            const row = { ...prev, provider: key, [outcome]: (prev[outcome] || 0) + 1, last_outcome: outcome,
+                last_note: note, last_ms: ms, last_at: now() };
+            b.deviceProviderPut(row);
+            if (!prev.last_at && b.deviceProviderCount() > DEVICE_PROVIDER_MAX) b.deviceProviderCap(DEVICE_PROVIDER_MAX);
+            return row;
+        },
+        deviceProviderStats: () => b.deviceProviderAll(),
+        /** A device heal hint and what the server did with it (offered | recorded). */
+        recordDeviceHealHint({ provider, field, value, status }) {
+            const k = { provider: lc(provider), field: String(field), value: String(value).slice(0, 300) };
+            const prev = b.healHintGet(k);
+            const at = now();
+            const row = { ...k, status: String(status), count: ((prev && prev.count) || 0) + 1,
+                first_at: (prev && prev.first_at) || at, last_at: at };
+            b.healHintPut(row);
+            if (!prev && b.healHintCount() > HEAL_HINT_MAX) b.healHintCap(HEAL_HINT_MAX);
+            return row;
+        },
+        deviceHealHints: () => b.healHintAll(),
+    };
+}
+
+// ==== end events ==============================================================
+
+// ==== heal ledger: backend pieces and store API (lib/selfheal/ledger.js) ======
+//
+// Additive: table from migration v7. healLedgerPut takes a full row; the
+// ledger module owns the merge and the rules.
+
+const HEAL_LEDGER_COLS = ['provider', 'state', 'kind', 'attempts', 'failed', 'waits', 'fail_since', 'last_result',
+    'last_error', 'last_attempt_at', 'next_allowed_at', 'last_ok_at', 'quarantined_at', 'heal_how', 'updated_at'];
+const HEAL_LEDGER_EMPTY = { state: null, kind: null, attempts: 0, failed: 0, waits: 0, fail_since: null, last_result: null,
+    last_error: null, last_attempt_at: null, next_allowed_at: null, last_ok_at: null, quarantined_at: null, heal_how: null };
+const healLedgerRow = (row) => Object.fromEntries(HEAL_LEDGER_COLS.map((c) => [c, row[c] === undefined ? (HEAL_LEDGER_EMPTY[c] ?? null) : row[c]]));
+
+function healLedgerSqlite(db) {
+    const q = {
+        get: db.prepare('select * from provider_heal_ledger where provider=?'),
+        all: db.prepare('select * from provider_heal_ledger order by provider'),
+        put: db.prepare(`insert into provider_heal_ledger (${HEAL_LEDGER_COLS.join(',')})
+            values (${HEAL_LEDGER_COLS.map((c) => `@${c}`).join(',')})
+            on conflict (provider) do update set ${HEAL_LEDGER_COLS.filter((c) => c !== 'provider').map((c) => `${c}=excluded.${c}`).join(', ')}`),
+    };
+    return {
+        healLedgerGet: (name) => q.get.get(name),
+        healLedgerAll: () => q.all.all(),
+        healLedgerPut: (row) => { q.put.run(row); },
+    };
+}
+
+function healLedgerJson(data, flush) {
+    const t = () => (data().provider_heal_ledger ||= {});
+    return {
+        healLedgerGet: (name) => (t()[name] ? { ...t()[name] } : undefined),
+        healLedgerAll: () => Object.values(t()).map((r) => ({ ...r })).sort((a, b) => a.provider.localeCompare(b.provider)),
+        healLedgerPut: (row) => { t()[row.provider] = { ...row }; flush(); },
+    };
+}
+
+function healLedgerApi(b, now) {
+    return {
+        healLedgerGet: (name) => b.healLedgerGet(lc(name)) || null,
+        healLedgerAll: () => b.healLedgerAll(),
+        /** Full row write (merged over the stored row); returns the row as stored. */
+        healLedgerPut: (row) => {
+            const key = lc(row.provider);
+            const full = healLedgerRow({ ...HEAL_LEDGER_EMPTY, ...(b.healLedgerGet(key) || {}), ...row, provider: key, updated_at: now() });
+            b.healLedgerPut(full);
+            return full;
+        },
+    };
+}
+
+// ==== end heal ledger ==========================================================
 
 // ---- the store ------------------------------------------------------------
 
@@ -528,12 +910,31 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         warning,
         file,
         userVersion: () => b.userVersion(),
+        healsGet: key => b.healsGet(String(key)),
+        healsPut: (key, doc) => {
+            const text = JSON.stringify(doc);
+            if (!doc || Array.isArray(doc) || typeof doc !== 'object' || Buffer.byteLength(text) > 262144)
+                throw new Error('Invalid or oversized provider heal snapshot');
+            b.healsPut(String(key), JSON.parse(text));
+        },
         recordPlayback, sourceStatsFor,
         putAudioEvidence, audioEvidenceFor,
         providerHealth, allProviderHealth, saveProviderHealth,
         putDemuxJob, getDemuxJob, touchDemuxJob, pruneDemuxJobs,
         canaryGet, canaryAll, canaryPut,
         lkgPut, lkgFor, lkgEvict, lkgPrune, playStatsByProvider,
+        ...eventsApi(b, now), // events section
+        ...healLedgerApi(b, now), // heal ledger section
+        // metrics history section (lib/metrics/storeSection.js): false on the JSON fallback.
+        get metricsHistory() { return b.metricsHistory === true; },
+        metricsMinuteAdd: (rows) => b.metricsMinuteAdd(rows),
+        metricsMinuteRange: (from, to, provider = null) => b.metricsMinuteRange(from, to, provider ? lc(provider) : null),
+        requestsMinuteAdd: (rows) => b.requestsMinuteAdd(rows),
+        requestsMinuteRange: (from, to) => b.requestsMinuteRange(from, to),
+        requestTitlesAdd: (rows) => b.requestTitlesAdd(rows),
+        requestTitlesCount: (sinceDay) => b.requestTitlesCount(sinceDay),
+        metricsPrune: (beforeMin, beforeDay) => b.metricsPrune(beforeMin, beforeDay),
+        playbackSince: (at) => b.playbackSince(at),
         close: () => b.close(),
     };
 }
@@ -546,12 +947,24 @@ function safeParse(s) { try { return JSON.parse(s); } catch { return null; } }
  * Returns the stored probe answer (when one exists with enough confidence)
  * plus the language claims layered on top of it:
  *   positive  languages a viewer confirmed, or a provider/manifest stated
- *   refuted   languages a viewer said are NOT what played. Latest viewer
- *             word on a language wins over everything else about it.
+ *   refuted   languages some report disputed. Informational only: a
+ *             refutation never removes a positive claim or a label
+ *             (review 2026-12-19 finding 1, CLAUDE.md rule 1). The device
+ *             computes langOk from track tags and /api/events is open, so one
+ *             anonymous `langOk:false` must not strip Telugu for everyone.
  */
+//   trusted   the positive languages some non-device source stated
+//             (provider, ffprobe-grade manifest from the server). Review 2
+//             2026-12-19 N1: device evidence (`viewer`, or detail.by='device')
+//             comes from the open report endpoints, so it may only name a
+//             track nothing trusted names; it never changes or clears one.
+function isDeviceEvidence(r) {
+    return r.source === 'viewer' || Boolean(r.detail && r.detail.by === 'device');
+}
 function resolveAudioEvidence(rows, kind) {
     let probe = null;
     const positive = new Set();
+    const trusted = new Set();
     const refuted = new Set();
     for (const r of rows) {           // oldest first, so later rows overwrite
         if (r.source === 'ffprobe' && !r.lang) {
@@ -560,12 +973,12 @@ function resolveAudioEvidence(rows, kind) {
         }
         if (!r.lang) continue;
         const key = r.lang.toLowerCase();
-        if (r.refuted) { if (r.source === 'viewer') { refuted.add(key); positive.delete(key); } continue; }
+        if (r.refuted) { refuted.add(key); continue; }
         if (r.confidence < MIN_SKIP_CONFIDENCE && r.source !== 'provider') continue;
-        if (r.source === 'viewer') refuted.delete(key);
-        if (!refuted.has(key)) positive.add(key);
+        positive.add(key);
+        if (!isDeviceEvidence(r)) trusted.add(key);
     }
-    return { probe, positive, refuted };
+    return { probe, positive, trusted, refuted };
 }
 
 let singleton = null;

@@ -139,3 +139,18 @@ test('catalog says title not listed -> GD mirror, Cineverse and Nexus answer not
   await assert.rejects(()=>nexus.getNexusStreams('857598'),/catalog unavailable/);
  }finally{Object.assign(gd._deps,keep[0]);Object.assign(cv._deps,keep[1]);}
 });
+// Prod 2026-12-19: 7 gdmirror runs logged "returned 0 streams" with no reason.
+// Say which empty it was: the catalogue has no page for the title, or the
+// page lists no GD mirror server.
+test('GD mirror says why it returned no rows',async()=>{
+ const gd=require('../providers/gdmirror');const keep={...gd._deps};const warn=console.warn,lines=[];
+ console.warn=(l)=>lines.push(String(l));
+ try{
+  gd._deps.read=async()=>({site:'https://mm.example',path:null,servers:[],notListed:true});
+  assert.equal((await gd.getGdMirrorStreams('1384528')).notListed,true);
+  gd._deps.read=async()=>({site:'https://mm.example',path:'/movie/x',servers:[{name:'Vidbolt',url:'https://vidbolt.xyz/e/1'}]});
+  assert.equal((await gd.getGdMirrorStreams('656908')).notListed,true);
+ }finally{console.warn=warn;Object.assign(gd._deps,keep);}
+ assert.ok(lines.some(l=>/\[gdmirror\] 1384528 not listed: MultiMovies catalogue has no page for the title/.test(l)),lines.join('\n'));
+ assert.ok(lines.some(l=>/\[gdmirror\] 656908 not listed: MultiMovies page \/movie\/x has no GD mirror server/.test(l)),lines.join('\n'));
+});

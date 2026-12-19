@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
-import { sourceAudioLanguages } from '../../lib/player/languageSources';
+import { menuLanguages, orderMenuChoices } from '../../lib/player/menuOrder';
 import Icon from '../Icon';
 import MenuRow from './MenuRow';
 import PlayerMenu from './PlayerMenu';
@@ -51,7 +51,7 @@ export default function VideoMenu({
   const provider = controlled ? (providerProp ?? null) : ownProvider;
   const setProvider = controlled ? onProvider : setOwnProvider;
   const [focusLabel, setFocusLabel] = useState(null);
-  useEffect(() => { if (!open) { setProvider(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) { setProvider(null); setFocusLabel(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   // Result line under "Check for more streams" (APK netmirrorNote).
   const netmirrorCount = choices.filter(c => (c.source?.provider || c.label || '').toLowerCase() === 'netmirror').length;
   const checkStart = useRef(null);
@@ -95,13 +95,13 @@ export default function VideoMenu({
   const only = false;
   const providerName = c => c.source?.providerGroup || c.source?.provider || c.label || 'Stream';
   const groups = new Map();
-  choices.forEach(c => { const name = providerName(c); if (!groups.has(name)) groups.set(name, []); groups.get(name).push(c); });
+  orderMenuChoices(choices).forEach(c => { const name = providerName(c); if (!groups.has(name)) groups.set(name, []); groups.get(name).push(c); });
   if (onCheckSources && ![...groups.keys()].some(k => k.toLowerCase() === 'netmirror')) groups.set('NetMirror', []);
   const isNetmirror = provider?.toLowerCase() === 'netmirror';
   const providerRows = groups.get(provider) || [];
   const goBack = () => { setFocusLabel(provider); setProvider(null); };
   const describe = rows => {
-    const languages = [...new Set(rows.flatMap(c => sourceAudioLanguages(c.source)))].slice(0, 3).join(', ');
+    const languages = menuLanguages(rows.filter(c => !c.unsupported && !c.source?.unsupported).map(c => c.source)).slice(0, 3).join(', ');
     // APK serverItems: count · up to three languages; NetMirror before a check says so.
     if (!rows.length) return 'Check streams on demand';
     return [rows.length === 1 && rows[0].embed ? maxOf(rows[0]) : streamCount(rows.length), languages, rows.some(c => c.source?.incomplete) ? 'More streams pending' : ''].filter(Boolean).join(' · ');
@@ -123,7 +123,7 @@ export default function VideoMenu({
       </button>
 
       {open && !only && (
-        <PlayerMenu title={provider || 'Server'} icon="server" onClose={onToggle} onBack={provider ? goBack : null} focusLabel={focusLabel} onTouch={onTouch}>
+        <PlayerMenu prioritizeFirst title={provider || 'Server'} icon="server" onClose={onToggle} onBack={provider ? goBack : null} focusLabel={focusLabel} onTouch={onTouch}>
           {!provider && refresh && (
             // Stays focusable through refreshing and cooldown; a press in the cooldown says when.
             <button role="menuitem" className="pmenu-item focusable" data-focus="" data-action="refresh-sources"
@@ -142,7 +142,7 @@ export default function VideoMenu({
           ))}
           {provider && providerRows.map(c => {
             const i = choices.indexOf(c);
-            return <MenuRow key={`${c.id}-${i}`} label={c.source?.serverLabel || labels[i]} meta={[c.source?.netmirrorCatalog, maxOf(c), c.embed ? '' : (sourceAudioLanguages(c.source).join(', ') || 'Unknown audio')].filter(Boolean).join(' · ')} selected={i === selectedIndex} dim={c.unsupported || refresh?.running}
+            return <MenuRow key={`${c.id}-${i}`} label={c.source?.serverLabel || labels[i]} meta={[c.source?.netmirrorCatalog, maxOf(c), c.embed ? '' : (menuLanguages([c.source]).join(', ') || 'Unknown audio')].filter(Boolean).join(' · ')} selected={i === selectedIndex} dim={c.unsupported || refresh?.running}
               // APK A2: the playing row only closes the sheet.
               onClick={() => (i === selectedIndex ? onToggle?.() : onPick?.(c))} />;
           })}

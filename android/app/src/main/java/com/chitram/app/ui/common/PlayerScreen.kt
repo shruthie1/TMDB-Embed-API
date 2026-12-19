@@ -124,6 +124,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chitram.app.player.MenuItem
 import com.chitram.app.player.PlayRequest
+import com.chitram.app.player.PlayerRemote
 import com.chitram.app.player.PlayerVm
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -198,6 +199,9 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
     val playerPrefs = App.instance.playerPrefs
     var fit by remember { mutableStateOf(playerPrefs.fitFor(isTv)) }
     val playFocus = remember { FocusRequester() }
+    val seekFocus = remember { FocusRequester() }
+    val remote = remember { PlayerRemote() }
+    var seekOnReveal by remember { mutableStateOf(false) }
     val rootFocus = remember { FocusRequester() }
     // TV: each sheet's button, so closing a sheet hands focus back to the button
     // that opened it, not to Play/Pause.
@@ -223,10 +227,10 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
             // A sheet just closed: back to its button. Otherwise (bar shown) Play/Pause.
             val back = returnTo?.let { menuFocus.getValue(it) }
             returnTo = null
-            (back ?: playFocus).focusWhenAttached()
+            (back ?: if (seekOnReveal) seekFocus else playFocus).focusWhenAttached()
             return@LaunchedEffect
         }
-        runCatching { if (controls && menu == null) playFocus.requestFocus() else if (!controls) rootFocus.requestFocus() }
+        runCatching { if (controls && menu == null) playFocus.requestFocus() else if (!controls) { seekOnReveal = false; rootFocus.requestFocus() } }
     }
     LaunchedEffect(seekHint, lastInput) { if (seekHint != 0) { delay(600); seekHint = 0 } }
 
@@ -256,23 +260,41 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
                     if (e.type == KeyEventType.KeyUp) { poke(); back() }
                     return@onPreviewKeyEvent true
                 }
-                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                poke()
-                if (menu != null || vm.nextUp != null) return@onPreviewKeyEvent false
-                when (e.key) {
-                    // Media keys go on to the system, which hands them to the
-                    // MediaSession (PlayerVm). Here they only show the bar.
-                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause, Key.MediaFastForward, Key.MediaRewind -> { controls = true; false }
-                    else -> if (!controls && vm.phase is PlayerVm.Phase.Playing && vm.framed) {
-                        when (e.key) {
-                            Key.DirectionLeft -> { vm.seekBy(-10_000); controls = true; true }
-                            Key.DirectionRight -> { vm.seekBy(10_000); controls = true; true }
-                            Key.DirectionCenter, Key.Enter -> { vm.togglePlay(); controls = true; true }
-                            Key.DirectionUp, Key.DirectionDown, Key.Menu -> { controls = true; true }
-                            else -> false
-                        }
-                    } else false
+                val button = when (e.key) {
+                    Key.DirectionLeft -> PlayerRemote.Button.LEFT
+                    Key.DirectionRight -> PlayerRemote.Button.RIGHT
+                    Key.DirectionCenter, Key.Enter -> PlayerRemote.Button.SELECT
+                    Key.DirectionUp -> PlayerRemote.Button.UP
+                    Key.DirectionDown -> PlayerRemote.Button.DOWN
+                    Key.Menu -> PlayerRemote.Button.MENU
+                    Key.MediaPlayPause -> PlayerRemote.Button.TOGGLE
+                    Key.MediaPlay -> PlayerRemote.Button.PLAY
+                    Key.MediaPause -> PlayerRemote.Button.PAUSE
+                    Key.MediaFastForward -> PlayerRemote.Button.FORWARD
+                    Key.MediaRewind -> PlayerRemote.Button.REWIND
+                    else -> PlayerRemote.Button.OTHER
                 }
+                val decision = remote.handle(button, e.type == KeyEventType.KeyDown, e.nativeKeyEvent.repeatCount,
+                    hidden = !controls, playable = vm.phase is PlayerVm.Phase.Playing && vm.framed,
+                    overlay = menu != null || vm.nextUp != null)
+                if (e.type == KeyEventType.KeyDown) poke()
+                when (decision.action) {
+                    PlayerRemote.Action.TOGGLE -> vm.togglePlay()
+                    PlayerRemote.Action.PLAY -> vm.play()
+                    PlayerRemote.Action.PAUSE -> vm.pause()
+                    PlayerRemote.Action.SEEK_BACK -> vm.seekBy(-10_000)
+                    PlayerRemote.Action.SEEK_FORWARD -> vm.seekBy(10_000)
+                    else -> Unit
+                }
+                if (decision.reveal) {
+                    val alreadyVisible = controls
+                    seekOnReveal = decision.focus == PlayerRemote.Focus.SEEK
+                    controls = true
+                    if (isTv && alreadyVisible) {
+                        runCatching { (if (seekOnReveal) seekFocus else playFocus).requestFocus() }
+                    }
+                }
+                decision.consumed
             }
             .focusable()
             .then(
@@ -353,7 +375,7 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
         // The control row cannot fit that width, so wait for landscape before drawing it.
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (controls && (isTv || landscape) && vm.phase is PlayerVm.Phase.Playing && vm.framed && vm.nextUp == null) {
-            Controls(vm, now, isTv, playFocus, menuFocus, fit, onFit = { fit = fit.next(); playerPrefs.save(isTv, fit); poke() }, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
+            Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); playerPrefs.save(isTv, fit); poke() }, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
                 onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r })
         }
 
@@ -419,6 +441,20 @@ private fun BackChip(isTv: Boolean, onBack: () -> Unit, modifier: Modifier = Mod
 }
 
 /**
+ * The loading-screen buttons, in the order [LoadingScreen] shows them. When this set
+ * changes, a button may have gone while it held TV focus (review-2 finding 6).
+ */
+internal fun loadingButtons(v: LoadingModel.View, isTv: Boolean): List<String> {
+    val failed = v.phase == LoadingModel.Phase.FAILED
+    return buildList {
+        if (failed) { add(LoadingModel.Copy.TRY_AGAIN); if (v.showPickSource) add(LoadingModel.Copy.PICK_SOURCE); add("Back") } else if (isTv) add("Back")
+        if (v.showChooser) add("Choose a server")
+        if (v.showTryAgain && !failed) add("Try again")
+        add("Details")
+    }
+}
+
+/**
  * Loading screen and end card, driven by LoadingModel (loading-ux spec, same
  * copy as the web). Back and Details from 0s. No Try again while anything is
  * loading. TV focus starts on Details and never jumps when a button appears.
@@ -433,7 +469,17 @@ private fun LoadingScreen(r: PlayRequest, vm: PlayerVm, isTv: Boolean, details: 
     val retryFocus = remember { FocusRequester() }
     var focusRow by remember { mutableStateOf<String?>(null) }
     // Initial TV focus: Details while loading; Refresh sources on the failure card (LoadingModel.tvFocus).
-    LaunchedEffect(failed) { if (isTv) runCatching { if (LoadingModel.tvFocus(v) == LoadingModel.Focus.REFRESH) retryFocus.requestFocus() else detailsFocus.requestFocus() } }
+    // Also when a button goes (SERVICE_DOWN's Try again once the probe passes or rows land):
+    // focus on a vanished button would be lost.
+    val buttons = loadingButtons(v, isTv)
+    var shown by remember { mutableStateOf<Pair<Boolean, List<String>>?>(null) }
+    LaunchedEffect(failed, buttons) {
+        val before = shown
+        shown = failed to buttons
+        // First show, the end card coming or going, or a button gone: never only because one appeared.
+        val refocus = before == null || before.first != failed || (before.second - buttons.toSet()).isNotEmpty()
+        if (isTv && refocus) runCatching { if (LoadingModel.tvFocus(v) == LoadingModel.Focus.REFRESH) retryFocus.requestFocus() else detailsFocus.requestFocus() }
+    }
     var wasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(details) {
         if (isTv && wasOpen && !details) runCatching { detailsFocus.requestFocus() }
@@ -476,8 +522,9 @@ private fun LoadingScreen(r: PlayRequest, vm: PlayerVm, isTv: Boolean, details: 
                         }
                         if (v.showTryAgain && !failed) PillButton("Try again", icon = Glyphs.restart, modifier = Modifier.focusRequester(retryFocus), onClick = { vm.retry() })
                         PillButton(
-                            if (details) "Details ⌃" else "Details ⌄",
+                            "Details",
                             modifier = Modifier.focusRequester(detailsFocus).semantics { stateDescription = if (details) "Expanded" else "Collapsed" },
+                            trailingIcon = if (details) Glyphs.chevronUp else Glyphs.chevronDown,
                         ) { focusRow = null; onDetails(!details) }
                     }
                 }
@@ -580,7 +627,7 @@ private fun CenterNote(text: String, sub: String) {
  */
 @Composable
 private fun Controls(
-    vm: PlayerVm, r: PlayRequest, isTv: Boolean, playFocus: FocusRequester,
+    vm: PlayerVm, r: PlayRequest, isTv: Boolean, playFocus: FocusRequester, seekFocus: FocusRequester,
     menuFocus: Map<Menu, FocusRequester>,
     fit: VideoFit, onFit: () -> Unit,
     onMenu: (Menu) -> Unit, onBack: () -> Unit, poke: () -> Unit,
@@ -642,7 +689,7 @@ private fun Controls(
             Row(Modifier.fillMaxWidth().padding(horizontal = m.side), verticalAlignment = Alignment.CenterVertically) {
                 val tw = Modifier.width(m.timeWidth)
                 BasicText(fmtTime(vm.positionMs), style = TextStyle(color = Tok.text, fontSize = m.time, fontWeight = FontWeight.Medium), modifier = tw)
-                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { SeekBar(vm, isTv, poke) }
+                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { SeekBar(vm, isTv, seekFocus, poke) }
                 BasicText(
                     when { vm.durationMs <= 0 -> "--:--"; remaining -> "-" + fmtTime(vm.durationMs - vm.positionMs); else -> fmtTime(vm.durationMs) },
                     style = TextStyle(color = Tok.text, fontSize = m.time, fontWeight = FontWeight.Medium, textAlign = TextAlign.End),
@@ -696,7 +743,7 @@ private class CtlMetrics(
  * no outline round the bar.
  */
 @Composable
-private fun SeekBar(vm: PlayerVm, isTv: Boolean, poke: () -> Unit) {
+private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke: () -> Unit) {
     val dur = vm.durationMs
     var drag by remember { mutableStateOf<Float?>(null) }
     val src = remember { MutableInteractionSource() }
@@ -706,8 +753,8 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, poke: () -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(if (isTv) 28.dp else 32.dp)
             .then(
-                if (isTv) Modifier
-                    .onPreviewKeyEvent { e ->
+                if (isTv) Modifier.focusRequester(seekFocus)
+                .onPreviewKeyEvent { e ->
                         if (!focused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
                             Key.DirectionLeft -> { vm.seekBy(-10_000); poke(); true }
@@ -805,7 +852,7 @@ private fun NextUpCard(next: PlayRequest, isTv: Boolean, onPlay: () -> Unit, onD
 
 /** Focus-aware pill (see Focus): white fill, dark ink, shadow; no scale in the player. */
 @Composable
-fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null, busy: Boolean = false, onClick: () -> Unit) {
+fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null, busy: Boolean = false, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val bg = if (focused) Focus.fill else if (primary) Focus.primaryButton else Tok.fill2
@@ -824,6 +871,10 @@ fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = f
         if (busy) CircularProgressIndicator(color = fg, strokeWidth = 2.dp, modifier = Modifier.size(16.dp).clearAndSetSemantics { })
         else if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp).padding(end = 2.dp))
         BasicText(text, style = TextStyle(color = fg, fontSize = 15.sp, fontWeight = FontWeight.Medium), modifier = Modifier.padding(start = if (icon != null || busy) 4.dp else 0.dp))
+        // Fixed box, centred by the Row: a text glyph (⌃/⌄) rides its own baseline instead.
+        if (trailingIcon != null) Box(Modifier.padding(start = 6.dp).size(16.dp), contentAlignment = Alignment.Center) {
+            Icon(trailingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -834,7 +885,9 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
     val icon = when (menu) { Menu.Server -> Glyphs.server; Menu.Audio -> Glyphs.audio; Menu.Quality -> Glyphs.quality; Menu.Subtitles -> Glyphs.subtitles }
     val first = remember(title) { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
-    val start = items.indexOfFirst { it.selected }.coerceAtLeast(0)
+    var picks by remember(title) { mutableIntStateOf(0) }
+    val prioritizeFirst = menu == Menu.Server || menu == Menu.Audio
+    val start = menuStartIndex(items, prioritizeFirst, picks)
     val scroll = key(title) { rememberScrollState() }
     val scope = rememberCoroutineScope()
     var scrolledTo by remember(title) { mutableStateOf(false) }
@@ -843,7 +896,6 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
     LaunchedEffect(title, items.isEmpty()) { if (isTv) { if (items.isEmpty()) closeFocus.focusWhenAttached() else first.focusWhenAttached() } }
     // TV: a pick keeps the sheet open; when the selection moves, focus the new
     // selected row, so it never falls to the controls behind the scrim.
-    var picks by remember(title) { mutableIntStateOf(0) }
     val selectedKey = items.firstOrNull { it.selected }?.key
     LaunchedEffect(selectedKey) { if (isTv && picks > 0 && selectedKey != null) first.focusWhenAttached() }
     // Registered last, so the open sheet takes Back before the player does, whatever holds focus.
@@ -925,7 +977,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                         Modifier.fillMaxWidth().padding(vertical = if (isTv) 2.dp else 0.dp)
                             .then(if (i == start) Modifier.focusRequester(first) else Modifier)
                             // Open with the selected row in view, once; later rows never pull the list back.
-                            .then(if (i == start && start > 0) Modifier.onGloballyPositioned { c ->
+                            .then(if (i == start && start > 0 && menuNeedsInitialScroll(prioritizeFirst,picks,scrolledTo)) Modifier.onGloballyPositioned { c ->
                                 if (!scrolledTo) { scrolledTo = true; val y = c.positionInParent().y.toInt(); scope.launch { scroll.scrollTo(y) } }
                             } else Modifier)
                             .controlFocus(focused, Tok.radiusMd, lift = false)

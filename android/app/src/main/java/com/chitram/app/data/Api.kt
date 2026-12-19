@@ -2,6 +2,7 @@ package com.chitram.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -19,6 +20,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
@@ -26,7 +32,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** One /api/playback-report body (web/lib/api.js reportPlayback). */
+/**
+ * One play, sent as a `play` event (docs/api/events.md). [mediaUrl] stays on the
+ * device: only its identity (host + path, DeviceEvents.identity) is queued or sent.
+ */
 data class PlaybackReport(
     val type: String,
     val tmdbId: Long,
@@ -41,9 +50,16 @@ data class PlaybackReport(
     val stallMs: Long = 0,
     val recoveryCount: Int = 0,
     val mediaUrl: String? = null,
-    val audioLang: String? = null,
     /** "tv" or "mobile", as the web sends. */
     val device: String? = null,
+    /** The audio language asked for. */
+    val wantLang: String? = null,
+    /** Audio languages read from the tracks or the PMT; empty when none were read. */
+    val heardLangs: List<String> = emptyList(),
+    /** [wantLang] is in [heardLangs]; null when no track was read. */
+    val langOk: Boolean? = null,
+    /** `wifi`, `cellular` or `ethernet`. */
+    val connection: String? = null,
 )
 
 class HttpException(val code: Int) : IOException("HTTP $code")
@@ -89,7 +105,35 @@ class Api(
     /** VM answers kept 30 min on the device (StreamCache); null keeps none (tests). */
     private val streamCache: com.chitram.app.resolve.StreamCache? = null,
     private val catalogHedgeMs: Long = CATALOG_HEDGE_MS,
+    /** Where queued events live (EventQueue); App passes its `events` prefs file. Null: memory (tests). */
+    eventsKv: KeyValue? = null,
+    /** The `revision` of the resolve-config in use (cfgRev), passed by App; null: none sent. */
+    private val configRevision: (() -> String?)? = null,
+    /** The server serves a newer revision: refresh resolve-config now (App's store). Null: nothing. */
+    private val onConfigBehind: (() -> Unit)? = null,
+    /** `tv` or `mobile` for the events envelope, passed by App; null: not sent. */
+    private val deviceKind: String? = null,
+    /** Cap on one /api/health probe (LoadingModel.SERVICE_PROBE_TIMEOUT_MS). */
+    private val healthTimeoutMs: Long = HEALTH_TIMEOUT_MS,
 ) {
+    /** Device events waiting for the VM (docs/api/events.md). Kept across app kills. */
+    val events: EventQueue = EventQueue(eventsKv ?: MemoryKeyValue())
+
+    private val eventSender: EventSender by lazy {
+        EventSender(
+            reportClient, eventsUrl = "$vmBase/api/events", legacyUrl = "$base/api/playback-report", queue = events,
+            app = runCatching { com.chitram.app.BuildConfig.VERSION_NAME }.getOrNull(),
+            dev = deviceKind,
+            cfgRev = { configRevision?.invoke() },
+            onCfgRev = { onConfigBehind?.invoke() },
+            // The VM breaker is open: a send would only time out.
+            allow = { vmUp },
+        )
+    }
+
+    /** Send queued events now, in the background (app start, network back, VM back, after a play). */
+    fun flushEvents(why: String) = eventSender.flushAsync(why)
+
     /** False while the VM breaker is open (paused after failures): no VM call would go out. */
     val vmUp: Boolean get() = vm?.allow() != false
     /** Launch extra `vmDown`: pause VM calls as after FAILS failures (VmHealth.forceDown). */
@@ -142,6 +186,8 @@ class Api(
         val n = client.connectionPool.connectionCount()
         client.connectionPool.evictAll()
         android.util.Log.i("Chitram", "[http] network changed ($why): $n pooled connection(s) evicted")
+        // A new default network is often the network coming back: send what waited.
+        flushEvents("network changed")
     }
 
     companion object {
@@ -210,16 +256,13 @@ class Api(
         const val SLOW_CALL_MS = 1500L
 
         const val REPORT_TIMEOUT_S = 5L
+        const val HEALTH_TIMEOUT_MS = 3_000L
 
-        fun reportBody(r: PlaybackReport): String = buildJsonObject {
-            put("tmdbId", r.tmdbId); put("type", r.type); put("season", r.season); put("episode", r.episode)
-            put("provider", r.provider); put("mediaIdentity", null as String?); put("mediaUrl", r.mediaUrl)
-            put("playedOk", r.ok); put("ok", r.ok); put("reason", r.reason)
-            put("startupMs", r.startupMs); put("waitMs", r.waitMs)
-            put("stallCount", r.stallCount); put("stallMs", r.stallMs); put("recoveryCount", r.recoveryCount)
-            put("audioLang", r.audioLang); put("langOk", null as Boolean?)
-            put("device", r.device); put("connection", null as String?)
-        }.toString()
+        /** `revision` of a stored /api/resolve-config body (cfgRev), or null. */
+        fun revisionOf(body: String): String? = runCatching {
+            (json.parseToJsonElement(body).jsonObject["revision"] as? kotlinx.serialization.json.JsonPrimitive)
+                ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        }.getOrNull()
 
         /** /hybrid/pair body: same sides as web pairSources, plus the asked `language`. */
         fun pairBody(video: Source, audio: Source, language: String, tmdbId: Long, type: String): String = buildJsonObject {
@@ -234,18 +277,28 @@ class Api(
 
         fun httpCache(cacheDir: File): Cache = Cache(File(cacheDir, "http"), HTTP_CACHE_BYTES)
 
-        /**
-         * The backend sends `max-age=0` on catalog routes. Rewrite a 2xx catalog
-         * response to 1 h; mark everything else (errors, unknown routes) no-store.
-         */
+        /** Respect server failure/degradation policy instead of upgrading it to a 1 h success. */
         internal val CatalogCachePolicy = Interceptor { chain ->
             val res = chain.proceed(chain.request())
-            val cacheable = (res.isSuccessful || res.code == 304) && isCatalogPath(chain.request().url.encodedPath)
-            res.newBuilder()
-                .removeHeader("Pragma")
-                .removeHeader("Expires")
-                .header("Cache-Control", if (cacheable) "public, max-age=$CATALOG_MAX_AGE_S" else "no-store")
-                .build()
+            val path = chain.request().url.encodedPath
+            val listRoute = path.startsWith("/api/rows/") || path.startsWith("/api/search") ||
+                path.startsWith("/api/discover") || path.startsWith("/api/similar/")
+            val body = if (res.isSuccessful && listRoute) runCatching {
+                json.parseToJsonElement(res.peekBody(1024L * 1024).string()).jsonObject
+            }.getOrNull() else null
+            val state = body?.get("status")?.jsonPrimitive?.contentOrNull
+            val typedGood = (state == "success" || state == "empty") &&
+                body?.get("stale")?.jsonPrimitive?.booleanOrNull != true
+            val legacyGood = state == null && body?.get("titles")?.toString()?.let { it != "[]" } == true
+            val cacheable = (res.isSuccessful || res.code == 304) && isCatalogPath(path) &&
+                !res.cacheControl.noStore && (!listRoute || typedGood || legacyGood || res.code == 304)
+            val policy = when {
+                !cacheable -> "no-store"
+                res.cacheControl.maxAgeSeconds > 0 -> res.header("Cache-Control")!!
+                else -> "public, max-age=$CATALOG_MAX_AGE_S"
+            }
+            res.newBuilder().removeHeader("Pragma").removeHeader("Expires")
+                .header("Cache-Control", policy).build()
         }
 
         /**
@@ -272,7 +325,12 @@ class Api(
     }
 
     /** Request for `path`. Non-catalog paths (streams) carry no-store. */
-    internal fun request(path: String): Request = Request.Builder().url(base + path)
+    internal fun request(path: String): Request = Request.Builder().url((base + path).toHttpUrl().newBuilder().apply {
+        // Old installed versions cached outage-derived empty lists as successes.
+        // A new cache key prevents those disk entries from surviving this fix.
+        if (path.startsWith("/api/rows/") || path.startsWith("/api/search") ||
+            path.startsWith("/api/discover") || path.startsWith("/api/similar/")) addQueryParameter("_catalog", "2")
+    }.build())
         .apply { if (!isCatalogPath(path)) cacheControl(CacheControl.Builder().noStore().noCache().build()) }
         .build()
 
@@ -283,7 +341,11 @@ class Api(
         val call = c.newCall(req)
         return withContext(Dispatchers.IO) {
             suspendCancellableCoroutine { cont ->
-                cont.invokeOnCancellation { call.cancel() }
+                cont.invokeOnCancellation {
+                // Cancellation handlers may run on the UI thread. Closing a TLS
+                // socket can perform network I/O on Fire OS, just like pool eviction.
+                Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { call.cancel() })
+            }
                 call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) { cont.resumeWithException(e) }
                     override fun onResponse(call: Call, response: Response) {
@@ -300,25 +362,41 @@ class Api(
 
     private suspend fun <T> getJson(path: String, de: DeserializationStrategy<T>): T = json.decodeFromString(de, get(path))
 
-    suspend fun row(kind: String, query: String = ""): List<Title> =
-        getJson("/api/rows/$kind${if (query.isNotEmpty()) "?$query" else ""}", RowResponse.serializer()).titles
+    suspend fun rowResult(kind: String, query: String = "", refresh: Boolean = false): CatalogTitles =
+        catalogTitles("/api/rows/$kind${if (query.isNotEmpty()) "?$query" else ""}", refresh)
 
-    suspend fun search(q: String, langs: List<String>): List<Title> {
+    suspend fun row(kind: String, query: String = ""): List<Title> = rowResult(kind, query).titles
+
+    suspend fun searchResult(q: String, langs: List<String>, refresh: Boolean = false): CatalogTitles {
         val enc = URLEncoder.encode(q, "UTF-8")
         val l = if (langs.isNotEmpty()) "&langs=${langs.joinToString(",")}" else ""
-        return getJson("/api/search?q=$enc$l", SearchResponse.serializer()).titles
+        return catalogTitles("/api/search?q=$enc$l", refresh)
     }
+
+    suspend fun search(q: String, langs: List<String>): List<Title> = searchResult(q, langs).titles
+
+    private suspend fun catalogBody(path: String, refresh: Boolean = false): String {
+        val body = if (refresh) hedged(catalogJsonClient,
+            request(path).newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build(), catalogHedgeMs) else get(path)
+        val result = json.decodeFromString(CatalogTitles.serializer(), body)
+        if (result.status == "error" || result.status == "degraded" && result.titles.isEmpty())
+            throw IOException("Catalog unavailable")
+        return body
+    }
+
+    private suspend fun catalogTitles(path: String, refresh: Boolean = false): CatalogTitles =
+        json.decodeFromString(CatalogTitles.serializer(), catalogBody(path, refresh))
 
     suspend fun titleFull(type: String, id: Long): TitleFull = getJson("/api/title/$type/$id/full", TitleFull.serializer())
 
     /** "More like this" and "Because you watched": /api/similar/:type/:id. */
     suspend fun similar(type: String, id: Long): List<Title> =
-        getJson("/api/similar/$type/$id", RowResponse.serializer()).titles
+        catalogTitles("/api/similar/$type/$id").titles
 
     suspend fun person(id: Long): PersonResponse = getJson("/api/person/$id", PersonResponse.serializer())
 
-    suspend fun discover(f: BrowseFilters, page: Int): DiscoverResponse =
-        getJson("/api/discover?${f.apiQuery(page)}", DiscoverResponse.serializer())
+    suspend fun discover(f: BrowseFilters, page: Int, refresh: Boolean = false): DiscoverResponse =
+        json.decodeFromString(DiscoverResponse.serializer(), catalogBody("/api/discover?${f.apiQuery(page)}", refresh))
 
     suspend fun season(id: Long, season: Int): List<Episode> =
         getJson("/api/season/$id/$season", SeasonResponse.serializer()).episodes
@@ -329,23 +407,20 @@ class Api(
     }
 
     /**
-     * POST /api/playback-report (web/lib/api.js reportPlayback, same body). It
-     * feeds the server's learned ranking. Fire-and-forget: enqueued, never
-     * awaited, every failure dropped. Telemetry must never break playback.
+     * Queues a `play` event on disk and sends the queue to POST /api/events in the
+     * background (docs/api/events.md). Never blocks, never throws: a failed send stays
+     * queued for the next app start, network change or VM recovery.
      */
     fun reportPlayback(r: PlaybackReport) {
         if (r.provider.isBlank() || r.tmdbId <= 0) return
-        try {
-            val body = reportBody(r).toRequestBody("application/json".toMediaType())
-            reportClient.newCall(Request.Builder().url("$base/api/playback-report").post(body).build()).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    android.util.Log.i("Chitram", "[report] dropped ${r.provider}: ${e.javaClass.simpleName}")
-                }
-                override fun onResponse(call: Call, response: Response) { response.close() }
-            })
-        } catch (e: Exception) {
-            android.util.Log.i("Chitram", "[report] not sent: ${e.javaClass.simpleName}")
-        }
+        queueEvent(DeviceEvents.play(r, DeviceEvents.newId(), System.currentTimeMillis()))
+    }
+
+    /** Queues any event built by [DeviceEvents] and starts a background flush. */
+    fun queueEvent(e: kotlinx.serialization.json.JsonObject?) {
+        if (e == null) return
+        // Disk and JSON work on the sender's IO scope, never the caller's (main) thread.
+        eventSender.enqueue(e, "new event")
     }
 
     /**
@@ -397,7 +472,11 @@ class Api(
         val call = c.newCall(req)
         return withContext(Dispatchers.IO) {
             suspendCancellableCoroutine { cont ->
-                cont.invokeOnCancellation { call.cancel() }
+                cont.invokeOnCancellation {
+                // Cancellation handlers may run on the UI thread. Closing a TLS
+                // socket can perform network I/O on Fire OS, just like pool eviction.
+                Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { call.cancel() })
+            }
                 call.enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) { cont.resumeWithException(e) }
                     override fun onResponse(call: Call, response: Response) {
@@ -451,9 +530,13 @@ class Api(
         if (!refresh) streamCache?.vm(key, full = false)?.let { android.util.Log.i("Chitram", "[cache] vm $type/$id hit: ${it.streams.size} row(s), 0 requests"); return it }
         val h = vm
         if (h != null && !h.allow()) throw VmDown("VM paused for ${(h.openUntil - System.currentTimeMillis()) / 1000}s")
-        if (h != null && h.halfOpen && !vmAnswers()) {
-            h.onFailure()
-            throw VmDown("VM status probe failed")
+        if (h != null && h.halfOpen) {
+            if (!vmAnswers()) {
+                h.onFailure()
+                throw VmDown("VM status probe failed")
+            }
+            // The VM answers again: events queued while it was down go now.
+            flushEvents("vm back")
         }
         var retried = false
         while (true) {
@@ -482,32 +565,57 @@ class Api(
      */
     internal suspend fun hedged(c: OkHttpClient, req: Request, hedgeMs: Long): String {
         if (req.method != "GET" || hedgeMs <= 0) return call(c, req)
-        return kotlinx.coroutines.coroutineScope {
+        return withContext(Dispatchers.IO) {
             val heads = kotlinx.coroutines.CompletableDeferred<Unit>()
             val first = async { runCatching { call(c, req) { heads.complete(Unit) } } }
             val answered = kotlinx.coroutines.withTimeoutOrNull(hedgeMs) {
                 kotlinx.coroutines.selects.select<Unit> { heads.onAwait {}; first.onAwait {} }
             }
-            if (answered != null) return@coroutineScope first.await().getOrThrow()
+            if (answered != null) return@withContext first.await().getOrThrow()
             android.util.Log.i("Chitram", "[http] hedged ${req.url.encodedPath} after ${hedgeMs}ms")
             val fresh = c.newBuilder().connectionPool(okhttp3.ConnectionPool())
                 .callTimeout((c.callTimeoutMillis - hedgeMs).coerceAtLeast(1_000), TimeUnit.MILLISECONDS).build()
+            try {
             val second = async { runCatching { call(fresh, req) } }
-            val (won, other, label) = kotlinx.coroutines.selects.select<Triple<Result<String>, kotlinx.coroutines.Deferred<Result<String>>, String>> {
-                first.onAwait { Triple(it, second, "first") }
-                second.onAwait { Triple(it, first, "hedge") }
-            }
-            if (won.isSuccess) {
-                other.cancel()
-                fresh.connectionPool.evictAll()
-                android.util.Log.i("Chitram", "[http] hedge: $label call answered first")
-                return@coroutineScope won.getOrThrow()
-            }
-            val last = other.await()
+                val (won, other, label) = kotlinx.coroutines.selects.select<Triple<Result<String>, kotlinx.coroutines.Deferred<Result<String>>, String>> {
+                    first.onAwait { Triple(it, second, "first") }
+                    second.onAwait { Triple(it, first, "hedge") }
+                }
+                if (won.isSuccess) {
+                    other.cancel()
+                        android.util.Log.i("Chitram", "[http] hedge: $label call answered first")
+                    return@withContext won.getOrThrow()
+                }
+                val last = other.await()
+                android.util.Log.i("Chitram", "[http] hedge: ${if (last.isSuccess) "${if (label == "first") "hedge" else "first"} call answered" else "both calls failed"}")
+                last.getOrThrow()
+        } finally {
+            // Also release fresh idle connections if the page/request is cancelled.
             fresh.connectionPool.evictAll()
-            android.util.Log.i("Chitram", "[http] hedge: ${if (last.isSuccess) "${if (label == "first") "hedge" else "first"} call answered" else "both calls failed"}")
-            last.getOrThrow()
         }
+        }
+    }
+
+    private val healthClient: OkHttpClient by lazy {
+        client.newBuilder().connectTimeout(healthTimeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(healthTimeoutMs, TimeUnit.MILLISECONDS).build()
+    }
+
+    /**
+     * LoadingModel SERVICE_DOWN probe: GET /api/health on the VM, capped at
+     * [healthTimeoutMs]. Up only when the body has `ok` exactly `true`. Never throws
+     * (cancellation aside) and never moves the VM breaker.
+     */
+    suspend fun health(): Boolean = try {
+        val body = call(healthClient, noStore("$vmBase/api/health"))
+        (json.parseToJsonElement(body).jsonObject["ok"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.let { !it.isString && it.booleanOrNull == true } == true
+    } catch (e: IOException) {
+        false
+    } catch (e: kotlinx.serialization.SerializationException) {
+        false
+    } catch (e: IllegalArgumentException) {
+        false
     }
 
     /** Half-open probe: GET /api/status on the VM, 3s. */
@@ -515,6 +623,10 @@ class Api(
 
     private fun noStore(url: String): Request =
         Request.Builder().url(url).cacheControl(CacheControl.Builder().noStore().noCache().build()).build()
+
+    // Last in the class: every property the sender uses is set by now. Events left by
+    // an earlier run (offline, VM down, app killed) go at app start.
+    init { flushEvents("app start") }
 }
 
 /**

@@ -4,12 +4,13 @@ import Icon from '../Icon';
 import { SheetScrim, useAnchoredSheet } from './popover';
 
 /** Shared surface only: each caller keeps its existing trigger and actions. */
-export default function PlayerMenu({ title, icon, onClose, onBack, focusLabel, onTouch, children }) {
+export default function PlayerMenu({ title, icon, onClose, onBack, focusLabel, prioritizeFirst = false, onTouch, children }) {
   const menuRef = useRef(null);
   useEffect(() => {
     const root = menuRef.current;
     const named = [...(root?.querySelectorAll('[role="menuitemradio"]') || [])].find(row => row.querySelector('.pmenu-text')?.textContent === focusLabel);
-    const target = named || root?.querySelector('[role="menuitemradio"][aria-checked="true"]') || root?.querySelector('[role="menuitemradio"]');
+    const first = root?.querySelector('[role="menuitemradio"]');
+    const target = named || (prioritizeFirst ? first : root?.querySelector('[role="menuitemradio"][aria-checked="true"]') || first);
     target?.focus({ preventScroll: true });
     // APK: open with the selected row in view, once per level. preventScroll
     // above keeps the page still; only the list body moves.
@@ -18,7 +19,7 @@ export default function PlayerMenu({ title, icon, onClose, onBack, focusLabel, o
       const off = target.getBoundingClientRect().top - body.getBoundingClientRect().top;
       if (off < 0 || off + target.offsetHeight > body.clientHeight) body.scrollTop += off;
     }
-  }, [title, focusLabel]);
+  }, [title, focusLabel, prioritizeFirst]);
   // Above the opener in landscape (APK 1.2.15); re-placed per level.
   useAnchoredSheet(menuRef, [title]);
   const close = (event) => {

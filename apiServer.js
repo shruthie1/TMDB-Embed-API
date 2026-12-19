@@ -9,8 +9,9 @@ const { requireAuth, getSession } = require('./utils/auth');
 const { registerAuthRoutes } = require('./routes/auth');
 const path = require('path');
 const { paths: appPaths } = require('./lib/runtime/paths');
-const { metrics, recordProviderOutcome, breakerOpen, budgetFor, latencyEwma, requestCounter } = require('./lib/runtime/metrics');
-const { getStore, storeStatus, mediaIdentityOf } = require('./utils/store');
+const { metrics, recordProviderOutcome, recordProviderThrottle, throttled, breakerOpen, budgetFor, latencyEwma, requestCounter } = require('./lib/runtime/metrics');
+const { throttleSeconds } = require('./lib/mmhub/upstreamFailure');
+const { getStore, mediaIdentityOf } = require('./utils/store');
 const runtime = require('./lib/runtime/environment');
 const { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS } = require('./providers/registry');
 const { QUALITIES: STREAM_QUALITIES, normaliseStream, normaliseStreams } = require('./utils/streamSchema');
@@ -90,6 +91,8 @@ app.use(compression({ filter: compressFilter(compression) }));
 app.use(express.json());
 // Auth routes + login rate limiting live in routes/auth.js.
 registerAuthRoutes(app);
+// Admin API (/api/admin/*, behind requireAuth): routes/admin.js, docs/api/admin.md.
+require('./routes/admin').registerAdminRoutes(app, { processErrors: () => processErrors });
 
 // Protect config panel (HTML) explicitly before static middleware
 app.get('/config.html', (req,res,next) => {
@@ -199,26 +202,13 @@ app.post('/api/restart', (req,res) => {
 // --- Basic informational endpoints ---
 // --- Basic informational endpoints ---
 
+// Public liveness probe. Every consumer reads only `ok` (web lib/backend.js,
+// APK Api.kt health(), deploy-vm.sh, watchdog, uptime-monitor.yml, Docker
+// HEALTHCHECK). Breakers, heal ledger, MultiMovies servers, memory and process
+// errors moved to GET /api/admin/health (routes/admin.js): upstream error text
+// can hold hosts and paths, and this route is public through the web rewrite.
 app.get('/api/health', (req, res) => {
-  const now = Date.now();
-  const mem = process.memoryUsage();
-  const mb = (n) => Math.round(n / 1048576);
-  const breakers = {};
-  for (const [name, h] of Object.entries(metrics.providerHealth || {})) {
-    const open = Boolean(h.trippedUntil && now < h.trippedUntil);
-    breakers[name] = { open, consecutiveMisses: h.consecutiveMisses || 0, trips: h.trips || 0,
-      ...(open ? { reopensInS: Math.ceil((h.trippedUntil - now) / 1000) } : {}) };
-  }
-  res.json({
-    ok: true, service: 'tmdb-embed-api', time: new Date().toISOString(),
-    uptimeS: Math.round(process.uptime()),
-    memory: { rssMB: mb(mem.rss), heapUsedMB: mb(mem.heapUsed), heapTotalMB: mb(mem.heapTotal) },
-    openBreakers: Object.keys(breakers).filter((n) => breakers[n].open),
-    breakers,
-    multimovies: mmState.snapshot(),
-    ...storeStatus(),
-    processErrors,
-  });
+  res.json({ ok: true, service: 'tmdb-embed-api', time: new Date().toISOString(), uptimeS: Math.round(process.uptime()) });
 });
 
 // Server-side catalogue search; the TMDB key never reaches the browser.
@@ -235,8 +225,10 @@ app.get('/api/search', async (req, res) => {
   }
 });
 
-// Metrics endpoint
-app.get('/api/metrics', (req,res) => {
+// Metrics endpoint. Admin only: no client reads it, and it carries config
+// detail. The admin API (routes/admin.js) has the richer view.
+app.get('/api/metrics', requireAuth, (req,res) => {
+  res.set('Cache-Control', 'no-store');
   res.json({
     uptimeSeconds: Math.round((Date.now()-metrics.startTime)/1000),
     requestsTotal: metrics.requestsTotal,
@@ -262,10 +254,14 @@ app.get('/api/metrics', (req,res) => {
 });
 
 // Consolidated status (metrics + providers + endpoints)
+// Consolidated status, public. Keeps the fields its readers use: the legacy
+// panel (public/index.js: success, metrics, providerCheckTmdbId, endpoints,
+// providers[].name/enabled/cookieRequired/cookieOk) and the APK half-open
+// probe (Api.kt vmAnswers: any 2xx). Per-provider health, verdicts and heal
+// rows (with upstream lastError text) moved to GET /api/admin/status.
 app.get('/api/status', (req,res) => {
   const endpoints = [
     'GET /api/health',
-    'GET /api/metrics',
     'GET /api/status',
     'GET /api/providers',
     'GET /api/providers/:name',
@@ -279,34 +275,14 @@ app.get('/api/status', (req,res) => {
   const providers = listProviders().map(p => {
     const cookieRequired = cookieRequiredProviders.has(p.name);
     const cookieOk = !cookieRequired || (config.febboxCookies && config.febboxCookies.length > 0);
-    const h = metrics.providerHealth[p.name] || null;
-    // A verdict, not raw counters: the point is that "called 40 times, returned
-    // nothing 40 times" should read as dead at a glance.
-    let verdict = 'unknown';
-    if (h) {
-      const calls = h.hit + h.empty + h.error + h.timeout;
-      if (!calls) verdict = 'unknown';
-      else if (h.hit === 0 && h.error + h.timeout > 0) verdict = 'failing';
-      else if (h.hit === 0) verdict = 'dead';
-      else if (h.hit / calls < 0.5) verdict = 'degraded';
-      else verdict = 'healthy';
-    }
-    // Canary state (lib/selfheal/canary.js), read-only; null before its first run.
-    return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict, health: h, heal: canaryMod.healStatus(getStore(), p.name) };
+    return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk };
   });
   res.json({ success:true, providerCheckTmdbId: config.providerCheckTmdbId, metrics: {
     uptimeSeconds: Math.round((Date.now()-metrics.startTime)/1000),
     requestsTotal: metrics.requestsTotal,
     streamRequests: metrics.streamRequests,
-    providerCalls: metrics.providerCalls,
     streamsReturned: metrics.streamsReturned,
-    tmdbToImdbLookups: metrics.tmdbToImdbLookups,
     lastRequestAt: metrics.lastRequestAt,
-    // Hybrid audio segments served UNSHIFTED because ffmpeg could not rebase
-    // them (utils/ptsRebase.js; log prefix "[pts-rebase] FAILED").
-    ptsRebase: require('./utils/ptsRebase').stats,
-    memoryMB: Math.round(process.memoryUsage().rss/1024/1024),
-    providerHealth: metrics.providerHealth
   }, endpoints, providers });
 });
 
@@ -371,19 +347,43 @@ function clampPlaybackReport(b) {
 // ranking has. Fire-and-forget from the player (web/lib/api.js
 // reportPlayback): it never starts a resolve, and a bad report is a 400, not
 // an error. Feeds source_stats (G1 ranking) and audio_evidence (G10).
-app.post('/api/playback-report', (req, res) => {
+// Per-IP limit on the open device-report routes (docs/api/events.md): one
+// client could otherwise inflate play_fails and evict good rows for any title.
+// Old APKs and the web post through the Vercel rewrite (web/next.config.mjs),
+// so at the VM many viewers share a few Vercel egress IPs (VM nginx log
+// 2026-12-18..19: every report POST came from AWS ap-south-1 addresses).
+// Nothing proves a Vercel hop (its egress IPs are not fixed), so the key stays
+// req.ip and a request carrying Vercel's x-vercel-id gets a larger bucket. A
+// client that forges the header gains that bucket on its own IP only.
+const EVENTS_VERCEL_PER_MIN = process.env.EVENTS_RATE_LIMIT_VERCEL_PER_MIN === undefined ? 600
+  : Number(process.env.EVENTS_RATE_LIMIT_VERCEL_PER_MIN) || 0;
+const eventsRateLimit = createRateLimit({
+  max: process.env.EVENTS_RATE_LIMIT_PER_MIN === undefined ? 120 : Number(process.env.EVENTS_RATE_LIMIT_PER_MIN) || 0,
+  maxFor: (req) => (req.headers && req.headers['x-vercel-id'] ? EVENTS_VERCEL_PER_MIN : null),
+});
+// Review 2 2026-12-19 N2: one per-IP daily play budget for both open report
+// routes, so one client cannot grow source_stats / audio_evidence without bound.
+const playGuard = require('./lib/events/ingest').createPlayGuard();
+app.post('/api/playback-report', eventsRateLimit, (req, res) => {
   const r = clampPlaybackReport(req.body);
   if (!r) return res.status(400).json({ ok: false, error: 'tmdbId and provider required' });
+  if (!playGuard.take(req.ip || 'unknown', Date.now(), { shared: Boolean(req.headers['x-vercel-id']) })) {
+    console.log(`[learn] playback-report dropped: per-IP daily cap (${r.type}/${r.tmdbId} provider=${r.provider})`);
+    return res.json({ ok: true, stored: false });
+  }
   try {
     const store = getStore();
     store.recordPlayback(r);
-    // A viewer saying the labelled language is NOT what played is
-    // authoritative. A confirmation is recorded too, so a later probe that
-    // reads `und` cannot erase a language a viewer heard.
-    if (r.langOk !== null && r.audioLang && r.mediaIdentity) {
+    // Review 2026-12-19 finding 1: the APK computes langOk from track tags
+    // and this route is open, so a confirmation is positive manifest-grade
+    // evidence (a later probe that reads `und` cannot erase it) and a
+    // langOk=false is not stored: one report must never strip a label.
+    // Device-grade (detail.by='device'): it can only name a track nothing
+    // trusted names, never change or clear one (review 2 N1, mp4AudioProbe).
+    if (r.langOk === true && r.audioLang && r.mediaIdentity) {
       store.putAudioEvidence({ tmdbId: r.tmdbId, type: r.type, season: r.season, episode: r.episode,
         provider: r.provider, mediaIdentity: r.mediaIdentity, lang: r.audioLang,
-        source: 'viewer', refuted: r.langOk === false });
+        source: 'manifest', detail: { by: 'device' } });
     }
     if (!r.ok) { evictReportedRow(r); lastKnownGood.evictReported(r); }
     console.log(`[learn] playback-report ${r.ok ? 'ok' : 'fail'} ${r.type}/${r.tmdbId} s${r.season}e${r.episode} `
@@ -394,6 +394,27 @@ app.post('/api/playback-report', (req, res) => {
     console.error(`[learn] playback-report write failed: ${e.message}`);
     res.status(500).json({ ok: false, error: 'STORE_WRITE_FAILED' });
   }
+});
+
+// Batched device events v1 (docs/api/events.md, lib/events). Same store
+// writes as /api/playback-report plus device provider outcomes and heal hints.
+require('./routes/events').registerEventRoutes(app, {
+  rateLimit: eventsRateLimit,
+  ingest: require('./lib/events/ingest').createEventIngest({
+    store: getStore,
+    playGuard,
+    evict: (r) => { evictReportedRow(r); lastKnownGood.evictReported(r); },
+    // Review 2026-12-19 finding 2: device offers are public https origins only
+    // (a non-443 port only for a base the provider already has), capped per provider.
+    // Review 2 N4: the reporter (memory only) - an offer needs a second,
+    // distinct reporter before a heal run checks it.
+    offerHeal: (provider, origin, { reporter = null } = {}) => {
+      let known = [];
+      try { known = require('./lib/selfheal/config').cfg(provider, 'bases', []) || []; } catch { /* none */ }
+      require('./lib/selfheal/titlePage').offer(provider, origin, { from: 'device', known, reporter });
+    },
+  }),
+  cfgRev: () => require('./routes/resolveConfig').currentRevision(),
 });
 
 app.get('/api/providers', (req,res) => {
@@ -463,8 +484,21 @@ const CASTLE_GATE_MAX_MS = Number(process.env.CASTLE_GATE_MAX_MS) || 3000;
 //   PROVIDER_EMPTY_TTL_MS. Kept short because an empty can be a transient
 //   upstream failure (NetMirror reports resets as empty). ?refresh=1 skips both.
 const { createTtlCache } = require('./lib/runtime/ttlCache');
+// Config/verified-heal changes must invalidate CDN rows too, not just URLs
+// containing the old API host. This also covers expiry and offline restores.
+function providerRevision(name = null) {
+  const all = require('./utils/upstreamBase').allFields();
+  const config = require('./lib/selfheal/config').shared.snapshot();
+  // Include server-only heals too; exclude verification timestamps so a
+  // successful request renewing a heal does not invalidate itself.
+  const heals = Object.fromEntries(Object.entries(all).filter(([key]) => !name || key === name).map(([key, entry]) => [key, {
+    base: entry.base && { base: entry.base.base, player: entry.base.player, seed: entry.base.seed },
+    fields: Object.fromEntries(Object.entries(entry.fields || {}).map(([field, h]) => [field, h.value])),
+  }]));
+  return require('crypto').createHash('sha256').update(JSON.stringify([name ? config[name] || {} : config, heals])).digest('hex');
+}
 const PROVIDER_HIT_TTL_MS = Number(process.env.PROVIDER_HIT_TTL_MS) || 30 * 60 * 1000;
-const providerHitCache = createTtlCache({ ttlMs: PROVIDER_HIT_TTL_MS, maxEntries: 2000 });
+const providerHitCache = createTtlCache({ ttlMs: PROVIDER_HIT_TTL_MS, maxEntries: 2000, version: (key) => providerRevision(key.split('|')[0]) });
 // Signed URLs carry their own expiry (e=, expire=, internal_token). A cache
 // entry lives at most until its first row's URL dies, and a read that finds an
 // expired row drops the whole entry so the provider is asked again: serving
@@ -490,7 +524,7 @@ function providerHitGet(ck) {
   }
   return rows;
 }
-const providerEmptyCache = createTtlCache({
+const providerEmptyCache = createTtlCache({ version: (key) => providerRevision(key.split('|')[0]),
   ttlMs: Number(process.env.PROVIDER_EMPTY_TTL_MS) || 3 * 60 * 1000, maxEntries: 5000 });
 
 // One upstream call per provider+title at a time. Without this, a second
@@ -518,9 +552,10 @@ function warmTeluguPlaylists(streams, tmdbId) {
 
 const providerInflight = new Map();
 function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
-  const running = providerInflight.get(ck);
-  if (running) return running;
   const name = prov.name;
+  const revision = providerRevision(name);
+  const running = providerInflight.get(ck);
+  if (running && running.configRevision === revision) return running;
   const p = (async () => {
     // Yield first so the map entry below exists before the finally can run,
     // even if prov.fetch throws synchronously.
@@ -545,6 +580,7 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
       } else {
         r = await require('./lib/mmhub/resolveContext').run(name,ctx,()=>prov.fetch(ctx));
       }
+      if (providerRevision(name) !== revision) return { outcome: 'error', ms: null, streams: [], error: 'provider configuration changed during lookup' };
       if (r && r.timedOut) {
         // Unknown, not empty: never cached, and the caller keeps the whole
         // response out of the memo and the browser cache.
@@ -577,6 +613,7 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
       console.log(`[api] provider ${name} returned ${n} streams`);
       return { outcome: n > 0 ? 'hit' : 'empty', ms, streams: Array.isArray(r) ? r : [] };
     } catch (e) {
+      if (providerRevision(name) !== revision) return { outcome: 'error', ms: null, streams: [], error: 'provider configuration changed during lookup' };
       console.error(`[api] provider ${name} failed:`, e.message);
       // Never cached in providerEmptyCache: an error says the provider is
       // down right now, not that the title is missing. titleKey keeps one
@@ -585,15 +622,21 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
       // 429 back-off with no rows) is about this title, not the provider's
       // health: 11-24 it made 99 vidrift misses and both vidrift trips.
       const titleEmpty = !!(e && e.titleEmpty === true);
-      recordProviderOutcome(name, 'error', Date.now()-t0, 0, titleIsResolvable && !titleEmpty, titleKey);
+      // A provider-wide 429 with a window (Nexus, HubCloud) is back-off, not
+      // a miss: skip the provider for Retry-After (lib/runtime/metrics.js).
+      // titleEmpty wins: a MultiMovies per-server 429 is about one title.
+      const throttleS = titleEmpty ? null : throttleSeconds(e);
+      if (throttleS) recordProviderThrottle(name, throttleS, String(e.message || e));
+      else recordProviderOutcome(name, 'error', Date.now()-t0, 0, titleIsResolvable && !titleEmpty, titleKey);
       if (titleEmpty) console.log(`[api] provider ${name} error is title-empty tmdbId=${ctx.tmdbId}: not counted toward breaker`);
       const h = metrics.providerHealth[name];
       if (h) h.lastErr = String(e.message || e).slice(0, 200);
       return { outcome: 'error', ms: null, streams: [], error: String(e && e.message || e).slice(0, 200) };
     } finally {
-      providerInflight.delete(ck);
+      if (providerInflight.get(ck) === p) providerInflight.delete(ck);
     }
   })();
+  p.configRevision = revision;
   providerInflight.set(ck, p);
   return p;
 }
@@ -616,7 +659,7 @@ const STREAMS_CACHE_SECONDS = Number(process.env.STREAMS_CACHE_SECONDS) || 300;
 const STREAMS_MEMO_MS = Number(process.env.STREAMS_MEMO_MS) || 30 * 60 * 1000;
 // Capped: an unbounded Map grew with every distinct title+episode requested.
 const streamsMemo = createTtlCache({
-  ttlMs: STREAMS_MEMO_MS, maxEntries: Number(process.env.STREAMS_MEMO_MAX) || 500 });
+  version: () => providerRevision(), ttlMs: STREAMS_MEMO_MS, maxEntries: Number(process.env.STREAMS_MEMO_MAX) || 500 });
 
 // `withCaps` is part of the key: the two variants return different payloads for
 // the same title, so sharing one entry would serve a capabilities response to a
@@ -644,6 +687,30 @@ const languagesLater = require('./lib/media/languagesLater');
 languagesLater.onChanged(({ provider, tmdbId }) => {
   const n = streamsMemo.deleteWhere((k) => k.split(':')[1] === tmdbId);
   console.log(`[lang-later] ${provider} ${tmdbId} languages landed: memo answers dropped=${n}`);
+});
+// A MultiMovies partial answer whose unheard VidBolt servers all answered in
+// the background (lib/mmhub/partialHeal.js) is complete: the cached entry of
+// that answer (it holds one of the heal's anchor urls) loses its partial
+// label in place, so it keeps its 5 min expiry. A 0-row partial run is not
+// cached; its late rows are cached for the same 5 min. A 429, a timeout or a
+// master blip never heals, so those answers stay partial.
+require('./lib/mmhub/partialHeal').onHealed((h) => {
+  if (!h || h.provider !== 'multimovies') return;
+  const types = h.type === 'tv' ? ['tv', 'series'] : [h.type];
+  for (const t of types) {
+    const ck = `multimovies|${t}:${h.tmdbId}:${h.season ?? ''}:${h.episode ?? ''}`;
+    const hit = providerHitGet(ck);
+    const anchors = new Set(h.anchors || []);
+    if (hit && hit.partialError && hit.some((r) => r && anchors.has(r.url))) {
+      console.log(`[api] provider-partial-healed multimovies key=${ck} rows=${hit.length} was=${String(hit.partialError).slice(0, 120)}`);
+      delete hit.partialError;
+    } else if (!hit && anchors.size === 0 && h.rows && h.rows.length && !providerInflight.has(ck)) {
+      const rows = normaliseStreams(h.rows.map((s) => ({ ...s, provider: s.provider || 'multimovies' })));
+      if (!rows.length) continue;
+      providerHitSet(ck, rows, PROVIDER_PARTIAL_TTL_MS);
+      console.log(`[api] provider-partial-healed multimovies key=${ck} 0-row run, late rows cached=${rows.length} ttl=5min`);
+    }
+  }
 });
 function memoSet(key, payload) {
   // Never cache an empty result: a transient upstream failure would otherwise
@@ -723,9 +790,14 @@ function effectiveQuality(stream) {
 //        speed   = clamp((30000 - provider latency EWMA) / 27000, 0, 1)
 //        startup = clamp((30000 - startup_ms) / 27000, 0, 1)
 //      an unknown term scores 0, as in ott.
+//      + serverScore in [-0.5, 0.5] + DEVICE_SCORE_WEIGHT * deviceScore
+//      (lib/mmhub/ranking.js). Device outcomes come from an open endpoint
+//      (one per IP + provider per hour), so they are a low-weight signal:
+//      at most +-0.1, below one quality step (review 2 2026-12-19 N5).
 //
 // `learn` names the title ({ tmdbId, type, season, episode }). Without it,
 // rows have no browser history and only quality + speed apply.
+const DEVICE_SCORE_WEIGHT = 0.2;
 function heightOf(q) {
   const m = String(q || '').match(/(\d{3,4})p/);
   return m ? Number(m[1]) : 0;
@@ -761,9 +833,12 @@ function learnedFacts(s, idx, ewmaCache) {
     degraded: mmRanking.isDegraded(provider) ? 1 : 0,
     unconfirmed: st && st.played_ok_at && !runtimeBad ? 0 : 1,
     // serverScore: playback outcomes of this MultiMovies server across every
-    // title, in [-0.5, 0.5]; 0 for any other provider.
+    // title, in [-0.5, 0.5]; 0 for any other provider. deviceScore: device
+    // provider outcomes (device_provider_stats), same shape and bound; 0
+    // below its minimum sample or when stale (lib/mmhub/ranking.js).
     score: 1.5 * (Math.min(heightOf(effectiveQuality(s)), 2160) / 2160)
-      + unit(ewmaCache.get(provider)) + 1.5 * unit(startup) + mmRanking.serverScore(provider),
+      + unit(ewmaCache.get(provider)) + 1.5 * unit(startup) + mmRanking.serverScore(provider)
+      + DEVICE_SCORE_WEIGHT * mmRanking.deviceScore(provider),
   };
 }
 
@@ -913,6 +988,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       // server is left to the device until a canary pass.
       .filter((name) => !canaryMod.serveSkip(name, surface, getStore(), surfaceOnDevice));
     const providerTimings = {};
+    const aggregateRevisions = new Map(selectedProviders.map((name) => [name, providerRevision(name)]));
 
     // CastleTV runs ahead of the pack, alone, because the answer it gives
     // decides whether another provider needs calling at all. Its muxed
@@ -965,7 +1041,8 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         }
         if (providerEmptyCache.has(ck)) { providerTimings[name] = 0; return []; }
       }
-      if (!bypassBreaker && !requestRuns.has(ck) && !providerInflight.has(ck) && breakerOpen(name)) {
+      // The empty-answer retry bypasses a health trip, never a Retry-After.
+      if (!requestRuns.has(ck) && !providerInflight.has(ck) && (throttled(name) || (!bypassBreaker && breakerOpen(name)))) {
         providerTimings[name] = null;
         skippedByBreaker.push(name);
         return [];
@@ -1390,10 +1467,22 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       streams = sortStreamsCanonically(streams, learn);
     }
 
+    // A provider can finish before another one, then move while we await the
+    // slower source or enrich metadata. Never stamp those rows as current.
+    const changedProviders = selectedProviders.filter((name) => aggregateRevisions.get(name) !== providerRevision(name));
+    if (changedProviders.length) {
+      // Exact ids only, and never a blank answer (review 2026-12-19 finding 7):
+      // Telugu rows of unchanged providers stay, hybrid or not.
+      streams = require('./lib/runtime/changedProviderRows').dropChangedProviderRows(streams, changedProviders);
+      for (const name of changedProviders) {
+        if (!erroredProviders.includes(name)) erroredProviders.push(name);
+        providerErrorWhy[name] = 'configuration changed during aggregate lookup';
+      }
+    }
     const payload = { success:true, tmdbId, imdbId, count: streams.length, providerTimings, streams };
     // Tells a client cache not to keep this answer: a provider was still
     // running when it went out, and the next request will include it.
-    if (late.length) payload.partial = true;
+    if (late.length || changedProviders.length) payload.partial = true;
     // A provider that threw is down right now, not missing the title. The
     // browser must not keep this answer either (HTTP cache or the web app's
     // sessionStorage), or a short upstream blip hides that server for minutes.
@@ -1476,6 +1565,9 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
     if (streams.length !== raw.length) {
       console.log(`[api] url-expired dropped=${raw.length - streams.length} provider=${prov.name} tmdbId=${tmdbId}`);
     }
+    // File tags and late rows that landed after the provider answered
+    // (lib/media/languagesLater.js), as the aggregate route's runProvider does.
+    streams = languagesLater.apply(streams);
     const providerTimings = { [prov.name]: Date.now()-t0 };
     streams = applyFilters(streams, prov.name, config.minQualities, config.excludeCodecs);
     metrics.streamsReturned += streams.length;

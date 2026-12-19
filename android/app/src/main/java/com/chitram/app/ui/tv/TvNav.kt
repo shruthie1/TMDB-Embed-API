@@ -129,9 +129,10 @@ internal object TvWeb {
     const val PERSON = 104f
     const val PERSON_NAME = 19f
     const val PERSON_ROLE = 17f
-    /** .facts margin-top --space-10 40px, padding-top --space-6 24px, gap 22px 32px; .fact .k 10.5px; .v 14px. */
-    const val FACT_K = 10.5f
-    const val FACT_V = 14f
+    /** .facts margin-top --space-10 40px, padding-top --space-6 24px, gap 22px 32px. Native TV reads
+     *  larger than web (.k 10.5px, .v 14px): label 20px, value 26px, readable from the couch. */
+    const val FACT_K = 20f
+    const val FACT_V = 26f
 
     // Browse / search / list pages.
     /** .page-title 44px; .search-input clamp(22px,1.5vw,30px) = 28.8px; .result-count 20px; .empty 22px. */
@@ -178,3 +179,15 @@ internal fun nextSlot(from: Int, dir: Int, focusable: List<Boolean>): Int? {
 
 /** Web rail: Up/Down stay inside it with no wrap; Left from the rail goes nowhere. */
 internal fun railStep(at: Int, dir: Int, size: Int): Int = (at + dir).coerceIn(0, size - 1)
+
+/** Non-tab screens return to their parent tab; standalone details default to Home. */
+internal fun railEntryIndex(current: Int, ancestors: List<Int>): Int =
+    if (current >= 0) current else ancestors.firstOrNull { it >= 0 } ?: 1
+
+internal enum class SearchEntry { RESULT, RECENT, SUGGESTION, RETRY, FIELD }
+internal fun searchEntry(query: String, resultsFor: String, loading: Boolean, count: Int, failed: Boolean, recent: Int): SearchEntry = when {
+    query.isBlank() -> if (recent > 0) SearchEntry.RECENT else SearchEntry.SUGGESTION
+    !loading && count > 0 && query.trim() == resultsFor -> SearchEntry.RESULT
+    failed -> SearchEntry.RETRY
+    else -> SearchEntry.FIELD
+}

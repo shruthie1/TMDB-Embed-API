@@ -26,6 +26,8 @@ function captureLogs() {
 }
 
 beforeEach(() => {
+    const stores = require('../utils/store');
+    stores._setStore(stores.openStore(':memory:'));
     process.env.UPSTREAM_BASES_FILE = FILE;
     for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
     up._reset();

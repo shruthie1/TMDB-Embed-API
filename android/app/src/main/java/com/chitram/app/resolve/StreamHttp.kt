@@ -34,6 +34,10 @@ data class Resolved(
     val incomplete: Boolean = false,
     /** [url] is a DASH MPD (MultiMovies sacdn `index.mpd`), played with media3 DASH, not HLS. */
     val dash: Boolean = false,
+    /** Video codec family ("avc", "hevc") when the master states no CODECS (Vidrift BigBang bigbangCodec). */
+    val videoCodec: String? = null,
+    /** Every variant's CODECS (Master.variantCodecs): the row is unsupported only when none decodes here. */
+    val variantCodecs: List<String> = emptyList(),
 )
 
 /**

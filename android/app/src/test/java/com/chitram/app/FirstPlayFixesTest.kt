@@ -176,4 +176,59 @@ class FirstPlayFixesTest {
         m.reset()
         assertEquals("master", m.mark(C.DATA_TYPE_MANIFEST))
     }
+    @Test fun hedgeCleanupNeverClosesSocketsOnTheCallingUiThreadAndNextRequestWorks() = runBlocking {
+        val uiThread = Thread.currentThread()
+        val closedOn = java.util.concurrent.ConcurrentLinkedQueue<Thread>()
+        val factory = object : javax.net.SocketFactory() {
+            override fun createSocket(): java.net.Socket = object : java.net.Socket() {
+                override fun close() {
+                    closedOn.add(Thread.currentThread())
+                    check(Thread.currentThread() !== uiThread) { "socket cleanup on UI thread" }
+                    super.close()
+                }
+            }
+            override fun createSocket(h: String, p: Int): java.net.Socket = error("unused")
+            override fun createSocket(h: String, p: Int, l: java.net.InetAddress, lp: Int): java.net.Socket = error("unused")
+            override fun createSocket(h: java.net.InetAddress, p: Int): java.net.Socket = error("unused")
+            override fun createSocket(h: java.net.InetAddress, p: Int, l: java.net.InetAddress, lp: Int): java.net.Socket = error("unused")
+        }
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setBody("hedge answer"))
+        server.enqueue(MockResponse().setBody("next answer"))
+        server.start()
+        try {
+            val client = OkHttpClient.Builder().socketFactory(factory).build()
+            val a = api(server, 100)
+            assertEquals("hedge answer", a.hedged(client, Request.Builder().url(server.url("/first")).build(), 100))
+            assertTrue("caller resumes on its original thread", Thread.currentThread() === uiThread)
+            assertEquals("next answer", a.hedged(client, Request.Builder().url(server.url("/next")).build(), 0))
+            assertTrue("fresh pool was cleaned", closedOn.isNotEmpty())
+            assertFalse("all socket closes must be off UI", closedOn.any { it === uiThread })
+        } finally { server.shutdown() }
+    }
+
+    @Test fun cancellingAHedgeCancelsBothCallsOffUiAndAllowsTheNextRequest() = runBlocking {
+        val uiThread = Thread.currentThread()
+        val cancelledOn = java.util.concurrent.ConcurrentLinkedQueue<Thread>()
+        val client = OkHttpClient.Builder().eventListener(object : okhttp3.EventListener() {
+            override fun canceled(call: okhttp3.Call) { cancelledOn.add(Thread.currentThread()) }
+        }).build()
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.start()
+        try {
+            val a = api(server, 100)
+            val work = async { a.hedged(client, Request.Builder().url(server.url("/cancel")).build(), 100) }
+            kotlinx.coroutines.withTimeout(2_000) { while (server.requestCount < 2) kotlinx.coroutines.delay(10) }
+            work.cancel()
+            work.join()
+            kotlinx.coroutines.withTimeout(2_000) { while (cancelledOn.size < 2) kotlinx.coroutines.delay(10) }
+            assertFalse(cancelledOn.any { it === uiThread })
+            server.enqueue(MockResponse().setBody("after cancel"))
+            assertEquals("after cancel", a.hedged(client, Request.Builder().url(server.url("/after")).build(), 0))
+        } finally { server.shutdown() }
+    }
+
 }

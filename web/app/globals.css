@@ -317,9 +317,10 @@ main{padding:0 var(--space-5) var(--space-24)}
    a third column pinned to the far right - detached from the title and
    synopsis it belongs to. A two-row wrap keeps it under the text where it
    reads as part of that column. */
-/* Desktop only: the mobile block below replaces this entirely, and the
-   poster-width padding would otherwise squash the buttons on a phone. */
-@media (min-width:560px){
+/* Desktop and short landscape only. The portrait compact band below replaces
+   this up to 719px, so the 198px poster-column padding never lands on a narrow
+   portrait where the poster is hidden (that was the 580px misalignment). */
+@media (min-width:720px), (orientation:landscape) and (min-width:560px){
   .hero-inner{flex-wrap:wrap}
   .hero-actions{
     flex:0 0 100%;
@@ -950,6 +951,15 @@ kbd{
 .search-field:focus-within{border-bottom-color:var(--color-border-hover)}
 .search-ico{color:var(--dim);flex:none}
 .search-field .search-input{border:0;flex:1;padding:var(--space-3-5) 0}
+/* The search page's field spans the full content width, so it lines up with the
+   result grid below it on phone portrait, desktop and TV. Scoped to
+   .search-page so the Lab and other shared .search-field inputs keep their own
+   width. min-width:0 lets the input shrink inside the flex row, so the icon and
+   clear button never push it past the viewport at 360px (box-sizing keeps the
+   padding inside the 100%). */
+.search-page .search-field{width:100%;min-width:0;max-width:none;box-sizing:border-box}
+.search-page .search-field .search-input{min-width:0}
+.search-page .search-field .icon-btn{flex:none}
 .search-idle{margin-top:var(--space-7);display:flex;flex-direction:column;gap:var(--space-6)}
 .search-summary{margin:var(--space-3-5) 0 0;color:var(--dim);font-size:12px;letter-spacing:.02em}
 
@@ -1304,7 +1314,14 @@ kbd{
   padding:var(--space-1-5) var(--space-3);font:inherit;cursor:pointer;
 }
 .row-retry:hover,.row-retry:focus-visible{border-color:var(--color-border-hover);color:var(--paper)}
+/* A refresh failed but the earlier titles are still good: a slim banner over
+   the rail, not a block that hides them. */
+.row-stale{
+  display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;
+  color:var(--dim);font-size:12px;margin:0 0 var(--space-2);
+}
 [data-tv="true"] .row-error{font-size:16px;min-height:64px}
+[data-tv="true"] .row-stale{font-size:18px;margin-bottom:var(--space-3)}
 [data-tv="true"] .row-retry{padding:var(--space-2-5) var(--space-4-5)}
 
 /* Cards state their type when a rail or grid can hold both films and series,
@@ -2600,8 +2617,9 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
    backdrop is a band at the top, only the title and meta sit on its faded
    bottom edge, then a full-width Play and a smaller My List on the page
    colour, then the synopsis. No poster thumbnail. .hero-text dissolves so
-   its children can be ordered around the actions. */
-@media (max-width:559px){
+   its children can be ordered around the actions. Portrait up to 719px so a
+   560-719 portrait gets the same backdrop band, not the tall desktop cover. */
+@media (max-width:559px), (max-width:719px) and (orientation:portrait){
   .hero{min-height:0}
   .hero .page-backdrop{bottom:auto;height:calc(var(--backdrop-reach, var(--header-h)) + var(--detail-band))}
   .hero-inner{display:flex;flex-direction:column;align-items:stretch;gap:var(--space-2-5);
@@ -2625,7 +2643,10 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
    more when the clamp hides text) and the Read more line. Before this the
    text above the buttons jumped 35-73px on TV when the data and tagline
    landed. Phones keep their own layout above. */
-@media (min-width:560px){
+/* Reserved tagline/overview height for the two-column hero. Desktop and short
+   landscape only, so it does not reserve space or hide Read more in the
+   560-719 portrait band. */
+@media (min-width:720px), (orientation:landscape) and (min-width:560px){
   .hero-text .tagline{line-height:1.4;min-height:1.4em}
   .hero-text .detail-overview{
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
@@ -2687,6 +2708,15 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .card:hover .poster{border-color:var(--color-border-hover);box-shadow:var(--shadow-md)}
 .focusable:focus,.focusable:focus-visible{transform:scale(var(--focus-scale)) translateY(calc(-1 * var(--space-0-5)))}
 .focusable:focus .poster,.focusable:focus-visible .poster{border-color:transparent}
+/* Action buttons stay put on focus and hover. The shared .focusable scale
+   (1.04, 1.09 on TV) grows a full-width button past its row: the detail hero's
+   Play (flex:1 1 100%) scaled to 372px over a 358px actions row and stuck past
+   My List and Refresh (measured phone 390). Buttons are controls, not pictures,
+   so the focus ring/fill is the affordance and no scale or lift is needed.
+   Scoped to the detail and home hero action rows, so cards and player controls
+   keep their own focus motion. */
+.hero-actions .btn.focusable:focus,.hero-actions .btn.focusable:hover,
+.home-hero .actions .btn.focusable:focus,.home-hero .actions .btn.focusable:hover{transform:none}
 .card-title{font-family:var(--font-sans);font-weight:var(--weight-medium);letter-spacing:-.005em}
 .card-rank{
   position:absolute;left:var(--space-1-5);bottom:var(--space-0-5);z-index:var(--z-raised);
@@ -3379,7 +3409,7 @@ html[data-tv="true"] .pmenu-item:focus .pmenu-marker{color:var(--ink)}
   object-fit:contain;object-position:left bottom;
   filter:drop-shadow(0 2px 12px rgba(0,0,0,.45));
 }
-@media (max-width:559px){ .title-logo{width:min(100%,17rem);height:84px} }
+@media (max-width:559px), (max-width:719px) and (orientation:portrait){ .title-logo{width:min(100%,17rem);height:84px} }
 
 /* "Refresh sources" (components/RefreshSources.jsx). Secondary next to Play;
    the result line wraps under it on a phone. Cooldown stays focusable. */
@@ -3406,7 +3436,7 @@ html[data-tv="true"] .pmenu-item:focus .pmenu-marker{color:var(--ink)}
 .btn.refresh-icon .ico{width:16px;height:16px}
 .btn.refresh-icon .refresh-spin{width:16px;height:16px}
 .hero-actions .refresh-note{align-self:center}
-@media (max-width:559px){ .hero-actions .refresh-note{flex:1 1 100%} }
+@media (max-width:559px), (max-width:719px) and (orientation:portrait){ .hero-actions .refresh-note{flex:1 1 100%} }
 
 /* Details page on wide and landscape screens (phone landscape, desktop, TV
    browser): the backdrop fills the first screen behind the left/bottom scrim
@@ -3441,4 +3471,19 @@ html[data-tv="true"] .pmenu-item:focus .pmenu-marker{color:var(--ink)}
   .detail .title-logo{height:56px;width:min(100%,15rem)}
   .detail .hero-text .detail-overview{-webkit-line-clamp:2;min-height:0;max-width:60ch;font-size:13px;margin-top:var(--space-1-5)}
   .detail .detail-back{margin-bottom:0}
+}
+
+/* Narrow portrait detail typography follows its compact backdrop band. Keep
+   this separate from the phone-wide block: search grids, rails and unrelated
+   action groups retain their existing breakpoints. */
+@media (min-width:560px) and (max-width:719px) and (orientation:portrait){
+  .detail .detail-title{font-size:var(--hero-title-phone);line-height:1.15;margin:0}
+  .detail .tagline{display:none}
+  .detail .detail-meta{margin:0;gap:0;flex-wrap:nowrap;white-space:nowrap;overflow:hidden;font-size:var(--text-xs)}
+  .detail .detail-meta span+span::before{margin:0 var(--space-1-5)}
+  .detail .detail-meta .badge{font-size:9px;padding:1px var(--space-1)}
+  .detail .detail-overview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0;font-size:13px;line-height:1.5}
+  .detail .detail-overview.expanded{display:block;-webkit-line-clamp:unset}
+  .detail .detail-overview-toggle{display:inline-block}
+  .detail .hero-actions .btn{white-space:nowrap;justify-content:center;font-size:14.5px;min-width:0;letter-spacing:.01em}
 }

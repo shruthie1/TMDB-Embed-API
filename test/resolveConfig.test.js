@@ -164,3 +164,40 @@ test('M3: a broken built-in file is a 500 again', async () => {
   assert.equal(r.status, 500);
   assert.ok(errors.some((l) => l.startsWith('[resolve-config] snapshot failed: built-in config unreadable')), errors.join('\n'));
 });
+
+// 2026-12-19: the APK resolves IMDb ids from TMDB itself when this server is
+// down, with the key from `tmdb.apiKey`. Serve-time only, never in the files.
+test('tmdb: key configured -> tmdb block served, revision covers it, static files untouched', async () => {
+  const { config } = require('../utils/config');
+  const files = ['routes/resolve-config.json', 'web/public/resolve-config.json'].map((f) => path.join(__dirname, '..', f)).filter((f) => fs.existsSync(f));
+  const before = files.map((f) => fs.readFileSync(f, 'utf8'));
+  const saved = { keys: config.tmdbApiKeys, env: process.env.TMDB_API_KEY };
+  const fake = 'a'.repeat(32);
+  const { currentRevision } = require('../routes/resolveConfig');
+  try {
+    config.tmdbApiKeys = [fake, 'b'.repeat(32)];
+    const { r, body } = await serve();
+    const cfg = JSON.parse(body);
+    assert.deepStrictEqual(cfg.tmdb, { apiKey: fake });
+    assert.strictEqual(r.headers.get('etag'), `"${cfg.revision}"`);
+    assert.strictEqual(currentRevision(), cfg.revision, 'cfgRev matches the served revision');
+    const again = JSON.parse((await serve()).body);
+    assert.strictEqual(again.revision, cfg.revision, 'first key, stable between requests');
+
+    config.tmdbApiKeys = [];
+    delete process.env.TMDB_API_KEY;
+    const none = JSON.parse((await serve()).body);
+    assert.ok(!('tmdb' in none), 'no key -> no tmdb block');
+    assert.notStrictEqual(none.revision, cfg.revision, 'revision changes with the key');
+    assert.strictEqual(currentRevision(), none.revision);
+
+    process.env.TMDB_API_KEY = fake;
+    assert.deepStrictEqual(JSON.parse((await serve()).body).tmdb, { apiKey: fake }, 'legacy env key');
+  } finally {
+    config.tmdbApiKeys = saved.keys;
+    if (saved.env === undefined) delete process.env.TMDB_API_KEY; else process.env.TMDB_API_KEY = saved.env;
+  }
+  assert.deepStrictEqual(files.map((f) => fs.readFileSync(f, 'utf8')), before, 'static resolve-config files unchanged');
+  for (const t of before) assert.ok(!('tmdb' in JSON.parse(t)), 'static files carry no tmdb block');
+  assert.ok(files.length >= 1);
+});

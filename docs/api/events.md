@@ -1,0 +1,131 @@
+# Device events API (v1)
+
+Contract for the APK and web player. Field names are stable. New optional fields may be added; none will be renamed or removed in v1.
+
+Source design: `docs/diagnostics/2026-12-19-apk-events-heal.md`.
+
+## POST /api/events
+
+One batch of queued events. Send it on app start, when the network comes back, after each play, and when the VM answers again.
+
+Request: `Content-Type: application/json`, body at most 32768 bytes.
+
+```json
+{
+  "v": 1,
+  "app": "1.2.68",
+  "dev": "tv",
+  "cfgRev": "3f9a0c1d2e4b5a67",
+  "events": [
+    {"id": "6f1c...uuid", "at": 1766131200000, "kind": "play",
+     "t": "movie", "tmdb": 579974, "s": 0, "e": 0,
+     "provider": "multimovies", "identity": "cdn.example.net/hls/abc/index.m3u8",
+     "ok": true, "reason": null, "startupMs": 2100, "waitMs": 4200,
+     "stalls": 0, "stallMs": 0, "recoveries": 0, "connection": "wifi",
+     "wantLang": "te", "heardLangs": ["te", "hi"], "langOk": true},
+    {"id": "...", "at": 1766131200000, "kind": "provider",
+     "provider": "netmirror", "outcome": "error", "ms": 6000, "rows": 0,
+     "note": "throttled", "t": "movie", "tmdb": 579974},
+    {"id": "...", "at": 1766131200000, "kind": "heal",
+     "provider": "vidrift", "field": "host", "value": "https://embed.vidrift.example",
+     "proofTitle": 579974}
+  ]
+}
+```
+
+### Envelope
+
+| Field | Type | Rule |
+|---|---|---|
+| `v` | int | Required. Must be `1`. |
+| `app` | string | App version, max 24 chars. Optional. |
+| `dev` | string | `tv`, `mobile` or `web`. Anything else is stored as null. |
+| `cfgRev` | string | The `revision` of the resolve-config the device used. Optional. |
+| `events` | array | 1 to 50 events. |
+
+### Every event
+
+| Field | Type | Rule |
+|---|---|---|
+| `id` | string | Required. Random per event (UUID). 8 to 64 chars of `A-Z a-z 0-9 _ -`. Dedupe key, kept 7 days. Never per install. |
+| `at` | int | Epoch ms when it happened. Optional. Older than 7 days or more than 5 min in the future: rejected `stale`. |
+| `kind` | string | `play`, `provider` or `heal`. |
+
+### kind `play`
+
+| Field | Type | Rule |
+|---|---|---|
+| `t` | string | `movie` or `tv`. |
+| `tmdb` | int | Required, 1 to 1e9. |
+| `s`, `e` | int | Season, episode. 0 for a movie. |
+| `provider` | string | Required. Lower-case family name, for example `multimovies`, `castletv`. |
+| `identity` | string | The media identity: lower-case host plus path of the UPSTREAM url, no scheme, no query, no fragment. For a proxied url (`/m3u8-proxy?url=...`), use the inner `url`. A rotating `_123.m3u8` suffix becomes `.m3u8`. Max 300 chars. |
+| `ok` | bool | Required. True when the source played. |
+| `reason` | string | Failure reason, max 60 chars. |
+| `startupMs` | int | Tap to first frame. Over 120000 is stored as an outlier (null). |
+| `waitMs`, `stallMs` | int | Optional. |
+| `stalls`, `recoveries` | int | Optional. |
+| `connection` | string | `wifi`, `cellular`, `ethernet`, max 24 chars. |
+| `wantLang` | string | Language asked for. ISO code (`te`) or name (`Telugu`). |
+| `heardLangs` | string[] | Audio languages read from the tracks or PMT. Max 8. |
+| `langOk` | bool or null | True when `wantLang` is in the tracks. False when it is missing. Null when not checked. |
+
+A failed `play` from one IP counts once per hour per title and provider toward `play_fails` and cache eviction. Audio evidence always lands.
+
+### kind `provider`
+
+| Field | Type | Rule |
+|---|---|---|
+| `provider` | string | Required. A provider the server knows: a registry name, or `vidbolt`. Any other name: rejected `unknown_provider`. |
+| `outcome` | string | `ok`, `empty`, `error`, `skipped` or `timeout`. |
+| `ms` | int | Time spent. |
+| `rows` | int | Rows found. |
+| `note` | string | Max 80 chars, for example `throttled`, `breaker open`. |
+| `t`, `tmdb` | | Optional title. |
+
+### kind `heal`
+
+| Field | Type | Rule |
+|---|---|---|
+| `provider` | string | Required. A provider the server knows: a registry name, or `vidbolt`. Any other name: rejected `unknown_provider`. |
+| `field` | string | `host`. Other values are rejected `unsupported_field`. |
+| `value` | string | An `https://` origin. Path, query and fragment are dropped. |
+| `proofTitle` | int | Optional. The title the device played on the new host. |
+
+A heal is a hint. `vidrift` and `vidbolt` hosts go to the server's next heal run for that provider, which adopts a host only after its own title proof passes (`providers/registry.js`, `lib/selfheal/proof.js`). Every other provider, Mapple included, is recorded only (Mapple is device-only by owner rule).
+
+### Privacy
+
+Do not send a device id, account, email, or IP. Never send a full stream url: signed urls carry tokens. Fields not listed above are ignored and never stored. A scheme, query or fragment in `identity` is stripped. A url inside `reason` or `note` is replaced with `<url>`.
+
+### Response
+
+`200`:
+
+```json
+{"ok": true, "v": 1, "accepted": 2, "duplicates": 1,
+ "rejected": [{"i": 3, "id": "...", "error": "bad_tmdb"}],
+ "cfgRev": "3f9a0c1d2e4b5a67"}
+```
+
+- Drop every event of the batch from the queue, including duplicates and rejected ones. A rejected event will not pass on retry.
+- When `cfgRev` differs from the device copy, fetch `/api/resolve-config` now.
+
+Errors (whole batch):
+
+| Status | `error` | Device action |
+|---|---|---|
+| 400 | `bad_envelope`, `unsupported_version`, `too_many_events` | Drop the batch. |
+| 413 | `too_large` | Split the batch and resend. |
+| 429 | `RATE_LIMITED` | Keep the batch. Retry after `Retry-After` seconds. |
+| 5xx, network | | Keep the batch. Retry later. |
+
+Rate limit: per IP, 120 requests per minute (`EVENTS_RATE_LIMIT_PER_MIN`, 0 turns it off). The same limit covers `POST /api/playback-report`.
+
+## GET /api/resolve-config
+
+The body now carries `revision`: a 16-hex content hash of the served config. The `ETag` header is `"<revision>"`. Send `If-None-Match: "<revision>"` to get `304` with no body when nothing changed. Use `revision` as `cfgRev` in event batches.
+
+## POST /api/playback-report
+
+Unchanged for old APKs. It now has the rate limit above. New code should send `play` events instead.

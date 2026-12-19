@@ -1,0 +1,361 @@
+'use strict';
+
+// Admin API: per-provider live status, analytics and metrics (docs/api/admin.md).
+//
+// Every route is under /api/admin, behind requireAuth (401 JSON without a
+// valid `session` cookie) and answered with Cache-Control: no-store. The
+// operator detail that used to sit on the public /api/health and /api/status
+// (breakers, heal ledger, upstream error text, MultiMovies servers, process
+// errors) is served here as /api/admin/health and /api/admin/status.
+
+const os = require('os');
+const express = require('express');
+const { requireAuth, getSession } = require('../utils/auth');
+const { metrics } = require('../lib/runtime/metrics');
+const { history: historyOf, RANGES } = require('../lib/metrics/history');
+const B = require('../lib/metrics/buckets');
+
+const DAY_MS = 86400000;
+const ANALYTICS_RANGES = { '24h': DAY_MS, '7d': 7 * DAY_MS, '30d': 30 * DAY_MS };
+const mb = (n) => Math.round(n / 1048576);
+
+function memory() {
+    const m = process.memoryUsage();
+    return { rssMB: mb(m.rss), heapUsedMB: mb(m.heapUsed), externalMB: mb(m.external), arrayBuffersMB: mb(m.arrayBuffers) };
+}
+
+function createAdmin({ processErrors = () => null, store: storeArg = null, registry: registryArg = null,
+    history: historyArg = null, now = Date.now } = {}) {
+    const storeOf = () => storeArg || require('../utils/store').getStore();
+    const registry = () => registryArg || require('../providers/registry');
+    const hist = () => historyArg || historyOf();
+    const safe = (fn, fallback = null) => { try { const v = fn(); return v === undefined ? fallback : v; } catch { return fallback; } };
+
+    function providerNames() {
+        return safe(() => registry().listProviders(), []).map((p) => ({ name: p.name, enabled: p.enabled !== false }));
+    }
+
+    function breakerOf(name, at) {
+        const h = metrics.providerHealth[name];
+        const row = h ? null : safe(() => storeOf().providerHealth(name));
+        const trippedUntil = h ? h.trippedUntil : row && row.tripped_until;
+        const throttledUntil = h ? h.throttledUntil : null;
+        return {
+            open: Boolean((trippedUntil && at < trippedUntil) || (throttledUntil && at < throttledUntil)),
+            misses: (h ? h.consecutiveMisses : row && row.consecutive_misses) || 0,
+            trips: (h ? h.trips : row && row.trips) || 0,
+            throttles: (h && h.throttles) || 0,
+        };
+    }
+
+    function canaryOf(name) {
+        const r = safe(() => storeOf().canaryGet(name)) || {};
+        return {
+            state: r.state ?? null, lastRun: r.last_run_at ?? null, lastOk: r.last_ok_at ?? null,
+            lastError: r.last_error ?? null,
+            teluguOk: r.telugu_ok === null || r.telugu_ok === undefined ? null : r.telugu_ok === 1,
+            runs: r.runs || 0, fails: r.fails || 0,
+        };
+    }
+
+    function healOf(name) {
+        const r = safe(() => storeOf().healLedgerGet(name)) || {};
+        return {
+            state: r.state ?? null, attempts: r.attempts || 0, failed: r.failed || 0,
+            nextAllowedAt: r.next_allowed_at ?? null, quarantinedAt: r.quarantined_at ?? null,
+        };
+    }
+
+    function deviceOf(name, rows) {
+        const r = (rows ? rows.find((x) => x.provider === name) : safe(() => storeOf().deviceProviderGet(name))) || {};
+        return { ok: r.ok || 0, empty: r.empty || 0, error: r.error || 0, timeout: r.timeout || 0, lastAt: r.last_at ?? null };
+    }
+
+    function providerObject(p, at, windows, deviceRows) {
+        const heal = healOf(p.name);
+        return {
+            name: p.name,
+            enabled: p.enabled,
+            quarantined: heal.state === 'quarantined',
+            breaker: breakerOf(p.name, at),
+            canary: canaryOf(p.name),
+            heal,
+            device: deviceOf(p.name, deviceRows),
+            window24h: windows[p.name] || hist().emptyWindow(),
+        };
+    }
+
+    function totals() {
+        return {
+            requests: metrics.requestsTotal,
+            streamRequests: metrics.streamRequests,
+            providerCalls: Object.values(metrics.providerCalls || {}).reduce((s, n) => s + (Number(n) || 0), 0),
+        };
+    }
+
+    function storeInfo() {
+        return safe(() => {
+            const s = storeOf();
+            const mode = s.inMemoryOnly ? 'memory' : (s.backend === 'sqlite' ? 'sqlite' : 'json-fallback');
+            return { mode, schemaVersion: s.userVersion() };
+        }, { mode: 'error', schemaVersion: null });
+    }
+
+    function overview() {
+        const at = now();
+        const windows = hist().providerWindows(at - DAY_MS, at);
+        const deviceRows = safe(() => storeOf().deviceProviderAll(), []);
+        return {
+            now: at,
+            uptimeSec: Math.round(process.uptime()),
+            memory: memory(),
+            store: storeInfo(),
+            history: hist().status(),
+            totals: totals(),
+            providers: providerNames().map((p) => providerObject(p, at, windows, deviceRows)),
+        };
+    }
+
+    function compactOverview() {
+        const o = overview();
+        return {
+            now: o.now, uptimeSec: o.uptimeSec, memory: o.memory, totals: o.totals,
+            providers: o.providers.map((p) => ({
+                name: p.name, enabled: p.enabled, quarantined: p.quarantined, breakerOpen: p.breaker.open,
+                canaryState: p.canary.state, healState: p.heal.state,
+                window24h: { calls: p.window24h.calls, ok: p.window24h.ok, error: p.window24h.error,
+                    timeout: p.window24h.timeout, teluguRows: p.window24h.teluguRows, p95Ms: p.window24h.p95Ms },
+            })),
+        };
+    }
+
+    function provider(name) {
+        const key = String(name || '').toLowerCase();
+        const p = providerNames().find((x) => x.name === key);
+        if (!p) return null;
+        const at = now();
+        const windows = hist().providerWindows(at - DAY_MS, at);
+        return {
+            ...providerObject(p, at, windows, null),
+            recentErrors: hist().recentErrors(key),
+            timeseries: hist().timeseries({ provider: key, range: '24h', at }),
+        };
+    }
+
+    function analytics(range) {
+        const span = ANALYTICS_RANGES[range];
+        const at = now();
+        const since = at - span;
+        const h = hist();
+        const req = h.requestTotals(since, at);
+        const windows = h.providerWindows(since, at);
+        const rowsTotal = Object.values(windows).reduce((s, w) => s + w.streams, 0);
+        const providerShare = Object.entries(windows)
+            .map(([provider, w]) => ({ provider, rows: w.streams, share: rowsTotal ? w.streams / rowsTotal : 0 }))
+            .sort((a, b) => b.rows - a.rows);
+        const plays = safe(() => storeOf().playbackSince(since), []);
+        const startups = plays.map((r) => Number(r.startup_ms)).filter((v) => Number.isFinite(v) && v > 0);
+        const deviceRows = safe(() => storeOf().deviceProviderAll(), []);
+        const names = new Set([...deviceRows.map((r) => r.provider), ...Object.keys(windows)]);
+        const deviceVsServer = [...names].sort().map((provider) => {
+            const d = deviceRows.find((r) => r.provider === provider) || {};
+            const dTotal = (d.ok || 0) + (d.empty || 0) + (d.error || 0) + (d.timeout || 0);
+            const w = windows[provider];
+            return { provider, deviceOkRate: dTotal ? (d.ok || 0) / dTotal : null, serverOkRate: w && w.calls ? w.ok / w.calls : null };
+        });
+        return {
+            range,
+            since,
+            requests: req.requests,
+            streamRequests: req.stream_requests,
+            titles: h.titleCount(since),
+            teluguHitRate: req.stream_requests ? req.telugu_hits / req.stream_requests : null,
+            cacheHitRate: req.cache_lookups ? req.cache_hits / req.cache_lookups : null,
+            ...(req.cache_lookups ? {} : { cacheHitRateReason: 'no /api/streams memo lookups in range (refresh=1 requests skip the memo)' }),
+            providerShare,
+            playback: {
+                reports: plays.length,
+                startupP50Ms: B.percentileOf(startups, 0.5),
+                startupP95Ms: B.percentileOf(startups, 0.95),
+                failRate: plays.length ? plays.filter((r) => (r.play_fails || 0) > 0).length / plays.length : null,
+                stalls: plays.reduce((s, r) => s + (Number(r.stall_count) || 0), 0),
+            },
+            deviceVsServer,
+            history: h.status(),
+            notes: [
+                'titles counts distinct titles per UTC day, so a range starts at the first UTC day it touches',
+                'playback counts sources whose last report landed in range (source_stats keeps the latest report per source)',
+                'deviceOkRate is lifetime (device_provider_stats is cumulative); serverOkRate covers the range',
+            ],
+        };
+    }
+
+    function system() {
+        const versions = { api: safe(() => require('../package.json').version), node: process.versions.node,
+            v8: process.versions.v8, betterSqlite3: safe(() => require('better-sqlite3/package.json').version) };
+        return {
+            memory: memory(),
+            loadavg: os.loadavg(),
+            cpuCount: (os.cpus() || []).length,
+            // A count (the dashboard prints a number); the detail object as before.
+            processErrors: safe(() => { const e = processErrors() || {}; return (e.uncaughtException || 0) + (e.unhandledRejection || 0); }, 0),
+            processErrorsDetail: processErrors(),
+            nodeVersion: process.version,
+            configRevision: safe(() => require('./resolveConfig').currentRevision()),
+            versions,
+            store: storeInfo(),
+            history: hist().status(),
+        };
+    }
+
+    // The full operator detail that used to be on the public /api/health.
+    function healthDetail() {
+        const at = now();
+        const m = process.memoryUsage();
+        const breakers = {};
+        for (const [name, h] of Object.entries(metrics.providerHealth || {})) {
+            const tripped = Boolean(h.trippedUntil && at < h.trippedUntil);
+            const isThrottled = Boolean(h.throttledUntil && at < h.throttledUntil);
+            const open = tripped || isThrottled;
+            const until = Math.max(tripped ? h.trippedUntil : 0, isThrottled ? h.throttledUntil : 0);
+            breakers[name] = { open, consecutiveMisses: h.consecutiveMisses || 0, trips: h.trips || 0, throttles: h.throttles || 0,
+                ...(open ? { reason: tripped ? 'misses' : 'throttle', reopensInS: Math.ceil((until - at) / 1000) } : {}) };
+        }
+        return {
+            ok: true, service: 'tmdb-embed-api', time: new Date(at).toISOString(),
+            uptimeS: Math.round(process.uptime()),
+            memory: { ...memory(), heapTotalMB: mb(m.heapTotal) },
+            openBreakers: Object.keys(breakers).filter((n) => breakers[n].open),
+            breakers,
+            multimovies: safe(() => require('../lib/mmhub/state').snapshot()),
+            heal: safe(() => require('../lib/selfheal/ledger').ledger().snapshot()),
+            ...safe(() => require('../utils/store').storeStatus(), {}),
+            processErrors: processErrors(),
+        };
+    }
+
+    // The full provider detail that used to be on the public /api/status.
+    function statusDetail() {
+        const { config } = require('../utils/config');
+        const canaryMod = require('../lib/selfheal/canary');
+        const { providerVerdict } = require('../lib/runtime/providerVerdict');
+        const providers = providerNames().map((p) => {
+            const cookieRequired = p.name === 'showbox';
+            const cookieOk = !cookieRequired || (config.febboxCookies && config.febboxCookies.length > 0);
+            const h = metrics.providerHealth[p.name] || null;
+            const heal = safe(() => canaryMod.healStatus(storeOf(), p.name));
+            return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict: providerVerdict(h, heal), health: h, heal };
+        });
+        return {
+            success: true, providerCheckTmdbId: config.providerCheckTmdbId,
+            metrics: {
+                uptimeSeconds: Math.round((now() - metrics.startTime) / 1000),
+                requestsTotal: metrics.requestsTotal, streamRequests: metrics.streamRequests,
+                providerCalls: metrics.providerCalls, streamsReturned: metrics.streamsReturned,
+                tmdbToImdbLookups: metrics.tmdbToImdbLookups, lastRequestAt: metrics.lastRequestAt,
+                ptsRebase: safe(() => require('../utils/ptsRebase').stats),
+                memoryMB: mb(process.memoryUsage().rss),
+                providerHealth: metrics.providerHealth,
+            },
+            providers,
+        };
+    }
+
+    return { overview, compactOverview, provider, analytics, system, healthDetail, statusDetail };
+}
+
+/**
+ * Mount /api/admin/*. opts: processErrors() getter from apiServer.js, plus
+ * test knobs (liveIntervalMs, heartbeatMs, maxLiveClients). Starts the
+ * history flush/prune timers (unref'd) and flushes on process exit.
+ */
+function registerAdminRoutes(app, opts = {}) {
+    const admin = createAdmin(opts);
+    const liveIntervalMs = opts.liveIntervalMs || Number(process.env.ADMIN_LIVE_INTERVAL_MS) || 5000;
+    const heartbeatMs = opts.heartbeatMs || Number(process.env.ADMIN_LIVE_HEARTBEAT_MS) || 15000;
+    const maxLiveClients = opts.maxLiveClients || Number(process.env.ADMIN_LIVE_MAX_CLIENTS) || 10;
+    const hist = () => opts.history || historyOf();
+    const live = new Set();
+
+    if (opts.startHistory !== false) {
+        hist().start();
+        process.once('exit', () => { try { hist().flush(); } catch { /* exiting */ } });
+    }
+
+    const router = express.Router();
+    router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+    router.use(requireAuth);
+
+    const send = (res, fn) => {
+        try { res.json(fn()); }
+        catch (e) {
+            if (e && e.code === 'BAD_RANGE') return res.status(400).json({ success: false, error: 'BAD_RANGE', message: e.message });
+            console.error(`[admin] ${e && e.stack || e}`);
+            res.status(500).json({ success: false, error: 'INTERNAL_ERROR' });
+        }
+    };
+
+    router.get('/overview', (req, res) => send(res, () => admin.overview()));
+    router.get('/providers/:name', (req, res) => {
+        const p = (() => { try { return admin.provider(req.params.name); } catch (e) { return e; } })();
+        if (p instanceof Error) return send(res, () => { throw p; });
+        if (!p) return res.status(404).json({ success: false, error: 'PROVIDER_NOT_FOUND' });
+        res.json(p);
+    });
+    router.get('/timeseries', (req, res) => {
+        const range = String(req.query.range || '24h');
+        if (!RANGES[range]) return res.status(400).json({ success: false, error: 'BAD_RANGE', allowed: Object.keys(RANGES) });
+        send(res, () => hist().timeseries({ provider: String(req.query.provider || 'all').toLowerCase(), range }));
+    });
+    router.get('/analytics', (req, res) => {
+        const range = String(req.query.range || '24h');
+        if (!ANALYTICS_RANGES[range]) return res.status(400).json({ success: false, error: 'BAD_RANGE', allowed: Object.keys(ANALYTICS_RANGES) });
+        send(res, () => admin.analytics(range));
+    });
+    router.get('/system', (req, res) => send(res, () => admin.system()));
+    router.get('/health', (req, res) => send(res, () => admin.healthDetail()));
+    router.get('/status', (req, res) => send(res, () => admin.statusDetail()));
+
+    router.get('/live', (req, res) => {
+        if (live.size >= maxLiveClients) {
+            res.set('Retry-After', '30');
+            return res.status(503).json({ success: false, error: 'TOO_MANY_LIVE_CLIENTS', max: maxLiveClients });
+        }
+        // no-transform keeps compression() from buffering the stream;
+        // X-Accel-Buffering: no does the same for nginx.
+        res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+        });
+        const write = (chunk) => { try { res.write(chunk); if (res.flush) res.flush(); } catch { /* closed */ } };
+        const event = (name, data) => write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+        const client = { res };
+        live.add(client);
+        const overview = () => {
+            // The cookie was checked once at connect; a session that expires
+            // mid-stream ends the stream instead of streaming forever.
+            if (!getSession(req)) { event('auth', { error: 'AUTH_REQUIRED' }); return cleanup(true); }
+            try { event('overview', admin.compactOverview()); } catch (e) { event('error', { error: 'OVERVIEW_FAILED' }); }
+        };
+        const offCall = hist().onCall((c) => event('call', c));
+        const tick = setInterval(overview, liveIntervalMs);
+        const beat = setInterval(() => write(`: heartbeat ${Date.now()}\n\n`), heartbeatMs);
+        let done = false;
+        function cleanup(end) {
+            if (done) return;
+            done = true;
+            clearInterval(tick); clearInterval(beat); offCall(); live.delete(client);
+            if (end) { try { res.end(); } catch { /* closed */ } }
+        }
+        req.on('close', () => cleanup(false));
+        write('retry: 5000\n\n');
+        overview();
+    });
+
+    app.use('/api/admin', router);
+    return { admin, liveClients: () => live.size };
+}
+
+module.exports = { registerAdminRoutes, createAdmin };

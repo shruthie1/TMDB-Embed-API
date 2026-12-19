@@ -339,7 +339,7 @@ class MultiMoviesApkTest {
     private fun only(path: String) = Regex("[?&]only=([^&]+)").find(path)?.groupValues?.get(1)
 
     /** RRR as measured: plain -> luna, callisto -> two Telugu bridge masters, the rest null. */
-    private fun serveRrrAllServers(embed: String = "", slow: Set<String> = emptySet(), status: Map<String, Int> = emptyMap()): MutableList<String> {
+    private fun serveRrrAllServers(embed: String = "", slow: Set<String> = emptySet(), status: Map<String, Int> = emptyMap(), lateMs: Map<String, Long> = emptyMap()): MutableList<String> {
         val bridge = Fixtures.read("multimovies/rrr-bridge-telugu.m3u8")
         val te1 = "/?url=https%3A%2F%2Fsacdn.hakunaymatata.com%2Fdash%2F5820588283537016992_0_0_1080_h265_795%2Fmaster.m3u8"
         val te2 = "/?url=https%3A%2F%2Fsacdn.hakunaymatata.com%2Fdash%2F5355663801620775816_0_0_1080_h265_623%2Fmaster.m3u8"
@@ -352,7 +352,7 @@ class MultiMoviesApkTest {
                     asked += s ?: "default"
                     status[s ?: "default"]?.let { return MockResponse().setResponseCode(it) }
                     if (s in slow) return MockResponse().setBody("""{"stream":null}""").setHeadersDelay(6, java.util.concurrent.TimeUnit.SECONDS) // > RESOLVE_STEP_MS; under MockWebServer's 5 s shutdown wait after the settle
-                    return MockResponse().setBody(when (s) {
+                    return MockResponse().setHeadersDelay(lateMs[s ?: "default"] ?: 0, java.util.concurrent.TimeUnit.MILLISECONDS).setBody(when (s) {
                         "callisto" -> """{"stream":{"server":"callisto","sources":[{"url":"$base$te1&Signature=A","kind":"hls","language":"Telugu"},{"url":"$base$te2&Signature=A","kind":"hls","language":"Telugu"},{"url":"$base/f/x.mp4","kind":"mp4","language":"Russian"}]}}"""
                         null, "luna" -> """{"stream":{"server":"luna","sources":[{"url":"$base/v/luna.m3u8","kind":"hls","language":null}]}}"""
                         else -> """{"stream":null}"""
@@ -390,13 +390,24 @@ class MultiMoviesApkTest {
         assertEquals(null, MultiMoviesResolver.parseServerIds("<html></html>"))
     }
 
-    @Test fun aSlowServerDoesNotHoldTheResultPastTheSettleWindow() = runBlocking {
+    @Test fun aSlowServerDoesNotHoldTheResultPastTheStepCap() = runBlocking {
         serveRrrAllServers(slow = setOf("vega", "quantum"))
         val t0 = System.currentTimeMillis()
         val rows = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
         val ms = System.currentTimeMillis() - t0
         assertEquals(3, rows.size)
-        assertTrue("took ${ms}ms", ms < MultiMoviesResolver.SETTLE_MS + 1_500)
+        assertTrue("took ${ms}ms", ms < MultiMoviesResolver.RESOLVE_STEP_MS + 1_500)
+    }
+
+    /**
+     * Server twin settleMs null (providers/multimovies.js): a 2 s settle after the
+     * plain answer cut the servers that carried the Telugu master (Pushpa 2 857598:
+     * quantum/vega/dracula). A server answering at 2.6 s still gives its rows.
+     */
+    @Test fun aServerAnsweringAfterTwoSecondsKeepsItsTeluguRow() = runBlocking {
+        serveRrrAllServers(lateMs = mapOf("callisto" to 2_600L))
+        val rows = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
+        assertEquals(listOf(emptyList(), emptyList(), listOf("Telugu")), rows.map(::labels))
     }
 
     @Test fun http429PausesTheFanOutAndEveryErrorThrows() = runBlocking {
@@ -436,7 +447,8 @@ class MultiMoviesApkTest {
                 }
             }
         }
-        val first = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
+        // The old 5 s wait, so callisto's 6 s first answer is still cut (default wait is 12 s now).
+        val first = MultiMoviesResolver(OkHttpClient(), origin = base, resolveStepMs = 5_000).resolveAll("movie", 579974, 0, 0)
         assertEquals(listOf(emptyList<String>()), first.map(::labels))
         val again = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
         assertEquals(2, callistoHits.get())
@@ -654,4 +666,14 @@ class MultiMoviesApkTest {
         assertTrue("a 429 server", MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0).all { it.incomplete })
         assertTrue("throttled: plain resolve only", MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0).all { it.incomplete })
     }
+    @Test fun runtimeMismatchEvictsKeptRowsBeforeFailoverOrTheFinalFailureReport() {
+        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val runtime = vm.substringAfter("private fun checkRuntime()").substringBefore("private fun report(s: Source")
+        val mismatch = runtime.indexOf("PlayPolicy.Runtime.MISMATCH")
+        val eviction = runtime.indexOf("dropKept(s)", mismatch)
+        assertTrue(eviction > mismatch)
+        assertTrue(eviction < runtime.indexOf("failover(reason", mismatch))
+        assertTrue(eviction < runtime.indexOf("report(s, ok = false", mismatch))
+    }
+
 }

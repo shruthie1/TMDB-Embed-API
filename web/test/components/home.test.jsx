@@ -33,7 +33,7 @@ describe('Home', () => {
     const labels = [...view.container.querySelectorAll('.row-label')].map(e => e.textContent);
     expect(labels.length, labels.join(' / ')).toBeGreaterThan(4);
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels).toContain('Top 10 in India today');
+    expect(labels).toContain('Popular picks in your languages');
     const hrefs = [...view.container.querySelectorAll('section a.card')].map(a => a.getAttribute('href'));
     expect(hrefs.length).toBeGreaterThan(0);
     expect(new Set(hrefs).size).toBe(hrefs.length);

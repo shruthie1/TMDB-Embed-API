@@ -38,6 +38,8 @@ const realTmdb = require('../utils/tmdb');
 stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001' });
 const { getStore } = require('../utils/store');
 const { createCanary } = require('../lib/selfheal/canary');
+// Operator detail lives behind admin auth (routes/admin.js).
+const adminAuth = require('./_adminAuth').setupAdminAuth();
 const app = require('../apiServer');
 
 let base; let server;
@@ -53,11 +55,12 @@ async function get(p) {
 }
 const providers = (d) => (d.streams || []).map((s) => String(s.provider).toLowerCase()).sort();
 
-test('(c) /api/status has a heal object for each provider with a canary row, null without one', async () => {
+test('(c) /api/admin/status has a heal object for each provider with a canary row, null without one', async () => {
     getStore().canaryPut('castletv', { state: 'ok', kind: null, last_run_at: 1, last_ok_at: 2, next_due_at: 3, telugu_ok: 1, heal_how: 'host:redirect', runs: 1 });
-    const { d } = await get('/api/status');
+    const d = await (await fetch(`${base}/api/admin/status`, { headers: adminAuth.headers() })).json();
     const byName = Object.fromEntries(d.providers.map((p) => [p.name, p]));
-    assert.deepEqual(byName.castletv.heal, { state: 'ok', kind: null, lastOkAt: 2, lastRunAt: 1, nextDueAt: 3, teluguOk: true, healHow: 'host:redirect', lastError: null });
+    assert.deepEqual(byName.castletv.heal, { state: 'ok', kind: null, lastOkAt: 2, lastRunAt: 1, nextDueAt: 3, teluguOk: true, healHow: 'host:redirect', lastError: null,
+        ledgerState: 'ok', failedHeals: 0, quarantined: false });
     assert.equal(byName.vaplayer.heal, null);
 });
 

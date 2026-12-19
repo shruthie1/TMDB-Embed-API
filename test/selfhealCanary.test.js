@@ -147,17 +147,21 @@ test('(e2) host failure with no heal applied: no re-run, due +30 min', async () 
     assert.equal(row.next_due_at, s.now() + FAILING_MS);
 });
 
-test('(e3) down and drift: no heal; down due +30 min, drift (empty) due +6 h', async () => {
+// 2026-12-19 audit items 1, 2: one heal route with the request path (a
+// timeout may be a sinkholed host: host rediscovery); drift never heals and
+// is re-verified on the heal ledger back-off (30 min first), not every 6 h.
+test('(e3) timeout heals by host rediscovery; drift (empty) no heal; both due on the ledger back-off (+30 min first)', async () => {
     const down = fakeProvider('castletv', { default: new Error('timeout after 20000ms') });
     const s1 = setup([down]);
     await s1.canary.tick();
-    assert.equal(s1.heals.length, 0);
+    assert.deepEqual(s1.heals, [['castletv', 'host']]);
     assert.equal(s1.store.canaryGet('castletv').next_due_at, s1.now() + FAILING_MS);
     const empty = fakeProvider('showsst', { default: [] });
     const s2 = setup([empty]);
     await s2.canary.tick();
+    assert.equal(s2.heals.length, 0);
     assert.equal(s2.store.canaryGet('showsst').state, 'drift');
-    assert.equal(s2.store.canaryGet('showsst').next_due_at, s2.now() + HEALTHY_MS);
+    assert.equal(s2.store.canaryGet('showsst').next_due_at, s2.now() + FAILING_MS);
     assert.ok(s2.lines.some((l) => /^\[canary\] fail showsst kind=drift rule=empty/.test(l)));
 });
 
@@ -275,14 +279,14 @@ test('M3 serve-skip logs once per provider per blocked state change', () => {
     } finally { console.warn = w; }
 });
 
-test('failing provider is retried every 30 min, a healthy one every 6 h; one provider per tick', async () => {
+test('failing provider is retried on the ledger back-off (30 min, then 1 h), a healthy one every 6 h; one provider per tick', async () => {
     const bad = fakeProvider('castletv', { default: new Error('timeout after 20000ms') });
     const good = fakeProvider('showsst', { default: EN });
     const s = setup([bad, good]);
     // 12 ticks, 10 min apart = 2 h.
     for (let i = 0; i < 12; i++) { await s.canary.tick(); s.advance(10 * MIN); }
     assert.equal(good.calls.length, 1);
-    assert.equal(bad.calls.length, 4); // t=0, 30, 60, 90 min
+    assert.equal(bad.calls.length, 3); // t=0, 30 (+30 min), 90 min (+1 h)
 });
 
 test('a run that throws inside the canary never escapes tick(); a second tick while one runs is skipped', async () => {

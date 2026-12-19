@@ -24,6 +24,9 @@ const NAMES = {
   pol: 'Polish', ces: 'Czech', cze: 'Czech', ell: 'Greek', heb: 'Hebrew',
   hun: 'Hungarian', ron: 'Romanian', rum: 'Romanian', ukr: 'Ukrainian',
   per: 'Persian', sin: 'Sinhala', hrv: 'Croatian', srp: 'Serbian', bul: 'Bulgarian',
+  // ISO-639-2/T spellings and Odia, as the server reads them (compat 2026-12-19
+  // item 7). ORI stays in CODE_STOPLIST, so a bare "ORI" label is not Odia.
+  fra: 'French', deu: 'German', ori: 'Odia',
 };
 
 /**

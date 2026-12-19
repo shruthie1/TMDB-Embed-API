@@ -1,0 +1,53 @@
+'use strict';
+// Deploy guard (compat 2026-12-19, deploy note): scripts/deploy-vm.sh ships
+// git HEAD, so a runtime file the require graph of apiServer.js reaches but
+// HEAD lacks (untracked or uncommitted-new) boots a broken API. The guard
+// lists such files and refuses.
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const { requiredFiles, missingFromHead } = require('../scripts/runtime-deps');
+
+function repo() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deps-'));
+    const w = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+    w('apiServer.js', "require('./lib/a'); require('./routes/cfg.json'); require('express'); const r = require('./providers/registry');");
+    w('lib/a.js', "module.exports = require('./b.js');");
+    w('lib/b.js', 'module.exports = 1;');
+    w('routes/cfg.json', '{}');
+    w('providers/registry.js', "const providerFunctionMap = { 'one.js': 'getOne' }; require(require('path').join(__dirname, 'x'));");
+    w('providers/one.js', "require('../lib/new-untracked');");
+    w('lib/new-untracked.js', '');
+    const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+    git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+    git('add', 'apiServer.js', 'lib/a.js', 'lib/b.js', 'routes/cfg.json', 'providers/registry.js', 'providers/one.js');
+    git('commit', '-qm', 'x');
+    return dir;
+}
+
+test('deploy guard: the require graph includes registry providers and JSON', () => {
+    const dir = repo();
+    const files = requiredFiles(dir, 'apiServer.js');
+    for (const f of ['apiServer.js', 'lib/a.js', 'lib/b.js', 'routes/cfg.json', 'providers/registry.js', 'providers/one.js', 'lib/new-untracked.js']) {
+        assert.ok(files.includes(f), `${f} missing from ${files.join(',')}`);
+    }
+});
+
+test('deploy guard: a required file absent from HEAD is reported; the CLI exits non-zero', () => {
+    const dir = repo();
+    assert.deepStrictEqual(missingFromHead(dir, requiredFiles(dir, 'apiServer.js')), ['lib/new-untracked.js']);
+    const script = path.join(__dirname, '..', 'scripts', 'runtime-deps.js');
+    let code = 0, err = '';
+    try { execFileSync(process.execPath, [script, '--check-head', dir], { stdio: 'pipe' }); } catch (e) { code = e.status; err = String(e.stderr); }
+    assert.strictEqual(code, 3);
+    assert.match(err, /lib\/new-untracked\.js/);
+    execFileSync('git', ['add', 'lib/new-untracked.js'], { cwd: dir });
+    // Staged is still not in HEAD.
+    assert.deepStrictEqual(missingFromHead(dir, requiredFiles(dir, 'apiServer.js')), ['lib/new-untracked.js']);
+    execFileSync('git', ['commit', '-qm', 'y'], { cwd: dir });
+    assert.deepStrictEqual(missingFromHead(dir, requiredFiles(dir, 'apiServer.js')), []);
+});

@@ -132,3 +132,30 @@ test('tag-only rows cannot become a Telugu baseline from a name or stale languag
     assert.equal(s.lkgFor(T,NOW).length,0);
     assert.equal(lkg.remember(T,[{...r,audio:[{languageCode:'te',name:'Original'}]}],{store:s,now:NOW}),1);
 });
+
+test('serve: a completed short movie is evicted; a later full version can be served', async () => {
+  const s = store.openStore(':memory:');
+  const row = teRow('https://cdn.example/short/master.m3u8', { provider: 'vidrock' });
+  lkg.remember(T, [row], { store: s, now: NOW });
+  const short = await lkg.serveIfMissing(T, [], { store: s, now: NOW,
+    verify: async () => ({ ok: true, finiteDurationSeconds: 1200.2 }), runtimeMinutes: async () => 150 });
+  assert.deepStrictEqual(short, []);
+  assert.strictEqual(s.lkgFor(T, NOW).length, 0);
+  lkg.remember(T, [row], { store: s, now: NOW + 1 });
+  const full = await lkg.serveIfMissing(T, [], { store: s, now: NOW + 1,
+    verify: async () => ({ ok: true, finiteDurationSeconds: 9000 }), runtimeMinutes: async () => 150 });
+  assert.strictEqual(full.length, 1);
+  s.close();
+});
+
+test('serve: unknown runtime and unbounded playlists stay available', async () => {
+  const s = store.openStore(':memory:');
+  lkg.remember(T, [teRow('https://cdn.example/full/master.m3u8')], { store: s, now: NOW });
+  const unknown = await lkg.serveIfMissing(T, [], { store: s, now: NOW,
+    verify: async () => ({ ok: true, finiteDurationSeconds: 1200 }), runtimeMinutes: async () => { throw new Error('metadata unavailable'); } });
+  assert.strictEqual(unknown.length, 1);
+  const live = await lkg.serveIfMissing(T, [], { store: s, now: NOW,
+    verify: async () => ({ ok: true }), runtimeMinutes: async () => { throw new Error('must not be called for unknown duration'); } });
+  assert.strictEqual(live.length, 1);
+  s.close();
+});

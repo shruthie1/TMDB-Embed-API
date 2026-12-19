@@ -203,7 +203,7 @@ class NetmirrorResolver(
                                 }
                             }
                             out += Resolved("netmirror", "NetMirror | $label", link, headers, null, audio, master.levels, master.codecs,
-                                key = "netmirror-$ott-$target", subtitles = subtitles,
+                                variantCodecs = master.variantCodecs, key = "netmirror-$ott-$target", subtitles = subtitles,
                                 languages = if (audio.isEmpty() && langs.size == 1) langs else Hls.languages(audio), catalogLanguages = langs, netmirrorCatalog = label).also(onRow)
                             } catch (e: Exception) {
                                 if (e is CancellationException) throw e
@@ -246,9 +246,16 @@ class NetmirrorResolver(
         if (failed) out.map { it.copy(incomplete = true) } else out
     }
 
+    /** NXDOMAIN memory, shared with the provider hosts through the same kv keys (HostBook). */
+    private val dns = HostBook(kv ?: com.chitram.app.data.MemoryKeyValue(), now)
+
     private suspend fun discover(cfg: NetmirrorConfig): String {
         if (apiUntil > now()) api?.let { return it }
-        for (domain in cfg.domains) {
+        // 2026-12-19 (server utils/dohResolver.js): a mirror with no DNS record costs no call for 6 h.
+        val live = cfg.domains.filterNot { dns.nxdomain(HostBook.hostOf(it)) }.ifEmpty { cfg.domains }
+        if (live.size < cfg.domains.size) log("[dns] netmirror skipped ${cfg.domains.size - live.size} mirror(s) with no DNS record")
+        val noName = mutableListOf<Pair<String, Boolean>>()
+        for (domain in live) {
             try {
                 val r = request(cfg, "$domain/checknewtv.php", emptyMap())
                 val data = MappleResolver.obj(r.body) ?: continue
@@ -258,9 +265,12 @@ class NetmirrorResolver(
                 val next = url.toString().trimEnd('/')
                 if (api != next) metadata.clear()
                 api = next; apiUntil = now() + cfg.apiTtlMs
+                // Another mirror answered, so the device is online: the ones whose name did not resolve are gone.
+                noName.forEach { (host, confirmed) -> dns.markNoName(host, confirmed) }
                 return next
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (HostBook.isNoName(e)) noName += HostBook.hostOf(domain) to HostBook.isConfirmedNoName(e)
                 if (blockedUntil > now() || calls >= limit(cfg)) throw e
             }
         }

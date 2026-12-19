@@ -37,14 +37,27 @@ test('client rule: 0.82 x runtime', () => {
     assert.equal(runtimeVerdict(100 * 60, null), 'unknown');
 });
 
-test('a wrong-cut castletv row on Krack fails the canary as runtime mismatch', async () => {
+// 2026-12-19: one wrong-cut row beside a right-length row is logged, not a
+// fail (prod castletv failed every run since 2026-11-24 on Krack row 2, 99m
+// vs 154m, beside 151m rows, while serving 490 of 492 requests). The client
+// filters the cut row itself. Every row wrong (wrong film) still fails.
+test('a wrong-cut castletv row beside a right-length row is logged, not a fail', async () => {
     const s = run('castletv',
         { 27205: [{ url: 'https://c/inc.m3u8' }], 784572: [{ url: 'https://c/krack-ok.m3u8', languages: ['Telugu'] }, { url: 'https://c/krack-cut.m3u8', languages: ['Telugu'] }] },
         { 'https://c/inc.m3u8': 148 * 60, 'https://c/krack-ok.m3u8': 154 * 60, 'https://c/krack-cut.m3u8': 102 * 60 });
     await s.canary.tick();
+    assert.equal(s.store.canaryGet('castletv').state, 'ok');
+    assert.ok(s.lines.some((l) => l.startsWith('[canary] wrong-cut castletv 784572 1 of 2 rows (row1 102m vs 154m)')), s.lines.join('\n'));
+});
+
+test('every castletv row on Krack a wrong cut fails the canary as runtime mismatch', async () => {
+    const s = run('castletv',
+        { 27205: [{ url: 'https://c/inc.m3u8' }], 784572: [{ url: 'https://c/krack-cut.m3u8', languages: ['Telugu'] }, { url: 'https://c/krack-cut2.m3u8' }] },
+        { 'https://c/inc.m3u8': 148 * 60, 'https://c/krack-cut.m3u8': 102 * 60, 'https://c/krack-cut2.m3u8': 99 * 60 });
+    await s.canary.tick();
     const row = s.store.canaryGet('castletv');
     assert.equal(row.state, 'drift');
-    assert.match(row.last_error, /runtime mismatch \(102m vs 154m\) title=784572/);
+    assert.match(row.last_error, /runtime mismatch: 2 of 2 rows \(102m vs 154m\) title=784572/);
     assert.ok(s.lines.some((l) => l.startsWith('[canary] fail castletv kind=drift rule=runtime')), s.lines.join('\n'));
 });
 

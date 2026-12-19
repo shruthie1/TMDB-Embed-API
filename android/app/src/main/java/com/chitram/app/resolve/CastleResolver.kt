@@ -53,7 +53,7 @@ class CastleResolver(
     private val builtIn = listOf(base)
 
     /** The session on one API host: its base, its security key and the suffix that decrypts. */
-    private class Session(val base: String, val sec: String, @Volatile var suffix: String)
+    private class Session(val base: String, val sec: String, @Volatile var suffix: String, val versions: CastleApiVersions)
 
     /** null: Castle has no confident match. Throws when the chain failed. */
     suspend fun resolve(type: String, title: String, year: Int?, season: Int, episode: Int, preferred: String, alternates: List<String> = emptyList()): Resolved? {
@@ -61,7 +61,7 @@ class CastleResolver(
         val series = type == "tv" || type == "series"
         val cfg = config()
         val (base, key) = hosts.heal(NAME, cfg.bases, builtIn) { b -> keyProbe(b) }
-        val sec = Session(base, key, cfg.keySuffix)
+        val sec = Session(base, key, cfg.keySuffix, cfg.apiVersions)
         // Year guard for films only: a series row can carry a later season's date.
         val guardYear = if (series) null else year
         var rows: List<Row> = emptyList()
@@ -169,11 +169,11 @@ class CastleResolver(
 
     private suspend fun search(sec: Session, keyword: String): String {
         val q = "channel=$CHANNEL&clientType=$CLIENT&keyword=${enc(keyword)}&lang=$LANG&mode=1&packageName=$PKG&page=1&size=30"
-        return open(sec, cipher(req(sec.base, "${sec.base}/film-api/v1.1.0/movie/searchByKeyword?$q").build(), "search"))
+        return open(sec, cipher(req(sec.base, "${sec.base}/film-api/${sec.versions.search}/movie/searchByKeyword?$q").build(), "search"))
     }
 
     private suspend fun details(sec: Session, id: String): String =
-        open(sec, cipher(req(sec.base, "${sec.base}/film-api/v1.9.9/movie?channel=$CHANNEL&clientType=$CLIENT&lang=$LANG&movieId=$id&packageName=$PKG").build(), "details"))
+        open(sec, cipher(req(sec.base, "${sec.base}/film-api/${sec.versions.details}/movie?channel=$CHANNEL&clientType=$CLIENT&lang=$LANG&movieId=$id&packageName=$PKG").build(), "details"))
 
     private suspend fun video(sec: Session, movieId: String, episodeId: String, languageId: String?, resolution: Int): JsonObject {
         val body = buildJsonObject {
@@ -183,7 +183,7 @@ class CastleResolver(
             if (languageId != null) put("languageId", languageId)
             put("isNewUser", "true"); put("resolution", resolution.toString()); put("packageName", PKG)
         }.toString().toRequestBody("application/json".toMediaType())
-        val url = "${sec.base}/film-api/v2.0.1/movie/getVideo2?clientType=$CLIENT&packageName=$PKG&channel=$CHANNEL&lang=$LANG"
+        val url = "${sec.base}/film-api/${sec.versions.video}/movie/getVideo2?clientType=$CLIENT&packageName=$PKG&channel=$CHANNEL&lang=$LANG"
         return unwrap(parse(open(sec, cipher(req(sec.base, url).post(body).build(), "video"))))
     }
 

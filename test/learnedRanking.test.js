@@ -89,15 +89,19 @@ test('A4: startupMs over 120000 or negative is stored as null; in range is kept'
     }
 });
 
-test('a langOk=false report writes viewer evidence keyed on the media identity', async () => {
+test('a langOk report writes positive manifest evidence keyed on the media identity; false writes none', async () => {
     const mediaUrl = `/m3u8-proxy?url=${encodeURIComponent('https://cdn.example/v/one.mp4?sig=abc')}`;
     await report({ tmdbId: 4243, type: 'movie', provider: 'netmirror', playedOk: true, mediaUrl,
-        audioLang: 'Telugu', langOk: false });
+        audioLang: 'Telugu', langOk: true });
     const ev = getStore().audioEvidenceFor('cdn.example/v/one.mp4');
     assert.strictEqual(ev.length, 1);
-    assert.strictEqual(ev[0].source, 'viewer');
+    assert.strictEqual(ev[0].source, 'manifest');
     assert.strictEqual(ev[0].lang, 'Telugu');
-    assert.strictEqual(ev[0].refuted, 1);
+    assert.strictEqual(ev[0].refuted, 0);
+    // Review 2026-12-19 finding 1: langOk=false is never stored as a refutation.
+    await report({ tmdbId: 4243, type: 'movie', provider: 'netmirror', playedOk: true, mediaUrl,
+        audioLang: 'Telugu', langOk: false });
+    assert.deepStrictEqual(getStore().audioEvidenceFor('cdn.example/v/one.mp4').map((r) => r.refuted), [0]);
     // No langOk -> no evidence at all, even with an audioLang.
     await report({ tmdbId: 4243, type: 'movie', provider: 'netmirror', playedOk: true,
         mediaUrl: 'https://cdn.example/v/two.mp4', audioLang: 'Telugu' });

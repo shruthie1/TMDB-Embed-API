@@ -89,18 +89,19 @@ class HomeV110Test {
         val base = HomeRows.plan(listOf("te", "hi"))
         val recs = listOf(Row("rec-a", "Because you watched A", rec = true), Row("rec-b", "B", rec = true), Row("rec-c", "C", rec = true))
         val kinds = HomeRows.withRecs(base, recs).map { it.kind }
-        assertEquals(kinds.indexOf("trending") + 1, kinds.indexOf("rec-a"))
-        assertEquals(kinds.indexOf("series-te") + 1, kinds.indexOf("rec-b"))
-        assertEquals(kinds.indexOf("series-hi") + 1, kinds.indexOf("rec-c"))
+        assertEquals(kinds.indexOf("series") + 1, kinds.indexOf("rec-a"))
+        assertFalse(kinds.contains("rec-b"))
+        assertFalse(kinds.contains("rec-c"))
 
         fun t(id: Long) = Title(id, "movie", "T$id")
         val raw = mapOf("top10" to listOf(t(1), t(2)), "recent" to listOf(t(2), t(3)), "trending" to listOf(t(3), t(4)))
-        val rows = HomeRows.dedupe(base.filter { it.kind in raw.keys }, raw)
+        val rows = HomeRows.dedupe(listOf(Row("top10", "Popular", ranked = true), Row("recent", "Recent", thin = 2), Row("trending", "More", thin = 1)), raw)
         assertEquals(listOf(1L, 2L), rows[0].titles.map { it.tmdbId }) // ranked keeps all
         assertEquals(listOf(3L), rows[1].titles.map { it.tmdbId })
-        assertEquals(listOf(4L), rows[2].titles.map { it.tmdbId })
+        assertEquals(listOf(3L, 4L), rows[2].titles.map { it.tmdbId })
         // Thin rows hide; personal rows hide when empty; failed rows show Retry.
-        assertFalse(rows[1].copy(loading = false).shown) // 1 title < thin 4
+        assertFalse(rows[1].copy(loading = false).shown) // hidden thin row claims no titles
+        assertEquals(listOf(3L, 4L), rows[2].titles.map { it.tmdbId })
         assertFalse(Row("continue", "", loading = false).shown)
         assertTrue(Row("te", "", error = true).shown)
         assertFalse(Row("rec-x", "", error = true, rec = true).shown)

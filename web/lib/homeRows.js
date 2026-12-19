@@ -1,78 +1,84 @@
 import { PREF_LANGS } from './prefs';
+import contract from './contracts/discovery.v1.json';
+export const DISCOVERY_CONTRACT_VERSION = contract.version;
 
-// `href` gives each row a "See all" into the equivalent browse view, so a
-// rail is an entry point rather than a dead end capped at 18 titles.
-//
-// Section order follows the common pattern of OTT home pages. Sources read
-// 2026-11-15: Netflix Tech Blog "Learning a Personalized Homepage" (rows
-// ranked per member, repeats removed at page assembly; Continue Watching,
-// Because you watched, Top 10, genre rows); Deadline and TheWrap on the July
-// 2024 Prime Video redesign (bigger spotlight hero with Play/More, "Top 10 in
-// <country>" and "Trending" rows). JioHotstar layout: no primary source found.
-// Order used:
-// spotlight carousel (the Hero, above these rows), Continue watching, a
-// ranked Top 10 for the country, new releases, trending, "Because you
-// watched", per-language rows, genre rows, My list, Coming soon.
-//
-// Per-language: "Latest <Lang> movies" (last ~2 years by popularity) and
-// "Popular <Lang> shows" (recent series streaming in India). The earlier
-// per-language "New on OTT" rows were dropped: measured 2026-11-15 they
-// repeated the combined row (12 of the top-5 titles sat in two or more rows).
-//
-// `thin` hides a row that came back with fewer titles than that, after
-// cross-row dedupe: per-language series coverage is uneven (Kannada 1).
+// Stable row kinds are shared with the native app and API. Labels describe
+// observed metadata: popularity is not a country chart and theatrical release
+// dates are not OTT arrival dates. See All keeps the exact rail scope.
 const label = (code) => PREF_LANGS.find(l => l.code === code)?.label || code;
 
-export const GENRE_ROWS = [
-  { id: 28, label: 'Action' }, { id: 53, label: 'Thrillers' },
-  { id: 35, label: 'Comedy' }, { id: 10749, label: 'Romance' },
-  { id: 10751, label: 'Family' },
-];
+export const GENRE_ROWS = contract.genreRows;
 
 export function homeRows(langs) {
-  const rows = [
-    { kind: 'continue', label: 'Continue watching' },
-    { kind: 'top10', label: 'Top 10 in India today', ranked: true, thin: 5 },
-    { kind: 'recent', label: 'New on OTT', thin: 4,
-      href: `/browse?sort=primary_release_date.desc&lang=${langs.join(',')}` },
-    { kind: 'trending', label: 'Trending now', thin: 4,
-      href: '/browse?sort=popularity.desc' },
-  ];
+  const href = (kind, extra = {}) => `/browse?${new URLSearchParams({ row: kind, lang: langs.join(','), ...extra })}`;
+  const makeRow = descriptor => {
+    const { type, sort, ...row } = descriptor;
+    if (row.kind === 'continue') return row;
+    if (row.kind === 'list') return { ...row, href: '/list' };
+    return { ...row, href: href(row.kind, { ...(type ? { type } : {}), ...(sort ? { sort } : {}) }) };
+  };
+  const rows = contract.leadingRows.map(makeRow);
   for (const code of langs) {
-    rows.push({ kind: code, label: `Latest ${label(code)} movies`, thin: 4,
-                href: `/browse?lang=${code}`, lang: code });
-    rows.push({ kind: `series-${code}`, label: `Popular ${label(code)} shows`, thin: 6,
-                href: `/browse?type=tv&lang=${code}` });
+    for (const descriptor of contract.languageRows) {
+      const kind = descriptor.kind.replace('{code}', code);
+      rows.push({ kind, label: descriptor.label.replace('{language}', label(code)),
+        thin: descriptor.thin, ...(descriptor.type === 'movie' ? { lang: code } : {}),
+        href: href(kind, { lang: code, ...(descriptor.type === 'tv' ? { type: 'tv' } : {}) }) });
+    }
   }
   for (const g of GENRE_ROWS) {
     rows.push({ kind: `genre-${g.id}`, label: g.label, thin: 6,
-                href: `/browse?genre=${g.id}&lang=${langs.join(',')}` });
+      href: href(`genre-${g.id}`, { genre: String(g.id) }) });
   }
-  rows.push({ kind: 'list', label: 'My list', href: '/list' });
-  rows.push({ kind: 'upcoming', label: 'Coming soon', thin: 4 });
+  rows.push(...contract.tailRows.map(makeRow));
   return rows;
 }
 
 /**
  * Each title appears once, in the first row (in display order) that has it,
  * as Netflix does when it assembles a page. Personal rows (Continue watching,
- * My list) and the ranked Top 10 are never trimmed, but their titles are not
+ * My list) are never trimmed, but their titles are not
  * repeated below them.
  * A row still loading (undefined) is left as is and claims nothing.
  */
 const PERSONAL = new Set(['continue', 'list']);
 
-export function dedupeRows(rows, data) {
-  const seen = new Set();
-  const out = {};
-  for (const { kind, ranked } of rows) {
-    const titles = data[kind];
-    if (!titles) { out[kind] = titles; continue; }
-    // A ranked chart keeps every position: a gap at #3 would misreport it.
-    out[kind] = PERSONAL.has(kind) || ranked
-      ? titles
-      : titles.filter(t => !seen.has(`${t.mediaType}-${t.tmdbId}`));
-    for (const t of out[kind]) seen.add(`${t.mediaType}-${t.tmdbId}`);
+export function dedupeRows(rows, data, owners = new Map()) {
+  const key = t => `${t.mediaType}-${t.tmdbId}`;
+  const sources = new Map(rows.map(r => [r.kind, data[r.kind]]));
+  // Eviction/preferences/refresh may remove either the owner row or its title.
+  for (const [id, owner] of owners) {
+    if (!sources.get(owner)?.some(t => key(t) === id) || PERSONAL.has(owner)) owners.delete(id);
+  }
+  let out;
+  // Releasing a hidden row can make a title available to an earlier row.
+  // Settle those releases before assigning new owners (bounded by row count).
+  for (let pass = 0; pass <= rows.length; pass++) {
+    const seen = new Set();
+    let released = false;
+    out = {};
+    for (const { kind, ranked, thin = 0 } of rows) {
+      const titles = data[kind];
+      if (!titles) { out[kind] = titles; continue; }
+      const personal = PERSONAL.has(kind);
+      out[kind] = personal || ranked ? titles : titles.filter(t => {
+        const id = key(t), owner = owners.get(id);
+        return !seen.has(id) && (!owner || owner === kind);
+      });
+      if (out[kind].length < thin) {
+        for (const [id, owner] of owners) {
+          if (owner === kind) { owners.delete(id); released = true; }
+        }
+      } else {
+        for (const t of out[kind]) seen.add(key(t));
+      }
+    }
+    if (!released) break;
+  }
+  for (const { kind, thin = 0 } of rows) {
+    if (!PERSONAL.has(kind) && out[kind]?.length >= thin) {
+      for (const t of out[kind]) owners.set(key(t), kind);
+    }
   }
   return out;
 }

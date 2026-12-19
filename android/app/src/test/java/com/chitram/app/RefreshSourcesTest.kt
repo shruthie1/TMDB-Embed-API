@@ -62,6 +62,11 @@ class RefreshSourcesTest {
         else Response.Builder().request(ch.request()).protocol(Protocol.HTTP_1_1).code(404).message("fake").body("".toResponseBody()).build()
     }).build()
 
+    // Native providers and the VM use distinct origins in production. Keep their
+    // dispatcher queues independent when both point at this one test server,
+    // so intentionally blocked native requests cannot queue the VM behind them.
+    private val vmClient = client.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+
     private lateinit var kv: MemoryKeyValue
     private lateinit var cache: StreamCache
     private lateinit var od: OnDeviceResolver
@@ -90,7 +95,7 @@ class RefreshSourcesTest {
         mm = server.url("").toString().trimEnd('/')
         kv = MemoryKeyValue()
         cache = StreamCache(kv) { clock }
-        api = Api(client, base = "https://catalog.test", vmBase = mm, streamCache = cache)
+        api = Api(vmClient, base = "https://catalog.test", vmBase = mm, streamCache = cache)
         val store = ResolveConfigStore(client, "https://vm.test" + ResolveConfigStore.PATH, kv, remoteUrl = "https://catalog.test" + ResolveConfigStore.REMOTE_PATH)
         val hosts = HostBook(kv)
         od = OnDeviceResolver(
@@ -103,7 +108,14 @@ class RefreshSourcesTest {
         refresh = SourceRefresh(od, vm = { t, i, s, e -> api.streams(t, i, s, e, refresh = true) }, vmUp = { true }) { clock }
     }
 
-    @After fun stop() = server.shutdown()
+    @After fun stop() {
+        server.shutdown()
+        for (http in listOf(client, vmClient)) {
+            http.dispatcher.cancelAll()
+            http.connectionPool.evictAll()
+            http.dispatcher.executorService.shutdownNow()
+        }
+    }
 
     private val key = StreamCache.key("movie", 579974, 0, 0)
     private fun mmCalls() = hits.count { it.endsWith("/api/resolve") }
@@ -261,6 +273,88 @@ class RefreshSourcesTest {
         assertTrue(body.contains("RefreshModel.apply("))
         assertEquals(1, Regex("""\bplay\(""").findAll(body).count())
         assertTrue(body.contains("plan.start?.let { first ->"))
+    }
+
+    @Test fun vmProgressIsPublishedBeforeSlowDeviceRefreshCompletes() = runBlocking {
+        val delegate = server.dispatcher
+        val published = java.util.concurrent.CountDownLatch(1)
+        val deviceStarted = java.util.concurrent.CountDownLatch(1)
+        val sawProgress = java.util.concurrent.atomic.AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().startsWith("/api/resolve")) {
+                    deviceStarted.countDown()
+                    sawProgress.set(published.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                return delegate.dispatch(request)
+            }
+        }
+        val callbacks = mutableListOf<String>()
+        val subject = SourceRefresh(od, vm = { t, i, s, e ->
+            withTimeout(5_000) { while (deviceStarted.count > 0) kotlinx.coroutines.delay(5) }
+            api.streams(t, i, s, e, refresh = true)
+        }, vmUp = { true }) { clock }
+        val result = withTimeout(15_000) {
+            subject.run("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te",
+                also = listOf(OnDeviceResolver.MULTIMOVIES), onProvider = { name, _ ->
+                    callbacks += name
+                    if (name == SourceRefresh.VM) published.countDown()
+                })
+        } as SourceRefresh.Done
+        assertTrue("VM results must be visible while the device request is still pending", sawProgress.get())
+        assertEquals(1, callbacks.count { it == SourceRefresh.VM })
+        assertTrue(callbacks.indexOf(SourceRefresh.VM) < callbacks.indexOf(OnDeviceResolver.MULTIMOVIES))
+        assertEquals(1, result.vm!!.streams.size)
+        assertEquals(2, result.device.count { it.onDevice.equals(OnDeviceResolver.MULTIMOVIES, true) })
+        // The next refresh still completes and emits exactly one VM answer.
+        clock += SourceRefresh.COOLDOWN_MS
+        callbacks.clear()
+        val next = withTimeout(15_000) {
+            subject.run("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te",
+                onProvider = { name, _ -> callbacks += name })
+        } as SourceRefresh.Done
+        assertFalse(next.failed)
+        assertEquals(1, callbacks.count { it == SourceRefresh.VM })
+    }
+
+    @Test fun cancelledVmPublishesNoLateAnswerAndNextRefreshSucceeds() = runBlocking {
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var first = true
+        val callbacks = mutableListOf<String>()
+        val subject = SourceRefresh(od, vm = { t, i, s, e ->
+            if (first) {
+                first = false
+                entered.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            api.streams(t, i, s, e, refresh = true)
+        }, vmUp = { true }) { clock }
+        val job = launch {
+            subject.run("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te",
+                onProvider = { name, _ -> callbacks += name })
+        }
+        withTimeout(5_000) { entered.await() }
+        job.cancel()
+        job.join()
+        assertFalse(callbacks.contains(SourceRefresh.VM))
+        clock += SourceRefresh.COOLDOWN_MS
+        callbacks.clear()
+        val next = withTimeout(15_000) {
+            subject.run("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te",
+                onProvider = { name, _ -> callbacks += name })
+        } as SourceRefresh.Done
+        assertFalse(next.failed)
+        assertEquals(1, callbacks.count { it == SourceRefresh.VM })
+    }
+
+    @Test fun successfulRefreshCountsLeadZerosAndResetForNextRefresh() {
+        var model = RefreshModel().start(0, 30_000)
+            .answered("netmirror", 0).answered("castletv", 0)
+            .answered("showsst", 2).answered(SourceRefresh.VM, 11)
+        assertEquals("showsst 2 · server 11 · netmirror 0 · castletv 0", model.chips())
+        model = model.answered("showsst", 0)
+        assertEquals("server 11 · netmirror 0 · castletv 0 · showsst 0", model.chips())
+        assertEquals("", model.finish(6_000, RefreshModel.Copy.NO_CHANGE).start(30_000, 60_000).chips())
     }
 
     // ---- Journey state (RefreshModel) ------------------------------------------

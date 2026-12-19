@@ -195,13 +195,10 @@ class VidriftApkTest {
     // 1.2.57, phone 11-24: 1359490 and 372399 had orionStreams null on both hosts (Mac too):
     // the title has no rows yet. Server twin marks it titleEmpty and never counts it; the
     // APK counted it and paused vidrift 300 s for every title after the third one.
-    @Test fun nullOrionStreamsOnEveryHostIsATitleEmptySkipNotAFailure() = runBlocking {
-        serve(a, krackPage, emptyMap())
-        serve(b, krackPage, emptyMap())
-        try { resolver().resolveAll("movie", 1359490, 0, 0); fail("expected a throw") } catch (e: StepException) {
-            assertTrue("not counted by the breaker", e is com.chitram.app.resolve.SelfImposedSkip)
-            assertTrue(e.message!!, e.message!!.contains("orionStreams null"))
-        }
+    @Test fun nullOrionStreamsOnEveryHostIsNotListedAndMixedFailureRemainsASkip() = runBlocking {
+        serve(a, krackPage, emptyMap()); serve(b, krackPage, emptyMap())
+        assertTrue("all hosts explicitly missing the title is a clean empty result",
+            resolver().resolveAll("movie", 1359490, 0, 0).isEmpty())
         // One host null, the other dead: still title-empty (server: any host said null).
         serve(b, null, emptyMap())
         try { resolver().resolveAll("movie", 1359490, 0, 0); fail("expected a throw") } catch (e: StepException) {
@@ -212,6 +209,15 @@ class VidriftApkTest {
         try { resolver().resolveAll("movie", 1359490, 0, 0); fail("expected a throw") } catch (e: StepException) {
             assertTrue(e !is com.chitram.app.resolve.SelfImposedSkip)
         }
+    }
+
+    @Test fun missingTitleDoesNotPoisonTheNextResolveOfTheSameTitle() = runBlocking {
+        val r = resolver()
+        serve(a, krackPage, emptyMap()); serve(b, krackPage, emptyMap())
+        assertTrue(r.resolveAll("movie", 579974, 0, 0, originalLang = "te").isEmpty())
+        serve(b, rrrPage, rrrMasters)
+        assertEquals("a title which becomes available must resolve on the next request", 4,
+            r.resolveAll("movie", 579974, 0, 0, originalLang = "te").size)
     }
 
     @Test fun emptyTitleThreeTimesDoesNotPauseVidrift() = runBlocking {

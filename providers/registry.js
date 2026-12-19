@@ -32,6 +32,7 @@ const providerFunctionMap = {
   'cineverse.js': 'getCineverseStreams',
   'gdmirror.js': 'getGdMirrorStreams',
   'nexus.js': 'getNexusStreams',
+  'hubcloud.js': 'getHubcloudStreams',
 };
 
 // Per-request cookie context.
@@ -101,7 +102,8 @@ function loadProvider(providerFile) {
 // is a catalogue gap and counts for nothing. Crossing the streak starts a
 // rediscover in the background; this request is never held for it.
 const upstream = require('../utils/upstreamBase');
-const { classify, classifyAndLog, shouldHeal } = require('../lib/selfheal/classify');
+const { classify, classifyAndLog, shouldHeal, healRoute } = require('../lib/selfheal/classify');
+const healLedger = () => require('../lib/selfheal/ledger').ledger();
 const keys = require('../lib/selfheal/keys');
 const proof = require('../lib/selfheal/proof');
 // ott tierprobe TIER_TITLES: Inception, Dune 2, Breaking Bad.
@@ -148,7 +150,7 @@ function makeVerify(u, fn, run, budget) {
     // proof reads them the same way; node-fetch drew HTTP 403 from the
     // vidrock and vaplayer CDNs (laptop, 2026-11-21 17:43Z).
     return proof.titleProof(u.name, candidate, r, verifyTitle.tmdbId, budget.wrap(proof.proofFetch()));
-  });
+  }, ctx?.candidate?.player);
 }
 
 // Review I4: a host imported from the legacy data/provider-bases.json is
@@ -209,11 +211,28 @@ function noteUpstream(providerInfo, module, outcome, ctx, err = null) {
     ? String(ctx.tmdbId) === String(u.verifyTitle.tmdbId)
     : MAINSTREAM_IDS.has(String(ctx.tmdbId));
   if (outcome === 'empty' && !countsEmpty) return;
+  // An empty answer on the validation title: the host answered with nothing.
+  // The canary calls that drift (rule empty); so does the request path now.
+  // Prod 2026-12-12..19: vidrift's 103 rediscovers came from these empties.
+  if (outcome === 'empty') {
+    console.warn(`[heal] ${u.name} empty on validation title ${ctx.tmdbId}: drift, no rediscover`);
+    healLedger().noteDrift(u.name, { rule: 'empty', error: `0 rows for ${ctx.tmdbId}` });
+    return;
+  }
   // Review I1: a Cloudflare challenge (blocked, incl. HTTP 403), a throttle
   // (HTTP 429) or a 5xx is not a move: rediscovering only spends requests.
   // A timeout or a reset streak may be a move, so it heals (the old rule).
+  // 2026-12-19 audit item 1: drift (the host answers, the parser or the
+  // catalogue does not) is never a host move. It is recorded heal-needed in
+  // the heal ledger and re-verified by the canary on back-off; the request
+  // path no longer loops rediscovery on it (vidrift: 103 runs, 0 adopts).
   if (err) {
-    const r = classifyAndLog(u.name, { message: err.message, status: err.status }, { full: true });
+    const r = classifyAndLog(u.name, { message: err.message, status: err.status, base: err.hostFailure === true }, { full: true });
+    if (healRoute(r) === 'drift') {
+      console.warn(`[heal] ${u.name} skip rediscover (${r.kind} ${r.rule}): heal-needed, canary re-verifies`);
+      healLedger().noteDrift(u.name, { rule: r.rule, error: err.message });
+      return;
+    }
     if (!shouldHeal(r)) {
       console.warn(`[heal] ${u.name} skip rediscover (${r.kind} ${r.rule})`);
       return;
@@ -221,12 +240,14 @@ function noteUpstream(providerInfo, module, outcome, ctx, err = null) {
   }
   // Quota/blocked/5xx observations must not seed a later host-failure streak.
   if (upstream.noteFail(u.name) < upstream.FAIL_STREAK) return;
-  console.warn(`[registry] ${providerInfo.name} failed ${upstream.failStreak(u.name)}x in a row on ${upstream.getBase(u.name, u.seed)} - rediscovering`);
-  startRediscover(providerInfo, module);
+  const already = upstream.pending(u.name);
+  const run = startRediscover(providerInfo, module);
+  // One line per real run; inside the ledger back-off nothing is logged.
+  if (run && run !== already) console.warn(`[registry] ${providerInfo.name} failed ${upstream.failStreak(u.name)}x in a row on ${upstream.getBase(u.name, u.seed)} - rediscovering`);
 }
 
 // One host rediscover with this provider's heal run. Returns the run's
-// promise, or null inside the 30-min cooldown (upstreamBase).
+// promise, or null inside the heal-ledger back-off (upstreamBase).
 function startRediscover(providerInfo, module) {
   const u = module.UPSTREAM;
   const fn = module[providerInfo.functionName];
@@ -241,7 +262,7 @@ function startRediscover(providerInfo, module) {
     seed: u.seed,
     player: u.player ? u.player(current) : undefined,
     aggregatorSlug: u.aggregatorSlug,
-    extra: run ? run.extra : undefined,
+    extra: run ? run.extra : u.extra,
     trails: run ? run.trails : undefined,
     budget,
     // Pending path heals are saved only after their host passed (review I2).
@@ -283,17 +304,19 @@ function noteProxyStatus(url, status) {
 
 /**
  * The canary's heal (Task 7/8): one run for a host or key failure, under the
- * same cooldowns and the same verify as the request path. Returns
- * { applied, how }. Logs `[heal] <name> canary <kind> ...`.
+ * same heal-ledger back-off and the same verify as the request path. A key
+ * failure on a provider with no keyHeal is a host heal, as on the request
+ * path (noteUpstream). Returns { applied, how }. Logs `[heal] <name> canary <kind> ...`.
  */
 async function healNow(name, kind) {
   const info = providerFiles.find((p) => p.name === String(name).toLowerCase());
   const module = info && loadProvider(info.file);
   const u = module && module.UPSTREAM;
   if (!u) { console.warn(`[heal] ${name} canary ${kind} skip (no UPSTREAM)`); return { applied: false }; }
+  if (kind === 'key' && typeof module.keyHeal !== 'function') kind = 'host';
   if (kind === 'host') {
     const p = startRediscover(info, module);
-    if (!p) { console.warn(`[heal] ${name} canary host skip (cooldown or running)`); return { applied: false }; }
+    if (!p) { console.warn(`[heal] ${name} canary host skip (ledger back-off or running)`); return { applied: false }; }
     const r = await p;
     const c = r && r.applied && (r.candidates || []).find((x) => x.url === r.applied);
     console.warn(`[heal] ${name} canary host ${r && r.applied ? `applied ${r.applied}` : 'none'}`);
@@ -318,9 +341,10 @@ function verifyTitleOf(name) {
   return (module && module.UPSTREAM && module.UPSTREAM.verifyTitle) || (module && module.CANARY_TITLE) || null;
 }
 
-// Create fetch function for a provider
+// Create fetch function for a provider. wrapProviderFetch counts every call
+// for the admin API (lib/metrics/history.js) and changes nothing else.
 function createFetchFunction(providerInfo) {
-  return async function(ctx) {
+  return require('../lib/metrics/history').wrapProviderFetch(providerInfo.name, async function(ctx) {
     const module = loadProvider(providerInfo.file);
     if (!module) return [];
 
@@ -404,6 +428,7 @@ function createFetchFunction(providerInfo) {
       }
 
       if (!Array.isArray(result)) return [];
+      if (result.obsolete) throw Object.assign(new Error(result.upstreamError || 'provider configuration changed'), { obsolete: true });
       if (!(result.upstreamError && result.length === 0)) {
         noteUpstream(providerInfo, module, result.length ? 'ok' : 'empty', ctx);
       }
@@ -427,6 +452,7 @@ function createFetchFunction(providerInfo) {
       return out;
 
     } catch (e) {
+      if (e && e.obsolete) throw e;
       // Rethrow. The caller records a provider failure as an 'error' and
       // does not cache it; returning [] here made every upstream outage look
       // like "this title has no streams" for PROVIDER_EMPTY_TTL_MS.
@@ -434,7 +460,7 @@ function createFetchFunction(providerInfo) {
       noteUpstream(providerInfo, module, 'fail', ctx, e);
       throw e;
     }
-  };
+  });
 }
 
 // Cap how long any one provider may hold up a resolve.
@@ -485,14 +511,21 @@ for (const providerInfo of providerFiles) {
 
 function isProviderEnabled(name) {
   const flag = `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`;
-  return config[flag] !== false;
+  return config[flag] !== false && require('../lib/selfheal/config').cfg(name, 'enabled', true) !== false;
 }
 
 function listProviders() { return providers.map(p => ({ name: p.name, enabled: isProviderEnabled(p.name) })); }
 function getProvider(name) {
   const p = providers.find(p => p.name === name.toLowerCase());
   if (!p) return null;
-  return { ...p, enabled: isProviderEnabled(p.name) };
+  // Heal ledger quarantine (lib/selfheal/ledger.js): out of the request
+  // fan-out until one verified canary pass. listProviders keeps the config
+  // flag only, so the canary still picks and probes it.
+  const quarantined = isQuarantined(p.name);
+  return { ...p, enabled: isProviderEnabled(p.name) && !quarantined, ...(quarantined ? { quarantined: true } : {}) };
+}
+function isQuarantined(name) {
+  try { return healLedger().isQuarantined(name); } catch { return false; }
 }
 
 function getCookieStats() { return lastCookieStats; }

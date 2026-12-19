@@ -90,6 +90,8 @@ async function healMm(f) {
 }
 
 beforeEach(() => {
+    const stores = require('../utils/store');
+    stores._setStore(stores.openStore(':memory:'));
     up._reset(); titlePage._reset(); config.shared._setRemote(null); config.setHeals({});
     delete process.env.VIDRIFT_BASE;
     for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { force: true });
@@ -197,6 +199,7 @@ test('(h) multimovies: /watch/{id} playerPath saved after its host is adopted; r
     assert.strictEqual(up.getBase('multimovies', 'https://vidbolt.xyz'), 'https://vidbolt.new');
 
     for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { force: true });
+    require('../utils/store')._setStore(require('../utils/store').openStore(':memory:'));
     up._reset(); titlePage._reset();
     const g = fakeFetch({ ...titleRoutes(), 'https://vidbolt.new/api/resolve': 404, 'https://vidbolt.new/': 'home' });
     const logs2 = captureLogs();

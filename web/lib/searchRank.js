@@ -5,12 +5,10 @@ import { skeleton, editDistance } from './fuzzy';
  * a few letters ("pu", "sala"), loose romanisation ("bahubali") or one typo
  * ("kalky"). Pure functions, so ranking is testable without TMDB.
  *
- * score = 3 * tier + 1 * preferred language + 0.6 * log10(votes)
- *       + 0.6 * log10(popularity) + 0.2 if released 2015 or later
- *
- * Measured 2026-11-15 on 17 prefix queries: TMDB's own order put the wanted
- * Indian title in the top 5 for 4/17; this formula over the local index plus
- * TMDB results gave 16/17 in the prototype.
+ * Match tier is the primary band. Ordered language preferences, bounded
+ * popularity/votes, and freshness break ties without displacing an exact
+ * requested title. This deliberately replaces the former additive score
+ * that could let a popular preferred-language prefix beat an exact title.
  */
 
 export const TIER = {
@@ -18,11 +16,11 @@ export const TIER = {
   SKEL_WORD_PREFIX: 0.65, TYPO: 0.6,
 };
 
-/** Lowercase, fold diacritics, keep words of a-z0-9 separated by one space. */
+/** Lowercase, fold diacritics, keep Unicode letters and numbers separated by one space. */
 export function norm(s) {
   return String(s || '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 }
 
 /** Everything matchTier needs about one name, computed once. */
@@ -70,11 +68,14 @@ export function matchTier(pq, pn) {
 }
 
 export function rankScore({ tier, lang, votes, popularity, year }, langs = []) {
-  return 3 * tier
-    + (lang && langs.includes(lang) ? 1 : 0)
-    + 0.6 * Math.log10(1 + Math.max(0, votes || 0))
-    + 0.6 * Math.log10(1 + Math.max(0, popularity || 0))
-    + ((year || 0) >= 2015 ? 0.2 : 0);
+  // Relevance bands dominate every secondary signal: an exact requested
+  // title must stay ahead of a popular prefix in a preferred language.
+  const index = langs.indexOf(lang);
+  const language = index >= 0 ? 2 * (langs.length - index) / Math.max(1, langs.length) : 0;
+  return 100 * tier + language
+    + 0.25 * Math.min(5, Math.log10(1 + Math.max(0, votes || 0)))
+    + 0.25 * Math.min(4, Math.log10(1 + Math.max(0, popularity || 0)))
+    + ((year || 0) >= 2015 ? 0.1 : 0);
 }
 
 /** Best tier over a TMDB-shaped record's display and original titles. */

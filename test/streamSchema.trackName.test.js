@@ -70,3 +70,19 @@ test('a label with any other word is left as given (no lost region or role)', ()
   const r = s.normaliseStream({ url: 'u', provider: 'X', languages: ['Portuguese (Brazil)'] });
   assert.deepEqual(r.languages, ['Portuguese (brazil)']);
 });
+
+// "Russian" (and every other full name whose LANG_CANON entry had only a
+// code) read as no language: LANG_NAMES held the name, LANG_CANON had no
+// key for it, so trackNameLanguage returned null and an und track named
+// "Russian" stayed unlabelled.
+test('full language names name their track (Russian and the other non-Indian names)', () => {
+  const names = ['Russian', 'Spanish', 'French', 'German', 'Japanese', 'Korean', 'Chinese', 'Portuguese',
+    'Turkish', 'Arabic', 'Thai', 'Indonesian', 'Italian'];
+  for (const n of names) {
+    assert.equal(s.trackNameLanguage(n), n, n);
+    assert.equal(s.trackNameLanguage(`${n.toUpperCase()} 5.1`), n, `${n} upper`);
+    assert.equal(s.knownLanguage(n.toLowerCase()), n, `known ${n}`);
+    assert.equal(row([{ language: 'und', name: `${n} AAC 2.0` }]).audio[0].language, n, `und + name ${n}`);
+  }
+  assert.equal(s.knownLanguage('ita'), 'Italian');
+});

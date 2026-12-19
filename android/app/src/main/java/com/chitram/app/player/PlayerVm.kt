@@ -41,6 +41,7 @@ import com.chitram.app.data.PlaybackReport
 import com.chitram.app.App
 import com.chitram.app.data.Progress
 import com.chitram.app.data.Ranking
+import com.chitram.app.data.anyVariantPlays
 import com.chitram.app.data.SeasonInfo
 import com.chitram.app.data.Source
 import com.chitram.app.resolve.OnDeviceResolver
@@ -91,23 +92,64 @@ internal fun streamCount(n: Int) = if (n == 1) "1 stream" else "$n streams"
  * rows the note says why: paused (minutes left), budget spent, unavailable, or not on NetMirror.
  */
 internal suspend fun <T> netmirrorCheck(resolve: suspend () -> List<T>): Pair<List<T>, String> =
-    providerCheck(com.chitram.app.resolve.OnDeviceResolver.NETMIRROR, resolve)
+    providerCheck(com.chitram.app.resolve.OnDeviceResolver.NETMIRROR, resolve = resolve)
 
 /**
  * 1.2.67: the Check row of any on-device provider. With no rows the note gives the
  * real reason the resolver recorded: paused (minutes left), failed (the step error),
  * held back, no network; else "Not on <provider>".
  */
-internal suspend fun <T> providerCheck(name: String, resolve: suspend () -> List<T>): Pair<List<T>, String> {
+internal suspend fun <T> providerCheck(
+    name: String,
+    /** The resolver's Outcome and row count, for the `provider` event (events.md item 5). */
+    onOutcome: ((com.chitram.app.resolve.OnDeviceResolver.Outcome, Int) -> Unit)? = null,
+    resolve: suspend () -> List<T>,
+): Pair<List<T>, String> {
     val out = com.chitram.app.resolve.OnDeviceResolver.Outcome()
     val label = com.chitram.app.resolve.OnDeviceResolver.displayName(name)
     return try {
         val rows = withContext(out) { resolve() }
+        onOutcome?.invoke(out, rows.size)
         rows to if (rows.isNotEmpty()) "${rows.size} added" else out.note ?: "Not on $label"
     } catch (e: com.chitram.app.resolve.StepException) {
+        onOutcome?.invoke(out.apply { failed = true; if (note == null) note = e.message }, 0)
         emptyList<T>() to "$label unavailable"
     }
 }
+
+/**
+ * A `provider` event's outcome and note from the resolver's Outcome: a page-shape
+ * drift (ShapeDrift, names only) wins the note, so the server sees what changed.
+ */
+internal fun providerOutcome(out: com.chitram.app.resolve.OnDeviceResolver.Outcome, rows: Int): Pair<String, String?> {
+    val outcome = when { rows > 0 -> "ok"; out.skipped -> "skipped"; out.failed -> "error"; else -> "empty" }
+    val note = out.drift?.let { "drift: ${it.reason} (${it.fields.joinToString(",")})" } ?: out.note?.takeIf { rows == 0 }
+    return outcome to note
+}
+
+/**
+ * A Play resolve's `provider` event (OnDeviceResolver.launchAll): the same outcome and
+ * note as the Check path ([providerOutcome]), so a drift is "page shape changed", not
+ * "empty". Null for a cancelled resolve (the viewer left): it says nothing.
+ */
+internal fun launchOutcome(out: com.chitram.app.resolve.OnDeviceResolver.Outcome?, result: Result<List<*>>): Pair<String, String?>? {
+    val e = result.exceptionOrNull()
+    if (e is kotlinx.coroutines.CancellationException) return null
+    if (e != null) return "error" to (out?.drift?.let { providerOutcome(out, 0).second } ?: e.message)
+    val rows = result.getOrNull()?.size ?: 0
+    return if (out == null) (if (rows > 0) "ok" else "empty") to null else providerOutcome(out, rows)
+}
+
+/**
+ * LoadingModel SERVICE_DOWN: the /api/health probe failed AND every on-device
+ * resolver has finished with no row. While a device provider still searches, or
+ * found a row, the card never claims the service is down.
+ */
+internal fun serviceDownNow(probeFailed: Boolean, deviceDone: Boolean, deviceRows: Int): Boolean =
+    probeFailed && deviceDone && deviceRows == 0
+
+/** `provider|host` heal hints already queued this process (PlayerVm.reportHeal). */
+private val healsSent: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
 class PlayerVm(app: Application) : AndroidViewModel(app) {
     private val g = app as App
@@ -263,6 +305,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     // Dead-source watchdog and report timing (U4, U6), per play().
     private var requestedAt = 0L
     private var playStartedAt = 0L
+    /** Stalls of the row playing now (buffering after READY), for its `play` event. */
+    private val stallMeter = StallMeter()
     private var landed = false
     /**
      * The watchdog (or a dead proxy host) judged this play dead. Kept apart
@@ -304,6 +348,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
+                val at = System.currentTimeMillis()
+                when (state) {
+                    Player.STATE_BUFFERING -> stallMeter.onBuffering(at)
+                    Player.STATE_READY -> stallMeter.onReady(at)
+                    else -> stallMeter.onStopped(at)
+                }
                 if (state == Player.STATE_READY) {
                     durationMs = player.duration.coerceAtLeast(0)
                     // The run's pair is playing: the add-audio run is over (web landed(), I2).
@@ -312,6 +362,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                     if (!offline) { notice = addedNotice ?: ""; addedNotice = null }
                 }
                 if (state == Player.STATE_ENDED) onEnded()
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) stallMeter.onSeek()
             }
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onRenderedFirstFrame() {
@@ -489,6 +542,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var selectedAudioLanguage: String? = null
     private var languageTrial: String? = null
     private val discoveredAudio = HashMap<String, List<String>>()
+    /** Languages of every audio track in the file, decodable or not: the play event's evidence (fileLanguages). */
+    private val fileAudio = HashMap<String, List<String>>()
     /** Rows whose [discoveredAudio] is the file's PMT tags (muxed): they stay non-selectable. */
     private val muxedIds = HashSet<String>()
     /** The swap feeding the playing muxed row (TsAudioSwap.wanted); null for any other row. */
@@ -510,6 +565,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         languageFallback = null
         runEffects(journey.drop())
         discoveredAudio.clear()
+        fileAudio.clear()
         muxedIds.clear()
         tagTried.clear()
         tried.clear()
@@ -583,16 +639,18 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val (keptNames, jobNames) = if (keep) emptyList<String>() to emptyList() else g.onDevice.warmSplit(r.type, r.id, r.season, r.episode, preferred)
             val warmNames = names.filter { it in keptNames || it in jobNames }
             if (!keep) StartRace.routeLines(names, vmAsked = !vmDown).forEach { android.util.Log.i("Chitram", it) }
+            // Each provider's resolver Outcome (drift, note): its `provider` event says why it has no rows.
+            val outcomes = java.util.concurrent.ConcurrentHashMap<String, com.chitram.app.resolve.OnDeviceResolver.Outcome>()
             val device = if (keep) deviceJobs else {
                 val bg = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])
                 val late = kotlinx.coroutines.CompletableDeferred<List<Source>>()
                 deviceBg = bg
                 deviceLate = late
                 g.onDevice.launchAll(viewModelScope, r.type, r.id, r.season, r.episode, g.codecs, preferred, r.title, r.originalLang,
-                    late = late, lateScope = kotlinx.coroutines.CoroutineScope(viewModelScope.coroutineContext + bg))
+                    late = late, lateScope = kotlinx.coroutines.CoroutineScope(viewModelScope.coroutineContext + bg), outcomes = outcomes)
             }.also { d ->
                 if (keep) return@also
-                d.zip(names).forEach { (job, n) -> watchCheck(job, n, t0) }
+                d.zip(names).forEach { (job, n) -> watchCheck(job, n, t0, outcomes[n]) }
             }
             deviceJobs = device
             val warmJobs = if (keep) emptyList() else device.zip(names).filter { (_, n) -> n in warmNames }.map { it.first }
@@ -694,10 +752,14 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
 
     /** One loading-screen check row per on-device provider, closed when its resolve ends. */
-    private fun watchCheck(job: Deferred<List<Source>>, name: String, t0: Long) {
+    private fun watchCheck(job: Deferred<List<Source>>, name: String, t0: Long, out: com.chitram.app.resolve.OnDeviceResolver.Outcome? = null) {
         val id = "check:$name"
         checks = checks + LoadingModel.Check(id, "${CHECK_LABELS[name] ?: name} (on phone)", t0)
-        viewModelScope.launch { val got = runCatching { job.await() }.getOrNull(); endCheck(id, got?.size ?: 0) }
+        viewModelScope.launch {
+            val res = runCatching { job.await() }
+            endCheck(id, res.getOrNull()?.size ?: 0)
+            reportProvider(name, t0, res, out)
+        }
     }
 
     /** VM rows that came after the film started from a device row: join without interrupting. */
@@ -834,6 +896,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (row.directUrl != null) android.util.Log.i("Chitram", DirectRoute.logLine(if (DirectRoute.isDirect(s)) "direct" else "proxy", s,
             "reason=" + if (DirectRoute.isDirect(s)) "config-direct" else "direct-failed-before"))
         framedThisPlay = false
+        stallMeter.reset()
         startMeter.capped = true
         loadMarks.reset()
         badSegs.reset()
@@ -1087,7 +1150,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * (applyPair): a half with no track in L fails like a playback error.
      */
     private suspend fun deviceMergeOk(picture: Source, donor: Source): Boolean {
-        if (g.codecs.supports(picture.videoCodec, picture.codecString) == false || !HybridPair.audioDecodes(donor.codecString, audioDecoders)) {
+        if (!g.codecs.anyVariantPlays(picture.videoCodec, picture.codecString, picture.levels) || !HybridPair.audioDecodes(donor.codecString, audioDecoders)) {
             android.util.Log.i("Chitram", "[addaudio] device merge ${picture.provider}+${donor.provider}: not decodable here")
             return false
         }
@@ -1368,13 +1431,26 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (!landed || judged || runtimeDone || phase != Phase.Playing) return
         val d = player.duration
         when (PlayPolicy.runtimeVerdict(r.runtimeMin, d)) {
-            PlayPolicy.Runtime.UNKNOWN -> {}
+            PlayPolicy.Runtime.UNKNOWN -> if ((r.runtimeMin ?: 0) <= 0) {
+                // TMDB has no runtime, so the check can never pass: a row that has
+                // played PLAYED_MS since landing is reported good (events.md item 2).
+                val pos = player.currentPosition
+                val mark = unknownMark?.takeIf { it.first == playStartedAt && it.second == s.id }
+                    ?: Triple(playStartedAt, s.id, pos).also { unknownMark = it }
+                if (pos - mark.third >= com.chitram.app.data.LastProviderStore.PLAYED_MS) {
+                    runtimeDone = true
+                    report(s, ok = true, reason = null)
+                }
+            }
             PlayPolicy.Runtime.OK -> {
                 runtimeDone = true
                 report(s, ok = true, reason = null)
             }
             PlayPolicy.Runtime.MISMATCH -> {
                 runtimeDone = true
+                // A valid HLS file can still be the wrong cut. Evict it just like
+                // a transport failure, so the next Play cannot reuse this kept row.
+                dropKept(s)
                 val reason = "runtime mismatch (${d / 60_000}m vs ${r.runtimeMin}m)"
                 android.util.Log.i("Chitram", "[runtime] ${s.provider}: $reason")
                 if (PlayPolicy.nextAlive(sources, tried + s.id, ctxLang, ctxHeight) != null) failover(reason, player.currentPosition.coerceAtLeast(0), LoadingModel.Reason.NOT_FOUND)
@@ -1383,18 +1459,84 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** POST /api/playback-report, fire-and-forget (U4). */
+    /** (playStartedAt, row id, position) when a row with no TMDB runtime was first seen playing. */
+    private var unknownMark: Triple<Long, String, Long>? = null
+
+    /**
+     * A `play` event, queued on disk and sent to POST /api/events (docs/api/events.md).
+     * The audio evidence is what the tracks or the PMT said ([discoveredAudio]), not the
+     * language asked for: langOk is null when no track was read. Never blocks.
+     */
     private fun report(s: Source, ok: Boolean, reason: String?) {
         val r = request ?: return
         val now = System.currentTimeMillis()
+        val want = languageTrial ?: desiredAudio()
+        val heard = fileAudio[s.id]?.takeIf { it.isNotEmpty() } ?: discoveredAudio[s.id].orEmpty()
+        // Counts belong to the row playing now; a report for another row has none.
+        val stalls = if (current?.id == s.id) stallMeter.snapshot(now) else StallMeter.Counts(0, 0, 0)
         g.api.reportPlayback(PlaybackReport(
             type = if (r.type == "tv") "tv" else "movie", tmdbId = r.id, season = r.season, episode = r.episode,
             provider = s.provider, ok = ok, reason = reason?.take(60),
             startupMs = if (playStartedAt > 0) now - playStartedAt else 0,
             waitMs = if (requestedAt > 0) now - requestedAt else 0,
-            mediaUrl = DirectRoute.proxyOf(s).url, audioLang = ctxLang,
+            stallCount = stalls.stalls, stallMs = stalls.stallMs, recoveryCount = stalls.recoveries,
+            mediaUrl = DirectRoute.proxyOf(s).url,
             device = if (Device.isTv(getApplication<Application>())) "tv" else "mobile",
+            wantLang = want, heardLangs = heard, langOk = com.chitram.app.data.DeviceEvents.langOk(want, heard),
+            connection = connectionKind(),
         ))
+        if (ok && s.onDevice != null) reportHeal(s, r)
+    }
+
+    /** `wifi`, `cellular`, `ethernet`, or null when unknown. */
+    private fun connectionKind(): String? = try {
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        when {
+            caps == null -> null
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            else -> null
+        }
+    } catch (_: Exception) { null }
+
+    /**
+     * One `provider` event per on-device resolve (events.md item 5): rows found and time
+     * spent. A cancelled resolve (the viewer left) says nothing about the provider.
+     */
+    private fun reportProvider(name: String, t0: Long, result: Result<List<Source>>, out: com.chitram.app.resolve.OnDeviceResolver.Outcome? = null) {
+        val r = request ?: return
+        val (outcome, note) = launchOutcome(out, result) ?: return
+        val rows = result.getOrNull()?.size ?: 0
+        g.api.queueEvent(com.chitram.app.data.DeviceEvents.provider(
+            name, outcome, ms = System.currentTimeMillis() - t0, rows = rows, note = note,
+            type = r.type, tmdb = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis(),
+        ))
+    }
+
+    /** A viewer-tapped provider check: its `provider` event, with the resolver's own reason or drift. */
+    private fun reportOutcome(name: String, t0: Long, out: com.chitram.app.resolve.OnDeviceResolver.Outcome, rows: Int, r: PlayRequest) {
+        val (outcome, note) = providerOutcome(out, rows)
+        g.api.queueEvent(com.chitram.app.data.DeviceEvents.provider(
+            name, outcome, ms = System.currentTimeMillis() - t0, rows = rows, note = note,
+            type = r.type, tmdb = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis(),
+        ))
+    }
+
+    /**
+     * A host heal hint after a good on-device play (events.md `heal`): the host this
+     * device healed to for that provider. Sent once per host per process; the server
+     * adopts it only after its own title proof.
+     */
+    private fun reportHeal(s: Source, r: PlayRequest) {
+        val provider = s.provider.lowercase()
+        val host = when (provider) {
+            "vidrift" -> com.chitram.app.resolve.VidriftResolver.healed()
+            com.chitram.app.resolve.MultiMoviesResolver.NAME -> com.chitram.app.resolve.HostBook(com.chitram.app.data.PrefsKeyValue(getApplication())).healed(provider)
+            else -> null
+        } ?: return
+        if (!healsSent.add("$provider|$host")) return
+        g.api.queueEvent(com.chitram.app.data.DeviceEvents.heal(provider, host, proofTitle = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis()))
     }
 
     // ---- Offline (U8, web Player.jsx offline banner) -------------------------
@@ -1577,7 +1719,34 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     // ---- Loading screen state ------------------------------------------------
 
+    /** The last /api/health probe of this play failed (LoadingModel SERVICE_DOWN). */
+    private var healthFailed by mutableStateOf(false)
+    private var healthJob: Job? = null
+
+    /**
+     * web useResolve SERVICE_PROBE: SERVICE_PROBE_AFTER_MS after Play with no list yet,
+     * ask /api/health; while it fails, ask again every SERVICE_PROBE_EVERY_MS. Stops
+     * once the list is ready, the probe passes, or another play starts.
+     */
+    private fun startHealthProbe() {
+        healthJob?.cancel()
+        healthFailed = false
+        val r = request
+        healthJob = viewModelScope.launch {
+            delay(LoadingModel.SERVICE_PROBE_AFTER_MS)
+            while (request == r && !listReady && phase !is Phase.Failed) {
+                val up = g.api.health()
+                if (request != r) return@launch
+                if (healthFailed != !up) android.util.Log.i("Chitram", "[health] /api/health ${if (up) "ok" else "failed"} ${System.currentTimeMillis() - playAt}ms after Play")
+                healthFailed = !up
+                if (up) return@launch
+                delay(LoadingModel.SERVICE_PROBE_EVERY_MS)
+            }
+        }
+    }
+
     private fun resetStart() {
+        startHealthProbe()
         playAt = System.currentTimeMillis()
         framed = false
         switching = false
@@ -1609,6 +1778,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (TsAudioSwap.wanted(source)) {
             val file = muxSwap?.languages ?: return
             discoveredAudio[source.id] = file
+            fileAudio[source.id] = file
             muxedIds += source.id
             current = source.copy(languages = file)
             putSources(sources)
@@ -1618,6 +1788,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             }
             return
         }
+        fileAudio[source.id] = fileLanguages(t.groups, tagsOnly = current?.audioTagsOnly == true)
         val known = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group ->
             (0 until group.length).filter { group.isTrackSupported(it) }.mapNotNull { i ->
                 val f = group.getTrackFormat(i)
@@ -1660,6 +1831,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         attempts = attempts, checks = checks, framed = framed, failed = phase is Phase.Failed,
         failMessage = (phase as? Phase.Failed)?.message ?: "",
         switching = switching,
+        serviceDown = serviceDownNow(
+            healthFailed,
+            deviceDone = (deviceJobs + listOfNotNull(deviceLate)).all { it.isCompleted },
+            deviceRows = sources.count { it.onDevice != null },
+        ),
     ))
 
     /** A viewer pick: the open row was left, not failed, and the switch is in flight. */
@@ -1807,7 +1983,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         WvcCast.open(getApplication(), spec)
     }
 
-    fun togglePlay() { if (player.isPlaying) player.pause() else { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() } }
+    fun play() { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() }
+    fun pause() { player.pause() }
+    fun togglePlay() { if (player.isPlaying) pause() else play() }
     fun seekTo(ms: Long) { player.seekTo(ms.coerceIn(0, if (player.duration > 0) player.duration else Long.MAX_VALUE)); positionMs = player.currentPosition }
     fun seekBy(ms: Long) { player.seekTo((player.currentPosition + ms).coerceIn(0, if (player.duration > 0) player.duration else Long.MAX_VALUE)); positionMs = player.currentPosition }
 
@@ -1816,16 +1994,16 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun serverItems(provider: String? = null, now: Long = System.currentTimeMillis()): List<MenuItem> {
         // While refreshing, the old rows stay in place, dimmed, until the new list replaces them in one update.
         val dim = refreshModel.running
-        if (provider == null) return listOf(refreshItem(now)) + sources.groupBy { com.chitram.app.data.ProviderFamilies.group(it).lowercase() }.map { (_, rows) ->
+        if (provider == null) return listOf(refreshItem(now)) + MenuPresentation.providers(sources).map { rows ->
             val name = com.chitram.app.data.ProviderFamilies.group(rows.first())
-            val languages = rows.flatMap(AudioChoice::languages).distinct().take(3).joinToString(", ")
+            val languages = MenuPresentation.summaryLanguages(rows).take(3).joinToString(", ")
             MenuItem("group:$name", name, listOf(streamCount(rows.size), languages).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim)
         } + if (sources.none { it.provider.equals("netmirror", true) }) listOf(MenuItem("group:NetMirror", "NetMirror", "Check streams on demand")) else emptyList()
         val rows = Ranking.menuOrder(sources.filter { com.chitram.app.data.ProviderFamilies.group(it).equals(provider, true) })
         // Owner: nested rows of one provider are told apart by a short host tag (ServerTag).
         val tags = ServerTag.tags(rows)
         return rows.map { source ->
-            val languages = AudioChoice.languages(source).joinToString(", ").ifEmpty { "Unknown audio" }
+            val languages = MenuPresentation.languages(listOf(source)).joinToString(", ").ifEmpty { "Unknown audio" }
             val quality = Ranking.height(source).takeIf { it > 0 }?.let { "${it}p" } ?: source.quality
             val detail = listOfNotNull(source.netmirrorCatalog, quality, languages, tags[source.id],
                 if (source.incomplete) "More streams pending" else null,
@@ -1851,7 +2029,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             try {
-                val (rows, note) = providerCheck(name) { withContext(com.chitram.app.resolve.UserTap()) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title) } }
+                val (rows, note) = providerCheck(name, onOutcome = { out, n -> reportOutcome(name, t0, out, n, r) }) { withContext(com.chitram.app.resolve.UserTap()) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title) } }
                 android.util.Log.i("Chitram", "[$name] check: ${rows.size} rows, note=$note")
                 if (request == r) putSources(Ranking.merge(sources, rows, desiredAudio(), null))
                 // A cached answer comes back in ~100ms; keep "Checking sources…" up long enough to read.
@@ -2097,7 +2275,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
         /** VM-down-only names ([down] minus [up]) not yet started ([running]), in [down] order. */
 
-        private val CHECK_LABELS = mapOf("mapple" to "Mapple", "vaplayer" to "VaPlayer", "castletv" to "CastleTV", "multimovies" to "MultiMovies", "netmirror" to "NetMirror", "showsst" to "showsst", "onetouchtv" to "OneTouchTV", "vidrift" to "Vidrift", "insertunit" to "Insertunit", "vidout" to "VIDOUT")
+        private val CHECK_LABELS = mapOf("mapple" to "Mapple", "vaplayer" to "VaPlayer", "castletv" to "CastleTV", "multimovies" to "MultiMovies", "netmirror" to "NetMirror", "showsst" to "showsst", "onetouchtv" to "OneTouchTV", "vidrift" to "Vidrift", "insertunit" to "Insertunit", "vidout" to "VIDOUT", "hubcloud" to "HubCloud")
         const val DEVICE_GRACE_MS = 3_000L
         /** When the backend gave nothing: wait for on-device rows up to their own budgets. */
         const val DEVICE_WAIT_MS = 30_000L
@@ -2119,6 +2297,16 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
         const val IN_STREAM = "In this stream"
         const val OTHER_SERVERS = "Other servers"
+
+        /**
+         * Languages of every audio track in the file, decodable here or not (review-2
+         * finding 1): a Telugu EAC3 track on a TV without that decoder is still Telugu
+         * in the file, and the play event's heardLangs says what the file carries.
+         */
+        internal fun fileLanguages(audio: List<Tracks.Group>, tagsOnly: Boolean): List<String> =
+            audio.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group -> (0 until group.length).mapNotNull { i ->
+                val f = group.getTrackFormat(i); Ranking.trackLanguage(f.language, if (tagsOnly) null else f.label) } }
+                .filter(AudioChoice::knownLanguage).distinctBy { it.lowercase() }
 
         /** True when the tracks are not known yet, or a supported track is in [language]. */
         internal fun carries(audio: List<Tracks.Group>, language: String, tagsOnly: Boolean = false): Boolean {
@@ -2183,7 +2371,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             for ((lang, _) in AddAudio.offers(sources, current, names, onDevicePath = true)) {
                 out += MenuItem("add:$lang", LoadingModel.Copy.addAudio(lang), group = LoadingModel.Copy.ADD_AUDIO_GROUP)
             }
-            return out
+            return MenuPresentation.audioRows(out)
         }
 
         /** Subtitle sheet: unsupported tracks are left out, like audio and quality (A3). */

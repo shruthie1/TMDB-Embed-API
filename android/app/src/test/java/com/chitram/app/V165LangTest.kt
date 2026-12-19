@@ -227,7 +227,7 @@ class V165LangTest {
         val hosts = ResolveConfig().hosts()
         assertTrue(hosts.contains("mapple.fun"))
         assertTrue(hosts.contains("api.hlowb.com"))
-        assertTrue(hosts.contains("api.vidqueen.st"))
+        assertTrue(hosts.contains("q.vidgold.vip"))
         assertEquals(1, hosts.count { it.startsWith("mobiledetect") || it.startsWith("mobidetect") })
         assertFalse("no VM host", hosts.any { "chitram" in it || "vercel" in it })
         assertTrue(src("App.kt").contains("dns.warm(resolveConfig.get().hosts())"))

@@ -51,10 +51,19 @@ const LANG_CANON = {
     ben: 'Bengali', bn: 'Bengali', bengali: 'Bengali', mar: 'Marathi', mr: 'Marathi', marathi: 'Marathi',
     guj: 'Gujarati', gu: 'Gujarati', gujarati: 'Gujarati', pan: 'Punjabi', pa: 'Punjabi', punjabi: 'Punjabi',
     urd: 'Urdu', ur: 'Urdu', urdu: 'Urdu', ori: 'Odia', odia: 'Odia', oriya: 'Odia',
-    asm: 'Assamese', assamese: 'Assamese', spa: 'Spanish', fra: 'French',
-    deu: 'German', ger: 'German', jpn: 'Japanese', kor: 'Korean',
-    zho: 'Chinese', chi: 'Chinese', por: 'Portuguese', rus: 'Russian', ru: 'Russian',
-    tur: 'Turkish', ara: 'Arabic', tha: 'Thai', ind: 'Indonesian',
+    asm: 'Assamese', assamese: 'Assamese', spa: 'Spanish', spanish: 'Spanish', fra: 'French', fre: 'French', french: 'French',
+    deu: 'German', ger: 'German', german: 'German', jpn: 'Japanese', japanese: 'Japanese', kor: 'Korean', korean: 'Korean',
+    zho: 'Chinese', chi: 'Chinese', chinese: 'Chinese', por: 'Portuguese', portuguese: 'Portuguese',
+    rus: 'Russian', ru: 'Russian', russian: 'Russian',
+    tur: 'Turkish', turkish: 'Turkish', ara: 'Arabic', arabic: 'Arabic', tha: 'Thai', thai: 'Thai',
+    ind: 'Indonesian', indonesian: 'Indonesian', ita: 'Italian', italian: 'Italian',
+    // Compat 2026-12-19 item 7 (web parity). 3-letter codes only: vi, nl, fa
+    // would collide with words in all-caps labels.
+    vie: 'Vietnamese', vietnamese: 'Vietnamese', nld: 'Dutch', dut: 'Dutch', dutch: 'Dutch',
+    fas: 'Persian', per: 'Persian', persian: 'Persian',
+    // Every value above also needs its lower-case name as a key: a track
+    // named "Russian" was unlabelled while only rus/ru were keys
+    // (trackNameLanguage reads names through this map).
 };
 
 // `und` and `unknown` are deliberately absent: an untagged track is NOT a
@@ -288,6 +297,7 @@ function normaliseStream(raw) {
                 if (!Number.isFinite(height) || height <= 0) return null;
                 return {
                     height,
+                    ...(Number.isFinite(Number(l.width)) && Number(l.width) > 0 ? { width: Number(l.width) } : {}),
                     quality: (l && l.quality) || heightToTier(height) || 'Auto',
                     bandwidth: Number(l && l.bandwidth) || null,
                     codecs: (l && l.codecs) || null,

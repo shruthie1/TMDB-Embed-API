@@ -297,3 +297,43 @@ test('lastKnownGood checks through the shared verdict cache', () => {
     const src = require('fs').readFileSync(require.resolve('../lib/mmhub/lastKnownGood'), 'utf8');
     assert.match(src, /cachedVerify\(row/);
 });
+
+
+test('finite HLS duration survives verification without extra fetches; live windows omit it', async () => {
+  const calls = [];
+  let vod = true;
+  const fetchImpl = async (url, init) => {
+    calls.push(url);
+    return resp(200, url.endsWith('.m3u8') ? media('seg.ts').replace(vod ? 'NO_MATCH' : '#EXT-X-ENDLIST', '') : tsBytes());
+  };
+  const first = await sv.verifyOne({ url: 'https://finite/movie.m3u8' }, { fetchImpl });
+  assert.equal(first.ok, true);
+  assert.equal(first.finiteDurationSeconds, 6);
+  assert.equal(calls.length, 2, 'existing playlist and first-segment requests only');
+  vod = false;
+  const live = await sv.verifyOne({ url: 'https://finite/movie.m3u8' }, { fetchImpl });
+  assert.equal(live.ok, true);
+  assert.equal(live.finiteDurationSeconds, undefined);
+});
+
+
+test('forgetting a verdict during verification prevents stale refill and allows the next check', async () => {
+  const row = { url: 'https://refresh/movie.m3u8' };
+  let release;
+  const old = sv.cachedVerify(row, { fetchImpl: () => new Promise(resolve => { release = resolve; }) });
+  while (!release) await Promise.resolve();
+  assert.equal(sv.forgetVerify(row.url), true);
+  const next = await sv.cachedVerify(row, { fetchImpl: fakeFetch({
+    'https://refresh/movie.m3u8': { body: media('seg.ts') },
+    'https://refresh/seg.ts': { body: tsBytes() },
+  }) });
+  assert.equal(next.ok, true);
+  release(resp(502, 'bad gateway'));
+  assert.equal((await old).ok, false);
+  let called = false;
+  const kept = await sv.cachedVerify(row, { fetchImpl: async () => { called = true; throw new Error('should use latest verdict'); } });
+  assert.equal(kept.ok, true);
+  assert.equal(called, false);
+  assert.equal(sv.forgetVerify(row.url), true);
+  assert.equal(sv.forgetVerify(row.url), false);
+});

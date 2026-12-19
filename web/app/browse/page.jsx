@@ -7,13 +7,15 @@ import { Button, EmptyState, ErrorState, Skeleton } from '../../components/ui';
 import { isTv } from '../../lib/dpad';
 
 const nums = (v) => (v || '').split(',').filter(Boolean).map(Number);
+const boundedPage = value => Math.min(5, Math.max(1, Math.floor(Number(value) || 1)));
 const strs = (v) => (v || '').split(',').filter(Boolean);
 
 /** URL is the source of truth, so a filtered view is shareable and Back works. */
 function readFilters(sp) {
   return {
     type: sp.get('type') === 'tv' ? 'tv' : 'movie',
-    langs: strs(sp.get('lang')),
+    langs: strs(sp.get('lang') || sp.get('langs')),
+    row: sp.get('row') || null,
     genres: nums(sp.get('genre')),
     decade: sp.get('decade') || null,
     minRating: sp.get('min') ? Number(sp.get('min')) : null,
@@ -23,6 +25,7 @@ function readFilters(sp) {
 
 function toQuery(f, page) {
   const q = new URLSearchParams();
+  if (f.row) q.set('row', f.row);
   if (f.type !== 'movie') q.set('type', f.type);
   if (f.langs.length) q.set('lang', f.langs.join(','));
   if (f.genres.length) q.set('genre', f.genres.join(','));
@@ -39,37 +42,62 @@ function Browse() {
   const f = readFilters(sp);
 
   const [state, setState] = useState({ loading: true, titles: [], total: 0, totalPages: 1, error: null });
-  const [page, setPage] = useState(Number(sp.get('page') || 1));
+  const [page, setPage] = useState(boundedPage(sp.get('page')));
   const [panel, setPanel] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   const setFilters = useCallback((next) => {
     setPage(1);
-    router.replace(`/browse?${toQuery(next, 1)}`, { scroll: false });
+    router.replace(`/browse?${toQuery({ ...next, row: null }, 1)}`, { scroll: false });
   }, [router]);
 
   // Paging is part of the view: reloading or sharing a url must land where you
   // were, not back at page 1. `replace` rather than `push` so Back leaves
   // /browse instead of walking every page you loaded.
   const loadMore = useCallback(() => {
-    const next = page + 1;
+    const next = Math.min(500, page + 1);
     setPage(next);
     router.replace(`/browse?${toQuery(f, next)}`, { scroll: false });
   }, [router, f, page]);
 
+  const pagesRef = useRef(new Map());
+  const urlPage = sp.get('page');
+  const lastUrlPage = useRef(urlPage);
+  useEffect(() => {
+    if (lastUrlPage.current === urlPage) return;
+    lastUrlPage.current = urlPage;
+    const numeric = Math.max(1, Math.min(500, Math.floor(Number(urlPage) || 1)));
+    setPage(old => numeric === old ? old : (pagesRef.current.has(numeric) ? numeric : boundedPage(numeric)));
+  }, [urlPage]);
   const key = toQuery(f, page).toString();
 
-  const loadedRef = useRef(0);
+  // Keep successful pages separate from an attempted/degraded page. A retry
+  // replaces only that page and never drops already loaded siblings.
+  const handledRetry = useRef(0);
+  const scopeRef = useRef('');
   const fRef = useRef(f);
   fRef.current = f;
 
   useEffect(() => {
     let alive = true;
-    setState(s => ({ ...s, loading: true, error: null }));
-
+    const ctrl = new AbortController();
+    const scope = toQuery(fRef.current, 1).toString();
+    if (scopeRef.current !== scope) {
+      pagesRef.current = new Map(); scopeRef.current = scope;
+      setState({ loading: true, titles: [], total: 0, totalPages: 1, error: null });
+      // A new filter scope is a cold restoration even if the previous scope
+      // had already loaded more pages. Never inherit its larger request budget.
+      if (page > 5) {
+        setPage(5);
+        return () => { alive = false; ctrl.abort(); };
+      }
+    } else setState(s => ({ ...s, loading: true, error: null }));
+    const records = pagesRef.current;
+    const reload = retry !== handledRetry.current;
+    handledRetry.current = retry;
     const cur = fRef.current;
-    const apiFor = (pg) => {
+    const apiFor = pg => {
       const api = new URLSearchParams(toQuery(cur, pg).toString());
-      // decade -> explicit from/to, so the API stays dumb about presentation
       if (cur.decade) {
         const [from, to] = cur.decade.split('-');
         api.delete('decade'); api.set('from', from); api.set('to', to);
@@ -78,37 +106,48 @@ function Browse() {
       api.set('page', String(pg));
       return api;
     };
-
-    // Arriving cold on ?page=3 must show pages 1..3, not page 3 alone with an
-    // empty grid above it. Clicking Load more fetches only the new page.
-    const fresh = loadedRef.current === 0 || page <= loadedRef.current;
-    const pages = fresh ? Array.from({ length: page }, (_, i) => i + 1) : [page];
-
-    Promise.all(pages.map(pg => fetch(`/api/discover?${apiFor(pg)}`).then(r => r.json())))
-      .then(results => {
-        if (!alive) return;
-        loadedRef.current = page;
-        const incoming = results.flatMap(d => d.titles || []);
-        const last = results[results.length - 1] || {};
-        setState(s => {
-          // Paging can repeat a title across pages; dedupe or React sees
-          // duplicate keys and may drop rows.
-          const merged = fresh ? incoming : [...s.titles, ...incoming];
-          const seen = new Set();
-          const titles = merged.filter(t => {
-            const k = `${t.mediaType}-${t.tmdbId}`;
-            if (seen.has(k)) return false;
-            seen.add(k); return true;
+    const publish = error => {
+      if (!alive) return;
+      const available = [...records.entries()].filter(([pg]) => pg <= page).sort(([a], [b]) => a - b);
+      const seen = new Set();
+      const titles = available.flatMap(([, record]) => record.body.titles).filter(t => {
+        const key = `${t.mediaType}-${t.tmdbId}`;
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      });
+      const last = available[available.length - 1]?.[1]?.body;
+      setState({ loading: false, titles, error,
+        total: Math.max(0, Number(last?.totalResults) || 0),
+        totalPages: Math.min(500, Math.max(1, Math.floor(Number(last?.totalPages) || 1))) });
+    };
+    (async () => {
+      // Cold/URL restoration is capped at five pages. Later Load more requests
+      // add one page; cached healthy pages are not re-fetched on Retry/Back.
+      for (let pg = 1; pg <= page; pg++) {
+        if (records.get(pg)?.healthy) continue;
+        const timer = setTimeout(() => ctrl.abort(), 10000);
+        let body;
+        try {
+          const response = await fetch(`/api/discover?${apiFor(pg)}`, {
+            signal: ctrl.signal, ...(reload ? { cache: 'reload' } : {}),
           });
-          return {
-            loading: false, error: null, titles,
-            total: last.totalResults, totalPages: last.totalPages,
-          };
-        });
-      })
-      .catch(() => alive && setState(s => ({ ...s, loading: false, error: 'Could not load titles.' })));
-    return () => { alive = false; };
-  }, [key, page]);
+          body = await response.json();
+          if (!response.ok || body.status === 'error' || !Array.isArray(body.titles)) throw new Error('Could not load titles.');
+        } finally { clearTimeout(timer); }
+        if (!alive) return;
+        const healthy = body.status !== 'degraded' && !body.stale;
+        // A degraded empty refresh must not replace usable prior page data.
+        if (healthy || body.titles.length || !records.has(pg)) records.set(pg, { body, healthy });
+        else records.set(pg, { ...records.get(pg), healthy: false });
+        if (!healthy) {
+          publish('Some titles could not be refreshed. Showing available results.');
+          return; // retry this page before fetching/advancing to the next
+        }
+      }
+      publish(null);
+    })().catch(() => publish('Could not load titles.'));
+    return () => { alive = false; ctrl.abort(); };
+  }, [key, page, retry]);
 
   // TV: opening Browse focused nothing, so the first key press landed on the
   // Filters button. Start on the first result card instead, once, when the
@@ -122,20 +161,22 @@ function Browse() {
     document.querySelector('.browse .grid-titles [data-focus]')?.focus();
   }, [state.loading, state.titles.length]);
 
-  const hasMore = page < state.totalPages;
+  const hasMore = !state.error && !state.loading && page < state.totalPages;
+  const retryPage = () => setRetry(n => n + 1);
 
   return (
     <div className="browse">
       <div className="browse-head">
-        <h1 className="page-title">Browse</h1>
+        <h1 className="page-title">{f.row ? 'More picks' : 'Browse'}</h1>
         <Button icon="filters" onClick={() => setPanel(true)} className="filter-trigger">Filters</Button>
       </div>
 
-      <FilterBar f={f} set={setFilters} count={state.loading && page === 1 ? null : state.total} />
+      {!f.row && <FilterBar f={f} set={setFilters} count={state.loading && page === 1 ? null : state.total} />}
 
       {state.error ? (
-        <ErrorState hint={state.error} onRetry={() => setPage(p => p)} />
-      ) : (
+        <ErrorState hint={state.error} onRetry={retryPage} />
+      ) : null}
+      {(!state.error || state.titles.length > 0) && (
         <>
           <div className="grid-titles" data-focus-group="">
             {state.titles.map((t, i) => (
@@ -146,7 +187,7 @@ function Browse() {
             ))}
           </div>
 
-          {!state.loading && state.titles.length === 0 && (
+          {!state.loading && !state.error && state.titles.length === 0 && (
             <EmptyState
               icon="search"
               title="No titles match those filters"

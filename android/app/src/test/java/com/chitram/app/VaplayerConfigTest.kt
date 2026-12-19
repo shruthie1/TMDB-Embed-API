@@ -26,13 +26,15 @@ class VaplayerConfigTest {
     private val urls = CopyOnWriteArrayList<String>()
 
     /** Wrapper -> player page [page] -> api.php answers "not here" (status 404), so resolve returns null. */
-    private fun client(page: String) = OkHttpClient.Builder().addInterceptor { chain ->
+    private fun client(page: String) = client { page }
+
+    private fun client(page: () -> String) = OkHttpClient.Builder().addInterceptor { chain ->
         val u = chain.request().url.toString()
         urls += u
         val body = when {
             "/embed/va_src.php" in u -> """{"src":"https://player.test/p/1"}"""
-            u.startsWith("https://player.test/") -> page
-            "/api.php?" in u -> """{"status_code":"404"}"""
+            u.startsWith("https://player.test/") -> page()
+            "/api.php?" in u || "/custom.php?" in u -> """{"status_code":"404"}"""
             else -> ""
         }
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -76,6 +78,32 @@ class VaplayerConfigTest {
         assertTrue(urls.none { "/api.php?" in it })
     }
 
+    @Test fun maintenanceIs503AndNextResolveStillWorks() = runBlocking {
+        var page = "<h2>Our service is under maintenance</h2>"
+        val resolver = VaplayerResolver(client { page }, HostBook(MemoryKeyValue())) { null }
+        val error = runCatching { resolver.resolve(cfg, "tt0816692", "movie") }.exceptionOrNull()
+        assertTrue("$error", error is StepException && error.code == 503 && error.step == "vaplayer")
+        assertTrue(error!!.message.orEmpty().contains("maintenance"))
+        assertEquals(2, urls.size)
+        assertTrue(urls.none { "/api.php?" in it })
+        urls.clear()
+        page = """<script>const CONFIG={apiToken:"RECOVERED"};</script>"""
+        assertNull(resolver.resolve(cfg, "tt0816692", "movie"))
+        assertTrue(apiCall().endsWith("api_token=RECOVERED"))
+    }
+
+    @Test fun maintenanceNoticeIgnoresCodeAndCommentsAndDoesNotOverrideAValidToken() = runBlocking {
+        assertTrue(VaplayerResolver.maintenancePage("<h2>Our service is under maintenance</h2>"))
+        for (page in listOf(
+            """<script>const html='<h2>Our service is under maintenance</h2>';</script>""",
+            "<!-- <h2>Our service is under maintenance</h2> -->",
+            "<style>/* maintenance notice */</style>",
+            "<p>There is no maintenance scheduled.</p>",
+        )) assertTrue(!VaplayerResolver.maintenancePage(page))
+        assertNull(run("""<h2>Our service is under maintenance</h2><script>const CONFIG={apiToken:"VALID"};</script>"""))
+        assertTrue(apiCall().endsWith("api_token=VALID"))
+    }
+
     @Test fun noTokenAnywhereStillFails() = runBlocking {
         val err = runCatching { run("<html>nothing</html>") }.exceptionOrNull()
         assertTrue("$err", err is StepException && err.step == "vaplayer player")
@@ -98,4 +126,13 @@ class VaplayerConfigTest {
         assertNull(run(page))
         assertTrue(apiCall(), apiCall().endsWith("api_token=TOK9"))
     }
+    @Test fun healedFirstWrapperDoesNotKeepBundledApiOnOldDomain() = runBlocking {
+        assertNull(run("""<script>const CONFIG={apiToken:"TOK"};</script>""",cfg.copy(apiUrl=VaplayerConfig().apiUrl)))
+        assertTrue(apiCall(),apiCall().startsWith("https://streamdata.wrap.test/api.php?"))
+    }
+    @Test fun explicitCrossDomainApiStillWinsWhenPageOmitsIt() = runBlocking {
+        assertNull(run("""<script>const CONFIG={apiToken:"TOK"};</script>""",cfg.copy(apiUrl="https://manual-api.test/custom.php")))
+        assertTrue(urls.joinToString(),urls.any{it.startsWith("https://manual-api.test/custom.php?")})
+    }
+
 }

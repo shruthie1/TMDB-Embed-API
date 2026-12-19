@@ -33,13 +33,13 @@
 /* eslint-env serviceworker */
 
 // Bump when a UI shell change must invalidate an already-installed PWA.
-const VERSION = 'chitram-v4';
+const VERSION = 'chitram-v5';
 const SHELL_CACHE = VERSION + '-shell';
 // Artwork and catalogue survive a shell bump: a poster never changes for a
 // title, and catalogue entries carry their own age. Bump these suffixes only
 // when the stored format changes.
 const IMAGE_CACHE = 'chitram-img-v1';
-const API_CACHE = 'chitram-api-v1';
+const API_CACHE = 'chitram-api-v2';
 const KEEP_CACHES = [SHELL_CACHE, IMAGE_CACHE, API_CACHE];
 
 // TMDB image paths are content-addressed (hash filenames), so a stored poster
@@ -309,32 +309,78 @@ async function cacheFirstImage(event) {
   }
 }
 
-// Catalogue: fresh for an hour; up to a day old is served at once and
-// refreshed in the background; older than that waits for the network.
+// List endpoints expose source provenance. Never renew their freshness from
+// the SW storage timestamp, and never treat legacy/outage bodies as success.
+function isCatalogList(request) {
+  const u = parse(request.url);
+  return u && (/^\/api\/rows\/[^/]+$/.test(u.pathname)
+    || /^\/api\/similar\/[^/]+\/[^/]+$/.test(u.pathname)
+    || u.pathname === '/api/discover');
+}
+
+async function catalogTiming(response, typed) {
+  if (!response || !cacheable(response)) return null;
+  if (!typed) return { age: ageOf(response), fresh: ageOf(response) < API_FRESH_MS };
+  try {
+    const body = await response.clone().json();
+    if ((body.status !== 'success' && body.status !== 'empty')
+      || !Array.isArray(body.titles) || !Number.isFinite(body.fetchedAt)
+      || !Number.isFinite(body.expiresAt) || body.fetchedAt <= 0
+      || body.fetchedAt > Date.now() || body.expiresAt < body.fetchedAt) return null;
+    const age = Date.now() - body.fetchedAt;
+    return { age: age, fresh: age < API_FRESH_MS && Date.now() < body.expiresAt };
+  } catch (e) { return null; }
+}
+
+async function staleCatalog(response, typed) {
+  const headers = new Headers(response.headers);
+  headers.set('cache-control', 'no-store');
+  headers.set('x-sw-cache', 'stale');
+  if (!typed) return new Response(await response.clone().blob(), { status: response.status, headers: headers });
+  const body = await response.clone().json();
+  body.status = 'degraded';
+  body.stale = true;
+  body.cached = true;
+  body.cacheSource = 'service-worker';
+  // Source fetchedAt/expiresAt deliberately stay unchanged.
+  return new Response(JSON.stringify(body), { status: 200, headers: headers });
+}
+
+// Catalogue: fresh for at most an hour/source expiry; stale fallback is bounded
+// to 24 h from source observation (or storage for legacy detail endpoints).
 async function staleWhileRevalidateCatalog(event) {
   const request = event.request;
+  // Explicit user retries must reach the network and return the repaired body
+  // to this caller, rather than refreshing only a future visit.
+  if (request.cache === 'no-store') return fetch(request);
+  const force = request.cache === 'reload' || request.cache === 'no-cache';
+  const typed = isCatalogList(request);
   const cache = await caches.open(API_CACHE);
-  const hit = await cache.match(request);
-  const age = hit ? ageOf(hit) : Infinity;
+  let hit = await cache.match(request);
+  const timing = hit ? await catalogTiming(hit, typed) : null;
+  if (hit && (!timing || timing.age >= API_MAX_STALE_MS)) {
+    await cache.delete(request);
+    hit = null;
+  }
+  if (hit && timing.fresh && !force) return hit;
 
-  if (hit && age < API_FRESH_MS) return hit;
-
-  const refresh = fetch(request).then(function (response) {
-    if (cacheable(response)) {
-      return store(API_CACHE, request, response.clone(), API_MAX_ENTRIES)
-        .then(function () { return response; });
+  const refresh = fetch(request).then(async function (response) {
+    if (cacheable(response) && (!typed || await catalogTiming(response, true))) {
+      await store(API_CACHE, request, response.clone(), API_MAX_ENTRIES);
     }
     return response;
   });
-
-  if (hit && age < API_MAX_STALE_MS) {
+  if (hit && !force) {
     event.waitUntil(refresh.catch(function () {}));
-    return hit;
+    return staleCatalog(hit, typed);
   }
   try {
-    return await refresh;
+    const response = await refresh;
+    if (hit && response.status >= 500) return staleCatalog(hit, typed);
+    return response;
   } catch (e) {
-    if (hit) return hit;
+    if (hit) return staleCatalog(hit, typed);
+    // An expired/malformed cache entry is not a fallback after network failure.
     throw e;
   }
 }

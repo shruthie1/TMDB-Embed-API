@@ -60,7 +60,7 @@ const vidrockSeed = () => selfheal.cfg('vidrock', 'bases', CONFIG_DEFAULTS.bases
 // verifyTitle: RRR 579974. vidrock answered 0 rows for Inception and 1 HLS
 // row for RRR (laptop, 2026-11-21). The title is proven by the HLS duration
 // (lib/selfheal/proof.js), vidrock's API carries no title.
-const UPSTREAM = { name: 'vidrock', get seed() { return vidrockSeed(); }, verifyTitle: { tmdbId: '579974', mediaType: 'movie' } };
+const UPSTREAM = { name: 'vidrock', get seed() { return vidrockSeed(); }, get extra() { return selfheal.cfg('vidrock', 'bases', CONFIG_DEFAULTS.bases).slice(1); }, verifyTitle: { tmdbId: '579974', mediaType: 'movie' } };
 function apiBase() { return upstream.getBase('vidrock', vidrockSeed()); }
 function headers() {
     const b = apiBase();
@@ -74,6 +74,7 @@ function streamKey() {
 const API_TIMEOUT_MS = 10000;
 const MASTER_TIMEOUT_MS = 8000;
 const MASTER_RETRY_DELAY_MS = 500;
+const _deps = { runtimeMinutes: (id) => require('../lib/selfheal/proof').runtimeMinutes(id) };
 
 // base64url ciphertext -> plaintext URL. AES-256-GCM with the tag checked
 // (self-heal Task 6): a wrong key throws "unable to authenticate data", which
@@ -214,6 +215,10 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     // streams": thrown, so the registry's key heal can see it (Task 6).
     let decryptFails = 0; let lastDecryptErr = '';
     const cold = []; // single-variant rows whose PMT tags are not cached yet
+    let runtimePromise;
+    let shortRows = 0;
+    const movieRuntime = () => runtimePromise || (runtimePromise = Promise.resolve()
+        .then(() => _deps.runtimeMinutes(String(id))).catch(() => null));
     const transient = []; // masters dropped on a 5xx, timeout or network error
     const rows = await Promise.all(entries.map(async ({ name, entry }) => {
         let url;
@@ -238,6 +243,17 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             }
             if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
             const text = await r.text();
+            // A completed media playlist gives an authoritative duration without another
+            // CDN request. Unknown/live/master durations keep the existing player guard.
+            const seconds = hls.parseDuration(text);
+            if (type === 'movie' && seconds > 0 && /^#EXT-X-ENDLIST\s*$/m.test(text)) {
+                const minutes = await movieRuntime();
+                if (require('../lib/selfheal/canary').runtimeVerdict(seconds, minutes) === 'mismatch') {
+                    shortRows++;
+                    console.log(`[vidrock] ${name}: runtime mismatch ${id}: ${Math.round(seconds / 60)}m vs ${minutes}m - row dropped`);
+                    return null;
+                }
+            }
             const now = segmentLanguagesNow(streamFromMaster(name, entry, url, text), text, url);
             const row = now.row;
             if (now.cold) cold.push({ row, text, url });
@@ -263,6 +279,8 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     const out = rows.filter((r) => r && !seen.has(r.url) && seen.add(r.url));
     console.log(`[vidrock] Got ${out.length} stream(s) for ${id} from ${entries.length} server(s)`
         + (cold.length ? `; ${cold.length} PMT probe(s) in background` : ''));
+    // Explicitly wrong content for this title is not a provider-wide outage.
+    if (!out.length && shortRows === entries.length) out.notListed = true;
     const sent = cold.filter((c) => out.includes(c.row));
     if (sent.length) languagesLater.later('vidrock', id, probeColdRows(sent));
     if (transient.length) {
@@ -290,4 +308,4 @@ function keyHeal(fetchFn) {
     };
 }
 
-module.exports = { getVidrockStreams, decryptStreamUrl, streamFromMaster, withSegmentLanguages, segmentLanguagesNow, probeColdRows, tierOf, HEADERS, CONFIG_DEFAULTS, UPSTREAM, _internal: { apiBase, headers, streamKey }, keyHeal };
+module.exports = { _deps, getVidrockStreams, decryptStreamUrl, streamFromMaster, withSegmentLanguages, segmentLanguagesNow, probeColdRows, tierOf, HEADERS, CONFIG_DEFAULTS, UPSTREAM, _internal: { apiBase, headers, streamKey }, keyHeal };

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
@@ -16,21 +16,32 @@ const root = resolve(__dirname, '..');
 function loadSw(origin = 'https://chtrm.vercel.app', fetchImpl = null) {
   const src = readFileSync(resolve(root, 'public/sw.js'), 'utf8');
   const listeners = {};
+  const storage = new Map();
+  const key = request => request?.url ?? String(request);
   const sandbox = {
     self: null,
     caches: {
-      keys: async () => [],
-      // A cache double that records puts, so a test can assert what would have
-      // been stored as well as whether respondWith was called at all.
-      open: async () => ({
-        match: async () => undefined,
-        put: async (req, res) => { sandbox.__puts.push(req?.url ?? String(req)); },
-      }),
-      delete: async () => true,
+      keys: async () => [...storage.keys()],
+      open: async name => {
+        if (!storage.has(name)) storage.set(name, new Map());
+        const entries = storage.get(name);
+        return {
+          match: async req => entries.get(key(req))?.clone(),
+          put: async (req, res) => {
+            sandbox.__puts.push(key(req));
+            entries.set(key(req), res.clone());
+          },
+          keys: async () => [...entries.keys()],
+          delete: async req => entries.delete(key(req)),
+          add: async () => {},
+        };
+      },
+      delete: async name => storage.delete(name),
     },
     __puts: [],
     fetch: fetchImpl || (async () => new Response('x', { status: 200 })),
     URL,
+    Date,
     Headers,
     Response,
     console,
@@ -45,7 +56,7 @@ function loadSw(origin = 'https://chtrm.vercel.app', fetchImpl = null) {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox);
-  return { self, listeners, origin, puts: sandbox.__puts };
+  return { self, listeners, origin, puts: sandbox.__puts, caches: sandbox.caches };
 }
 
 describe('service worker: video is never cached or intercepted', () => {
@@ -343,5 +354,149 @@ describe('web app manifest', () => {
 
   it('does not also ship a static manifest that would shadow the route', () => {
     expect(existsSync(resolve(root, 'public/manifest.webmanifest'))).toBe(false);
+  });
+});
+
+
+describe('service worker: bounded typed catalog runtime', () => {
+  const origin = 'https://chtrm.vercel.app';
+  const hour = 3600e3;
+  const now = Date.parse('2026-12-08T10:00:00Z');
+  const json = (body, headers = {}) => new Response(JSON.stringify(body), {
+    status: 200, headers: { 'content-type': 'application/json', ...headers },
+  });
+  const healthy = (fetchedAt = now, expiresAt = now + hour) => ({ titles: [{ tmdbId: 7 }],
+    status: 'success', stale: false, source: 'tmdb', fetchedAt, expiresAt });
+  const request = url => ({ url, method: 'GET', mode: 'cors', headers: { get: () => null } });
+  async function run(sw, url, cacheMode) {
+    const waits = [];
+    let response;
+    sw.listeners.fetch({ request: { ...request(url), ...(cacheMode ? { cache: cacheMode } : {}) }, respondWith: p => { response = p; },
+      waitUntil: p => { waits.push(p); } });
+    const result = await response;
+    await Promise.all(waits);
+    return result;
+  }
+  async function seed(sw, url, body, at = now) {
+    const cache = await sw.caches.open('chitram-api-v2');
+    await cache.put(url, json(body, { 'x-sw-cached-at': String(at) }));
+    sw.puts.length = 0;
+    return cache;
+  }
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('does not store an unavailable answer; the next successful request is cached', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response('unavailable', {
+      status: 503, headers: { 'cache-control': 'no-store' },
+    })).mockResolvedValueOnce(json(healthy()));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/rows/recent?langs=te`;
+    expect((await run(sw, url)).status).toBe(503);
+    expect(sw.puts).toEqual([]);
+    expect((await (await run(sw, url)).json()).status).toBe('success');
+    expect((await (await run(sw, url)).json()).fetchedAt).toBe(now);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  for (const path of ['/api/rows/recent', '/api/discover?row=recent', '/api/similar/movie/7']) {
+    it(`preserves source provenance for stale ${path} despite a recent SW stamp`, async () => {
+      vi.useFakeTimers(); vi.setSystemTime(now);
+      const fetcher = vi.fn().mockRejectedValue(new Error('offline'));
+      const sw = loadSw(origin, fetcher), url = origin + path;
+      const body = healthy(now - 2 * hour, now - hour);
+      await seed(sw, url, body, now);
+      const res = await run(sw, url);
+      expect(await res.json()).toMatchObject({ status: 'degraded', stale: true,
+        cacheSource: 'service-worker', source: 'tmdb', fetchedAt: body.fetchedAt, expiresAt: body.expiresAt });
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(sw.puts).toEqual([]);
+    });
+  }
+
+  it('honors an early source expiresAt even while storage age is fresh', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const sw = loadSw(origin, vi.fn().mockRejectedValue(new Error('offline')));
+    const url = `${origin}/api/discover`;
+    await seed(sw, url, healthy(now - 1000, now - 1));
+    expect((await (await run(sw, url)).json()).status).toBe('degraded');
+  });
+
+  it('never serves a list past 24h and recovers on the next network success', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(json(healthy()));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/discover`;
+    const cache = await seed(sw, url, healthy(now - 24 * hour, now - 23 * hour), now);
+    await expect(run(sw, url)).rejects.toThrow('offline');
+    expect(await cache.match(url)).toBeUndefined();
+    expect((await (await run(sw, url)).json()).status).toBe('success');
+  });
+
+  it('does not cache degraded no-store answers or accept old schema bodies', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...healthy(), status: 'degraded' }, { 'cache-control': 'no-store' }))
+      .mockRejectedValueOnce(new Error('offline'));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/rows/recent`;
+    expect((await (await run(sw, url)).json()).status).toBe('degraded');
+    expect(sw.puts).toEqual([]);
+    const cache = await seed(sw, url, { titles: [] });
+    await expect(run(sw, url)).rejects.toThrow('offline');
+    expect(await cache.match(url)).toBeUndefined();
+  });
+
+  it('bounds legacy detail fallback too, without rewriting a title as a list', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const sw = loadSw(origin, vi.fn().mockRejectedValue(new Error('offline')));
+    const url = `${origin}/api/title/movie/7`;
+    const cache = await seed(sw, url, { tmdbId: 7, title: 'Title' }, now - 24 * hour);
+    await expect(run(sw, url)).rejects.toThrow('offline');
+    expect(await cache.match(url)).toBeUndefined();
+  });
+
+  it('an explicit reload returns repaired results to the same caller instead of stale data', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const repaired = { ...healthy(), titles: [{ tmdbId: 99 }] };
+    const fetcher = vi.fn().mockResolvedValue(json(repaired));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/rows/recent`;
+    await seed(sw, url, healthy(now - 2 * hour, now - hour));
+    const res = await run(sw, url, 'reload');
+    expect(await res.json()).toMatchObject({ status: 'success', stale: false, titles: [{ tmdbId: 99 }] });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await (await run(sw, url)).json()).titles).toEqual([{ tmdbId: 99 }]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('no-cache retries use bounded fallback after failure and the next retry can succeed', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(json(healthy()));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/discover`;
+    await seed(sw, url, healthy(now - 2 * hour, now - hour));
+    expect((await (await run(sw, url, 'no-cache')).json()).status).toBe('degraded');
+    expect((await (await run(sw, url, 'no-cache')).json()).status).toBe('success');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('reload uses fresh cache only as a bounded fallback on HTTP503 and no-store bypasses it', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+      .mockResolvedValueOnce(json(healthy()));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/similar/movie/7`;
+    await seed(sw, url, healthy());
+    expect((await (await run(sw, url, 'reload')).json()).status).toBe('degraded');
+    expect((await (await run(sw, url, 'no-store')).json()).status).toBe('success');
+    expect(sw.puts).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('activation removes old API/shell schemas and retains the new artwork/cache', async () => {
+    const sw = loadSw(origin);
+    await sw.caches.open('chitram-api-v1'); await sw.caches.open('chitram-v4-shell');
+    await sw.caches.open('chitram-api-v2'); await sw.caches.open('chitram-v5-shell');
+    await sw.caches.open('chitram-img-v1');
+    let done;
+    sw.listeners.activate({ waitUntil: p => { done = p; } });
+    await done;
+    expect((await sw.caches.keys()).sort()).toEqual(['chitram-api-v2', 'chitram-img-v1', 'chitram-v5-shell']);
   });
 });

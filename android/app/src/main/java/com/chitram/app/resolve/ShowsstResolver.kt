@@ -31,7 +31,7 @@ data class DeviceRow(val resolved: Resolved, val progressive: Boolean, val quali
  */
 class ShowsstResolver(
     client: OkHttpClient,
-    private val mirrors: List<Mirror> = MIRRORS,
+    private val mirrors: List<Mirror>? = null,
 ) {
     data class Mirror(val api: String, val player: String)
 
@@ -40,7 +40,9 @@ class ShowsstResolver(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Empty: showsst has no source (its real answer). Throws when every mirror failed. */
-    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int): List<DeviceRow> {
+    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, cfg: ShowsstConfig? = null): List<DeviceRow> {
+        // Explicit constructor mirrors are a test/embedder override; production reads the active config lease.
+        val mirrors = this.mirrors ?: cfg?.mirrors ?: MIRRORS
         val series = type == "tv" || type == "series"
         // `season`/`episode` spelled out: `s`/`e` get {"error":"missing parameters"}.
         val path = if (series) "/tv?id=$tmdbId&season=${season.coerceAtLeast(1)}&episode=${episode.coerceAtLeast(1)}&mode=json"
@@ -142,8 +144,8 @@ class ShowsstResolver(
         const val UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
         // Same order as providers/showsst.js MIRRORS (vidqueen first, vidmario next).
         val MIRRORS = listOf(
-            Mirror("https://api.vidqueen.st", "https://player.vidqueen.st"),
-            Mirror("https://api.vidmario.net", "https://player.vidmario.net"),
+            Mirror("https://q.vidgold.vip", "https://vidqueen.st"),
+            Mirror("https://m.vidgold.vip", "https://player.vidmario.net"),
         )
         /** 1.2.67: both mirrors plus the container probe fit the 15 s device budget (2 x 5.5 s + 3.5 s). */
         internal const val STEP_TIMEOUT_MS = 5_500L

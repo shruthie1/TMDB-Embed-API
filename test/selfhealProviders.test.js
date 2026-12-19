@@ -24,7 +24,9 @@ const castle = require('../providers/castletv');
 const showsst = require('../providers/showsst');
 const vaplayer = require('../providers/vaplayer');
 
-beforeEach(() => { config.shared._setRemote(null); config.setHeals({}); up._reset(); });
+beforeEach(() => {
+    const stores = require('../utils/store');
+    stores._setStore(stores.openStore(':memory:')); config.shared._setRemote(null); config.setHeals({}); up._reset(); });
 afterEach(() => { config.shared._setRemote(null); config.setHeals({}); });
 
 test('(a) no remote: every provider uses today\'s exact host and key', () => {
@@ -37,7 +39,7 @@ test('(a) no remote: every provider uses today\'s exact host and key', () => {
     assert.strictEqual(ott._internal.fetchHeaders().Referer, 'https://onetouchtv.xyz/');
     assert.strictEqual(castle._internal.castleBase(), 'https://api.hlowb.com');
     assert.strictEqual(castle._internal.apiVersion('video'), 'v2.0.1');
-    assert.deepStrictEqual(showsst._mirrors().map((m) => m.api), ['https://api.vidqueen.st', 'https://api.vidmario.net']);
+    assert.deepStrictEqual(showsst._mirrors().map((m) => m.api), ['https://q.vidgold.vip', 'https://m.vidgold.vip']);
     assert.strictEqual(vaplayer._internal.wrapperOrigin(), 'https://vaplayer.ru');
     assert.strictEqual(vaplayer._internal.streamApi(), 'https://streamdata.vaplayer.ru/api.php');
 });
@@ -130,4 +132,11 @@ test('(e) netmirror: a config domain list makes the same number of discovery req
     assert.strictEqual(today.length, 3);
     assert.ok(withCfg.every((u) => /^https:\/\/d[123]\.test\/checknewtv\.php$/.test(u)), withCfg.join('\n'));
     assert.match(today[0], /checknewtv\.php$/);
+});
+
+test('configured alternative hosts are discovery inputs for CastleTV, Vidrock and VaPlayer',()=>{
+ config.shared._setRemote({version:10,castletv:{bases:['https://first.test','https://castle-next.test']},vidrock:{bases:['https://first.test','https://rock-next.test']},vaplayer:{wrapperBases:['https://first.test','https://va-next.test']}});
+ assert.deepStrictEqual(castle.UPSTREAM.extra,['https://castle-next.test']);
+ assert.deepStrictEqual(vidrock.UPSTREAM.extra,['https://rock-next.test']);
+ assert.deepStrictEqual(vaplayer.UPSTREAM.extra,['https://va-next.test']);
 });

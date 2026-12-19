@@ -111,9 +111,14 @@ data class NetmirrorConfig(
 )
 
 /** CastleTV API host list (VM heal first when the VM served it) and the AES key suffix. */
+data class CastleApiVersions(val search: String = "v1.1.0", val details: String = "v1.9.9", val video: String = "v2.0.1")
+data class VidriftConfig(val bases: List<String> = VidriftResolver.BASES, val moviePath: String = "/embed/movie/{id}", val tvPath: String = "/embed/tv/{id}/{s}/{e}")
+data class OneTouchConfig(val bases: List<String> = listOf(OneTouchTvResolver.BASE), val front: String = "https://onetouchtv.xyz", val key: String = OneTouchTvResolver.DEFAULT_KEY, val iv: String = OneTouchTvResolver.DEFAULT_IV)
+
 data class CastleConfig(
     val bases: List<String> = listOf(CastleResolver.BASE),
     val keySuffix: String = CastleResolver.KEY_SUFFIX,
+    val apiVersions: CastleApiVersions = CastleApiVersions(),
 )
 
 /** VidBolt hosts (VM heal first when the VM served it) and the JSON resolve path. */
@@ -141,9 +146,30 @@ data class VidoutConfig(
     val stepTimeoutMs: Long = 6000,
 )
 
+data class HubcloudConfig(
+    val enabled: Boolean = true,
+    val base: String = HubcloudResolver.ORIGIN,
+    val userAgent: String = HubcloudResolver.UA,
+    val budgetMs: Long = HubcloudResolver.BUDGET_MS,
+    /** `sealSecrets`: X for the `__PA_PLAY__.k` v2 blob, 64 lowercase hex each, first is current. Shared with the server. */
+    val sealSecrets: List<String> = HubcloudResolver.SEAL_SECRETS,
+)
+
+data class ShowsstConfig(val mirrors: List<ShowsstResolver.Mirror> = ShowsstResolver.MIRRORS)
+
+/**
+ * `tmdb.apiKey` (2026-12-19): the key the phone uses to ask TMDB for an IMDb id
+ * when our server is down (ImdbLookup). Added by the server at serve time only.
+ * toString never shows the key, so a logged config cannot leak it.
+ */
+data class TmdbAuth(val apiKey: String = "") {
+    val present: Boolean get() = apiKey.isNotEmpty()
+    override fun toString(): String = if (present) "TmdbAuth(set)" else "TmdbAuth(none)"
+}
+
 data class ResolveConfig(
-    val version: Int = 5,
-    val ttlSec: Long = 6 * 3600L,
+    val version: Int = 7,
+    val ttlSec: Long = 300L,
     val mapple: MappleConfig = MappleConfig(),
     val vaplayer: VaplayerConfig = VaplayerConfig(),
     val netmirror: NetmirrorConfig = NetmirrorConfig(),
@@ -151,6 +177,10 @@ data class ResolveConfig(
     val multimovies: MultiMoviesConfig = MultiMoviesConfig(),
     val insertunit: InsertunitConfig = InsertunitConfig(),
     val vidout: VidoutConfig = VidoutConfig(),
+    val hubcloud: HubcloudConfig = HubcloudConfig(),
+    val showsst: ShowsstConfig = ShowsstConfig(),
+    val vidrift: VidriftConfig = VidriftConfig(),
+    val onetouchtv: OneTouchConfig = OneTouchConfig(),
     val disabled: Set<String> = emptySet(),
     /** routes.<provider>.apk: off | direct | proxy | device. Invalid or missing entries are left out. */
     val routes: Map<String, String> = emptyMap(),
@@ -162,6 +192,8 @@ data class ResolveConfig(
     val prewarm: Set<String> = DEFAULT_PREWARM,
     /** At least one section carried a boolean `prewarm`; false: every flag is the built-in default. */
     val prewarmExplicit: Boolean = false,
+    /** TMDB key for the direct IMDb-id fallback; kept apart from the saved body so the static copy cannot erase it. */
+    val tmdb: TmdbAuth = TmdbAuth(),
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -176,18 +208,20 @@ data class ResolveConfig(
         if (enabled("netmirror")) urls += netmirror.domains.take(1)
         if (enabled("insertunit")) urls += insertunit.base
         if (enabled("vidout")) urls += vidout.base
-        if (enabled("showsst")) urls += ShowsstResolver.MIRRORS.flatMap { listOf(it.api, it.player) }
-        if (enabled("onetouchtv")) urls += OneTouchTvResolver.BASE
+        if (enabled("hubcloud")) urls += hubcloud.base
+        if (enabled("showsst")) urls += showsst.mirrors.flatMap { listOf(it.api, it.player) }
+        if (enabled("onetouchtv")) urls += onetouchtv.bases + onetouchtv.front
+        if (enabled("vidrift")) urls += vidrift.bases
         return urls.mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.distinct()
     }
 
     fun enabled(provider: String): Boolean = provider !in disabled && routes[provider] != "off" &&
-        (provider != "insertunit" || insertunit.enabled) && (provider != "vidout" || vidout.enabled)
+        (provider != "insertunit" || insertunit.enabled) && (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
 
     fun fingerprint(provider: String): String {
         val section: Any = when(provider) {
             "mapple" -> mapple; "vaplayer" -> vaplayer; "netmirror" -> netmirror
-            "castletv" -> castletv; "multimovies" -> multimovies; "insertunit" -> insertunit; "vidout" -> vidout
+            "castletv" -> castletv; "multimovies" -> multimovies; "insertunit" -> insertunit; "vidout" -> vidout; "hubcloud" -> hubcloud; "showsst" -> showsst; "vidrift" -> vidrift; "onetouchtv" -> onetouchtv
             else -> "builtin"
         }
         return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${routes[provider]}|$section".toByteArray())
@@ -198,9 +232,9 @@ data class ResolveConfig(
         /** Owner 2026-11-22: the Telugu workhorses that resolve on the device. */
         val DEFAULT_PREWARM = setOf("mapple", "vidrift", "multimovies", "castletv", "netmirror")
         /** Sections that may carry `prewarm` (every on-device provider). */
-        private val PREWARM_SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidrift", "showsst", "onetouchtv", "insertunit", "vidout")
+        private val PREWARM_SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidrift", "showsst", "onetouchtv", "insertunit", "vidout", "hubcloud")
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-        private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "insertunit", "vidout")
+        private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "insertunit", "vidout", "hubcloud", "showsst", "vidrift", "onetouchtv")
 
         /**
          * A JSON object with at least one known provider section. A 200 such as
@@ -221,13 +255,29 @@ data class ResolveConfig(
                 vaplayer = (root["vaplayer"] as? JsonObject)?.let { vaplayer(it) } ?: d.vaplayer,
                 netmirror = (root["netmirror"] as? JsonObject)?.let { netmirror(it) } ?: d.netmirror,
                 castletv = (root["castletv"] as? JsonObject)?.let { o ->
-                    CastleConfig(bases = o.hosts("bases") ?: d.castletv.bases, keySuffix = o.str("keySuffix") ?: d.castletv.keySuffix)
+                    val versions = (o["apiVersions"] as? JsonObject)
+                    fun version(k: String, fallback: String) = versions?.str(k)?.takeIf { Regex("v[0-9]+(?:\\.[0-9]+){1,3}").matches(it) } ?: fallback
+                    CastleConfig(bases = o.hosts("bases") ?: d.castletv.bases, keySuffix = o.str("keySuffix") ?: d.castletv.keySuffix,
+                        apiVersions = CastleApiVersions(version("search",d.castletv.apiVersions.search),version("details",d.castletv.apiVersions.details),version("video",d.castletv.apiVersions.video)))
                 } ?: d.castletv,
                 multimovies = (root["multimovies"] as? JsonObject)?.let { o ->
                     MultiMoviesConfig(bases = o.hosts("bases") ?: d.multimovies.bases, resolvePath = o.path("resolvePath") ?: d.multimovies.resolvePath)
                 } ?: d.multimovies,
                 insertunit = (root["insertunit"] as? JsonObject)?.let { insertunit(it) } ?: d.insertunit,
                 vidout = (root["vidout"] as? JsonObject)?.let { vidout(it) } ?: d.vidout,
+                hubcloud = (root["hubcloud"] as? JsonObject)?.let { o ->
+                    HubcloudConfig(o.bool("enabled") ?: d.hubcloud.enabled, endpoint(o,"base",d.hubcloud.base),
+                        agent(o,d.hubcloud.userAgent),o.long("budgetMs")?.coerceIn(1000,12_000) ?: d.hubcloud.budgetMs,
+                        // An absent, empty or all-invalid list keeps the built-in secret.
+                        o.strings("sealSecrets")?.map { it.lowercase() }?.filter { Regex("[0-9a-f]{64}").matches(it) }
+                            ?.distinct()?.take(8)?.takeIf { it.isNotEmpty() } ?: d.hubcloud.sealSecrets)
+                } ?: d.hubcloud,
+                vidrift = (root["vidrift"] as? JsonObject)?.let { vidrift(it) } ?: d.vidrift,
+                onetouchtv = (root["onetouchtv"] as? JsonObject)?.let { onetouchtv(it) } ?: d.onetouchtv,
+                // v5 documents still advertise retired ShowsSt endpoints. Other
+                // sections remain backwards compatible with old/offline config.
+                showsst = if ((root.int("version") ?: d.version) >= 6)
+                    (root["showsst"] as? JsonObject)?.let { showsst(it) } ?: d.showsst else d.showsst,
                 disabled = PREWARM_SECTIONS.filter { (root[it] as? JsonObject)?.bool("enabled") == false }.toSet(),
                 routes = (root["routes"] as? JsonObject)?.let { routes(it) } ?: d.routes,
                 // No boolean `prewarm` (absent section, field missing, a string or a number):
@@ -235,7 +285,47 @@ data class ResolveConfig(
                 // (6 h ttl) left every provider off (phone 1.2.48, 2026-11-22).
                 prewarm = PREWARM_SECTIONS.filter { n -> prewarmFlag(root, n) ?: (n in DEFAULT_PREWARM) }.toSet(),
                 prewarmExplicit = PREWARM_SECTIONS.any { prewarmFlag(root, it) != null },
+                tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
             )
+        }
+
+        private val TMDB_V3 = Regex("^[a-f0-9]{32}$")
+        private val TMDB_V4 = Regex("^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
+        /** A TMDB v3 key (32 hex) or a v4 read token (JWT). */
+        fun validTmdbKey(k: String): Boolean = TMDB_V3.matches(k) || (k.length <= 2048 && TMDB_V4.matches(k))
+
+        private fun JsonObject.apiBases(key: String): List<String>? = strings(key)?.filter {
+            runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null &&
+                u.query == null && u.fragment == null && (u.path.isNullOrEmpty() || u.path == "/") }.getOrDefault(false)
+        }?.map { it.trimEnd('/') }?.distinct()?.take(2)?.takeIf { it.isNotEmpty() }
+
+        private fun vidrift(o: JsonObject): VidriftConfig {
+            val d = VidriftConfig()
+            fun template(key: String, fallback: String): String = o.str(key)?.takeIf {
+                it.startsWith("/") && !it.startsWith("//") && it.contains("{id}") && !it.contains("..") && !it.replace("{id}", "").replace("{s}", "").replace("{e}", "").contains(Regex("[{}]")) &&
+                    Regex("[A-Za-z0-9/{}/_.?=&-]+").matches(it) && (key != "tvPath" || (it.contains("{s}") && it.contains("{e}")))
+            } ?: fallback
+            return VidriftConfig(o.apiBases("bases") ?: d.bases,template("moviePath",d.moviePath),template("tvPath",d.tvPath))
+        }
+        private fun onetouchtv(o: JsonObject): OneTouchConfig {
+            val d = OneTouchConfig()
+            return OneTouchConfig(o.apiBases("bases") ?: d.bases,o.str("front")?.takeIf { runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null && u.query == null && u.fragment == null && (u.path.isNullOrEmpty() || u.path == "/") }.getOrDefault(false) }?.trimEnd('/') ?: d.front,
+                o.str("key")?.takeIf { it.toByteArray().size == 32 } ?: d.key,
+                o.str("iv")?.takeIf { it.toByteArray().size == 16 } ?: d.iv)
+        }
+
+        private fun showsst(o: JsonObject): ShowsstConfig {
+            fun origin(value: String?): String? = value?.takeIf {
+                runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null &&
+                    u.fragment == null && u.query == null && (u.path.isNullOrEmpty() || u.path == "/") }.getOrDefault(false)
+            }?.trimEnd('/')
+            val mirrors = (o["mirrors"] as? JsonArray).orEmpty().mapNotNull { item ->
+                val pair = item as? JsonObject ?: return@mapNotNull null
+                val api = origin(pair.str("api")) ?: return@mapNotNull null
+                val player = origin(pair.str("player")) ?: return@mapNotNull null
+                ShowsstResolver.Mirror(api, player)
+            }.distinctBy { it.api }.take(2)
+            return ShowsstConfig(mirrors.takeIf { it.isNotEmpty() } ?: ShowsstResolver.MIRRORS)
         }
 
         private fun patterns(o: JsonObject, key: String, fallback: List<String>): List<String> =
@@ -437,7 +527,7 @@ class ResolveConfigStore(
         // An error page or error object with 200 is not a config: the next url is tried.
         if (!r.body.trimStart().startsWith("{")) throw StepException("resolve-config", r.code, "not a JSON object")
         if (!ResolveConfig.hasConfigShape(r.body)) throw StepException("resolve-config", r.code, "no provider section")
-        val cfg = ResolveConfig.parse(r.body)
+        val cfg = withSavedTmdb(ResolveConfig.parse(r.body))
         val at = now()
         val previous = synchronized(this) {
             val old = current()
@@ -465,7 +555,21 @@ class ResolveConfigStore(
         val at = kv.get(KEY_AT)?.toLongOrNull() ?: 0L
         // No source recorded: written by a build that only fetched from the VM.
         val from = kv.get(KEY_FROM) ?: FROM_VM
-        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(it, at, from).also { p -> mem = p } }
+        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p } }
+    }
+
+    /**
+     * The TMDB key lives in its own entry: the VM serves it, the static web copy
+     * (fetched when the VM is down) never does. A config with a key saves it; one
+     * without keeps the saved key, so a server-down period cannot erase it.
+     */
+    private fun withSavedTmdb(cfg: ResolveConfig): ResolveConfig {
+        if (cfg.tmdb.present) {
+            if (kv.get(KEY_TMDB) != cfg.tmdb.apiKey) kv.put(KEY_TMDB, cfg.tmdb.apiKey)
+            return cfg
+        }
+        val saved = kv.get(KEY_TMDB)?.takeIf { ResolveConfig.validTmdbKey(it) } ?: return cfg
+        return cfg.copy(tmdb = TmdbAuth(saved))
     }
 
     companion object {
@@ -479,6 +583,7 @@ class ResolveConfigStore(
         const val KEY = "resolve.config"
         const val KEY_AT = "resolve.config.at"
         const val KEY_FROM = "resolve.config.from"
+        const val KEY_TMDB = "resolve.config.tmdb"
         const val FROM_VM = "vm"
         const val FROM_REMOTE = "remote"
         const val FROM_BUILTIN = "builtin"

@@ -37,6 +37,7 @@ export const CHECK_SERVER = 'check:server';
 export const Phase = {
   FINDING: 'finding', FINDING_SLOW: 'finding-slow', FOUND: 'found', STARTING: 'starting',
   SWITCHING: 'switching', ADVANCING: 'advancing', ADVANCING_SKIP: 'advancing-skip', FAILED: 'failed',
+  SERVICE_DOWN: 'service-down',
 };
 
 export const RowState = {
@@ -84,6 +85,11 @@ export const Copy = {
   /** The source list took longer than LOADING_SLOW_HINT_MS, with no switch in flight. */
   FINDING_SLOW: 'Still finding sources…',
   FINDING_SLOW_DETAIL: 'First play of a title can take up to a minute.',
+  /** /api/health failed while the list was on its way (lib/backend.js SERVICE_PROBE). */
+  SERVICE_DOWN: 'Streams service is down, retrying…',
+  SERVICE_DOWN_DETAIL: 'Playback starts by itself when it is back.',
+  /** End card detail when the search ended while the service was down. */
+  SERVICE_DOWN_FAILED: 'The streams service is down. Try again in a minute.',
   /** A source gave no picture in time and the player moves on by itself. */
   didntStart: (from, to) => `${from} didn't start. Trying ${to}.`,
   /** A source that was playing failed mid-film and the player moves on. */
@@ -237,7 +243,7 @@ export function loadingView(i) {
     const none = distinct === 0 && !list?.length;
     const detail = distinct > 0
       ? `We tried ${distinct} sources. None of them played.`
-      : (i.failed && i.failMessage) || 'No playable source found.';
+      : (i.failed && i.failMessage) || (i.serviceDown ? Copy.SERVICE_DOWN_FAILED : 'No playable source found.');
     return view(Phase.FAILED, none ? noSourcesHeadline(i.title) : FAIL_COPY.COULDNT_PLAY, detail,
       false, true, false, none);
   }
@@ -248,6 +254,9 @@ export function loadingView(i) {
     const facts = [target && langOf(target, preferred), target && qualityOf(target)].filter(Boolean);
     return view(Phase.SWITCHING, Copy.SWITCHING_SERVER,
       [...facts, ...(list != null && k > 0 ? [tried] : [])].join(' · '), chooser, false);
+  }
+  if (list == null && i.serviceDown) {
+    return view(Phase.SERVICE_DOWN, Copy.SERVICE_DOWN, Copy.SERVICE_DOWN_DETAIL, false, true);
   }
   if (list == null) {
     const slow = t >= LOADING_SLOW_HINT_MS;

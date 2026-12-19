@@ -65,15 +65,16 @@ class SourceRefresh(
         android.util.Log.i("Chitram", "[refresh] $type/$id s$season e$episode start: ${names.joinToString(",")}${if (up) " + vm refresh=1" else " (vm paused)"}")
         return coroutineScope {
             val vmJob = if (!up) null else async {
-                try { vm(type, id, season, episode) } catch (e: Exception) {
+                val response = try { vm(type, id, season, episode) } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     android.util.Log.i("Chitram", "[refresh] vm failed: ${e.javaClass.simpleName} ${e.message}")
                     null
                 }
+                // Show the VM answer without waiting for slower device checks.
+                response?.also { onProvider(VM, it.streams.size) }
             }
             val device = od.refreshAll(names, type, id, season, episode, codecs, preferred, title, originalLang, onProvider)
             val answer = vmJob?.await()
-            if (answer != null) onProvider(VM, answer.streams.size)
             // Playlists of kept urls the new answers no longer list go too.
             if (answer != null || device.isNotEmpty())
                 od.dropOldPlaylists(kept, device.flatMap { listOfNotNull(it.url, it.directUrl, it.proxyUrl) }.toSet() +

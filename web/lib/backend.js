@@ -84,6 +84,29 @@ async function getJsonWithRetry(path, opts) {
 }
 
 /**
+ * Streams service liveness (uptime audit 2026-12-19). A hung API kept the
+ * viewer on "Finding sources" for up to 120 s (nginx proxy_read_timeout)
+ * with no word that the server itself was down. When /api/streams has not
+ * answered after `afterMs`, the player asks /api/health (cheap, answered from
+ * the event loop) with a short timeout. A failed probe emits `service-down`
+ * and re-probes every `everyMs`; a passing one after that emits `service-up`.
+ * The streams request is never cut short: a slow but healthy API still gets
+ * its full budget and its retries. Mutable only so tests run without sleeps.
+ */
+export const SERVICE_PROBE = { afterMs: 3000, timeoutMs: 3000, everyMs: 5000 };
+export const SERVICE_DOWN_REASON = 'The streams service is down. Try again in a minute.';
+
+/** True when /api/health answers ok:true within the probe timeout. */
+export async function probeService({ signal } = {}) {
+  try {
+    const d = await getJson('/api/health', { timeoutMs: SERVICE_PROBE.timeoutMs, signal });
+    return d?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Per-title cache of the last /api/streams answer (P15, 2026-11-22).
  *
  * The request is no-store (signed urls), so every replay of a title re-ran the
@@ -483,6 +506,26 @@ export function resolveLive(type, id, {
   const key = cacheKey(type, id, season, episode);
   const cached = prefetched || (refresh ? null : cacheGet(key));
   if (cached && !prefetched) emit({ type: 'cache-hit', provider: 'list from this session' });
+  // See SERVICE_PROBE: only a request that goes to the network is watched.
+  let serviceDown = false;
+  let probeTimer = null;
+  const stopProbe = () => { if (probeTimer) clearTimeout(probeTimer); probeTimer = null; };
+  const probe = () => {
+    probeTimer = null;
+    if (settled || ac.signal.aborted) return;
+    probeService({ signal: ac.signal }).then((up) => {
+      if (settled || ac.signal.aborted) return;
+      if (!up && !serviceDown) { serviceDown = true; emit({ type: 'service-down' }); }
+      else if (up && serviceDown) { serviceDown = false; emit({ type: 'service-up' }); }
+      if (!up) probeTimer = setTimeout(probe, SERVICE_PROBE.everyMs);
+    });
+  };
+  if (!cached) probeTimer = setTimeout(probe, SERVICE_PROBE.afterMs);
+  const downReason = (err) => {
+    if (!serviceDown || !err || typeof err !== 'object') return err;
+    try { err.reason = SERVICE_DOWN_REASON; err.serviceDown = true; } catch { /* frozen error: keep it */ }
+    return err;
+  };
   (cached ? Promise.resolve(cached)
     : refresh
       ? getJsonWithRetry(endpoint(type, id, { season, episode, provider: null, refresh }),
@@ -512,6 +555,7 @@ export function resolveLive(type, id, {
       }
 
       settled = true;
+      stopProbe();
       if (!sources.length) { failOrFallback(new Error('No playable source found.')); return; }
       onDone?.({ ...sources[0], sources });
       // A partial answer went out while slower providers were still running
@@ -536,10 +580,11 @@ export function resolveLive(type, id, {
     .catch((err) => {
       if (settled || ac.signal.aborted) return;
       settled = true;
-      failOrFallback(err);
+      stopProbe();
+      failOrFallback(downReason(err));
     });
 
-  return () => { settled = true; ac.abort(abortReason('resolve superseded or unmounted')); };
+  return () => { settled = true; stopProbe(); ac.abort(abortReason('resolve superseded or unmounted')); };
 }
 
 /**

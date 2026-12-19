@@ -24,6 +24,9 @@ services:
       # hybrid urls are built from it; an http url would be blocked as mixed
       # content on the https web app.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      # Server-only Supabase credentials; never use NEXT_PUBLIC_ for these.
+      - CHITRAM_SUPABASE_URL=${CHITRAM_SUPABASE_URL:-}
+      - CHITRAM_SUPABASE_SERVICE_ROLE_KEY=${CHITRAM_SUPABASE_SERVICE_ROLE_KEY:-}
       # FebBox cookies (comma separated) if you want Showbox immediately functional
       - FEBBOX_COOKIES=${FEBBOX_COOKIES:-}
     ports:
@@ -33,6 +36,8 @@ services:
       # the checked-out file: a named volume at a file path makes Docker
       # create a directory there, and the config loader then cannot read it.
       - ./utils/user-config.json:/app/utils/user-config.json
+      # SQLite/WAL, verified provider heals and last-good config survive recreation.
+      - chitram-data:/app/data
       # Allow restart trigger file (optional; stored in container FS)
       # - restart_marker:/app/restart.trigger
     restart: unless-stopped
@@ -42,3 +47,6 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 3
+
+volumes:
+  chitram-data:

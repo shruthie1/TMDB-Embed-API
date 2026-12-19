@@ -43,27 +43,45 @@ export function Row({ label, titles, loading, skeletonCount = 10, href, emptyHin
     if (el) el.scrollBy({ left: direction * el.clientWidth * 0.92, behavior: 'smooth' });
   };
 
-  const empty = !loading && (!titles || titles.length === 0);
-  if (empty && !emptyHint) return null;
+  const hasTitles = !loading && titles && titles.length > 0;
+  const empty = !loading && !hasTitles;
+  // Keep a failed row visible even when it has nothing to show: a silent
+  // disappearance looks like the section does not exist. Only a truly empty
+  // row with no error and no hint is dropped.
+  if (empty && !error && !emptyHint) return null;
+
+  // An error over stale-but-good titles must not blank them: the rail stays
+  // usable and a retry banner sits above it. The error block replaces the
+  // rail only when there is nothing good left to show.
+  const retryBtn = onRetry && (
+    <button type="button" className="row-retry focusable" data-focus=""
+            onClick={onRetry}>Retry</button>
+  );
 
   return (
     <section className={`row-sec${homeSection ? ' home-row' : ''}`}>
       <div className="row-head">
         <h2 className="row-label">{label}</h2>
-        {href && !empty && (
+        {href && hasTitles && (
           <Link href={href} className="see-all focusable" data-focus="">See all</Link>
         )}
       </div>
 
-      {error ? (
+      {error && !hasTitles ? (
         <div className="row-error" role="status">
           <span>Couldn’t load this section.</span>
-          {onRetry && <button type="button" className="row-retry focusable" data-focus=""
-                              onClick={onRetry}>Retry</button>}
+          {retryBtn}
         </div>
       ) : empty ? (
         <p className="row-empty">{emptyHint}</p>
       ) : (
+       <>
+        {error && hasTitles && (
+          <div className="row-stale" role="status">
+            <span>Showing older results. Couldn’t refresh.</span>
+            {retryBtn}
+          </div>
+        )}
         <div className={`rail-wrap${edges.left ? ' has-left' : ''}${edges.right ? ' has-right' : ''}`}>
           {edges.left && (
             <button className="rail-mini-arrow left" type="button"
@@ -86,6 +104,7 @@ export function Row({ label, titles, loading, skeletonCount = 10, href, emptyHin
             </button>
           )}
         </div>
+       </>
       )}
     </section>
   );

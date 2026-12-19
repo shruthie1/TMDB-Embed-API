@@ -43,16 +43,20 @@ const MIRRORS = [
         api: process.env.SHOWSST_API_BASE,
         player: process.env.SHOWSST_ORIGIN || process.env.SHOWSST_API_BASE.replace('//api.', '//player.'),
     }] : []),
-    { api: 'https://api.vidqueen.st', player: 'https://player.vidqueen.st' },
-    { api: 'https://api.vidmario.net', player: 'https://player.vidmario.net' },
+    { api: 'https://q.vidgold.vip', player: 'https://vidqueen.st' },
+    { api: 'https://m.vidgold.vip', player: 'https://player.vidmario.net' },
 ].map((m) => ({ api: String(m.api).replace(/\/+$/, ''), player: String(m.player).replace(/\/+$/, '') }));
+function validOrigin(value) {
+    try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash; }
+    catch { return false; }
+}
 const API_BASE = MIRRORS[0].api;
 // Today's static mirrors (env mirror excluded); routes/resolve-config.json
 // carries the same (provider self-heal Task 3).
 const CONFIG_DEFAULTS = {
     mirrors: [
-        { api: 'https://api.vidqueen.st', player: 'https://player.vidqueen.st' },
-        { api: 'https://api.vidmario.net', player: 'https://player.vidmario.net' },
+        { api: 'https://q.vidgold.vip', player: 'https://vidqueen.st' },
+        { api: 'https://m.vidgold.vip', player: 'https://player.vidmario.net' },
     ],
 };
 
@@ -64,26 +68,28 @@ const { verifyOne } = require('../lib/media/segmentVerify');
 const { probeAudioTracks, cachedAudioTracks } = require('../lib/media/mp4AudioProbe');
 const languagesLater = require('../lib/media/languagesLater');
 const { canonicalLanguage } = require('../utils/streamSchema');
-const playerFor = (api) => api.replace('//api.', '//player.');
+const playerFor = (api) => upstream.getPlayer('showsst', api)
+    || staticMirrors().find((m) => m.api === api)?.player
+    || (/^https:\/\/api\./.test(api) ? api.replace('//api.', '//player.') : null);
 const selfheal = require('../lib/selfheal/config');
 // Env mirror first (as today), then the config list (remote, else built-in =
 // today's static list). Read per call.
 function staticMirrors() {
     const list = selfheal.cfg('showsst', 'mirrors', CONFIG_DEFAULTS.mirrors)
-        .filter((m) => m && typeof m.api === 'string' && /^https?:\/\//.test(m.api))
-        .map((m) => ({ api: m.api.replace(/\/+$/, ''), player: String(m.player || playerFor(m.api)).replace(/\/+$/, '') }));
+        .filter((m) => m && validOrigin(m.api) && validOrigin(m.player))
+        .map((m) => ({ api: m.api.replace(/\/+$/, ''), player: m.player.replace(/\/+$/, '') }));
     const env = process.env.SHOWSST_API_BASE ? [MIRRORS[0]] : [];
     const out = [...env, ...list.filter((m) => !env.some((e) => e.api === m.api))];
     return out.length ? out : MIRRORS;
 }
-const UPSTREAM = { name: 'showsst', get seed() { return staticMirrors()[0].api; }, player: playerFor };
+const UPSTREAM = { name: 'showsst', get seed() { return staticMirrors()[0].api; }, player: (api) => { const p = playerFor(api); return p ? `${p}/embed/movie/27205` : undefined; } };
 function mirrors() {
     const base = staticMirrors();
     const api = upstream.getBase('showsst', base[0].api);
-    if (api === base[0].api) return base;
-    const known = base.find((m) => m.api === api);
-    const first = known || { api, player: playerFor(api) };
-    return [first, ...base.filter((m) => m !== first)];
+    if (upstream.pinned('showsst')) { const player = playerFor(api); return player ? [{ api, player }] : []; }
+    const player = playerFor(api);
+    if (!player) return base;
+    return [{ api, player }, ...base.filter((m) => m.api !== api)];
 }
 
 // Headers for the stream host. The MP4 hosts answer 206 with or without a
@@ -174,13 +180,30 @@ function forProxy(url, container) {
     return container === 'mp4' || container === 'mkv' ? `${url}#.${container}` : url;
 }
 
+// A Cloudflare challenge (or Turnstile) where the JSON answer belongs is a
+// gate, not a moved host: the message carries `cf-mitigated` so
+// lib/selfheal/classify.js reads it as blocked (wait), never html (rediscover).
+// Detection only; nothing here answers or evades the challenge.
+// 2026-12-19 check: no such page seen; every prod null was HTTP 200 JSON.
+const CHALLENGE_RE = /Just a moment|cf-turnstile|challenges\.cloudflare\.com|challenge-platform|cf_chl_/i;
+
 async function callMirror(mirror, path) {
     const res = await fetch(`${mirror.api}${path}`, {
         headers: apiHeaders(mirror.player),
         signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json();
+    const mitigated = typeof res.headers?.get === 'function' ? res.headers.get('cf-mitigated') : null;
+    if (!res.ok) {
+        throw Object.assign(new Error(`HTTP ${res.status}${mitigated ? ` cf-mitigated=${mitigated}` : ''}`), { status: res.status, api: mirror.api });
+    }
+    if (typeof res.text !== 'function') return res.json();
+    const text = await res.text();
+    try { return JSON.parse(text); } catch (e) {
+        if (mitigated || CHALLENGE_RE.test(text.slice(0, 16384))) {
+            throw Object.assign(new Error(`HTTP ${res.status} challenge page (cf-mitigated${mitigated ? `=${mitigated}` : ''})`), { status: res.status, api: mirror.api, blocked: true });
+        }
+        throw e;
+    }
 }
 
 async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
@@ -194,22 +217,44 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     // shared backend's real answer; asking the next mirror repeats it.
     let body = null; let mirror = null;
     const order = mirrors();
+    const failures = [];
     for (const m of order) {
         try {
             body = await callMirror(m, path);
             mirror = m;
             break;
         } catch (e) {
+            failures.push(e);
             console.log(`[showsst] ${m.api} failed for ${tmdbId}: ${e.message}`);
         }
     }
     // Every mirror failed (transport error or non-2xx): unknown, not empty.
-    if (!body) throw new Error(`showsst: all ${order.length} mirrors failed for ${tmdbId}`);
+    if (!body) {
+        const status = failures.some((e) => e.status === 403) ? 403
+            : failures.some((e) => e.status === 429) ? 429
+            : failures.length && failures.every((e) => e.status === failures[0].status) ? failures[0].status : undefined;
+        // A gone title path alone is not a moved host. Confirm that each API
+        // root is gone too before allowing the canary's host-repair branch.
+        let hostFailure = false;
+        if (status === 410) {
+            const roots = await Promise.all(failures.map(async (e) => {
+                try {
+                    const r = await fetch(`${e.api}/`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+                    await r.body?.cancel();
+                    return r.status === 410;
+                } catch { return false; }
+            }));
+            hostFailure = roots.every(Boolean);
+        }
+        throw Object.assign(new AggregateError(failures, `showsst: all ${order.length} mirrors failed for ${tmdbId}${status ? ` (HTTP ${status})` : ''}: ${failures.map((e) => [e.message, e.code, e.cause?.code, e.cause?.message].filter(Boolean).join(' ')).join('; ')}`), { status, hostFailure });
+    }
     const source = body && body.source;
     if (!source || !source.url) {
         // The mirror answered without a source: not in this catalogue, which
         // must not count toward the breaker.
-        console.log(`[showsst] No source url for ${tmdbId}`);
+        // Mirror named so a log read alone says which host gave the JSON null
+        // (2026-12-19 check: telling a gate from a catalogue miss took live requests).
+        console.log(`[showsst] No source url for ${tmdbId} (${mirror.api} answered JSON, source null)`);
         return Object.assign([], { notListed: true });
     }
 

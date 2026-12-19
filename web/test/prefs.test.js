@@ -46,28 +46,46 @@ describe('homeRows', () => {
   it('follows the OTT home pattern, languages in preference order', () => {
     const kinds = homeRows(['hi', 'te']).map(r => r.kind);
     expect(kinds).toEqual([
-      'continue', 'top10', 'recent', 'trending',
+      'continue', 'recent', 'series', 'top10',
       'hi', 'series-hi', 'te', 'series-te',
       'genre-28', 'genre-53', 'genre-35', 'genre-10749', 'genre-10751',
       'list', 'upcoming',
     ]);
-    expect(homeRows(['hi']).find(r => r.kind === 'top10').ranked).toBe(true);
+    expect(homeRows(['hi']).find(r => r.kind === 'top10').ranked).toBeUndefined();
+    expect(homeRows(['te']).find(r => r.kind === 'recent').href).toBe('/browse?row=recent&lang=te&sort=primary_release_date.desc');
   });
 
-  it('shows each discovery title once, in the first row that has it', () => {
+  it('keeps card ownership stable when an earlier rail arrives late', () => {
+    const t = id => ({ mediaType: 'movie', tmdbId: id });
+    const rows = [{ kind: 'recent', thin: 2 }, { kind: 'top10', thin: 2 }];
+    const owners = new Map();
+    dedupeRows(rows, { top10: [t(1), t(2)] }, owners);
+    const loaded = dedupeRows(rows, { recent: [t(1), t(3), t(4)], top10: [t(1), t(2)] }, owners);
+    expect(loaded.recent).toEqual([t(3), t(4)]);
+    expect(loaded.top10).toEqual([t(1), t(2)]);
+    // Removing a title from its producer releases ownership for its sibling.
+    const refreshed = dedupeRows(rows, { recent: [t(1), t(3), t(4)], top10: [t(2)] }, owners);
+    expect(refreshed.recent).toEqual([t(1), t(3), t(4)]);
+    expect(owners.get('movie-2')).toBeUndefined(); // hidden thin row releases
+  });
+  it('releases hidden thin row ownership before settling earlier siblings', () => {
+    const t = id => ({ mediaType: 'movie', tmdbId: id });
+    const rows = [{ kind: 'recent', thin: 2 }, { kind: 'top10', thin: 2 }];
+    const owners = new Map([['movie-1', 'top10']]);
+    const result = dedupeRows(rows, { recent: [t(1), t(2)], top10: [t(1)] }, owners);
+    expect(result.recent).toEqual([t(1), t(2)]);
+    expect(owners.get('movie-1')).toBe('recent');
+  });
+  it('dedupes visible rows without letting a hidden thin row consume titles', () => {
     const t = (id) => ({ mediaType: 'movie', tmdbId: id });
-    const rows = homeRows(['te']);
-    const out = dedupeRows(rows, {
-      continue: [t(1)], top10: [t(1), t(2)], recent: [t(2), t(3)],
-      trending: [t(3), t(4)], te: [t(4), t(5)], 'series-te': undefined, list: [t(5)],
-    });
+    const rows = [{ kind: 'continue' }, { kind: 'recent', thin: 4 },
+      { kind: 'top10' }, { kind: 'te' }, { kind: 'list' }];
+    const out = dedupeRows(rows, { continue: [t(1)], recent: [t(1), t(2)],
+      top10: [t(2), t(3)], te: [t(3), t(4)], list: [t(4)] });
     expect(out.continue).toEqual([t(1)]);
-    // The ranked chart keeps every position even when Continue has #1.
-    expect(out.top10).toEqual([t(1), t(2)]);
-    expect(out.recent).toEqual([t(3)]);
-    expect(out.trending).toEqual([t(4)]);
-    expect(out.te).toEqual([t(5)]);
-    expect(out['series-te']).toBeUndefined();
-    expect(out.list).toEqual([t(5)]);
+    expect(out.recent).toEqual([t(2)]);
+    expect(out.top10).toEqual([t(2), t(3)]);
+    expect(out.te).toEqual([t(4)]);
+    expect(out.list).toEqual([t(4)]);
   });
 });

@@ -54,11 +54,13 @@ class OneTouchTvResolver(
      */
     suspend fun resolveAll(
         type: String, tmdbId: Long, title: String, year: Int?, imdbId: String?, season: Int, episode: Int,
+        cfg: OneTouchConfig? = null,
         verify: suspend (title: String, year: Int?, series: Boolean) -> Long? = { _, _, _ -> null },
     ): List<DeviceRow> {
-        val key = "$type:$tmdbId:$season:$episode"
+        val namespace = cfg?.let { java.security.MessageDigest.getInstance("SHA-256").digest(it.toString().toByteArray()).joinToString("") { b -> "%02x".format(b) } } ?: "builtin"
+        val key = "$namespace:$type:$tmdbId:$season:$episode"
         return try {
-            resolveOnce(type, tmdbId, title, year, imdbId, season, episode, verify).also { remember(key, it) }
+            resolveOnce(type, tmdbId, title, year, imdbId, season, episode, cfg, verify).also { remember(key, it) }
         } catch (e: StepException) {
             if (e.code != 404) throw e
             // api3.devcorp.me answers 200, then 404 on the same URL minutes later
@@ -66,19 +68,17 @@ class OneTouchTvResolver(
             lastGood(key)?.let { return it.also { log("last-good served for $key after HTTP 404 (${it.size} rows)") } }
             log("HTTP 404 for $key, no last-good; retrying once in ${notFoundRetryMs}ms")
             delay(notFoundRetryMs)
-            try {
-                resolveOnce(type, tmdbId, title, year, imdbId, season, episode, verify).also { remember(key, it) }
-            } catch (again: StepException) {
-                if (again.code != 404) throw again
-                // 1.2.67: a 404 after a search hit is this title's answer, not a site outage: empty, never the breaker.
-                log("HTTP 404 again for $key: not listed")
-                emptyList()
-            }
+            // A second 404 is thrown, as on the server (providers/onetouchtv.js): search found the
+            // title, so it is listed. Prod VM1 2026-12-12..17: /vod/<id>/episode/1 answered 404 for
+            // every title for 6 days (RRR canary included). As an empty, that outage cleared the
+            // breaker and showed "none". One dead title counts once (OnDevice per-title dedupe).
+            resolveOnce(type, tmdbId, title, year, imdbId, season, episode, cfg, verify).also { remember(key, it) }
         }
     }
 
     private suspend fun resolveOnce(
         type: String, tmdbId: Long, title: String, year: Int?, imdbId: String?, season: Int, episode: Int,
+        cfg: OneTouchConfig?,
         verify: suspend (String, Int?, Boolean) -> Long?,
     ): List<DeviceRow> {
         if (title.isBlank()) return emptyList()
@@ -90,7 +90,7 @@ class OneTouchTvResolver(
 
         var match: Hit? = null
         for (kw in keywords) {
-            val rows = search(kw)
+            val rows = search(kw, cfg)
             val searchYear = if (kw != title && s > 1) null else year
             match = best(rows, kw, searchYear, series)
             if (match != null) break
@@ -103,7 +103,7 @@ class OneTouchTvResolver(
         }
         if (resolved != null && resolved != tmdbId) return emptyList<DeviceRow>().also { log("TMDB id mismatch, rejecting \"${match.title}\": expected $tmdbId, resolved $resolved") }
 
-        val detail = call("/vod/${enc(match.id)}/detail") as? JsonObject
+        val detail = call("/vod/${enc(match.id)}/detail", cfg = cfg) as? JsonObject
         val episodes = (detail?.get("episodes") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         if (episodes.isEmpty()) return emptyList<DeviceRow>().also { log("no episodes in detail for \"${match.title}\"") }
 
@@ -119,7 +119,7 @@ class OneTouchTvResolver(
         if (target == null) return emptyList<DeviceRow>().also { log("episode not found (S${s}E$e)") }
         val playId = str(target, "playId") ?: return emptyList()
 
-        val stream = call("/vod/${enc(match.id)}/episode/${enc(playId)}", retry = true) as? JsonObject ?: return emptyList()
+        val stream = call("/vod/${enc(match.id)}/episode/${enc(playId)}", retry = true, cfg = cfg) as? JsonObject ?: return emptyList()
         val sources = (stream["sources"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         if (sources.isEmpty()) return emptyList<DeviceRow>().also { log("no sources in episode for \"${match.title}\"") }
         val subtitles = (stream["track"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { t ->
@@ -163,8 +163,8 @@ class OneTouchTvResolver(
     }
 
     /** A search 404 is "no such keyword" (the endpoint 404s some spellings): empty, next spelling. */
-    private suspend fun search(keyword: String): List<Hit> {
-        val result = try { call("/vod/search?keyword=${enc(keyword)}", retry = true) } catch (e: StepException) {
+    private suspend fun search(keyword: String, cfg: OneTouchConfig?): List<Hit> {
+        val result = try { call("/vod/search?keyword=${enc(keyword)}", retry = true, cfg = cfg) } catch (e: StepException) {
             if (e.code == 404) return emptyList()
             throw e
         }
@@ -178,18 +178,19 @@ class OneTouchTvResolver(
      * One API call, decrypted, `.result`. Network errors, timeouts and 5xx are
      * retried twice (400 ms, 800 ms); a 4xx is the origin's answer.
      */
-    private suspend fun call(path: String, retry: Boolean = true): JsonElement? {
+    private suspend fun call(path: String, retry: Boolean = true, cfg: OneTouchConfig? = null): JsonElement? {
         var last: Exception? = null
+        val hosts = if (base != BASE) listOf(base) else cfg?.bases ?: listOf(base)
         for (attempt in 0..(if (retry) RETRIES else 0)) {
             try {
-                val r = http.fetch(Request.Builder().url(base + path).header("User-Agent", API_UA).header("Referer", "https://onetouchtv.xyz/").build())
+                val r = http.fetch(Request.Builder().url(hosts[attempt % hosts.size] + path).header("User-Agent", API_UA).header("Referer", (cfg?.front ?: "https://onetouchtv.xyz").trimEnd('/') + "/").build())
                 if (!r.ok) throw StepException("onetouchtv", r.code, "HTTP ${r.code} from $path")
-                return (json.parseToJsonElement(decrypt(r.body)) as? JsonObject)?.get("result")
+                return (json.parseToJsonElement(decrypt(r.body, cfg?.key ?: DEFAULT_KEY, cfg?.iv ?: DEFAULT_IV)) as? JsonObject)?.get("result")
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 last = e
                 val code = (e as? StepException)?.code ?: 0
-                if (code in 400..499) break
+                if (code in 400..499) { if (attempt + 1 < hosts.size) continue else break }
                 // 1.2.67: a timed-out call is not asked again: 3 tries of a full step would not fit the budget.
                 if (e is java.io.InterruptedIOException) break
                 if (attempt < RETRIES) delay(retryDelayMs * (attempt + 1))
@@ -255,15 +256,17 @@ class OneTouchTvResolver(
         internal const val RETRIES = 2
         internal const val RETRY_DELAY_MS = 400L
         private const val LAST_GOOD_TTL_MS = 30 * 60 * 1000L
-        private val KEY = "im72charPasswordofdInitVectorStm".toByteArray()
-        private val IV = "im72charPassword".toByteArray()
+        const val DEFAULT_KEY = "im72charPasswordofdInitVectorStm"
+        private val KEY = DEFAULT_KEY.toByteArray()
+        const val DEFAULT_IV = "im72charPassword"
+        private val IV = DEFAULT_IV.toByteArray()
 
         /** The server's decrypt: `-_.` to `/`, `@` to `+`, no whitespace, padded base64, AES-256-CBC. */
-        fun decrypt(encoded: String): String {
+        fun decrypt(encoded: String, key: String = DEFAULT_KEY, iv: String = DEFAULT_IV): String {
             var s = encoded.replace("-_.", "/").replace("@", "+").replace(Regex("\\s+"), "")
             if (s.length % 4 != 0) s += "=".repeat(4 - s.length % 4)
             val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
-            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(KEY, "AES"), IvParameterSpec(IV))
+            c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.toByteArray(), "AES"), IvParameterSpec(iv.toByteArray()))
             return String(c.doFinal(Base64.getDecoder().decode(s)), Charsets.UTF_8)
         }
 

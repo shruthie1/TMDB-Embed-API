@@ -58,4 +58,16 @@ class PlayFocusTest {
         assertFalse("focus must not wait for the title", Regex("""if \(t != null\) LaunchedEffect\(t\.tmdbId\) \{ playFocus\.focusWhenAttached""").containsMatchIn(d))
         assertTrue(Regex("""LaunchedEffect\(type, id\) \{[^}]*playFocus\.focusWhenAttached""").containsMatchIn(d))
     }
+    @Test fun primaryActionRoutesLeftToRailWithoutChangingItsPressAction() {
+        val d = tvDetail()
+        val primary = d.substringAfter("modifier = Modifier.focusRequester(playFocus)").substringBefore("if (t == null) return@Row")
+        assertTrue(primary.contains("e.key == Key.DirectionLeft"))
+        assertTrue(primary.contains("railEntry.value?.let { it.requestFocus(); true } ?: false"))
+        // Right/Up and missing-rail cases continue normal traversal; Centre still plays/retries/queues.
+        assertTrue(primary.contains("else false"))
+        assertTrue(primary.contains("DetailFocus.Press.PLAY"))
+        assertTrue(primary.contains("DetailFocus.Press.RETRY"))
+        assertTrue(primary.contains("DetailFocus.Press.QUEUE"))
+    }
+
 }

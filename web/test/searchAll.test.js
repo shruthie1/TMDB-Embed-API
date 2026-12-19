@@ -20,12 +20,13 @@ const m = (id, title, lang, votes, pop, date = '2010-01-01') => ({
 });
 
 describe('searchAll ranking', () => {
-  it('puts Pushpa first for "push" over an English exact-title film', async () => {
+  it('puts an exact requested title ahead of a preferred-language prefix', async () => {
     const calls = routes([['/search/multi', { results: [
       m(1, 'Push', 'en', 2500, 6), m(2, 'Pushing Tin', 'en', 600, 3),
     ] }]]);
     const out = await searchAll('push');
-    expect(out[0].title).toMatch(/^Pushpa/);
+    expect(out[0].title).toBe('Push');
+    expect(out.some(t => /^Pushpa/.test(t.title))).toBe(true);
     // A strong index hit skips spelling variants and Cinemeta.
     expect(calls.filter(u => u.includes('/search/multi'))).toHaveLength(1);
     expect(calls.some(u => u.includes('cinemeta'))).toBe(false);
@@ -56,6 +57,14 @@ describe('home rows', () => {
     expect(u.searchParams.get('with_watch_providers').split('|').map(Number))
       .toEqual(INDIA_PROVIDERS);
     expect(u.searchParams.get('with_watch_monetization_types')).toBe('flatrate');
+  });
+
+  it('keeps recent results when the wider-window request fails', async () => {
+    let call = 0;
+    globalThis.fetch = vi.fn(async () => ++call === 1
+      ? { ok: true, json: async () => ({ results: [m(5, 'Peddi', 'te', 70, 9)] }) }
+      : { ok: false });
+    expect((await recentlyAdded({ langs: ['te'] })).map(t => t.tmdbId)).toEqual([5]);
   });
 
   it('drops daily soaps from OTT series by episode count', async () => {

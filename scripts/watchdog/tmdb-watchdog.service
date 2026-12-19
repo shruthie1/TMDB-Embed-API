@@ -1,0 +1,16 @@
+[Unit]
+Description=tmdb-embed-api hang watchdog (restarts only that PM2 app)
+After=network-online.target pm2-root.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=PM2_HOME=/root/.pm2
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=-/etc/default/tmdb-watchdog
+ExecStart=/usr/local/bin/tmdb-watchdog.sh
+# The pm2 CLI only asks the existing daemon (pm2-root.service) to restart the
+# app, so the app never lives in this unit's cgroup. KillMode=process is a
+# second guard: ending this unit never kills anything but the script.
+KillMode=process
+TimeoutStartSec=90

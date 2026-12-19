@@ -15,7 +15,9 @@
 // evidence: in ott a single 301 from a dead host installed
 // `totally-not-a-squatter.example` as the live base before verify existed.
 //
-// State: in memory, mirrored to data/provider-heals.json (hosts and, since
+// State: Supabase holds the shared record; SQLite provider_heal_state is the
+// synchronous local cache/outbox. data/provider-heals.json
+// is a compatibility/rollback mirror. Existing JSON is imported once. Both hold (hosts and, since
 // 2026-11-21, key/token/path fields; legacy data/provider-bases.json is read
 // once when absent) so a heal survives a
 // restart. The file is optional. Missing file or dir = seeds only. The VM
@@ -36,8 +38,8 @@ const FAIL_STREAK = Number(process.env.UPSTREAM_FAIL_STREAK) || 5;
 // falls back to the seed. It stays a candidate, so a still-good heal is
 // re-verified and re-applied on the next rediscover.
 const TTL_MS = Number(process.env.UPSTREAM_BASE_TTL_MS) || 7 * 24 * 60 * 60 * 1000;
-// One rediscover per provider per window. A laptop that lost its network
-// fails every provider; it must not loop discovery.
+// The key heal's cooldown (lib/selfheal/keys.js). Host rediscovery is paced
+// by the heal ledger instead (triggerRediscover).
 const COOLDOWN_MS = Number(process.env.UPSTREAM_REDISCOVER_COOLDOWN_MS) || 30 * 60 * 1000;
 // ott VERIFY_BUDGET_MS: a candidate that cannot answer inside a minute is not
 // one we want as the live origin.
@@ -63,9 +65,9 @@ let fieldHeals = {}; // name -> { field: { value, how, over, verifiedAt } }
 const streak = new Map();
 const lastSeed = new Map();
 const running = new Map();
-const lastRun = new Map();
 const persistedCheck = new Map();
 let defaultDeps = {}; // test seam: fetch, budgetMs, timeoutMs
+const healLedger = () => require('../lib/selfheal/ledger').ledger();
 
 const isBaseEntry = (v) => v && typeof v.base === 'string' && /^https?:\/\//.test(v.base);
 
@@ -83,7 +85,11 @@ function load() {
     if (entries) return entries;
     entries = {};
     fieldHeals = {};
-    let raw = readFile(filePath());
+    let raw = null;
+    try { raw = require('./store').getStore().healsGet(filePath()); }
+    catch (e) { console.warn(`[upstream] DB read failed; using file mirror: ${e.message}`); }
+    const imported = raw === null;
+    if (imported) raw = readFile(filePath());
     if (!raw && legacyPath() !== filePath()) {
         raw = readFile(legacyPath());
         // Review I4: a legacy host is held back (legacy: true) until it passes
@@ -101,6 +107,10 @@ function load() {
         if (isBaseEntry(v.base)) entries[k] = v.base;
         if (v.fields && typeof v.fields === 'object') fieldHeals[k] = { ...v.fields };
     }
+    if (imported && raw) {
+        try { require('./store').getStore().healsPut(filePath(), serialise()); }
+        catch (e) { console.warn(`[upstream] DB import failed: ${e.message}`); }
+    }
     publish();
     return entries;
 }
@@ -116,10 +126,32 @@ function serialise() {
     return out;
 }
 
+let suppressCloud = false;
+function document() { load(); return serialise(); }
+function replaceFromCloud(doc) {
+    load(); entries = {}; fieldHeals = {};
+    for (const [k,v] of Object.entries(doc || {})) {
+        if (!v || typeof v !== 'object') continue;
+        if (isBaseEntry(v.base)) entries[k] = v.base;
+        if (v.fields && typeof v.fields === 'object') fieldHeals[k] = structuredClone(v.fields);
+    }
+    suppressCloud = true;
+    try { if (!save()) throw new Error('Could not persist cloud provider config locally'); } finally { suppressCloud = false; }
+}
 let warnedWrite = false;
 function save() {
     const file = filePath();
     publish();
+    if (!suppressCloud) {
+        try { require('../lib/selfheal/cloudConfig').enqueue(serialise()); }
+        catch (e) { console.warn('[upstream] cloud outbox write failed; local snapshot retained'); }
+    }
+    let dbSaved = false;
+    try {
+        const store = require('./store').getStore();
+        store.healsPut(filePath(), serialise());
+        dbSaved = !store.inMemoryOnly && store.file !== ':memory:';
+    } catch (e) { console.warn(`[upstream] DB write failed; retaining file mirror: ${e.message}`); }
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const tmp = `${file}.${process.pid}.tmp`;
@@ -131,7 +163,7 @@ function save() {
         // In memory still holds the heal for this process. Warn once per streak.
         if (!warnedWrite) console.warn(`[upstream] could not write ${file}: ${e.message}`);
         warnedWrite = true;
-        return false;
+        return dbSaved;
     }
 }
 
@@ -143,12 +175,12 @@ function allFields() {
     for (const [k, e] of Object.entries(entries)) {
         const seed = lastSeed.get(k);
         if (e.legacy || !isFresh(e) || (e.seed && seed && e.seed !== seed)) continue;
-        out[k] = { base: { ...e } };
+        out[k] = { base: { ...e, expiresAt: Number(e.checkedAt || e.updatedAt) + TTL_MS } };
     }
     for (const [k, f] of Object.entries(fieldHeals)) {
         const live = {};
         for (const [field, h] of Object.entries(f)) {
-            if (fieldFresh(h)) live[field] = { ...JSON.parse(JSON.stringify(h)), expiresAt: Number(h.verifiedAt) + TTL_MS };
+            if (fieldFresh(h)) live[field] = { ...JSON.parse(JSON.stringify(h)), expiresAt: Number(h.expiresAt) || Number(h.verifiedAt) + TTL_MS };
         }
         if (Object.keys(live).length) out[k] = { ...(out[k] || {}), fields: live };
     }
@@ -174,13 +206,15 @@ function currentRemote(name, field) {
  * later remote edit of the field drops this heal (lib/selfheal/config.js).
  * Returns true when written to disk; the value is live in memory either way.
  */
-function setField(name, field, value, how, over) {
+function setField(name, field, value, how, over, options = {}) {
     load();
     fieldHeals[name] = fieldHeals[name] || {};
     fieldHeals[name][field] = {
         value, how: how || 'unknown',
         over: over === undefined ? currentRemote(name, field) : over,
         verifiedAt: Date.now(),
+        ...(options.ttlMs ? { expiresAt: Date.now() + Math.max(1000, Math.min(TTL_MS, options.ttlMs)) } : {}),
+        ...(options.evidence ? { evidence: options.evidence } : {}),
     };
     console.warn(`[upstream] heal-set ${name}.${field} via ${how || 'unknown'}`);
     return save();
@@ -190,7 +224,7 @@ function setField(name, field, value, how, over) {
 // same TTL as a host heal. After that the remote or built-in value is used and
 // a later heal run may verify the field again.
 function fieldFresh(h, now = Date.now()) {
-    return Boolean(h) && now - Number(h.verifiedAt || 0) < TTL_MS;
+    return Boolean(h) && now - Number(h.verifiedAt || 0) < TTL_MS && (!h.expiresAt || now < Number(h.expiresAt));
 }
 
 function getField(name, field) {
@@ -273,18 +307,29 @@ function pinned(name) {
     return o && o.name === name ? o.base : null;
 }
 
+/** The verified player paired with this API; never guess an unrelated origin. */
+function getPlayer(name, base) {
+    const o = override.getStore();
+    if (o && o.name === name && o.base === strip(base)) return o.player || null;
+    const e = load()[name];
+    return e && !e.legacy && isFresh(e) && strip(e.base) === strip(base)
+        && (!e.seed || !lastSeed.get(name) || e.seed === lastSeed.get(name)) ? e.player || null : null;
+}
+
 /** True when getBase(name) is currently serving a healed value. */
 function isHealed(name, seed) {
     return getBase(name, seed) !== strip(seed);
 }
 
 /** Run fn with getBase(name) pinned to base. Used by verify only. */
-function withBase(name, base, fn) {
-    return override.run({ name, base: strip(base) }, fn);
+function withBase(name, base, fn, player = null) {
+    return override.run({ name, base: strip(base), player }, fn);
 }
 
 function noteOk(name) {
     streak.set(name, 0);
+    // A real request returned rows: the check that failed has passed again.
+    try { healLedger().recordOk(name, 'request'); } catch (err) { console.warn(`[heal] ${name} ledger ok failed: ${err.message}`); }
     const e = load()[name];
     if (!e) return;
     const now = Date.now();
@@ -368,13 +413,22 @@ async function apiHostsFromPlayer(playerUrl, deps = {}) {
         const base = new URL(playerUrl);
         const html = await get(playerUrl);
         let text = html;
+        const found = new Set();
+        // An explicit player declaration is stronger evidence than a hostname
+        // naming convention. Discovery is still subject to title verification.
+        for (const m of html.matchAll(/(?:window\.)?__vlApiBase\s*=\s*["'](https:\/\/[^"']+)["']/g)) {
+            try {
+                const u = new URL(m[1]);
+                if (!u.username && !u.password && u.pathname === '/' && !u.search && !u.hash && u.host !== base.host) found.add(u.origin);
+            } catch { /* malformed declaration is not a candidate */ }
+        }
+        if (found.size) return [...found];
         const srcs = [...html.matchAll(/src="([^"]+\.js)"/g)].map((m) => m[1]).slice(0, 4);
         for (const src of srcs) {
             const u = new URL(src, base);
             if (u.host !== base.host) continue;
             text += await get(u.href).catch(() => '');
         }
-        const found = new Set();
         for (const m of text.matchAll(/https:\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}/gi)) {
             const host = new URL(m[0]).host;
             if (host === base.host) continue;
@@ -456,7 +510,9 @@ async function rediscover(name, opts = {}, callDeps = {}) {
         const u = strip(url);
         if (!u || seen.has(u)) return;
         seen.add(u);
-        candidates.push({ url: u, how, from });
+        const player = how === 'player-bundle' ? new URL(from).origin
+            : e && strip(e.base) === u ? e.player : undefined;
+        candidates.push({ url: u, how, from, ...(player ? { player } : {}) });
     };
 
     for (const origin of [current, seed]) {
@@ -496,16 +552,16 @@ async function rediscover(name, opts = {}, callDeps = {}) {
     const tryList = async (list) => {
         for (const c of list) {
             console.warn(`[heal] ${name} candidate ${c.url} via ${c.how}`);
-            const r = await verifyCapped(opts.verify, c.url, budget, ctx);
+            const r = await verifyCapped(opts.verify, c.url, budget, { ...ctx, candidate: c });
             if (!r.ok) {
                 console.warn(`[upstream] ${name}: rejected ${c.url} (${c.how}${r.timedOut ? ', verify timed out' : ''})`);
                 continue;
             }
             const now = Date.now();
-            if (c.url === seed) {
+            if (c.url === seed && !c.player) {
                 delete load()[name];
             } else {
-                load()[name] = { base: c.url, previous: current, how: c.how, seed, updatedAt: now, checkedAt: now };
+                load()[name] = { base: c.url, previous: current, how: c.how, seed, updatedAt: now, checkedAt: now, ...(c.player ? { player: c.player } : {}) };
             }
             save();
             streak.set(name, 0);
@@ -543,11 +599,29 @@ async function rediscover(name, opts = {}, callDeps = {}) {
  */
 function triggerRediscover(name, opts, deps) {
     if (running.has(name)) return running.get(name);
-    const now = Date.now();
-    if (now - (lastRun.get(name) || 0) < COOLDOWN_MS) return null;
-    lastRun.set(name, now);
+    // The heal ledger (lib/selfheal/ledger.js) replaced the fixed 30-min
+    // in-memory cooldown: back-off 30 min doubling to 24 h, kept in SQLite so
+    // a restart keeps it (2026-12-19 audit items 2, 3).
+    const ledger = healLedger();
+    if (!ledger.canAttempt(name)) return null;
     const p = rediscover(name, opts, deps)
-        .catch((err) => { console.warn(`[upstream] ${name}: rediscover failed: ${err.message}`); return null; })
+        .then((r) => {
+            if (r && r.applied) {
+                const c = (r.candidates || []).find((x) => x.url === r.applied);
+                ledger.recordApplied(name, { how: c ? `host:${c.how}` : 'host' });
+            } else {
+                ledger.recordFail(name, { kind: 'host', result: r && r.candidates && r.candidates.length ? 'none' : 'no-candidate' });
+                // A failed run starts a fresh streak; the next run waits for
+                // both the streak and the back-off.
+                streak.set(name, 0);
+            }
+            return r;
+        }, (err) => {
+            console.warn(`[upstream] ${name}: rediscover failed: ${err.message}`);
+            ledger.recordFail(name, { kind: 'host', result: 'error', error: err.message });
+            streak.set(name, 0);
+            return null;
+        })
         .finally(() => running.delete(name));
     running.set(name, p);
     return p;
@@ -562,13 +636,14 @@ function _setDeps(deps) { defaultDeps = deps || {}; }
 /** Test seam: drop all in-memory state; the file is re-read on next use. */
 function _reset() {
     entries = null; fieldHeals = {}; defaultDeps = {}; warnedWrite = false;
-    streak.clear(); lastSeed.clear(); running.clear(); lastRun.clear(); persistedCheck.clear(); legacyRuns.clear();
+    streak.clear(); lastSeed.clear(); running.clear(); persistedCheck.clear(); legacyRuns.clear();
+    require('../lib/selfheal/ledger')._clear();
 }
 
 module.exports = {
     getBase, isHealed, withBase, pinned, noteOk, noteFail, failStreak, legacyPending, verifyLegacy,
-    setField, getField, dropField, allFields,
+    setField, getField, dropField, allFields, document, replaceFromCloud,
     rediscover, triggerRediscover, pending, verifyCapped, onHostApplied,
-    followRedirect, apiHostsFromPlayer, slugHostFromAggregator,
+    getPlayer, followRedirect, apiHostsFromPlayer, slugHostFromAggregator,
     FAIL_STREAK, TTL_MS, COOLDOWN_MS, VERIFY_BUDGET_MS, _reset, _setDeps,
 };

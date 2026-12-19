@@ -110,7 +110,11 @@ function stubFetch(t, routes) {
 
 const KRACK_API = JSON.stringify({ stream: { server: 'vidbolt', sources: [{ url: KRACK_URL, kind: 'hls', quality: '1080p' }] } });
 
-test('P6a: audio renditions whose playlist does not answer are dropped; Telugu kept', async (t) => {
+// CLAUDE.md rule 1: a rendition that is only slow is not dead. Prod
+// 2026-12-19T05:59:09 dropped `ta` for 857598 on an 8000ms timeout, which
+// took Tamil out of the ranking. A timeout keeps the rendition; only an
+// answered error (HTTP 4xx/5xx) drops it.
+test('P6a: audio renditions that do not answer in time are kept, not dropped', async (t) => {
     const mm = require('../providers/multimovies');
     mm._config.audioTimeoutMs = 100;
     mm._clearDisguiseCache();
@@ -120,6 +124,27 @@ test('P6a: audio renditions whose playlist does not answer are dropped; Telugu k
         [/index\.m3u8/, KRACK],
         [/track_telugu/, '#EXTM3U\n#EXTINF:4,\na.aac\n'],
         [/track_(kannada|malayalam|tamil)/, 'hang'],
+        [/tiles\.m3u8/, '#EXTM3U\n#EXTINF:4,\ns0.png\n'],
+        [/s0\.png/, () => new Response(Buffer.from([0x47, 0x40, 0x11, 0x10]), { status: 206 })],
+    ]);
+    const rows = await mm.getMultimoviesStreams('784572', 'movie');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].audio.length, 4, 'every slow rendition stays');
+    assert.equal(rows[0].languages[0], 'tel');
+    assert.equal(rows[0].languages.length, 4);
+    await mm._disguiseSettled();
+});
+
+test('P6a2: audio renditions whose playlist answers an HTTP error are dropped; Telugu kept', async (t) => {
+    const mm = require('../providers/multimovies');
+    mm._config.audioTimeoutMs = 100;
+    mm._clearDisguiseCache();
+    t.after(() => { mm._config.audioTimeoutMs = 8000; });
+    stubFetch(t, [
+        [/\/api\/resolve/, KRACK_API],
+        [/index\.m3u8/, KRACK],
+        [/track_telugu/, '#EXTM3U\n#EXTINF:4,\na.aac\n'],
+        [/track_(kannada|malayalam|tamil)/, () => new Response('', { status: 404 })],
         [/tiles\.m3u8/, '#EXTM3U\n#EXTINF:4,\ns0.png\n'],
         [/s0\.png/, () => new Response(Buffer.from([0x47, 0x40, 0x11, 0x10]), { status: 206 })],
     ]);
@@ -361,7 +386,7 @@ test('all servers: the embed page server list is used, a new server is asked, an
     const asked = calls.filter((u) => u.includes('/api/resolve')).map((u) => serverOf(u) || 'default').sort();
     // luna is not on the page but the plain resolve named it, so it is asked too.
     assert.deepEqual(asked, ['callisto', 'default', 'luna', 'nova'], 'cached list replaces the fallback list');
-    assert.ok(!calls.some((u) => /vidbolt\.xyz\/movie\//.test(u)), 'embed page not fetched again');
+    assert.equal(calls.filter((u) => /vidbolt\.xyz\/movie\//.test(u)).length, 1, 'fresh embed token is required even when server IDs are cached');
 });
 
 test('all servers: an unreadable embed page keeps the fallback list', async (t) => {
@@ -387,7 +412,8 @@ test('all servers: a server that never answers does not hold the result past set
 });
 
 test('all servers: every server hangs -> the step cap ends the call and it throws', async (t) => {
-    const mm = freshMM(t, { settleMs: 50, resolveStepMs: 150 });
+    // The embed page hangs too: its own step (bootstrapStepMs) is shortened.
+    const mm = freshMM(t, { settleMs: 50, resolveStepMs: 150, bootstrapStepMs: 150 });
     stubVidbolt(t, [[/\/api\/resolve/, 'hang'], [/vidbolt\.xyz\/movie\//, 'hang']]);
     const t0 = Date.now();
     await assert.rejects(mm.getMultimoviesStreams('579974', 'movie'), /vidbolt resolve failed/);
@@ -482,7 +508,8 @@ test('all servers: a complete answer is not partial; a 429 or its back-off is pa
 // Owner ruling 2026-11-21: per-server cooldown. quantum was unheard on every
 // counted run, which made every answer partial and uncached.
 test('cooldown: 3 asks in a row that time out (after the settle cut) cool a server for an hour; then one probe; 2xx clears', async (t) => {
-    const mm = freshMM(t, { settleMs: 50, resolveStepMs: 150, cooldownMs: 60 * 60 * 1000 });
+    // lateAskMs 150: the cut ask ends at 150ms, so its timeout counts within the 250ms wait.
+    const mm = freshMM(t, { settleMs: 50, resolveStepMs: 150, lateAskMs: 150, cooldownMs: 60 * 60 * 1000 });
     const logs = [];
     const realLog = console.log;
     console.log = (...a) => { logs.push(a.join(' ')); };
@@ -975,4 +1002,37 @@ test('master dropped on HTTP 502 marks the answer partial; a 404 drop does not',
     const rows404 = await mm.getMultimoviesStreams('579974', 'movie');
     assert.equal(rows404.length, 2);
     assert.equal(rows404.upstreamError, undefined, '404 is the master gone, not a blip: cacheable');
+});
+
+test('a changed player path discards old server IDs and discovers the new list',async t=>{
+ const mm=freshMM(t);const config=require('../lib/selfheal/config');t.after(()=>config.shared._setRemote(null));
+ const routes=rrrVidbolt({embed:'"servers":[{"id":"old-nova"}]'});
+ routes.splice(1,0,[/vidbolt\.xyz\/new-player\//,'"servers":[{"id":"fresh-nova"}]']);
+ const calls=stubVidbolt(t,routes);await mm.getMultimoviesStreams('579974','movie');
+ calls.length=0;config.shared._setRemote({version:10,multimovies:{playerPath:'/new-player/{id}'}});
+ await mm.getMultimoviesStreams('579974','movie');
+ assert.ok(calls.some(u=>u.includes('/new-player/579974')));assert.ok(calls.some(u=>serverOf(u)==='fresh-nova'));
+ assert.ok(!calls.some(u=>serverOf(u)==='old-nova'),'old list cannot control new path');
+});
+test('a late old embed response cannot restore server IDs or launch requests after invalidation',async t=>{
+ const mm=freshMM(t,{settleMs:40});let release;const page=new Promise(r=>release=r);const routes=rrrVidbolt();
+ routes.splice(1,0,[/vidbolt\.xyz\/movie\//,()=>page]);const calls=stubVidbolt(t,routes);
+ const first=mm.getMultimoviesStreams('579974','movie');
+ // Wait for the old embed request, not an arbitrary network delay.
+ for(let n=0;n<50&&!calls.some(u=>/vidbolt\.xyz\/movie\//.test(u));n++)await new Promise(r=>setTimeout(r,2));
+ assert.ok(calls.some(u=>/vidbolt\.xyz\/movie\//.test(u)));
+ mm._clearServerList();release('"servers":[{"id":"stale-late"}]');await first;
+ assert.ok(!calls.some(u=>serverOf(u)==='stale-late'),'late page cannot start its next server request');
+});
+
+test('a reset during an old phase blocks immediate health writes and next-server discovery',async t=>{
+ const mm=freshMM(t);let release;const gate=new Promise(r=>release=r);const routes=rrrVidbolt({fail:['orion','callisto','luna','quantum','quasar','vega']});
+ const original=routes[0][1];routes[0][1]=u=>serverOf(u)===null?gate:original(u);const calls=stubVidbolt(t,routes);
+ const work=mm.getMultimoviesStreams('579974','movie');
+ for(let n=0;n<50&&!calls.some(u=>u.includes('/api/resolve')&&serverOf(u)===null);n++)await new Promise(r=>setTimeout(r,2));
+ await new Promise(r=>setTimeout(r,10));mm._clearServerList();
+ release(new Response(resolveBody('obsolete-discovered',null),{status:200}));const stale=await work;assert.equal(stale.obsolete,true);
+ assert.ok(!calls.some(u=>serverOf(u)==='obsolete-discovered'));assert.equal(mm._serverHealth('orion').streak,0);
+ routes[0][1]=rrrVidbolt()[0][1];const fresh=await mm.getMultimoviesStreams('579974','movie');
+ assert.ok(fresh.length>0);assert.equal(fresh.obsolete,undefined);
 });

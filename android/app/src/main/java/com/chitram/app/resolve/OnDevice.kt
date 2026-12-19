@@ -2,6 +2,7 @@ package com.chitram.app.resolve
 
 import com.chitram.app.data.Api
 import com.chitram.app.data.CodecSupport
+import com.chitram.app.data.anyVariantPlays
 import com.chitram.app.data.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -25,8 +26,16 @@ class OnDeviceResolver(
     private val config: ResolveConfigStore,
     private val mapple: MappleResolver,
     private val vaplayer: VaplayerResolver,
-    /** imdb id for a title; default asks /api/title/:type/:id/full (cached 1 h). */
-    private val imdbFor: suspend (type: String, id: Long) -> String? = { t, i -> api?.titleFull(if (t == "tv") "tv" else "movie", i)?.imdbId },
+    /**
+     * imdb id for a title (ImdbLookup): device cache, then /api/title/:type/:id/full
+     * (cached 1 h), then TMDB direct with the config's tmdb.apiKey when the server
+     * fails. The default keeps its cache in memory; App passes a persistent one.
+     */
+    private val imdbFor: suspend (type: String, id: Long) -> String? = ImdbLookup(
+        server = { t, i -> api?.titleFull(if (t == "tv") "tv" else "movie", i)?.imdbId },
+        tmdb = api?.let { TmdbClient(it.client) },
+        key = { config.current().tmdb.apiKey },
+    ).let { l -> { t, i -> l.lookup(t, i) } },
     /** Search title, year and original title for Castle; default asks /api/title/:type/:id/full (cached 1 h). */
     private val titleFor: suspend (type: String, id: Long) -> Triple<String, Int?, String?>? = { t, i -> api?.titleFull(if (t == "tv") "tv" else "movie", i)?.let { Triple(it.title, it.year, it.originalTitle) } },
     private val castle: CastleResolver? = null,
@@ -36,10 +45,11 @@ class OnDeviceResolver(
     private val showsst: ShowsstResolver? = api?.let { ShowsstResolver(it.client) },
     private val onetouch: OneTouchTvResolver? = api?.let { OneTouchTvResolver(it.client) },
     /** Vidrift Orion (RRR Telugu), on every start (device-first). */
-    private val vidrift: VidriftResolver? = api?.let { VidriftResolver(it.client) },
+    private val vidrift: VidriftResolver? = api?.let { VidriftResolver(it.client, hosts = mapple.hostBook) },
     /** Insertunit and VIDOUT (MultiMovies servers, tagged Telugu masters), on every start (device-first). */
     private val insertunit: InsertunitResolver? = api?.let { InsertunitResolver(it.client) },
     private val vidout: VidoutResolver? = api?.let { VidoutResolver(it.client) },
+    private val hubcloud: HubcloudResolver? = api?.let { HubcloudResolver(it.client) },
     /**
      * TMDB id for OneTouchTV's matched title (the server's IMDB cross-check,
      * utils/tmdbTitleToImdb.js, on TMDB ids). Default asks /api/search; null
@@ -78,20 +88,25 @@ class OnDeviceResolver(
      * let through; a success (or a clean "not here") closes the breaker.
      */
     /** [lastTitle]: the title of the last counted failure; the same title failing again counts once (server lastMissTitle). */
-    private class Breaker(var fails: Int = 0, var openUntil: Long = 0, var lastTitle: String? = null)
+    /** [throttledUntil]: end of a provider-wide Retry-After window (server recordProviderThrottle); not a failure. */
+    private class Breaker(var fails: Int = 0, var openUntil: Long = 0, var lastTitle: String? = null, var throttledUntil: Long = 0)
     private val breakers = java.util.concurrent.ConcurrentHashMap<String, Breaker>()
 
-    internal fun isOpen(name: String): Boolean = (breakers[name]?.openUntil ?: 0L) > now()
+    private fun pausedUntil(name: String): Long = breakers[name]?.let { maxOf(it.openUntil, it.throttledUntil) } ?: 0L
+    internal fun isOpen(name: String): Boolean = pausedUntil(name) > now()
+    /** Tests: failures counted toward [name]'s breaker. */
+    internal fun breakerFails(name: String): Int = breakers[name]?.fails ?: 0
 
     /**
      * 1.2.67: the breaker holds [name] back for this title. Every skip logs one
      * `[breaker] skip` line and says why on the Check row (never a silent empty).
      */
     private suspend fun skipOpen(name: String, titleKey: String): Boolean {
-        val left = (breakers[name]?.openUntil ?: 0L) - now()
+        val left = pausedUntil(name) - now()
         if (left <= 0) return false
-        android.util.Log.i("Chitram", "[breaker] skip $name $titleKey: open, ${left / 1000}s left")
-        kotlin.coroutines.coroutineContext[Outcome]?.let { it.skipped = true; it.note = "${displayName(name)} paused, try in ${minutes(left)} min" }
+        val limited = (breakers[name]?.throttledUntil ?: 0L) - now() == left
+        android.util.Log.i("Chitram", "[breaker] skip $name $titleKey: open, ${left / 1000}s left${if (limited) " (rate limited, Retry-After)" else ""}")
+        kotlin.coroutines.coroutineContext[Outcome]?.let { it.skipped = true; it.note = "${displayName(name)} ${if (limited) "rate limited" else "paused"}, try in ${minutes(left)} min" }
         return true
     }
 
@@ -102,7 +117,7 @@ class OnDeviceResolver(
     fun names(): List<String> =
         listOf(MAPPLE, VAPLAYER) + listOfNotNull(NETMIRROR.takeIf { netmirror != null }, CASTLE.takeIf { castle != null }, MULTIMOVIES.takeIf { multimovies != null },
             SHOWSST.takeIf { showsst != null }, ONETOUCH.takeIf { onetouch != null }, VIDRIFT.takeIf { vidrift != null },
-            INSERTUNIT.takeIf { insertunit != null }, VIDOUT.takeIf { vidout != null })
+            INSERTUNIT.takeIf { insertunit != null }, VIDOUT.takeIf { vidout != null }, HUBCLOUD.takeIf { hubcloud != null })
 
     fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null): List<Deferred<Source?>> =
         names().map { n -> scope.async { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
@@ -113,12 +128,18 @@ class OnDeviceResolver(
      * keeps looking for the preferred language in `lateScope`; that row (or nothing)
      * completes `late`, always, so a caller can join it like any late row. It is not
      * one of the returned jobs, so the start never waits on it.
+     *
+     * `outcomes`: each provider's [Outcome] (failure, note, page-shape drift), filled
+     * as its job runs, as the Check path's providerCheck does: a drift reaches the
+     * `provider` event as "page shape changed", never as "no rows".
      */
-    fun launchAll(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null, originalLang: String? = null,
-                  late: kotlinx.coroutines.CompletableDeferred<List<Source>>? = null, lateScope: CoroutineScope = scope): List<Deferred<List<Source>>> =
+    internal fun launchAll(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null, originalLang: String? = null,
+                  late: kotlinx.coroutines.CompletableDeferred<List<Source>>? = null, lateScope: CoroutineScope = scope,
+                  outcomes: MutableMap<String, Outcome>? = null): List<Deferred<List<Source>>> =
         names().map { n ->
             val later = if (n == MAPPLE && late != null) MappleResolver.Later(lateScope) { r -> late.complete(listOfNotNull(r?.let { toSource(it, codecs) })) } else null
-            scope.async { resolveAll(n, type, id, season, episode, codecs, preferred, title = title, originalLang = originalLang, later = later) }
+            val out = Outcome().also { outcomes?.put(n, it) }
+            scope.async(out) { resolveAll(n, type, id, season, episode, codecs, preferred, title = title, originalLang = originalLang, later = later) }
         }.also { if (late != null && MAPPLE !in names()) late.complete(emptyList()) }
 
     /**
@@ -210,9 +231,9 @@ class OnDeviceResolver(
                                       later: MappleResolver.Later?): List<Source> {
         // Play after a details-page prewarm: continue from that work, never a second fetch.
         if (!fresh && kotlin.coroutines.coroutineContext[Prewarming] == null) claimWarm(name, type, id, season, episode, preferred)?.let { w -> return awaitWarm(name, w, later) }
-        if (name == MULTIMOVIES) return resolveMultiMovies(type, id, season, episode, codecs, fresh, originalLang)
+        if (name == MULTIMOVIES) return resolveMultiMovies(type, id, season, episode, codecs, fresh, originalLang, preferred)
         if (name == VIDRIFT) return resolveVidrift(type, id, season, episode, codecs, fresh, originalLang)
-        if (name == INSERTUNIT || name == VIDOUT) return resolveTagged(name, type, id, season, episode, codecs, fresh)
+        if (name == INSERTUNIT || name == VIDOUT || name == HUBCLOUD) return resolveTagged(name, type, id, season, episode, codecs, fresh)
         if (name == SHOWSST || name == ONETOUCH) return resolveRows(name, type, id, season, episode, codecs, fresh, title)
         if (name != NETMIRROR) return listOfNotNull(resolveOne(name, type, id, season, episode, codecs, preferred, fresh, title, later))
         val titleKey = "$type:$id:$season:$episode"
@@ -257,18 +278,34 @@ class OnDeviceResolver(
     private fun netmirrorEmpty(titleKey: String): Boolean = netmirrorNoRows[titleKey]?.let { now() - it in 0 until NETMIRROR_NO_ROWS_MS } == true
 
     /** Every VidBolt source as its own row (one per language master): never only the first. */
-    private suspend fun resolveMultiMovies(type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, originalLang: String?): List<Source> {
+    private suspend fun resolveMultiMovies(type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, originalLang: String?, preferred: String = "Telugu"): List<Source> {
         val m = multimovies ?: return emptyList()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(MULTIMOVIES, titleKey)) return emptyList()
+        val lease = kotlin.coroutines.coroutineContext[ResolveLeaseContext]?.value
         return guarded(MULTIMOVIES, titleKey) {
             var timedOut = true
             // The resolver keeps its masters inside the budget and returns what finished;
             // this outer cap is only a backstop (review I5).
-            val r = withTimeoutOrNull(MULTIMOVIES_BUDGET_MS + 2_000) { m.resolveAll(type, id, season, episode, originalLang, budgetMs = MULTIMOVIES_BUDGET_MS).also { timedOut = false } }
+            val r = withTimeoutOrNull(MULTIMOVIES_BUDGET_MS + 2_000) { m.resolveAll(type, id, season, episode, originalLang, budgetMs = MULTIMOVIES_BUDGET_MS,
+                onLate = { rows -> keepLate(type, id, season, episode, preferred, rows.map { toSource(it, codecs).copy(incomplete = true) }, lease) }).also { timedOut = false } }
             if (timedOut) throw StepException(MULTIMOVIES, 0, "budget ${MULTIMOVIES_BUDGET_MS}ms spent")
             r.orEmpty().map { toSource(it, codecs) }
         }.orEmpty()
+    }
+
+    /**
+     * A MultiMovies late-heal answer, kept in the StreamCache when it lands (server twin:
+     * late-settled answers are cached on arrival), so the next Play has it with no
+     * request. Rows stay `incomplete`: the slot stays partial and merges with the kept
+     * rows (StreamCache.putDevice), never dropping one. Not kept under a replaced config.
+     */
+    private fun keepLate(type: String, id: Long, season: Int, episode: Int, preferred: String, rows: List<Source>, lease: ResolveConfigStore.Lease?) {
+        val c = cache ?: return
+        if (rows.isEmpty()) return
+        val key = StreamCache.key(type, id, season, episode)
+        val put = { c.putDevice(key, MULTIMOVIES, preferred, rows, lease?.fingerprint); android.util.Log.i("Chitram", "[cache] $MULTIMOVIES $type/$id late rows kept: ${rows.size}") }
+        if (lease == null) put() else config.ifCurrent(lease) { put() }
     }
 
     /** Every Vidrift Orion master as its own row (one per language). */
@@ -279,7 +316,7 @@ class OnDeviceResolver(
         return guarded(VIDRIFT, titleKey) {
             var timedOut = true
             // The resolver keeps page + masters inside the budget; this outer cap is only a backstop.
-            val r = withTimeoutOrNull(VIDRIFT_BUDGET_MS + 2_000) { v.resolveAll(type, id, season, episode, originalLang, budgetMs = VIDRIFT_BUDGET_MS).also { timedOut = false } }
+            val r = withTimeoutOrNull(VIDRIFT_BUDGET_MS + 2_000) { v.resolveAll(type, id, season, episode, originalLang, budgetMs = VIDRIFT_BUDGET_MS, cfg = cfgNow().vidrift).also { timedOut = false } }
             if (timedOut) throw StepException(VIDRIFT, 0, "budget ${VIDRIFT_BUDGET_MS}ms spent")
             r.orEmpty().map { toSource(it, codecs) }
         }.orEmpty()
@@ -289,16 +326,25 @@ class OnDeviceResolver(
     private suspend fun resolveTagged(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean): List<Source> {
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return emptyList()
-        if (name == INSERTUNIT && insertunit == null || name == VIDOUT && vidout == null) return emptyList()
+        if (name == INSERTUNIT && insertunit == null || name == VIDOUT && vidout == null || name == HUBCLOUD && hubcloud == null) return emptyList()
         val cfg = cfgNow()
         if (!cfg.enabled(name)) return emptyList()
-        val budget = if (name == INSERTUNIT) cfg.insertunit.budgetMs else cfg.vidout.budgetMs
+        val budget = when (name) { INSERTUNIT -> cfg.insertunit.budgetMs; HUBCLOUD -> cfg.hubcloud.budgetMs; else -> cfg.vidout.budgetMs }
         return guarded(name, titleKey) {
             var timedOut = true
             val r = withTimeoutOrNull(budget + 2_000) {
                 val out = if (name == INSERTUNIT) {
-                    val imdb = withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }
+                    val imdb = withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }
                     insertunit!!.resolveAll(type, id, imdb, season, episode, budgetMs = budget, cfg = cfg.insertunit)
+                } else if (name == HUBCLOUD) {
+                    val imdb = if (type == "tv" || type == "series") null else withTimeoutOrNull(IMDB_WAIT_MS) {
+                        try { imdbFor(type, id) } catch (error: Exception) {
+                            if (error is kotlinx.coroutines.CancellationException) throw error
+                            null
+                        }
+                    }
+                    hubcloud!!.resolveAll(type, id, imdb, season, episode, budgetMs = budget,
+                        base = cfg.hubcloud.base, userAgent = cfg.hubcloud.userAgent, sealSecrets = cfg.hubcloud.sealSecrets)
                 } else vidout!!.resolveAll(type, id, season, episode, budgetMs = budget, cfg = cfg.vidout)
                 timedOut = false
                 out
@@ -319,11 +365,11 @@ class OnDeviceResolver(
             val budget = if (name == SHOWSST) SHOWSST_BUDGET_MS else ONETOUCH_BUDGET_MS
             var timedOut = true
             val rows = withTimeoutOrNull(budget) {
-                val out = if (name == SHOWSST) showsst?.resolveAll(type, id, season, episode).orEmpty() else {
+                val out = if (name == SHOWSST) showsst?.resolveAll(type, id, season, episode, cfgNow().showsst).orEmpty() else {
                     val t = withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { titleFor(type, id) }.getOrNull() }
                         ?.takeIf { it.first.isNotBlank() } ?: title?.let { Triple(it, null, null) }
-                    val imdb = if (type == "tv") withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }?.takeIf { it.startsWith("tt") } else null
-                    if (t == null) emptyList() else onetouch?.resolveAll(type, id, t.first, t.second, imdb, season, episode, tmdbIdFor).orEmpty()
+                    val imdb = if (type == "tv") withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }?.takeIf { it.startsWith("tt") } else null
+                    if (t == null) emptyList() else onetouch?.resolveAll(type, id, t.first, t.second, imdb, season, episode, cfgNow().onetouchtv, tmdbIdFor).orEmpty()
                 }
                 timedOut = false
                 out
@@ -344,7 +390,7 @@ class OnDeviceResolver(
         finally { if (later != null && !later.handedOff) later.deliver(null) }
 
     private suspend fun resolveOneNow(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String, fresh: Boolean, title: String?, later: MappleResolver.Later?): Source? {
-        if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == INSERTUNIT || name == VIDOUT) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
+        if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == INSERTUNIT || name == VIDOUT || name == HUBCLOUD) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return null
         return guarded(name, titleKey) {
@@ -379,7 +425,7 @@ class OnDeviceResolver(
                     if (!cfg.enabled) return@guarded null
                     var timedOut = true
                     val r = withTimeoutOrNull(cfg.budgetMs) {
-                        val imdb = imdbFor(type, id)?.takeIf { Regex("^tt\\d{6,}$").matches(it) }
+                        val imdb = withTimeoutOrNull(IMDB_WAIT_MS) { imdbFor(type, id) }?.takeIf { Regex("^tt\\d{6,}$").matches(it) }
                         val out = if (imdb == null) null else vaplayer.resolve(cfg, imdb, type, season, episode)
                         timedOut = false
                         out
@@ -411,6 +457,8 @@ class OnDeviceResolver(
         @Volatile var skipped = false
         /** Why the provider gave no rows, in words for the Check row (1.2.67: every provider); null with rows or a clean empty. */
         @Volatile var note: String? = null
+        /** The provider's page changed shape ([ShapeDrift]): for the event reporter; null otherwise. */
+        @Volatile var drift: ShapeDrift? = null
     }
 
     /** Config for a resolve: a prewarm never fetches it (the fetch goes to the VM). */
@@ -711,7 +759,16 @@ class OnDeviceResolver(
             }
             android.util.Log.i("Chitram", "prewarm: $name job ended without rows: ${e.javaClass.simpleName}")
             emptyList()
-        }
+        }.also { kotlin.coroutines.coroutineContext[Outcome]?.takeIf { it !== w.outcome }?.let { o -> adopt(o, w.outcome) } }
+    }
+
+    /** Play continued from a prewarm job: that job's outcome (drift included) is Play's outcome. */
+    private fun adopt(into: Outcome, from: Outcome) {
+        if (from.failed) into.failed = true
+        if (from.network) into.network = true
+        if (from.skipped) into.skipped = true
+        from.note?.let { into.note = it }
+        from.drift?.let { into.drift = it }
     }
 
     private val observedConfig = java.util.concurrent.ConcurrentHashMap<String,String>()
@@ -764,36 +821,56 @@ class OnDeviceResolver(
             if (e is kotlinx.coroutines.CancellationException) throw e
             val net = isNetwork(e)
             out?.apply { failed = true; network = network || net || offline(); note = if (network) "No network" else "${displayName(name)} failed: ${reason(e)}" }
+            if (e is ShapeDriftException) {
+                out?.drift = e.drift
+                android.util.Log.i("Chitram", "[drift] $name ${e.drift.tmdbId} ${e.drift.host}: ${e.drift.reason} ${e.drift.fields}")
+            }
             // Gap 13.10: the device went offline mid-resolve, or a prewarm hit its share: not the provider's fault.
             if (offline()) {
                 android.util.Log.i("Chitram", "on-device $name failed in ${now() - t0}ms, not counted (offline): ${e.message}")
                 return null
             }
-            // 1.2.54: the provider's own pause or budget (cooldown active, budget spent): nothing failed.
-            if (e is SelfImposedSkip) {
-                out?.apply { skipped = true; note = "${displayName(name)} held back: ${reason(e)}" }
-                android.util.Log.i("Chitram", "[breaker] skip not counted: $name ${e.message}")
-                return null
-            }
-            val b = breakers.getOrPut(name) { Breaker() }
-            synchronized(b) {
-                // 1.2.67: one title failing again is one failure, not a site outage (server metrics.js lastMissTitle).
-                if (b.fails > 0 && b.lastTitle == titleKey) {
-                    android.util.Log.i("Chitram", "[breaker] $name $titleKey failed again, not counted (${b.fails} in a row)")
-                    android.util.Log.i("Chitram", "on-device $name failed in ${now() - t0}ms: ${e.message}")
-                    return null
-                }
-                b.lastTitle = titleKey
-                b.fails++
-                if (b.fails >= BREAKER_FAILS) {
-                    val open = (BREAKER_OPEN_MS shl (b.fails - BREAKER_FAILS).coerceAtMost(3)).coerceAtMost(BREAKER_MAX_MS)
-                    b.openUntil = now() + open
-                    android.util.Log.i("Chitram", "on-device $name: ${b.fails} failures in a row, paused ${open / 1000}s")
-                }
-            }
-            android.util.Log.i("Chitram", "on-device $name failed in ${now() - t0}ms: ${e.message}")
+            countFailure(name, titleKey, e, out, t0)
             null
         }
+    }
+
+    /**
+     * A resolve failed online: count it toward [name]'s breaker, unless the provider held
+     * itself back ([SelfImposedSkip]) or asked us to wait ([ProviderThrottled]: skipped for
+     * its Retry-After window, no miss, server twin lib/runtime/metrics.js recordProviderThrottle).
+     */
+    internal fun countFailure(name: String, titleKey: String, e: Exception, out: Outcome? = null, t0: Long = now()) {
+        // 1.2.54: the provider's own pause or budget (cooldown active, budget spent): nothing failed.
+        if (e is SelfImposedSkip) {
+            out?.apply { skipped = true; note = "${displayName(name)} held back: ${reason(e)}" }
+            android.util.Log.i("Chitram", "[breaker] skip not counted: $name ${e.message}")
+            return
+        }
+        if (e is ProviderThrottled) {
+            val b = breakers.getOrPut(name) { Breaker() }
+            synchronized(b) { b.throttledUntil = maxOf(b.throttledUntil, now() + e.retryAfterMs.coerceAtLeast(0)) }
+            out?.apply { skipped = true; note = "${displayName(name)} rate limited, try in ${minutes(e.retryAfterMs)} min" }
+            android.util.Log.i("Chitram", "[breaker] $name rate limited; skipping for ${e.retryAfterMs / 1000}s (Retry-After), not counted")
+            return
+        }
+        val b = breakers.getOrPut(name) { Breaker() }
+        synchronized(b) {
+            // 1.2.67: one title failing again is one failure, not a site outage (server metrics.js lastMissTitle).
+            if (b.fails > 0 && b.lastTitle == titleKey) {
+                android.util.Log.i("Chitram", "[breaker] $name $titleKey failed again, not counted (${b.fails} in a row)")
+                android.util.Log.i("Chitram", "on-device $name failed in ${now() - t0}ms: ${e.message}")
+                return
+            }
+            b.lastTitle = titleKey
+            b.fails++
+            if (b.fails >= BREAKER_FAILS) {
+                val open = (BREAKER_OPEN_MS shl (b.fails - BREAKER_FAILS).coerceAtMost(3)).coerceAtMost(BREAKER_MAX_MS)
+                b.openUntil = now() + open
+                android.util.Log.i("Chitram", "on-device $name: ${b.fails} failures in a row, paused ${open / 1000}s")
+            }
+        }
+        android.util.Log.i("Chitram", "on-device $name failed in ${now() - t0}ms: ${e.message}")
     }
 
     companion object {
@@ -807,12 +884,13 @@ class OnDeviceResolver(
         const val VIDRIFT = "vidrift"
         const val INSERTUNIT = "insertunit"
         const val VIDOUT = "vidout"
+        const val HUBCLOUD = "hubcloud"
         const val NOTE_NOT_ON_NETMIRROR = "Not on NetMirror"
         const val NOTE_UNAVAILABLE = "NetMirror unavailable"
         /** The provider's name on the Check row. */
         fun displayName(name: String): String = when (name) {
             MAPPLE -> "Mapple"; VAPLAYER -> "VaPlayer"; CASTLE -> "CastleTV"; MULTIMOVIES -> "MultiMovies"; NETMIRROR -> "NetMirror"
-            SHOWSST -> "ShowsSt"; ONETOUCH -> "OneTouchTV"; VIDRIFT -> "Vidrift"; INSERTUNIT -> "Insertunit"; VIDOUT -> "VIDOUT"; else -> name
+            SHOWSST -> "ShowsSt"; ONETOUCH -> "OneTouchTV"; VIDRIFT -> "Vidrift"; INSERTUNIT -> "Insertunit"; VIDOUT -> "VIDOUT"; HUBCLOUD -> "HubCloud"; else -> name
         }
         /** Server insertunit/vidout budgetMs: page or catalogue + master together. */
         const val TAGGED_BUDGET_MS = 12_000L
@@ -823,6 +901,8 @@ class OnDeviceResolver(
         /** Server vidrift budgetMs: page + mirror + masters together. */
         const val VIDRIFT_BUDGET_MS = 15_000L
         private const val TITLE_WAIT_MS = 4_000L
+        /** ImdbLookup: server (ImdbLookup.SERVER_WAIT_MS) then TMDB direct (TmdbClient.TIMEOUT_MS), with margin. */
+        private const val IMDB_WAIT_MS = 6_000L
 
         /** OnDeviceResolver name for a row's provider or onDevice value, or null when the device cannot resolve it. */
         fun nameFor(provider: String?): String? = when (provider?.lowercase()) {
@@ -836,6 +916,7 @@ class OnDeviceResolver(
             VIDRIFT -> VIDRIFT
             INSERTUNIT -> INSERTUNIT
             VIDOUT -> VIDOUT
+            HUBCLOUD -> HUBCLOUD
             else -> null
         }
         /** ` rows=N langs=[..]` for a list of rows (the audio languages each row carries), else empty. */
@@ -873,7 +954,7 @@ class OnDeviceResolver(
                 label = r.label,
                 url = r.url,
                 progressive = false,
-                quality = if (top > 0) "${top}p" else "Auto",
+                quality = r.levels.maxByOrNull { it.height }?.quality ?: if (top > 0) "${top}p" else "Auto",
                 levels = r.levels,
                 // From the master's EXT-X-MEDIA renditions, in master order: the
                 // language ranking needs them (never drop a language tag).
@@ -881,14 +962,18 @@ class OnDeviceResolver(
                 selectableAudio = r.audio.size > 1 && !r.muxed,
                 audioLanguages = if (r.provider == NETMIRROR || r.audio.isNotEmpty()) Hls.languages(r.audio).mapNotNull(com.chitram.app.data.Ranking::languageLabel).distinctBy { it.lowercase() } else null,
                 audioTagsOnly = r.audioTagsOnly,
+                audio = r.audio.map { a -> com.chitram.app.data.RawAudio(
+                    language = com.chitram.app.data.Ranking.languageLabel(a.language), languageCode = a.language,
+                    name = a.name, uri = a.uri, channels = a.channels?.toDouble(), codec = a.codec, isDefault = a.isDefault) },
+                uriLanguages = r.audio.filter { !it.uri.isNullOrBlank() }.mapNotNull { com.chitram.app.data.Ranking.languageLabel(it.language) }.distinctBy { it.lowercase() },
                 catalogLanguages = r.catalogLanguages.mapNotNull(com.chitram.app.data.Ranking::languageLabel).distinctBy { it.lowercase() },
                 netmirrorCatalog = r.netmirrorCatalog,
                 incomplete = r.incomplete,
                 hybrid = false,
                 subtitles = r.subtitles,
-                videoCodec = null,
+                videoCodec = r.videoCodec,
                 codecString = r.codecs,
-                unsupported = codecs.supports(null, r.codecs) == false,
+                unsupported = !codecs.anyVariantPlays(r.videoCodec, r.codecs, r.levels, r.variantCodecs),
                 onDevice = r.provider,
                 headers = r.headers,
                 segmentToken = r.segmentToken,

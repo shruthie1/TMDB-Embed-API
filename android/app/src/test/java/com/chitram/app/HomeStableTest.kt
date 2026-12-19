@@ -51,7 +51,7 @@ class HomeStableTest {
 
     @Test fun vmKeepsRowsAndResetsOnLanguageChange() {
         val vm = src("ui/common/Vms.kt").substringAfter("class HomeVm").substringBefore("class DetailVm")
-        assertTrue(vm.contains("rows = HomeRows.keepShown(HomeRows.dedupe(planned, raw), kept)"))
+        assertTrue(vm.contains("rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw, owners), kept)"))
         assertTrue(vm.contains("recs = emptyList(); kept.clear()"))
     }
 

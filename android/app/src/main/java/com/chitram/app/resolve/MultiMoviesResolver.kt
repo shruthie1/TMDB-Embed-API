@@ -10,6 +10,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,6 +29,14 @@ import java.util.concurrent.TimeUnit
  * Not ported: the server's dead-audio-rendition probe and its "segments disguised
  * as images" probe. A row that cannot play fails in the player and the start
  * moves on; no language tag is dropped.
+ *
+ * Late heal (2026-12-19, server twin lateAskMs / lateRowsTtlMs): an ask still
+ * unanswered when the ask phase ends runs on in [lateScope] up to [lateAskMs]
+ * from its start. A 2xx then builds the sources this call never saw; those rows
+ * are kept [LATE_ROWS_TTL_MS] for the title and carried by the next resolve (the
+ * cached partial answer's background refresh, OnDevice.refreshPartial), so a slow
+ * Telugu server is not lost to the step cap. They also go to `onLate` on arrival:
+ * OnDevice keeps them in the StreamCache then, not one Play later.
  */
 class MultiMoviesResolver(
     client: OkHttpClient,
@@ -40,6 +51,17 @@ class MultiMoviesResolver(
      * [origin] alone by default.
      */
     private val config: () -> MultiMoviesConfig = { MultiMoviesConfig(bases = listOf(origin)) },
+    /** Ask-phase wait, from when the asks go out (server resolveStepMs). */
+    private val resolveStepMs: Long = RESOLVE_STEP_MS,
+    /** Server lateAskMs: how long an unanswered ask runs on after the ask phase. Null: cut at the step. */
+    private val lateAskMs: Long? = LATE_ASK_MS,
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Late asks and their row builds run here, past the caller's scope and budget. */
+    private val lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Cap on the embed-page (bootstrap) call (server bootstrapStepMs). */
+    private val bootstrapStepMs: Long = BOOTSTRAP_STEP_MS,
+    /** The ask phase also ends at budgetMs minus this, so late masters fit (server masterReserveMs). */
+    private val masterReserveMs: Long = MASTER_RESERVE_MS,
 ) {
     private val hosts = hosts ?: HostBook(com.chitram.app.data.MemoryKeyValue())
     /** Tried after the config hosts, so a config list without it never removes it (review I2). */
@@ -52,6 +74,36 @@ class MultiMoviesResolver(
     internal val http = client.newBuilder()
         .connectTimeout(com.chitram.app.data.Api.DEVICE_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .callTimeout(API_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    // Do not forward the title-bound bootstrap token to a redirect destination.
+    // A late ask outlives the step cap: its call timeout covers lateAskMs (the ask phase caps by coroutine).
+    private val apiHttp = http.newBuilder().callTimeout(maxOf(API_TIMEOUT_MS, resolveStepMs, lateAskMs ?: 0L), TimeUnit.MILLISECONDS)
+        .followRedirects(false).followSslRedirects(false).build()
+
+    /** A row a server brought after the ask phase, by title then master key (server lateRows). */
+    private class LateRow(val row: Resolved, val server: String, val at: Long)
+    private val lateRows = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, LateRow>>()
+
+    private fun titlePath(type: String, tmdbId: Long, season: Int, episode: Int): String =
+        if (type == "tv" || type == "series") "tv/$tmdbId/${season.coerceAtLeast(1)}/${episode.coerceAtLeast(1)}" else "movie/$tmdbId"
+
+    private fun lateRowsFor(path: String): List<Pair<String, LateRow>> {
+        val m = lateRows[path] ?: return emptyList()
+        m.entries.removeIf { now() - it.value.at > LATE_ROWS_TTL_MS }
+        if (m.isEmpty()) { lateRows.remove(path, m); return emptyList() }
+        return m.entries.map { it.key to it.value }
+    }
+
+    /** Late rows kept for this title (tests and the log). */
+    internal fun lateRows(type: String, tmdbId: Long, season: Int, episode: Int): List<Resolved> =
+        lateRowsFor(titlePath(type, tmdbId, season, episode)).map { it.second.row }
+
+    /**
+     * Rows a server brought late on an earlier run of this title. Not carried when that
+     * server answered 2xx this time (its answer is the truth now), nor when this run has
+     * the master already.
+     */
+    private fun carry(path: String, seen: Set<String>, answered: (String) -> Boolean): List<Resolved> =
+        lateRowsFor(path).filter { (k, e) -> k !in seen && !answered(e.server) }.map { it.second.row }
 
     /** The first row of [resolveAll], or null when there is none. Throws when the API call failed. */
     suspend fun resolve(type: String, tmdbId: Long, season: Int, episode: Int): Resolved? =
@@ -64,9 +116,11 @@ class MultiMoviesResolver(
      * the two Telugu masters, 2026-11-21), so each server is also asked with
      * `only=<id>` in parallel. Server ids come from the embed page's "servers"
      * JSON (cached [SERVER_LIST_TTL_MS]), [FALLBACK_SERVERS] until it is read.
-     * Each call is capped at [RESOLVE_STEP_MS]; the ask phase ends when all have
-     * answered, or once the plain resolve has answered and [SETTLE_MS] has
-     * passed. Masters start as each answer lands, each capped at
+     * The ask phase waits [RESOLVE_STEP_MS] from when the asks go out (after the embed
+     * page, itself capped at [BOOTSTRAP_STEP_MS]) and ends by budgetMs minus
+     * [MASTER_RESERVE_MS]; it ends earlier when all have answered. No settle after the plain answer (server
+     * settleMs null): a 2 s settle cut the servers carrying the Telugu master
+     * (Pushpa 2 857598: quantum/vega/dracula). Masters start as each answer lands, each capped at
      * [masterTimeoutMs] and by what is left of [budgetMs]; a dead or slow one
      * drops only its row. Rows keep ask order (plain first, then servers),
      * one per master ([masterKey]). Each source's own `language` labels a lone
@@ -76,9 +130,17 @@ class MultiMoviesResolver(
      * listed Telugu wins" ([teluguClaimWinner]).
      * `originalLang` is accepted for the caller and not used: "Original" is
      * never the TMDB language (server twin, 2026-11-22). Throws when no ask got a 2xx answer.
+     * `onLate`: called with the rows a late-heal ask built, when they arrive (after this
+     * call returned), so the caller keeps them at once, not on the next resolve.
+     * `onHealed`: called once, with the urls of the rows this call returned (the anchors)
+     * and every row the late asks built, when this answer was partial only because some
+     * servers had not answered yet and every one of them then answered 2xx and all their
+     * masters built. A 429, a timeout, an error or a dropped master never calls it.
      */
     @Suppress("UNUSED_PARAMETER")
-    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, originalLang: String? = null, budgetMs: Long = Long.MAX_VALUE): List<Resolved> {
+    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, originalLang: String? = null, budgetMs: Long = Long.MAX_VALUE,
+                           onLate: ((List<Resolved>) -> Unit)? = null,
+                           onHealed: ((List<String>, List<Resolved>) -> Unit)? = null): List<Resolved> {
         val t0 = System.currentTimeMillis()
         val cfg = config()
         fun left() = if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else budgetMs - (System.currentTimeMillis() - t0)
@@ -89,9 +151,9 @@ class MultiMoviesResolver(
         // the host: the next host is not asked (VidBolt 429s after ~16 calls in 15 s)
         // and the 7-day pin is not refreshed.
         val (_, out) = hosts.heal(NAME, cfg.bases, builtIn) { base ->
-            if (left() <= BUDGET_MARGIN_MS) return@heal HostBook.Probe.Dead(StepException("multimovies resolve", 0, "budget spent before $base"))
+            if (left() <= BUDGET_MARGIN_MS) return@heal HostBook.Probe.Dead(StepException("multimovies resolve", 0, "budget spent before $base"), counts = false)
             try {
-                val rows = resolveAt(base, cfg.resolvePath, type, tmdbId, season, episode, left())
+                val rows = resolveAt(base, cfg.resolvePath, type, tmdbId, season, episode, left(), onLate, onHealed)
                 HostBook.Probe.Ok(Result.success(rows), remember = rows.isNotEmpty() || hosts.healed(NAME) != base)
             } catch (x: HostDown) {
                 android.util.Log.i("Chitram", "[multimovies] host $base dead (${x.error.message}): next host")
@@ -104,14 +166,29 @@ class MultiMoviesResolver(
         return out.getOrThrow()
     }
 
-    private suspend fun resolveAt(origin: String, resolvePath: String, type: String, tmdbId: Long, season: Int, episode: Int, budgetMs: Long): List<Resolved> = coroutineScope {
+    private suspend fun resolveAt(origin: String, resolvePath: String, type: String, tmdbId: Long, season: Int, episode: Int, budgetMs: Long,
+                                  onLate: ((List<Resolved>) -> Unit)? = null,
+                                  onHealed: ((List<String>, List<Resolved>) -> Unit)? = null): List<Resolved> = coroutineScope {
         val t0 = System.currentTimeMillis()
         val tv = type == "tv" || type == "series"
         val s = season.coerceAtLeast(1)
         val e = episode.coerceAtLeast(1)
-        val path = if (tv) "tv/$tmdbId/$s/$e" else "movie/$tmdbId"
+        val path = titlePath(type, tmdbId, season, episode)
+        val lease = kotlin.coroutines.coroutineContext[ResolveLeaseContext] ?: kotlin.coroutines.EmptyCoroutineContext
         val api = if (tv) "$origin$resolvePath?type=tv&id=$tmdbId&season=$s&episode=$e" else "$origin$resolvePath?type=movie&id=$tmdbId"
         val referer = "$origin/$path"
+        val bootstrap = async {
+            try {
+                withTimeoutOrNull(minOf(bootstrapStepMs, budgetMs).coerceAtLeast(1)) {
+                    http.fetch(Request.Builder().url(referer).apply {
+                        VidboltProtocol.embedHeaders(UA, referer).forEach { (k, v) -> header(k, v) }
+                    }.build())
+                }
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                null // Legacy resolve APIs can outlive their embed page.
+            }
+        }
         fun left() = if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else budgetMs - (System.currentTimeMillis() - t0) - BUDGET_MARGIN_MS
         val headers = streamHeaders(origin)
 
@@ -130,27 +207,25 @@ class MultiMoviesResolver(
         val masters = LinkedHashMap<String, kotlinx.coroutines.Deferred<Resolved?>>()
         var pending = 0
 
+        // Each ask's call, kept so an unanswered one can run on past the ask phase (late heal).
+        val calls = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Answer>>()
+
         fun ask(label: String, server: String?) {
             pending++
             askJobs += launch {
+                val boot = bootstrap.await()
+                val token = boot?.takeIf { it.ok }?.body?.let(VidboltProtocol::token)
+                val bootCode = boot?.code ?: 0
+                if ((bootCode >= 400 && bootCode != 404) || (boot?.ok == true && "window.__vbTok" in boot.body && token == null)) {
+                    events.trySend(Answer(label, code = if (bootCode >= 400) bootCode else 502))
+                    return@launch
+                }
                 val url = if (server == null) api else "$api&only=${java.net.URLEncoder.encode(server, "UTF-8")}"
-                val step = minOf(RESOLVE_STEP_MS, left())
-                val a = if (step <= 0) Answer(label, timedOut = true) else try {
-                    withTimeoutOrNull(step) {
-                        val r = http.fetch(Request.Builder().url(url).header("User-Agent", UA).header("Referer", referer).build())
-                        if (!r.ok) return@withTimeoutOrNull Answer(label, code = r.code)
-                        val body = MappleResolver.obj(r.body) ?: return@withTimeoutOrNull Answer(label, code = r.code, error = NOT_JSON)
-                        val stream = body["stream"] as? JsonObject
-                        val sources = (stream?.get("sources") as? JsonArray).orEmpty()
-                            .mapNotNull { it as? JsonObject }
-                            .filter { str(it, "kind") == "hls" }
-                            .mapNotNull { o -> str(o, "url")?.let { it to str(o, "language") } }
-                        Answer(label, ok = true, code = r.code, server = stream?.let { str(it, "server") }, sources = sources)
-                    } ?: Answer(label, timedOut = true)
-                } catch (x: Exception) {
-                    if (x is kotlinx.coroutines.CancellationException) throw x
-                    // Refused, reset, DNS: the host is gone. A socket/call timeout is not.
-                    Answer(label, error = x.message ?: x.javaClass.simpleName, dead = x !is java.io.InterruptedIOException)
+                val step = minOf(resolveStepMs, left())
+                val a = if (step <= 0) Answer(label, timedOut = true) else {
+                    val call = lateScope.async(lease) { askOnce(label, url, referer, token, if (lateAskMs == null) step else maxOf(step, lateAskMs)) }
+                    calls[label] = call
+                    withTimeoutOrNull(step) { call.await() } ?: Answer(label, timedOut = true)
                 }
                 events.trySend(a)
             }
@@ -165,81 +240,28 @@ class MultiMoviesResolver(
 
         // One GET per MPD: the language evidence AND, for a dash-direct row, its liveness
         // (200 with a Representation). Capped like a master: the MPD is now the row's master.
-        fun mpdFetch(mpdUrl: String) = async {
-            val cap = minOf(masterTimeoutMs, left())
-            if (cap <= 0) return@async MpdResult(false, error = "budget spent")
-            try {
-                withTimeoutOrNull(cap) {
-                    val r = http.fetch(Request.Builder().url(mpdUrl).apply { headers.forEach { (k, v) -> header(k, v) } }.build())
-                    when {
-                        !r.ok -> MpdResult(false, error = "HTTP ${r.code}")
-                        !r.body.contains("<MPD") -> MpdResult(false, error = "not an MPD")
-                        else -> mpdInfo(r.body)
-                    }
-                } ?: MpdResult(false, error = "no answer in ${cap}ms")
-            } catch (x: Exception) {
-                if (x is kotlinx.coroutines.CancellationException) throw x
-                MpdResult(false, error = x.message ?: x.javaClass.simpleName)
-            }
-        }
+        fun mpdFetch(mpdUrl: String) = async { fetchMpd(mpdUrl, headers, minOf(masterTimeoutMs, left())) }
 
         fun master(url: String, raw: String?) = async {
-            val cap = minOf(masterTimeoutMs, left())
-            if (cap <= 0) return@async null
-            val m = withTimeoutOrNull(cap) {
-                try {
-                    val reply = http.fetch(Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build())
-                    if (reply.ok) Hls.parse(reply.body, url) else null
-                } catch (x: Exception) {
-                    if (x is kotlinx.coroutines.CancellationException) throw x
-                    null
-                }
-            }
-            if (m == null || m.levels.isEmpty()) return@async null
+            val m = fetchMaster(url, headers, minOf(masterTimeoutMs, left())) ?: return@async null
             // "Original" labels nothing (sourceLanguage). The title's plan
             // (MPD tags, or last-listed-wins when an MPD failed) decides the
             // language stamped on a lone generic rendition.
             val d = langPlan.await().sources[masterKey(url)]
-            val lang = if (d != null) d.language else sourceLanguage(raw)
-            Resolved(
-                provider = "multimovies",
-                label = "MultiMovies",
-                url = url,
-                headers = headers,
-                segmentToken = null,
-                audio = withSourceLanguage(m.audio, lang),
-                levels = m.levels.sortedByDescending { it.height },
-                codecs = m.codecs,
-                // Stable id from the master (review I4): a re-resolve in another order keeps each row's language.
-                key = "multimovies-${masterKey(url)}",
-            )
+            hlsRow(url, m, if (d != null) d.language else sourceLanguage(raw), headers)
         }
 
         // A sacdn /dash/ source plays its signed index.mpd directly (media3 DASH): the
         // bridge master is not fetched (dash-hls-bridge out of quota, CF 1027, 2026-11-22).
         // Its row lives when the MPD answered 200 with a Representation.
-        fun dashRow(k: String, mpdUrl: String, raw: String?, mpd: kotlinx.coroutines.Deferred<MpdResult>) = async {
+        fun dashJob(k: String, mpdUrl: String, raw: String?, mpd: kotlinx.coroutines.Deferred<MpdResult>) = async {
             val m = mpd.await()
             if (!m.ok) {
                 android.util.Log.i("Chitram", "[multimovies] dash-direct $tmdbId $k dropped: ${m.error}")
                 return@async null
             }
             val d = langPlan.await().sources[k]
-            val lang = if (d != null) d.language else sourceLanguage(raw)
-            Resolved(
-                provider = "multimovies",
-                label = "MultiMovies",
-                url = mpdUrl,
-                headers = headers,
-                segmentToken = null,
-                // One audio AdaptationSet, named like the bridge's lone "Audio"
-                // rendition, so the plan's language is stamped the same way.
-                audio = withSourceLanguage(listOf(AudioTrack(null, "Audio", true)), lang),
-                levels = m.levels.sortedByDescending { it.height },
-                codecs = m.codecs,
-                key = "multimovies-$k",
-                dash = true,
-            )
+            dashRow(k, mpdUrl, m, if (d != null) d.language else sourceLanguage(raw), headers)
         }
 
         ask(DEFAULT, null)
@@ -249,13 +271,13 @@ class MultiMoviesResolver(
             ask(id, id)
         }
         servers.toList().forEach { askServer(it) }
-        if (listed == null) {
+        if (!throttled) {
             pending++
             askJobs += launch {
                 val ids = try {
-                    withTimeoutOrNull(minOf(RESOLVE_STEP_MS, left()).coerceAtLeast(1)) {
-                        val r = http.fetch(Request.Builder().url(referer).header("User-Agent", UA).header("Referer", "$origin/").build())
-                        if (r.ok) parseServerIds(r.body) else null
+                    withTimeoutOrNull(minOf(bootstrapStepMs, left()).coerceAtLeast(1)) {
+                        val r = bootstrap.await()
+                        if (r?.ok == true) parseServerIds(r.body) else null
                     }
                 } catch (x: Exception) {
                     if (x is kotlinx.coroutines.CancellationException) throw x
@@ -265,13 +287,22 @@ class MultiMoviesResolver(
             }
         }
 
+        // The asks go out when the embed page settles: the wait is measured from then.
+        askJobs += launch { bootstrap.await(); events.trySend(BootDone(System.currentTimeMillis() - t0)) }
+        var askStart: Long? = null
+
         // Ask phase. Only this loop touches servers / answers / masters.
         var why = "all answered"
+        // The reserve never takes more than half a small budget (a second host gets what is left).
+        val budgetCap = if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else budgetMs - minOf(masterReserveMs, budgetMs / 2)
         while (pending > 0) {
             val elapsed = System.currentTimeMillis() - t0
-            val stopAt = if (answers.containsKey(DEFAULT)) minOf(SETTLE_MS, RESOLVE_STEP_MS) else RESOLVE_STEP_MS
-            if (elapsed >= stopAt) { why = if (stopAt == RESOLVE_STEP_MS) "step cap" else "settled"; break }
+            // Server twin settleMs null: every asked server gets the full wait, a late Telugu answer included.
+            val askCap = (askStart ?: bootstrapStepMs) + resolveStepMs
+            val stopAt = minOf(askCap, budgetCap)
+            if (elapsed >= stopAt) { why = if (budgetCap < askCap) "budget cap" else "step cap"; break }
             val ev = withTimeoutOrNull(stopAt - elapsed) { events.receive() } ?: continue
+            if (ev is BootDone) { askStart = ev.at; continue }
             pending--
             when (ev) {
                 is Answer -> {
@@ -285,7 +316,7 @@ class MultiMoviesResolver(
                             if (mpdUrl != null) {
                                 val f = mpdFetch(mpdUrl)
                                 mpds[k] = f
-                                masters[k] = dashRow(k, mpdUrl, lang, f)
+                                masters[k] = dashJob(k, mpdUrl, lang, f)
                             } else masters[k] = master(url, lang)
                         }
                     }
@@ -319,7 +350,44 @@ class MultiMoviesResolver(
         }
         android.util.Log.i("Chitram", "[multimovies] servers for $tmdbId after ${System.currentTimeMillis() - t0}ms ($why): $summary" + if (cooled.isEmpty()) "" else " cooled=${cooled.joinToString(",")}")
 
+        // Late heal: an ask cut by the step cap runs on (lateAskMs); a 2xx then builds the
+        // sources this call never saw and keeps them for the title (server twin).
+        val late = labels.filter { l -> answers[l].let { it == null || it.timedOut } && calls[l] != null }
+        // label -> its late rows when the late answer was 2xx and every new master built; null otherwise.
+        val heals = HashMap<String, kotlinx.coroutines.Deferred<List<Resolved>?>>()
+        calls.forEach { (l, c) -> if (lateAskMs == null || l !in late) c.cancel() }
+        if (lateAskMs != null && late.isNotEmpty()) {
+            val known = masters.keys.toSet()
+            val baseLists = answers.values.filter { it.ok }.map { it.sources }
+            val baseMpds = mpds.toMap()
+            late.forEach { l -> heals[l] = healLate(l, calls.getValue(l), path, tmdbId, known, baseLists, baseMpds, headers, lease, t0, onLate) }
+        }
+        val short = labels.filter { answers[it]?.ok != true }
+        // Server twin partialHeal: partial only because some servers had not answered yet.
+        // When every one of them answers 2xx and all their masters build, the answer is complete.
+        fun watchHeal(returned: List<Resolved>, dropped: Int) {
+            val cb = onHealed ?: return
+            if (throttled || dropped > 0 || short.isEmpty() || !short.all { it in heals }) return
+            val waits = short.map { heals.getValue(it) }
+            lateScope.launch(lease) {
+                val outcomes = waits.map { runCatching { it.await() }.getOrNull() }
+                if (outcomes.any { it == null }) {
+                    android.util.Log.i("Chitram", "[multimovies] partial stays for $tmdbId: late answers incomplete")
+                    return@launch
+                }
+                val lateBuilt = outcomes.flatMap { it!! }
+                android.util.Log.i("Chitram", "[multimovies] partial-healed for $tmdbId: ${short.joinToString(",")} answered, ${lateBuilt.size} late row(s)")
+                runCatching { cb(returned.map { it.url }, lateBuilt) }
+            }
+        }
+
         if (masters.isEmpty()) {
+            val carried = if (short.isNotEmpty() || throttled) carry(path, emptySet()) { answers[it]?.ok == true } else emptyList()
+            if (carried.isNotEmpty()) {
+                android.util.Log.i("Chitram", "[multimovies] late rows carried for $tmdbId: ${carried.size}")
+                watchHeal(carried, 0)
+                return@coroutineScope carried.map { it.copy(incomplete = true) }
+            }
             val def = answers[DEFAULT]
             // Empty is trusted only when VidBolt said so: the plain resolve (which
             // walks every server) or every listed server answered 2xx.
@@ -352,18 +420,160 @@ class MultiMoviesResolver(
         val seen = HashSet<String>()
         val rows = labels.flatMap { l -> answers[l]?.sources.orEmpty() }
             .mapNotNull { (url, _) -> masterKey(url).takeIf { seen.add(it) }?.let { done[it] } }
+            .let { found ->
+                val carried = carry(path, seen) { answers[it]?.ok == true }
+                if (carried.isNotEmpty()) android.util.Log.i("Chitram", "[multimovies] late rows carried for $tmdbId: ${carried.size}")
+                found + carried
+            }
         android.util.Log.i("Chitram", "[multimovies] ${rows.size} of ${masters.size} master(s) for $tmdbId in ${System.currentTimeMillis() - t0}ms")
         android.util.Log.i("Chitram", "[multimovies] dash-direct $tmdbId sources=${rows.count { it.dash }} bridge=${rows.count { !it.dash && unwrap(it.url) != it.url }}")
         // 1.2.67: a partial answer (throttled, a server cut/timed out/failed, a master dropped) is
         // marked incomplete so the cache keeps it 5 min, not 30 (server twin multimovies.js:811-823).
-        val short = labels.filter { answers[it]?.ok != true }
         val dropped = done.values.count { it == null }
         if (throttled || short.isNotEmpty() || dropped > 0) {
             android.util.Log.i("Chitram", "[multimovies] partial for $tmdbId:${if (throttled) " throttled" else ""}${if (short.isEmpty()) "" else " unheard=${short.joinToString(",")}"}${if (dropped > 0) " dropped=$dropped" else ""}")
+            watchHeal(rows, dropped)
             return@coroutineScope rows.map { it.copy(incomplete = true) }
         }
         rows
     }
+
+    /** One /api/resolve ask, capped at [cap] (the step, or lateAskMs for a late ask). */
+    private suspend fun askOnce(label: String, url: String, referer: String, token: String?, cap: Long): Answer = try {
+        withTimeoutOrNull(cap) {
+            val r = apiHttp.fetch(Request.Builder().url(url).apply {
+                VidboltProtocol.resolveHeaders(UA, referer, token).forEach { (k, v) -> header(k, v) }
+            }.build())
+            if (!r.ok) return@withTimeoutOrNull Answer(label, code = r.code)
+            val body = MappleResolver.obj(r.body) ?: return@withTimeoutOrNull Answer(label, code = r.code, error = NOT_JSON)
+            val stream = body["stream"] as? JsonObject
+            val sources = (stream?.get("sources") as? JsonArray).orEmpty()
+                .mapNotNull { it as? JsonObject }
+                .filter { str(it, "kind") == "hls" }
+                .mapNotNull { o -> str(o, "url")?.let { it to str(o, "language") } }
+            Answer(label, ok = true, code = r.code, server = stream?.let { str(it, "server") }, sources = sources)
+        } ?: Answer(label, timedOut = true)
+    } catch (x: Exception) {
+        if (x is kotlinx.coroutines.CancellationException) throw x
+        // Refused, reset, DNS: the host is gone. A socket/call timeout is not.
+        Answer(label, error = x.message ?: x.javaClass.simpleName, dead = x !is java.io.InterruptedIOException)
+    }
+
+    /** One GET per MPD: its language evidence and, for a dash-direct row, its liveness. */
+    private suspend fun fetchMpd(mpdUrl: String, headers: Map<String, String>, cap: Long): MpdResult {
+        if (cap <= 0) return MpdResult(false, error = "budget spent")
+        return try {
+            withTimeoutOrNull(cap) {
+                val r = http.fetch(Request.Builder().url(mpdUrl).apply { headers.forEach { (k, v) -> header(k, v) } }.build())
+                when {
+                    !r.ok -> MpdResult(false, error = "HTTP ${r.code}")
+                    !r.body.contains("<MPD") -> MpdResult(false, error = "not an MPD")
+                    else -> mpdInfo(r.body)
+                }
+            } ?: MpdResult(false, error = "no answer in ${cap}ms")
+        } catch (x: Exception) {
+            if (x is kotlinx.coroutines.CancellationException) throw x
+            MpdResult(false, error = x.message ?: x.javaClass.simpleName)
+        }
+    }
+
+    /** The HLS master, or null (no answer in [cap], an error, no video level). */
+    private suspend fun fetchMaster(url: String, headers: Map<String, String>, cap: Long): Master? {
+        if (cap <= 0) return null
+        val m = withTimeoutOrNull(cap) {
+            try {
+                val reply = http.fetch(Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build())
+                if (reply.ok) Hls.parse(reply.body, url) else null
+            } catch (x: Exception) {
+                if (x is kotlinx.coroutines.CancellationException) throw x
+                null
+            }
+        }
+        return m?.takeIf { it.levels.isNotEmpty() }
+    }
+
+    private fun hlsRow(url: String, m: Master, lang: String?, headers: Map<String, String>) = Resolved(
+        provider = "multimovies",
+        label = "MultiMovies",
+        url = url,
+        headers = headers,
+        segmentToken = null,
+        audio = withSourceLanguage(m.audio, lang),
+        levels = m.levels.sortedByDescending { it.height },
+        codecs = m.codecs,
+        variantCodecs = m.variantCodecs,
+        // Stable id from the master (review I4): a re-resolve in another order keeps each row's language.
+        key = "multimovies-${masterKey(url)}",
+    )
+
+    // A sacdn /dash/ source plays its signed index.mpd directly (media3 DASH); the
+    // bridge master is not fetched. Its row lives when the MPD answered 200 with a Representation.
+    private fun dashRow(k: String, mpdUrl: String, m: MpdResult, lang: String?, headers: Map<String, String>) = Resolved(
+        provider = "multimovies",
+        label = "MultiMovies",
+        url = mpdUrl,
+        headers = headers,
+        segmentToken = null,
+        // One audio AdaptationSet, named like the bridge's lone "Audio"
+        // rendition, so the plan's language is stamped the same way.
+        audio = withSourceLanguage(listOf(AudioTrack(null, "Audio", true)), lang),
+        levels = m.levels.sortedByDescending { it.height },
+        codecs = m.codecs,
+        key = "multimovies-$k",
+        dash = true,
+    )
+
+    /**
+     * Server late-heal: waits for [call] (a server cut by the step cap); a 2xx builds the
+     * sources this run never saw with the title's language plan (the duplicate rule: no MPD
+     * evidence and this run already had a Telugu claim, so a late claim is not stamped), and
+     * keeps them [LATE_ROWS_TTL_MS]. A row it cannot build is not added; nothing is dropped.
+     */
+    private fun healLate(label: String, call: kotlinx.coroutines.Deferred<Answer>, path: String, tmdbId: Long, known: Set<String>,
+                         baseLists: List<List<Pair<String, String?>>>, baseMpds: Map<String, kotlinx.coroutines.Deferred<MpdResult>>,
+                         headers: Map<String, String>, lease: kotlin.coroutines.CoroutineContext, t0: Long,
+                         onLate: ((List<Resolved>) -> Unit)? = null): kotlinx.coroutines.Deferred<List<Resolved>?> =
+        lateScope.async(lease) {
+            val late = try { call.await() } catch (x: Exception) { return@async null }
+            if (!late.ok) {
+                android.util.Log.i("Chitram", "[multimovies] late-heal $label for $tmdbId: ${if (late.timedOut) "no answer in ${lateAskMs}ms" else "error ${late.code.takeIf { it > 0 } ?: late.error}"}")
+                return@async null
+            }
+            val fresh = late.sources.filter { masterKey(it.first) !in known }.distinctBy { masterKey(it.first) }
+            if (fresh.isEmpty()) {
+                android.util.Log.i("Chitram", "[multimovies] late-heal $label for $tmdbId: ${late.sources.size} source(s), none new")
+                return@async emptyList()
+            }
+            val freshMpds = fresh.mapNotNull { (u, _) -> mpdUrlOf(u)?.let { masterKey(u) to (it to fetchMpd(it, headers, masterTimeoutMs)) } }.toMap()
+            val got = baseMpds.mapNotNull { (k, d) -> runCatching { d.await() }.getOrNull()?.let { k to it } }.toMap() + freshMpds.mapValues { it.value.second }
+            val plan = mpdLanguagePlan(baseLists + listOf(late.sources), got)
+            val baseClaims = baseLists.flatten().filter { sourceLanguage(it.second) == TELUGU }.map { masterKey(it.first) }.distinct().size
+            if (plan.fallback && baseClaims > 0) fresh.forEach { (u, _) ->
+                plan.sources[masterKey(u)]?.let { d -> if (d.listed == TELUGU && !d.drop) { d.language = null; d.drop = true; d.reason = "duplicate" } }
+            }
+            val built = fresh.mapNotNull { (u, raw) ->
+                val k = masterKey(u)
+                val d = plan.sources[k]
+                val lang = if (d != null) d.language else sourceLanguage(raw)
+                val dash = freshMpds[k]
+                val row = if (dash != null) dash.second.takeIf { it.ok }?.let { dashRow(k, dash.first, it, lang, headers) }
+                    else fetchMaster(u, headers, masterTimeoutMs)?.let { hlsRow(u, it, lang, headers) }
+                row?.let { k to it }
+            }
+            if (built.isEmpty()) {
+                android.util.Log.i("Chitram", "[multimovies] late-heal $label for $tmdbId: ${fresh.size} new source(s), no row built")
+                return@async null
+            }
+            val kept = lateRows.getOrPut(path) { java.util.concurrent.ConcurrentHashMap() }
+            val at = now()
+            built.forEach { (k, row) -> kept[k] = LateRow(row, label, at) }
+            android.util.Log.i("Chitram", "[multimovies] late-heal $label for $tmdbId: ${built.size} row(s) kept ${LATE_ROWS_TTL_MS / 1000}s " +
+                "(${built.joinToString(", ") { (_, r) -> r.audio.mapNotNull { it.language }.joinToString("/").ifEmpty { "?" } }}) after ${System.currentTimeMillis() - t0}ms")
+            // Kept on arrival by the caller too (server twin: a late-settled answer is cached when it lands).
+            onLate?.let { cb -> runCatching { cb(built.map { it.second }) }.onFailure { x -> android.util.Log.i("Chitram", "[multimovies] late-heal $label for $tmdbId: not kept: ${x.javaClass.simpleName}") } }
+            // A source that built no row (APK twin of "a dropped master is partial") keeps the run partial.
+            if (built.size == fresh.size) built.map { it.second } else null
+        }
 
     private class Answer(
         val label: String,
@@ -377,6 +587,8 @@ class MultiMoviesResolver(
         val dead: Boolean = false,
     )
     private class EmbedIds(val ids: List<String>?)
+    /** The embed page settled at [at] ms after the call start: the asks go out then. */
+    private class BootDone(val at: Long)
     /** The plain resolve says the host itself is gone: [HostBook] tries the next host. */
     private class HostDown(val error: StepException) : Exception(error.message)
 
@@ -387,10 +599,20 @@ class MultiMoviesResolver(
         const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         private const val API_TIMEOUT_MS = 10_000L
         const val MASTER_TIMEOUT_MS = 8_000L
-        /** Cap on each /api/resolve and embed-page call (server resolveStepMs). */
-        const val RESOLVE_STEP_MS = 5_000L
-        /** After the plain resolve answers, stop waiting for slower servers once this much has passed (server settleMs). */
-        const val SETTLE_MS = 2_000L
+        /**
+         * Ask-phase wait from when the asks go out (server resolveStepMs). Was 5 s from the
+         * call start: prod 2026-12-17..19 had 16 asks time out at it (comet 7, quantum 6);
+         * Nov measured vega 9.2 s and quantum 10.8 s.
+         */
+        const val RESOLVE_STEP_MS = 12_000L
+        /** Cap on the embed-page (bootstrap) call (server bootstrapStepMs). */
+        const val BOOTSTRAP_STEP_MS = 5_000L
+        /** Server masterReserveMs: prod after-phase time p90 2.46 s, 101 of 110 runs within 2.5 s. */
+        const val MASTER_RESERVE_MS = 2_500L
+        /** Server lateAskMs: an unanswered ask runs on this long from its start. */
+        const val LATE_ASK_MS = 20_000L
+        /** Server lateRowsTtlMs: late rows are carried this long per title. */
+        const val LATE_ROWS_TTL_MS = 5 * 60 * 1000L
         /** After an HTTP 429 from VidBolt, only the plain resolve runs for this long (about 16 calls in ~15 s gave 429, 2026-11-21). */
         const val THROTTLE_COOLDOWN_MS = 60_000L
         private const val DEFAULT = "default"

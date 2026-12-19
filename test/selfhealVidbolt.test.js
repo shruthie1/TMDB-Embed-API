@@ -75,7 +75,9 @@ async function heal(f, { ownResolve = async () => true } = {}) {
     return { out, run };
 }
 
-beforeEach(() => { up._reset(); titlePage._reset(); for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { force: true }); });
+beforeEach(() => {
+    const stores = require('../utils/store');
+    stores._setStore(stores.openStore(':memory:')); up._reset(); titlePage._reset(); for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n), { force: true }); });
 
 test('(a) both bases dead: title page names vidbolt.new, validated, adopted; next request goes there', async () => {
     const f = fakeFetch({ ...titleRoutes, 'https://vidbolt.new/api/resolve': resolveJson(AUDIO_MASTER) });
@@ -357,4 +359,36 @@ test('I3 proof: MP4 mvhd duration (v0) is read from the first bytes', () => {
     assert.strictEqual(proof.runtimeMatches(147 * 60, 148), true);
     assert.strictEqual(proof.runtimeMatches(10 * 60, 148), false);
     assert.strictEqual(proof.runtimeMatches(120 * 60, 148), false);
+});
+
+test('configured alternatives reach registry verification, and rejected alternates leave the seed live',async()=>{
+ const proof=require('../lib/selfheal/proof');const {_noteUpstream}=require('../providers/registry');
+ for(const valid of [true,false]){
+  up._reset();up._setDeps({fetch:hlsFetch(147),budgetMs:2000});proof._setDeps({getDetails:async()=>({runtime:148}),fetch:hlsFetch(147)});
+  const name=valid?'configured-valid':'configured-rejected';const observed=[];
+  const module={UPSTREAM:{name,seed:'https://dead.test',extra:['https://alternate.test']},getStub:async()=>{observed.push(up.getBase(name,'https://dead.test'));return valid?[{url:'https://cdn.test/a/master.m3u8'}]:[];}};
+  const info={name,functionName:'getStub'};
+  try{
+   for(let i=0;i<up.FAIL_STREAK;i++)_noteUpstream(info,module,'fail',{tmdbId:'27205'});
+   await up.pending(name);assert.deepStrictEqual(observed,['https://alternate.test']);
+   assert.equal(up.getBase(name,'https://dead.test'),valid?'https://alternate.test':'https://dead.test');
+   await module.getStub();assert.equal(observed.at(-1),valid?'https://alternate.test':'https://dead.test');
+  }finally{proof._setDeps({});up._reset();}
+ }
+});
+test('pending VidBolt path is scoped to candidate own-resolve, not concurrent normal calls',async()=>{
+ const seen=[];const f=fakeFetch({...titleRoutes,'https://m9.multimovies.test/movie/inception-8559':movedTitle,'https://vidbolt.new/v/27205':PLAYER_PAGE,'https://vidbolt.new/api/resolve':resolveJson(AUDIO_MASTER)});
+ const run=vidbolt.createRun({cfg,ownResolvePath:(path,fn,title)=>{seen.push(path);return fn(title.tmdbId,title.mediaType);}});
+ await run.trails[0]({fetch:f});assert.ok(run.state.pending);
+ let called=false;await run.ownResolve('https://vidbolt.new',async()=>{called=true;return [];},{tmdbId:'27205',mediaType:'movie'});
+ assert.equal(called,true);assert.deepEqual(seen,['/v/{id}']);assert.equal(up.getField('multimovies','playerPath'),null);
+ await run.ownResolve('https://other.test',async()=>[],{tmdbId:'27205',mediaType:'movie'});assert.equal(seen.length,1);
+});
+
+test('production VidBolt path override is coroutine-local and restored after rejected own-resolve',async()=>{
+ const run=mm.UPSTREAM.healRun();run.state.pending={origin:'https://candidate.test',tmpl:'/new-player/{id}'};
+ const original=mm._internal.playerPath('27205');let release;const gate=new Promise(r=>release=r);let observed;
+ const trial=run.ownResolve('https://candidate.test',async()=>{observed=mm._internal.playerPath('27205');await gate;throw new Error('candidate rejected');},{tmdbId:'27205',mediaType:'movie'});
+ assert.equal(observed,'/new-player/27205');assert.equal(mm._internal.playerPath('27205'),original);
+ release();await assert.rejects(trial,/candidate rejected/);assert.equal(mm._internal.playerPath('27205'),original);
 });

@@ -35,8 +35,9 @@ data class RefreshModel(
 
     fun noteAt(now: Long): String? = note?.takeIf { now < noteUntil }
 
-    /** Provider chips filling in while refreshing: "castletv 2 · mapple 1". */
-    fun chips(): String = answered.joinToString(" · ") { (n, c) -> "$n $c" }
+    /** Put successful counts first so truncated phone/TV messages show available results. */
+    fun chips(): String = answered.sortedBy { if (it.second > 0) 0 else 1 }
+        .joinToString(" · ") { (n, c) -> "$n $c" }
 
     fun start(now: Long, readyAt: Long): RefreshModel = RefreshModel(running = true, readyAt = readyAt)
 

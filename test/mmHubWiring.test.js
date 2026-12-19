@@ -41,6 +41,8 @@ hub._setReader(async (t) => {
     return { servers: [{ name: 'Vidbolt', host: 'vidbolt.xyz', known: true, extractor: 'multimovies' },
         { name: 'Zeta', host: 'new.example.org', known: false, extractor: null }] };
 });
+// Operator detail lives behind admin auth (routes/admin.js).
+const adminAuth = require('./_adminAuth').setupAdminAuth();
 const app = require('../apiServer');
 
 let base, server;
@@ -101,12 +103,12 @@ test('a canary-degraded MM server ranks below a healthy row of the same language
     } finally { mmState._reset(); }
 });
 
-test('/api/health carries multimovies host/servers/unknownServers, fed by observe', async () => {
+test('/api/admin/health carries multimovies host/servers/unknownServers, fed by observe', async () => {
     teluguLive = true;
     await get('/api/streams/movie/2222?refresh=1');
     await until(() => observed.includes('2222'));
     await until(() => mmState.snapshot().servers.Vidbolt);
-    const h = await get('/api/health');
+    const h = await (await fetch(`${base}/api/admin/health`, { headers: adminAuth.headers() })).json();
     assert.ok(h.multimovies, 'multimovies key');
     assert.ok('host' in h.multimovies);
     assert.ok(Array.isArray(h.multimovies.unknownServers));

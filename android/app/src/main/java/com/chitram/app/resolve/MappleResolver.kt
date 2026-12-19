@@ -55,12 +55,14 @@ open class MappleResolver(
     private val gateStepMs: Long = GATE_STEP_MS,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    /** The shared host book (heal ledger, NXDOMAIN memory): Vidrift keeps its ledger there. */
+    internal val hostBook: HostBook get() = hosts
     private val base = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
     private val streamBase = client
     private val mutex = Mutex()
     @Volatile private var session: Session? = null
 
-    private class Session(val base: String, val jar: Jar, val requestToken: String, val at: Long)
+    private class Session(val base: String, val jar: Jar, val requestToken: String, val at: Long, val config: MappleConfig)
 
     /** Per-front outcomes on the device; see [FrontBook]. */
     private val book = FrontBook(kv, now)
@@ -146,7 +148,7 @@ open class MappleResolver(
     private suspend fun session(cfg: MappleConfig, http: OkHttpClient, type: String, id: String, fresh: Boolean): Pair<Session, Boolean> = mutex.withLock {
         val cur = session
         val configured = hosts.candidates(NAME, cfg.bases)
-        if (!fresh && cur != null && now() - cur.at < cfg.sessionTtlMs && cur.base in configured) return cur to true
+        if (!fresh && cur != null && now() - cur.at < cfg.sessionTtlMs && cur.base in configured && cur.config == cfg) return cur to true
         val (b, s) = hosts.heal(NAME, cfg.bases) { candidate -> bootstrap(cfg, http, candidate, type, id) }
         android.util.Log.i("Chitram", "mapple: session on $b")
         session = s
@@ -168,7 +170,7 @@ open class MappleResolver(
         jar.absorb(res.headers)
         val token = obj(res.body)?.str("token")
             ?: return HostBook.Probe.Dead(StepException("mapple session", res.code, "no requestToken (watch ${page.code}, session ${res.code}: ${res.body.take(120)})"))
-        return HostBook.Probe.Ok(Session(b, jar, token, now()))
+        return HostBook.Probe.Ok(Session(b, jar, token, now(), cfg))
     }
 
     private suspend fun mediaSession(cfg: MappleConfig, http: OkHttpClient, s: Session, type: String, id: String, season: Int, episode: Int, tm: Timing): String {
@@ -299,6 +301,7 @@ open class MappleResolver(
         audio = hit.master.audio,
         levels = hit.master.levels,
         codecs = hit.master.codecs,
+        variantCodecs = hit.master.variantCodecs,
         key = key,
     )
 

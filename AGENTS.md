@@ -332,8 +332,12 @@ survival of the fleet outranks this app: never restart the fleet to fix it.
   its `.env` (600). Admin password rotated off the public default; plaintext in
   `/root/tmdb-embed-api/ADMIN_PASSWORD` (600).
 - Process: PM2 app `tmdb-embed-api`, `127.0.0.1:8787` only (ufw is inactive, so
-  never bind 0.0.0.0), `--max-memory-restart 500M`. NOT in `pm2 save` - saving
-  would rewrite the fleet's dump; after a reboot start it again by hand.
+  never bind 0.0.0.0), `--max-memory-restart 500M`. It IS in the fleet's PM2 dump
+  (`/root/.pm2/dump.pm2`) and `pm2-root.service` resurrects it at boot
+  (measured 2026-12-19: back by itself after the 2026-10-17 reboot). The dump
+  entry has no `kill_timeout`, so after a resurrect PM2 uses 1600 ms until the
+  next `scripts/deploy-vm.sh` restart sets 10000. Never run `pm2 save` from
+  this repo: the dump belongs to the fleet.
 - nginx: `/etc/nginx/sites-available/tmdb-embed-api.conf`, proxy_buffering off.
 - ffmpeg 6.1.1 from apt; installed with `NEEDRESTART_SUSPEND=1` after an
   `apt-get -s` showed 149 new packages and 0 upgrades.
@@ -382,6 +386,24 @@ build. After every deploy run
 
 ## Conventions
 
+- Native APK installation: build/sign with `bash android/build-release.sh`,
+  then use `python3 android/install-apk.py --serial <exact-adb-serial>`.
+  It detects the target type automatically. An explicit `--apk <path>`
+  is also supported; the embedded `assets/chitram-surface.txt` must match the
+  target (or be `universal`), regardless of the filename. One shared APK keeps
+  square mipmaps and a wide Android TV banner. Fire OS 6 forcibly squares
+  sideloaded icons; changing the PNG to 16:9 does not create a full-width tile.
+  The installer reads the APK's embedded package/version (filenames and output
+  metadata can be stale), checks it against this checkout, checks target API/CPU
+  compatibility and refuses downgrades. It uses `install -r`, verifies the
+  installed version, and on Fire TV repairs Amazon Appstore's sideloaded icon
+  registration before opening Chitram and returning HOME. Phones and other
+  Android TVs receive no Amazon hooks. Verify the pinned home tile AND apps
+  grid after Fire TV updates; a successful broadcast alone is not visual proof.
+  Do not use a bare `adb install -r` for Fire TV: Fire OS 6 deletes the cached
+  sideloaded icon on PACKAGE_REPLACED. APK art changes alone cannot repair it.
+  See `android/branding/firetv-packaging.md` and `android/branding/README.md`.
+
 - Work on `main`. Do not create branches, commits, pushes or merges unless asked.
 - Measure before claiming. Static inspection is not behavioural verification —
   exercise the surface the user actually looks at and paste the output. If a
@@ -397,3 +419,40 @@ build. After every deploy run
   exposed in a working session and **should be rotated**.
 - TMDB v3 key lives in `web/.env.local`; confirmed gitignored
   (`git check-ignore -v web/.env.local` → `web/.gitignore:3:.env*`).
+
+
+## Provider configuration persistence — verified 7 December 2026
+
+Chitram now uses the existing Supabase project (`Prep Tracker and Chitram`),
+with separate `chitram_provider_config` and `chitram_provider_config_history`
+tables. Do not write OTT/prep/account tables for provider repairs.
+
+- `lib/selfheal/cloudConfig.js`: server-only Supabase access, local SQLite
+  cache/outbox, compare-and-swap revisions, retry, no playback-path network wait.
+- VM secrets are `CHITRAM_SUPABASE_URL` and
+  `CHITRAM_SUPABASE_SERVICE_ROLE_KEY` in its mode600 `.env`. Never send the
+  service credential to browser/APK or log it.
+- Config version7, ttlSec300. VM polls cloud every60s. `/api/resolve-config`
+  exposes merged public provider configuration; `/api/providers` honors its
+  enabled flags while retaining an explicit local user disable.
+- Verified heals use SQLite `provider_heal_state` (schema5) and a JSON rollback
+  mirror. A fresh VM can restore from Supabase. Publisher-proven MultiMovies
+  site changes persist with publisher/title/previous-address evidence.
+- Docker uses named `chitram-data:/app/data`; the image creates the mount point
+  owned by its app user. PM2 deployment retains its existing `data/` directory.
+- Migration: `migrations/20261207_chitram_provider_config.sql`. Tables use RLS,
+  reject anon/authenticated access, and only the service role can publish.
+- Current operational evidence and limitations:
+  `docs/diagnostics/2026-12-07-supabase-provider-config.md`.
+
+
+### Applied provider snapshot — 7 December 2026
+
+`chitram_provider_runtime` records the effective public config and all24registered
+providers/enabled flags, with an observation time and base configuration
+revision. It is an observed view, not an operator override. Capture occurs after
+cloud apply/checkpoint; a failed observation retries without dropping newer
+heals or republishing acknowledged config. Do not flatten temporary heals into
+the base config, probe providers to collect this snapshot, or include secrets.
+See `docs/diagnostics/2026-12-07-all-provider-persistence.md` for the capability
+matrix: only implemented discovery contracts are marked automatic.

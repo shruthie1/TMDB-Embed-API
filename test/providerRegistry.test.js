@@ -74,7 +74,7 @@ test('Task 8 (f): 5 multimovies ENOTFOUND vidbolt.xyz: one rediscover with the V
     const mod = require('../providers/multimovies');
     for (let i = 0; i < 5; i++) _noteUpstream(info('multimovies', 'getMultimoviesStreams'), mod, 'fail', { tmdbId: '27205' }, new Error('getaddrinfo ENOTFOUND vidbolt.xyz'));
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].opts.trails.length, 2, 'title-page trail + scraper trail');
+    assert.equal(calls[0].opts.trails.length, 3, 'title-page trail + scraper trail + offer trail (review 2026-12-19 finding 2)');
     assert.equal(typeof calls[0].opts.verify, 'function');
     assert.ok(calls[0].opts.budget && calls[0].opts.budget.max === 12);
 });
@@ -125,14 +125,20 @@ test('soak 1: 5 vidrift titleEmpty errors on a non-verify title: zero rediscover
     assert.equal(up.failStreak('vidrift'), 0);
 });
 
-test('soak 1: titleEmpty on the provider verify title still counts (RRR must have rows)', (t) => {
+// 2026-12-19 audit item 1: an empty answer on the verify title is drift (the
+// canary's `drift rule=empty`), recorded heal-needed, never a host streak.
+// Prod 2026-12-12..19: these empties drove 103 vidrift rediscovers, 0 adopts.
+// A host move that leaves empties behind still heals through the proxy
+// master 404 streak (A3, test/proxyHeal.test.js).
+test('soak 1: titleEmpty on the provider verify title is drift: no rediscover, heal-needed recorded', (t) => {
     const calls = captureRediscover(t);
     const { _noteUpstream } = require('../providers/registry');
     const mod = require('../providers/vidrift');
     for (let i = 0; i < 5; i++) {
         _noteUpstream(info('vidrift', 'getVidriftStreams'), mod, 'fail', { tmdbId: '579974' }, titleEmpty('orionStreams null'));
     }
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 0);
+    assert.equal(require('../lib/selfheal/ledger').ledger().get('vidrift').state, 'drift');
 });
 
 test('soak 1: 5 multimovies titleEmpty errors (VidBolt 2xx, no source) on a non-verify title: zero rediscover', (t) => {

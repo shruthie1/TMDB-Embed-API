@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "leadingRows": [
+    {
+      "kind": "continue",
+      "label": "Continue watching"
+    },
+    {
+      "kind": "recent",
+      "label": "Recent movies streaming in India",
+      "thin": 4,
+      "sort": "primary_release_date.desc"
+    },
+    {
+      "kind": "series",
+      "label": "Series to start",
+      "thin": 4,
+      "type": "tv"
+    },
+    {
+      "kind": "top10",
+      "label": "Popular picks in your languages",
+      "thin": 4
+    }
+  ],
+  "languageRows": [
+    {
+      "kind": "{code}",
+      "label": "Popular {language} movies",
+      "thin": 4,
+      "type": "movie"
+    },
+    {
+      "kind": "series-{code}",
+      "label": "Popular {language} shows",
+      "thin": 4,
+      "type": "tv"
+    }
+  ],
+  "genreRows": [
+    {
+      "id": 28,
+      "label": "Action"
+    },
+    {
+      "id": 53,
+      "label": "Thrillers"
+    },
+    {
+      "id": 35,
+      "label": "Comedy"
+    },
+    {
+      "id": 10749,
+      "label": "Romance"
+    },
+    {
+      "id": 10751,
+      "label": "Family"
+    }
+  ],
+  "tailRows": [
+    {
+      "kind": "list",
+      "label": "My list"
+    },
+    {
+      "kind": "upcoming",
+      "label": "Coming soon",
+      "thin": 4
+    }
+  ],
+  "personalizedAfter": "series"
+}

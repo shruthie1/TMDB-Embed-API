@@ -10,6 +10,7 @@ function stub(rel, exports) {
     require.cache[id] = { id, filename: id, loaded: true, exports };
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+process.env.UPSTREAM_BASES_FILE = path.join(require('fs').mkdtempSync(path.join(require('os').tmpdir(),'provider-revisions-')),'heals.json');
 const calls = {};
 const plan = {};
 const stream = (provider, lang) => ({ provider, name: provider, title: `${provider} ${lang}`, quality: '1080p',
@@ -116,4 +117,52 @@ test('a provider that throws synchronously does not leave a stuck in-flight entr
     assert.equal(a.d.providerError, 'sync boom');
     assert.equal(b.d.providerError, 'sync boom');
     assert.equal(n, 2, 'an error is not cached, so the second ask calls again');
+});
+
+test('a config change rejects an obsolete result, keeps its replacement in-flight, and caches only the replacement',async()=>{
+ const config=require('../lib/selfheal/config');let releaseOld,releaseNew;let enteredOld,enteredNew;
+ const oldEntered=new Promise(r=>enteredOld=r),newEntered=new Promise(r=>enteredNew=r);
+ const oldGate=new Promise(r=>releaseOld=r),newGate=new Promise(r=>releaseNew=r);let phase=0;
+ plan[4010]={castletv:async()=>{if(phase++===0){enteredOld();await oldGate;return [stream('CastleTV','Hindi')];}enteredNew();await newGate;return [stream('CastleTV','Telugu')];}};
+ try{
+  const old=get('/api/streams/castletv/movie/4010');await oldEntered;
+  config.shared._setRemote({version:20,castletv:{bases:['https://changed-provider.test']}});
+  const newer=get('/api/streams/castletv/movie/4010');await newEntered;
+  releaseOld();const stale=await old;assert.equal(stale.d.count,0);assert.match(stale.d.providerError,/configuration changed/);
+  const join=get('/api/streams/castletv/movie/4010');await sleep(20);assert.equal(calls['castletv:4010'],2,'old finally must not remove the new in-flight operation');
+  releaseNew();assert.equal((await newer).d.streams[0].languages[0],'Telugu');assert.equal((await join).d.count,1);
+  assert.equal((await get('/api/streams/castletv/movie/4010')).d.streams[0].languages[0],'Telugu');assert.equal(calls['castletv:4010'],2);
+ }finally{releaseOld();releaseNew();config.shared._setRemote(null);}
+});
+test('a config change invalidates provider and aggregate caches even when rows use an unrelated CDN',async()=>{
+ const config=require('../lib/selfheal/config');plan[4011]={castletv:async()=>[stream('CastleTV','Hindi')]};
+ try{
+  await get('/api/streams/movie/4011');assert.equal(calls['castletv:4011'],1);
+  plan[4011].castletv=async()=>[stream('CastleTV','Telugu')];config.shared._setRemote({version:21,castletv:{bases:['https://new-castle.test']}});
+  const result=await get('/api/streams/movie/4011');assert.equal(calls['castletv:4011'],2);assert.ok(result.d.streams.some(s=>s.languages.includes('Telugu')));
+  await get('/api/streams/movie/4011');assert.equal(calls['castletv:4011'],2);
+ }finally{config.shared._setRemote(null);}
+});
+
+test('renewing a verified host timestamp does not invalidate its own successful request',async()=>{
+ const up=require('../utils/upstreamBase');const stamp=Date.now();
+ require('fs').writeFileSync(process.env.UPSTREAM_BASES_FILE,JSON.stringify({castletv:{base:{base:'https://verified.test',seed:'https://seed.test',updatedAt:stamp,checkedAt:stamp}}}));up._reset();
+ plan[4012]={castletv:async()=>{up.noteOk('castletv');return [stream('CastleTV','Telugu')];}};
+ const r=await get('/api/streams/castletv/movie/4012');assert.equal(r.d.count,1);assert.equal(r.d.providerError,undefined);
+ await get('/api/streams/castletv/movie/4012');assert.equal(calls['castletv:4012'],1);
+ up._reset();
+});
+
+test('a fast finished provider cannot enter the aggregate memo under a newer revision while another provider waits',async()=>{
+ const config=require('../lib/selfheal/config');let release,entered;
+ const gate=new Promise(r=>release=r),ready=new Promise(r=>entered=r);
+ plan[4013]={castletv:async()=>[stream('CastleTV','Hindi')],netmirror:async()=>{entered();await gate;return [stream('NetMirror','Telugu')];}};
+ try{
+  const aggregate=get('/api/streams/movie/4013');await ready;
+  assert.equal((await get('/api/streams/castletv/movie/4013')).d.count,1);
+  config.shared._setRemote({version:22,castletv:{bases:['https://latest.test']}});plan[4013].castletv=async()=>[stream('CastleTV','Telugu')];release();
+  const stale=await aggregate;assert.equal(stale.cc,'no-store');assert.equal(stale.d.partial,true);
+  assert.ok(!stale.d.streams.some(s=>s.provider==='CastleTV'));assert.ok(stale.d.streams.some(s=>s.provider==='NetMirror'));
+  const fresh=await get('/api/streams/movie/4013');assert.ok(fresh.d.streams.some(s=>s.provider==='CastleTV'&&s.languages.includes('Telugu')));assert.equal(calls['castletv:4013'],2);
+ }finally{release();config.shared._setRemote(null);}
 });

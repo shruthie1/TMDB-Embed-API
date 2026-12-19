@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the tmdb-embed-api watchdog every minute
+
+[Timer]
+# pm2-root.service resurrects the fleet at boot; give it time first.
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=tmdb-watchdog.service
+
+[Install]
+WantedBy=timers.target

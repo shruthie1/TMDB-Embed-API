@@ -74,9 +74,9 @@ class UxFollowupsTest {
         assertTrue(browse.contains("TvChip(\"Try again\", modifier = Modifier.focusRequester(retry)) { vm.retry() }"))
         assertTrue(browse.contains("if (vm.titles.isEmpty()) LaunchedEffect(err) { retry.focusWhenAttached() }"))
         val search = tv.substringAfter("private fun TvSearch(").substringBefore("\n}\n")
-        assertTrue(search.contains("TvChip(\"Try again\", modifier = Modifier.focusRequester(retry)) { vm.retry() }"))
-        assertTrue("focused when the error shows", search.contains("LaunchedEffect(err) { if (toResults || !fieldFocused) retry.focusWhenAttached() }"))
-        assertTrue("D-pad Down from the field reaches it", search.contains("if (vm.error != null) { kb?.hide(); runCatching { retry.requestFocus() } }"))
+        assertTrue(search.contains("TvChip(\"Try again\", modifier = Modifier.focusRequester(retry).onFocusChanged"))
+        assertTrue("focused when the error shows", search.contains("if (vm.results.isEmpty() && windowFocused && (toResults || !fieldFocused)) retry.focusWhenAttached()"))
+        assertTrue("D-pad Down from the field reaches it", search.contains("if (vm.error != null && vm.results.isEmpty()) { kb?.hide(); runCatching { retry.requestFocus() } }"))
     }
 
     @Test fun phonePersonLoadsIntoASkeleton() {

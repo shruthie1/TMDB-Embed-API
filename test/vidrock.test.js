@@ -1,5 +1,5 @@
 'use strict';
-const { test } = require('node:test');
+const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert');
 const { decryptStreamUrl, streamFromMaster, tierOf, HEADERS } = require('../providers/vidrock');
 const { normaliseStream } = require('../utils/streamSchema');
@@ -153,4 +153,78 @@ test('a master dropped on HTTP 404 keeps the answer complete', async (t) => {
     const rows = await twoServers(t, 404);
     assert.equal(rows.length, 1);
     assert.equal(rows.upstreamError, undefined);
+});
+
+// Runtime metadata is a controlled seam; provider unit tests never call TMDB.
+const vidrockRuntime = require('../providers/vidrock');
+const realRuntimeMinutes = vidrockRuntime._deps.runtimeMinutes;
+beforeEach(() => { vidrockRuntime._deps.runtimeMinutes = async () => null; });
+afterEach(() => { vidrockRuntime._deps.runtimeMinutes = realRuntimeMinutes; });
+
+function completedMovie(seconds) {
+  return '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",LANGUAGE="te",NAME="Telugu",URI="audio.m3u8"\n'
+    + '#EXTINF:' + seconds + ',\nseg.ts\n#EXT-X-ENDLIST\n';
+}
+
+test('completed 20-minute movie is excluded before listing and a later full version still resolves', async (t) => {
+  const realFetch = global.fetch;
+  let seconds = 1200.2;
+  let lookups = 0;
+  vidrockRuntime._deps.runtimeMinutes = async () => { lookups++; return 150; };
+  global.fetch = async (url) => String(url).includes('/api/movie/')
+    ? new Response(JSON.stringify({ Nova: NOVA, Atlas: NOVA }))
+    : new Response(completedMovie(seconds));
+  t.after(() => { global.fetch = realFetch; });
+  const rejected = await vidrockRuntime.getVidrockStreams('1709391', 'movie');
+  assert.equal(rejected.length, 0, 'the exact phone failure: 20m is not the 150m film');
+  assert.equal(rejected.notListed, true, 'invalid title content must not mark the provider host down');
+  assert.equal(lookups, 1, 'metadata shared across server entries');
+  seconds = 9000;
+  const next = await vidrockRuntime.getVidrockStreams('1709391', 'movie');
+  assert.equal(next.length, 1, 'deduped full-length row must survive the next request');
+  assert.equal(next.notListed, undefined);
+  assert.deepEqual(next[0].audio.map((track) => track.language), ['te'], 'original Telugu track metadata is preserved');
+});
+
+test('missing runtime metadata keeps the source; a later known runtime can reject it', async (t) => {
+  const realFetch = global.fetch;
+  global.fetch = async (url) => String(url).includes('/api/movie/')
+    ? new Response(JSON.stringify({ Nova: NOVA })) : new Response(completedMovie(1200));
+  t.after(() => { global.fetch = realFetch; });
+  vidrockRuntime._deps.runtimeMinutes = async () => { throw new Error('metadata temporarily unavailable'); };
+  assert.equal((await vidrockRuntime.getVidrockStreams('1709391', 'movie')).length, 1);
+  vidrockRuntime._deps.runtimeMinutes = async () => 150;
+  const next = await vidrockRuntime.getVidrockStreams('1709391', 'movie');
+  assert.equal(next.length, 0);
+  assert.equal(next.notListed, true);
+});
+
+test('live windows, master playlists and TV episodes do not use a movie-duration rejection', async (t) => {
+  const realFetch = global.fetch;
+  let body = completedMovie(1200).replace('#EXT-X-ENDLIST', '');
+  let lookups = 0;
+  global.fetch = async (url) => String(url).includes('/api/')
+    ? new Response(JSON.stringify({ Nova: NOVA })) : new Response(body);
+  t.after(() => { global.fetch = realFetch; });
+  vidrockRuntime._deps.runtimeMinutes = async () => { lookups++; return 150; };
+  assert.equal((await vidrockRuntime.getVidrockStreams('1709391', 'movie')).length, 1);
+  body = NOVA_MASTER;
+  assert.equal((await vidrockRuntime.getVidrockStreams('1709391', 'movie')).length, 1);
+  body = completedMovie(1200);
+  assert.equal((await vidrockRuntime.getVidrockStreams('1709391', 'tv', 1, 1)).length, 1);
+  assert.equal(lookups, 0);
+});
+
+test('a known short file mixed with a network failure remains incomplete, not notListed', async (t) => {
+  const realFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async (url) => String(url).includes('/api/movie/')
+    ? new Response(JSON.stringify({ Nova: NOVA, Atlas: NOVA }))
+    : ++calls === 1 ? new Response(completedMovie(1200)) : new Response('', { status: 502 });
+  t.after(() => { global.fetch = realFetch; });
+  vidrockRuntime._deps.runtimeMinutes = async () => 150;
+  const rows = await vidrockRuntime.getVidrockStreams('1709391', 'movie');
+  assert.equal(rows.length, 0);
+  assert.equal(rows.notListed, undefined);
+  assert.match(rows.upstreamError, /HTTP 502/);
 });

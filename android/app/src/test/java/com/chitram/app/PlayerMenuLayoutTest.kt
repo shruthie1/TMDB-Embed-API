@@ -59,4 +59,25 @@ class PlayerMenuLayoutTest {
         assertEquals(960f to 720f, fitSize(VideoFit.FitWidth, 960f, 540f, tall)) // crops top and bottom
         assertEquals(960f to 720f, fitSize(VideoFit.Fill, 960f, 540f, tall))
     }
+    @Test fun priorityMenusStartAtTopAndTvSelectionFocusFollowsTheNextPick(){
+        val rows=listOf(com.chitram.app.player.MenuItem("te","Telugu"),com.chitram.app.player.MenuItem("hi","Hindi",selected=true))
+        assertEquals(0,com.chitram.app.ui.common.menuStartIndex(rows,true,0))
+        assertEquals(1,com.chitram.app.ui.common.menuStartIndex(rows,true,1))
+        assertEquals(1,com.chitram.app.ui.common.menuStartIndex(rows,false,0))
+        assertEquals(0,com.chitram.app.ui.common.menuStartIndex(emptyList(),true,0))
+    }
+
+    @Test fun pendingPickDoesNotScrollToOldLanguageAndCommittedSelectionCanTakeFocus(){
+        val old=listOf(com.chitram.app.player.MenuItem("te","Telugu"),com.chitram.app.player.MenuItem("hi","Hindi",selected=true))
+        assertEquals(0,com.chitram.app.ui.common.menuStartIndex(old,true,0))
+        assertFalse(com.chitram.app.ui.common.menuNeedsInitialScroll(true,0,false))
+        assertEquals(1,com.chitram.app.ui.common.menuStartIndex(old,true,1))
+        assertFalse("pending pick must not scroll to old Hindi",com.chitram.app.ui.common.menuNeedsInitialScroll(true,1,false))
+        val committed=old.map{it.copy(selected=it.key=="te")}
+        assertEquals(0,com.chitram.app.ui.common.menuStartIndex(committed,true,1))
+        assertFalse(com.chitram.app.ui.common.menuNeedsInitialScroll(true,1,false))
+        assertTrue(com.chitram.app.ui.common.menuNeedsInitialScroll(false,0,false))
+        assertFalse(com.chitram.app.ui.common.menuNeedsInitialScroll(false,0,true))
+    }
+
 }

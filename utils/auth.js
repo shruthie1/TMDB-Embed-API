@@ -8,36 +8,40 @@ const { features } = require('../lib/runtime/environment');
 // cwd is wherever the process was launched from, which is not the repo root
 // on Vercel, and a wrong path here silently creates a fresh default-password
 // file instead of reading the real one.
-const AUTH_FILE = fromRoot('utils', 'auth-users.json');
+// AUTH_USERS_FILE points tests (and scripts/admin-set-password.js --file) at
+// another file; the real one is never touched by the suite.
+const AUTH_FILE = process.env.AUTH_USERS_FILE || fromRoot('utils', 'auth-users.json');
 
 // In-memory cache
 let usersCache = null;
 let lastLoaded = 0;
 const LOAD_INTERVAL_MS = 30 * 1000; // reload at most every 30s
 
+// Credentials come from .env (ADMIN_USERNAME, ADMIN_PASSWORD_HASH) or from the
+// untracked users file. Nothing is embedded in source: with neither present
+// nobody can log in, which beats a default password.
+const HASH_RE = /^[0-9a-f]{32}:[0-9a-f]{128}$/;
+function envUsers() {
+  const hash = (process.env.ADMIN_PASSWORD_HASH || '').trim();
+  if (!hash) return null;
+  if (!HASH_RE.test(hash)) {
+    console.error('[auth] ADMIN_PASSWORD_HASH is not a valid hash; ignoring it. Generate one with scripts/admin-set-password.js --print-hash.');
+    return null;
+  }
+  return [{ username: (process.env.ADMIN_USERNAME || 'admin').trim(), hash }];
+}
+
 function ensureAuthFile() {
   if (fs.existsSync(AUTH_FILE)) return;
-  // Without a persistent filesystem this would mint a brand-new
-  // "admin"/"change-me" account on every cold start - a fresh default
-  // credential each time, which is worse than having no file at all. Refuse,
-  // and require credentials to come from the environment instead.
-  if (!features.configPersistence) {
-    console.error('[auth] No auth-users.json and no persistent filesystem: refusing to create default credentials. Provide AUTH_USERS via environment instead.');
-    return;
-  }
-  const defaultPassword = 'change-me';
-  const { hash } = hashPassword(defaultPassword);
-  const data = {
-    info: 'Initial default credentials. CHANGE THE PASSWORD IMMEDIATELY using /auth/change-password after logging in.',
-    users: [ { username: 'admin', hash } ]
-  };
-  fs.writeFileSync(AUTH_FILE, JSON.stringify(data, null, 2));
-  console.warn('[auth] Created default auth-users.json with username "admin" and password "change-me". CHANGE IT NOW.');
+  console.error('[auth] No ADMIN_PASSWORD_HASH in the environment and no users file: admin login is disabled.');
 }
 
 function loadUsers(force=false){
   if (!force && usersCache && (Date.now() - lastLoaded) < LOAD_INTERVAL_MS) return usersCache;
+  const fromEnv = envUsers();
+  if (fromEnv) { usersCache = fromEnv; lastLoaded = Date.now(); return usersCache; }
   ensureAuthFile();
+  if (!fs.existsSync(AUTH_FILE)) { usersCache = []; lastLoaded = Date.now(); return usersCache; }
   try {
     const raw = fs.readFileSync(AUTH_FILE, 'utf8');
     const parsed = JSON.parse(raw);
@@ -68,6 +72,10 @@ function findUser(username){
 }
 
 function updatePassword(username, newPassword){
+  if (envUsers()) {
+    console.error('[auth] Refusing password change: the password comes from ADMIN_PASSWORD_HASH in .env. Change it there.');
+    return false;
+  }
   const users = loadUsers(true);
   const u = users.find(x => x.username === username);
   if (!u) return false;
@@ -90,15 +98,60 @@ function updatePassword(username, newPassword){
 }
 
 // Session issuance & validation
-const SESSION_SECRET = crypto.randomBytes(32); // ephemeral; restart invalidates sessions
+//
+// The HMAC secret used to be random per boot, so every restart (every deploy,
+// every watchdog restart) logged the admin out. Order now:
+//   1. SESSION_SECRET env (at least 32 characters)
+//   2. a persisted file, data/session.secret, created once with mode 0600
+//      (SESSION_SECRET_FILE overrides the path; data/ is git-ignored)
+//   3. random per boot, only when no file can be written (read-only FS) and
+//      under `node --test` without SESSION_SECRET_FILE, like utils/store.js.
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+const SESSION_SECRET_PATH = process.env.SESSION_SECRET_FILE
+  || (process.env.NODE_TEST_CONTEXT ? null : fromRoot('data', 'session.secret'));
+let sessionSecret = null;
+let sessionSecretSource = null;
+
+function loadSessionSecret() {
+  if (sessionSecret) return sessionSecret;
+  const env = process.env.SESSION_SECRET;
+  if (env && env.length >= 32) {
+    sessionSecretSource = 'env';
+    return (sessionSecret = Buffer.from(env, 'utf8'));
+  }
+  if (env) console.warn('[auth] SESSION_SECRET is shorter than 32 characters; ignored');
+  if (SESSION_SECRET_PATH) {
+    try {
+      const raw = fs.readFileSync(SESSION_SECRET_PATH, 'utf8').trim();
+      if (raw.length >= 64) {
+        sessionSecretSource = 'file';
+        return (sessionSecret = Buffer.from(raw, 'hex'));
+      }
+      console.warn('[auth] session secret file is too short; writing a new one');
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.warn(`[auth] cannot read session secret file: ${e.code || e.message}`);
+    }
+    try {
+      fs.mkdirSync(path.dirname(SESSION_SECRET_PATH), { recursive: true });
+      const fresh = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(SESSION_SECRET_PATH, fresh + '\n', { mode: 0o600 });
+      fs.chmodSync(SESSION_SECRET_PATH, 0o600);
+      sessionSecretSource = 'file';
+      return (sessionSecret = Buffer.from(fresh, 'hex'));
+    } catch (e) {
+      console.warn(`[auth] cannot persist session secret (${e.code || e.message}); sessions end on restart`);
+    }
+  }
+  sessionSecretSource = 'ephemeral';
+  return (sessionSecret = crypto.randomBytes(32));
+}
 
 function base64url(input){
   return Buffer.from(input).toString('base64').replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
 }
 
 function sign(payloadB64){
-  return base64url(crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest());
+  return base64url(crypto.createHmac('sha256', loadSessionSecret()).update(payloadB64).digest());
 }
 
 function issueSession(username){
@@ -116,7 +169,9 @@ function parseCookies(req){
 function validateSessionToken(token){
   if (!token || !token.includes('.')) return null;
   const [payloadB64, sig] = token.split('.');
-  if (sign(payloadB64) !== sig) return null;
+  const want = Buffer.from(sign(payloadB64));
+  const got = Buffer.from(String(sig || ''));
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
   try {
     const payload = JSON.parse(Buffer.from(payloadB64.replace(/-/g,'+').replace(/_/g,'/'),'base64').toString('utf8'));
     if (typeof payload.exp !== 'number' || Date.now() > payload.exp) return null;
@@ -140,7 +195,9 @@ function getSession(req){
 
 function requireAuth(req, res, next){
   const sess = getSession(req);
-  if (!sess) return res.status(401).json({ success:false, error:'AUTH_REQUIRED' });
+  // A session outlives nothing: a user removed from the users file loses
+  // access at the next request, not when the 12 h cookie expires.
+  if (!sess || !findUser(sess.u)) return res.status(401).json({ success:false, error:'AUTH_REQUIRED' });
   req.session = sess;
   next();
 }
@@ -152,5 +209,8 @@ module.exports = {
   requireAuth,
   getSession,
   updatePassword,
+  hashPassword,
+  SESSION_TTL_MS,
+  sessionSecretSource: () => { loadSessionSecret(); return sessionSecretSource; },
   AUTH_FILE
 };

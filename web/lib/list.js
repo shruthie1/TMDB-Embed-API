@@ -1,8 +1,12 @@
 // My List — local-first, same as progress. Supabase sync lands in M3.
 const KEY = 'chitram:list:v1';
+export const LIST_EVENT = 'chitram:list';
 
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
-const write = (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {} };
+const write = (v) => {
+  try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {}
+  try { window.dispatchEvent(new Event(LIST_EVENT)); } catch {}
+};
 const idOf = (type, id) => `${type}:${id}`;
 
 export function inList(type, id) {

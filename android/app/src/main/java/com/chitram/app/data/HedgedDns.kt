@@ -92,7 +92,9 @@ class HedgedDns(
     fun clear() = kept.clear()
 
     private fun unwrap(f: Future<List<InetAddress>>): List<InetAddress> = try { f.get() } catch (e: java.util.concurrent.ExecutionException) {
-        throw (e.cause as? UnknownHostException) ?: UnknownHostException(e.cause?.message).also { u -> u.initCause(e.cause) }
+        // A non-UHE failure is not an answer about the name: its own message is not copied,
+        // so it never reads as a confirmed NXDOMAIN (HostBook.isConfirmedNoName, review-2 finding 4).
+        throw (e.cause as? UnknownHostException) ?: UnknownHostException("dns lookup failed: ${e.cause?.javaClass?.simpleName}").also { u -> u.initCause(e.cause) }
     }
 
     companion object {

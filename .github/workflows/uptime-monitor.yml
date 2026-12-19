@@ -1,0 +1,117 @@
+name: Uptime monitor
+
+# Checks the API and the website from outside VM1 every 10 minutes. Posts to
+# Google Chat (repo secret GCHAT_WEBHOOK_URL) only when a state changes: down,
+# back up, TLS cert inside 14 days of expiry, cert renewed. No post while a
+# state holds. State carries between runs in the Actions cache.
+#
+# GitHub may start a scheduled run several minutes late, and it disables
+# schedules on a repo with no activity for 60 days.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime-monitor
+  cancel-in-progress: false
+
+env:
+  API_URL: https://tmdb-187-127-137-163.sslip.io/api/health
+  WEB_URL: https://chtrm2.vercel.app/
+  CERT_HOSTS: tmdb-187-127-137-163.sslip.io chtrm2.vercel.app
+  CERT_WARN_DAYS: '14'
+  STATE_FILE: .uptime-state/state
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restore last state
+        uses: actions/cache/restore@v4
+        with:
+          path: .uptime-state
+          key: uptime-state-${{ github.run_id }}
+          restore-keys: uptime-state-
+
+      - name: Check API, website and TLS
+        env:
+          GCHAT_WEBHOOK_URL: ${{ secrets.GCHAT_WEBHOOK_URL }}
+          RETRY_WAIT_S: '30'
+        run: |
+          set -uo pipefail
+          mkdir -p "$(dirname "$STATE_FILE")"
+          touch "$STATE_FILE"
+          NEW="$STATE_FILE.new"; : > "$NEW"
+          prev() { awk -F= -v k="$1" '$1 == k { print $2 }' "$STATE_FILE" | tail -1; }
+          post() {
+            echo "chat: $1"
+            [ -n "${GCHAT_WEBHOOK_URL:-}" ] || { echo "no GCHAT_WEBHOOK_URL secret; not posting"; return 0; }
+            payload="$(TEXT="$1" python3 -c 'import json,os; print(json.dumps({"text": os.environ["TEXT"]}))')"
+            curl -sS -o /dev/null --max-time 15 -X POST \
+              -H 'Content-Type: application/json; charset=UTF-8' --data "$payload" "$GCHAT_WEBHOOK_URL" \
+              || echo "chat post failed"
+          }
+          # transition KEY NEW_VALUE DOWN_TEXT UP_TEXT: post only when the value changes.
+          # A missing previous value counts as the good one, so the first run is quiet when all is well.
+          transition() {
+            local was; was="$(prev "$1")"; was="${was:-$5}"
+            echo "$1=$2" >> "$NEW"
+            [ "$was" = "$2" ] && return 0
+            if [ "$2" = "$5" ]; then post "$4"; else post "$3"; fi
+          }
+
+          # One check: HTTP 200 and, if given, a body pattern. Two attempts RETRY_WAIT_S apart
+          # so a deploy restart or a single dropped request is not an outage.
+          probe() {  # probe URL PATTERN -> prints reason, exit 0 when up
+            local url="$1" pat="$2" body code rc i
+            body="$(mktemp)"
+            for i in 1 2; do
+              code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 20 "$url" 2>&1)"; rc=$?
+              if [ "$rc" -eq 0 ] && [ "$code" = "200" ] && { [ -z "$pat" ] || grep -qE "$pat" "$body"; }; then
+                echo "HTTP 200"; return 0
+              fi
+              [ "$i" = 1 ] && sleep "${RETRY_WAIT_S:-30}"
+            done
+            if [ "$rc" -ne 0 ]; then echo "curl exit $rc: $code"; else echo "HTTP $code, body: $(head -c 100 "$body" | tr '\n' ' ')"; fi
+            return 1
+          }
+
+          if why="$(probe "$API_URL" '"ok":[[:space:]]*true')"; then api=up; else api=down; fi
+          echo "api: $api ($why)"
+          transition api "$api" \
+            "🚨 Chitram API is DOWN: $API_URL ($why). VM1 watchdog restarts a hang; check pm2 and nginx if this persists." \
+            "✅ Chitram API is back up: $API_URL." up
+
+          if why="$(probe "$WEB_URL" '')"; then web=up; else web=down; fi
+          echo "web: $web ($why)"
+          transition web "$web" \
+            "🚨 Chitram website is DOWN: $WEB_URL ($why)." \
+            "✅ Chitram website is back up: $WEB_URL." up
+
+          for host in $CERT_HOSTS; do
+            end="$(echo | timeout 20 openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null \
+                   | openssl x509 -noout -enddate 2>/dev/null | sed 's/^notAfter=//')"
+            if [ -z "$end" ]; then echo "cert $host: could not read"; echo "cert_$host=$(prev "cert_$host")" >> "$NEW"; continue; fi
+            days="$(END="$end" python3 -c 'import os,ssl,time; print(int((ssl.cert_time_to_seconds(os.environ["END"]) - time.time()) // 86400))')"
+            if [ "$days" -lt "$CERT_WARN_DAYS" ]; then cert=warn; else cert=ok; fi
+            echo "cert $host: $days days left ($end), $cert"
+            transition "cert_$host" "$cert" \
+              "⚠️ TLS cert for $host expires in $days days ($end). certbot.timer should have renewed it; check certbot on VM1." \
+              "✅ TLS cert for $host renewed: $days days left." ok
+          done
+
+          mv "$NEW" "$STATE_FILE"
+          cat "$STATE_FILE"
+
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .uptime-state
+          key: uptime-state-${{ github.run_id }}

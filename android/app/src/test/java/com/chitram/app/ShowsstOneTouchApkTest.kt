@@ -8,6 +8,7 @@ import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.OneTouchTvResolver
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.ShowsstResolver
+import com.chitram.app.resolve.StepException
 import com.chitram.app.resolve.VaplayerResolver
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -247,9 +248,12 @@ class ShowsstOneTouchApkTest {
         assertEquals(2, first.size)
         detail404 = true
         assertEquals(first.map { it.resolved.url }, r.resolveAll("tv", 93405, "Squid Game", 2021, null, 1, 1).map { it.resolved.url })
-        // No last-good for another episode: retried once, then the 404 is "not listed" (1.2.67: empty, never the breaker).
+        // No last-good for another episode: retried once, then the 404 is a failure, as on the server
+        // (providers/onetouchtv.js). Prod VM1 2026-12-12..17: /vod/<id>/episode/1 answered 404 for every
+        // title for 6 days, the RRR canary included. Search found each title, so "not listed" was wrong;
+        // the breaker's per-title dedupe keeps one dead title from pausing the provider.
         val again = runCatching { r.resolveAll("tv", 93405, "Squid Game", 2021, null, 1, 2) }
-        assertTrue(again.toString(), again.getOrNull()?.isEmpty() == true)
+        assertEquals(again.toString(), 404, (again.exceptionOrNull() as? StepException)?.code)
         // 1 good + 1 last-good + 2 (first try and the one retry).
         assertEquals(4, seen.count { it.path!!.endsWith("/detail") && it.path!!.contains("978626") })
     }

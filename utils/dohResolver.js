@@ -27,16 +27,50 @@ const dns = require('node:dns');
 const DOH_ENDPOINT = process.env.DOH_ENDPOINT || 'https://cloudflare-dns.com/dns-query';
 // Comma-separated, so a new mirror can be added without a code change.
 const DOH_HOSTS = new Set(
-    (process.env.DOH_HOSTS || 'net27.cc,netfree.cc,iosmirror.cc,net2025.cc,net50.cc,net28.cc')
+    // iosmirror.cc left 2026-12-19: NXDOMAIN on Cloudflare DoH and the VM resolver.
+    (process.env.DOH_HOSTS || 'net27.cc,netfree.cc,net2025.cc,net50.cc,net28.cc')
         .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
 );
 
 const TTL_MS = Number(process.env.DOH_TTL_MS) || 10 * 60 * 1000;
 const cache = new Map(); // host -> { ips: string[], until: number }
 
+// NXDOMAIN is an answer, not a DoH failure: the name does not exist, and the
+// system resolver says the same (iosmirror.cc, 2026-12-19: DoH Status 3, VM
+// `dig` NXDOMAIN). It is remembered for NX_TTL_MS so a dead mirror costs one
+// lookup per window, not one per walk, and callers (the NetMirror mirror
+// walk) can skip it. After the window it is asked again, so a name that
+// comes back heals too. host -> until (ms).
+const NX_TTL_MS = Number(process.env.DOH_NX_TTL_MS) || 6 * 60 * 60 * 1000;
+const nxdomain = new Map();
+
+function nxError(host) {
+    return Object.assign(new Error(`getaddrinfo ENOTFOUND ${host} (NXDOMAIN)`), { code: 'ENOTFOUND', hostname: host, nxdomain: true });
+}
+
+/** Remember `host` as NXDOMAIN for NX_TTL_MS. Logs once per window. */
+function markNxdomain(host) {
+    const h = String(host || '').toLowerCase();
+    if (!h) return;
+    if (isNxdomain(h)) return;
+    nxdomain.set(h, Date.now() + NX_TTL_MS);
+    console.log(`[doh] ${h} NXDOMAIN; skipped for ${Math.round(NX_TTL_MS / 60000)} min`);
+}
+
+/** True while `host` is inside its NXDOMAIN window. */
+function isNxdomain(host) {
+    const h = String(host || '').toLowerCase();
+    const until = nxdomain.get(h);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    nxdomain.delete(h);
+    return false;
+}
+
 async function resolveViaDoh(host) {
     const hit = cache.get(host);
     if (hit && hit.until > Date.now()) return hit.ips;
+    if (isNxdomain(host)) throw nxError(host);
 
     const url = `${DOH_ENDPOINT}?name=${encodeURIComponent(host)}&type=A`;
     const r = await fetch(url, {
@@ -45,6 +79,8 @@ async function resolveViaDoh(host) {
     });
     if (!r.ok) throw new Error(`DoH ${r.status}`);
     const j = await r.json();
+    // RFC 8484 JSON: Status 3 is NXDOMAIN.
+    if (j && j.Status === 3) { markNxdomain(host); throw nxError(host); }
     // type 1 = A. Other types (5 = CNAME) appear in the same Answer array and
     // carry a name, not an address, so filtering by type matters.
     const ips = (j.Answer || []).filter((a) => a.type === 1).map((a) => a.data);
@@ -74,9 +110,12 @@ function dohLookup(hostname, options, callback) {
             return callback(null, addrs[0].address, 4);
         })
         .catch((err) => {
+            // The name does not exist: the system resolver cannot do better,
+            // and an ISP block server would only answer a wrong address.
+            if (err && err.nxdomain) return callback(err);
             console.warn(`[doh] ${host} failed (${err.message}); using system DNS`);
             return dns.lookup(hostname, options, callback);
         });
 }
 
-module.exports = { dohLookup, resolveViaDoh, DOH_HOSTS };
+module.exports = { dohLookup, resolveViaDoh, DOH_HOSTS, markNxdomain, isNxdomain, _clearNxdomain: () => nxdomain.clear() };

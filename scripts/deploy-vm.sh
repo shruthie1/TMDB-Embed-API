@@ -41,6 +41,10 @@ SHA="$(git rev-parse --short=12 HEAD)"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "note: working tree has uncommitted changes; deploying committed HEAD $SHA only"
 fi
+# The archive is HEAD only, and the check above ignores untracked files: a
+# file apiServer.js requires that HEAD lacks would be missing on the VM and
+# the API would not boot. List them and refuse (exit 3).
+node scripts/runtime-deps.js --check-head "$ROOT"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -139,6 +143,10 @@ pm2 stop "$APP" >/dev/null
 mv "$DIR" "$PREV"
 mv "$STAGE" "$DIR"
 carry_db "$PREV" "$DIR"
+# --kill-timeout 10000 lets the 8000 ms SHUTDOWN_GRACE_MS drain finish. The
+# fleet's dump (/root/.pm2/dump.pm2) has no kill_timeout for this app, so a
+# boot-time resurrect runs at PM2's 1600 ms until this restart. The dump is
+# fleet-owned: never `pm2 save` here (scripts/watchdog/README.md).
 pm2 restart "$APP" --kill-timeout 10000 --update-env >/dev/null
 sleep 3
 R0="$(restarts)"

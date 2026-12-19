@@ -147,7 +147,7 @@ test('a provider Telugu label also wins over und; und alone stays unlabelled', a
     assert.strictEqual(probeCount(), 1, 'second call used the stored probe');
 });
 
-test('viewer langOk=false overrides a stored ffprobe label, and keeps the track', async () => {
+test('a stored refutation never removes a label (review 2026-12-19 finding 1); the track stays', async () => {
     _setStore(openStore(':memory:'));
     const probe = freshProbe();
     await probe.probeAudioTracks('https://cdn.test/m.mp4#multi');
@@ -155,7 +155,7 @@ test('viewer langOk=false overrides a stored ffprobe label, and keeps the track'
         refuted: true });
     const after = await probe.probeAudioTracks('https://cdn.test/m.mp4#multi');
     assert.strictEqual(after.length, 3, 'no track dropped');
-    assert.deepStrictEqual(after.map((t) => t.language), [null, 'hin', null]);
+    assert.deepStrictEqual(after.map((t) => t.language), ['tel', 'hin', null]);
     // A later viewer confirmation reverses the refutation.
     store.getStore().putAudioEvidence({ mediaIdentity: 'cdn.test/m.mp4', source: 'viewer', lang: 'Telugu',
         refuted: false });

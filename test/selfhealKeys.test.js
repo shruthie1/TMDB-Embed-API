@@ -141,6 +141,7 @@ test('(e) vidrock: a wrong key now throws a key-class error (not an empty answer
 // ---- the key heal run ----
 
 function resetAll() {
+    const stores = require('../utils/store'); stores._setStore(stores.openStore(':memory:'));
     keys._reset(); upstream._reset();
     fs.rmSync(process.env.UPSTREAM_BASES_FILE, { force: true });
 }

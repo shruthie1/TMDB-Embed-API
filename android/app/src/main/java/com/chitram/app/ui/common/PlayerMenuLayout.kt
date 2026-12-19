@@ -74,3 +74,11 @@ internal fun fitSize(fit: com.chitram.app.data.VideoFit, w: Float, h: Float, rat
     com.chitram.app.data.VideoFit.FitWidth -> w to w / ratio
     com.chitram.app.data.VideoFit.Stretch -> w to h
 }
+
+/** First open exposes prioritized rows; subsequent TV picks keep focus on the selection. */
+internal fun menuStartIndex(items: List<com.chitram.app.player.MenuItem>, prioritizeFirst: Boolean, picks: Int): Int =
+    if (prioritizeFirst && picks == 0) 0 else items.indexOfFirst { it.selected }.coerceAtLeast(0)
+
+/** A pending async pick must not trigger initial scrolling to the old selected row. */
+internal fun menuNeedsInitialScroll(prioritizeFirst: Boolean, picks: Int, scrolled: Boolean): Boolean =
+    !prioritizeFirst && picks == 0 && !scrolled

@@ -2079,12 +2079,17 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // One request answers the whole search, so one honest row.
     checks: [{ id: CHECK_SERVER, label: 'Chitram server', startedAt: searchAtRef.current, endedAt: null }],
     framed: framedOnce, failed: Boolean(error), switching: switchAsked,
-  }), [loadNow, title.title, listReady, sources, rowLabels, attempts, framedOnce, error, switchAsked]);
+    // /api/health failed during the search: "Streams service is down, retrying".
+    serviceDown: resolve.serviceDown,
+  }), [loadNow, title.title, listReady, sources, rowLabels, attempts, framedOnce, error, switchAsked,
+    resolve.serviceDown]);
   // 45 s with no rows (loadingModel LOADING_NO_SOURCES_MS): the search ends on
   // the no-sources card. The request is dropped so the count-up stops for good.
   const searchOver = !error && !framedOnce && loadView.phase === Phase.FAILED;
   useEffect(() => {
-    if (searchOver) resolve.stop({ message: 'No playable source found.', timedOut: true });
+    if (searchOver) {
+      resolve.stop({ message: resolve.serviceDown ? Copy.SERVICE_DOWN_FAILED : 'No playable source found.', timedOut: true });
+    }
   }, [searchOver, resolve]);
   // One greppable line per no-sources end card (0 rows answered, or 45 s).
   const noSourcesShown = Boolean(error) && loadView.noSources;

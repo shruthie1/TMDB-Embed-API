@@ -34,8 +34,61 @@ function isProtected(pathname, method) {
 
 const COOKIE = 'chitram_op';
 
+/**
+ * Admin dashboard gate (app/admin). Separate from the operator secret above:
+ * these pages use the Express session login (POST /auth/login sets the
+ * HttpOnly `session` cookie). A browser without a valid session is sent to
+ * /admin/login before any admin page renders.
+ *
+ * If the session check itself cannot reach the API, the page is served: its
+ * data calls go to the same API, answer 401 (and redirect) or fail visibly,
+ * so nothing is exposed and the operator sees the real error, not a login
+ * form that cannot work either.
+ */
+const ADMIN_SESSION_TIMEOUT_MS = 4000;
+
+function toAdminLogin(req) {
+  const { pathname, search } = req.nextUrl;
+  const url = req.nextUrl.clone();
+  url.pathname = '/admin/login';
+  url.search = '';
+  if (pathname !== '/admin') url.searchParams.set('next', pathname + search);
+  const res = NextResponse.redirect(url);
+  res.headers.set('cache-control', 'no-store');
+  return res;
+}
+
+async function adminGate(req) {
+  const { pathname } = req.nextUrl;
+  if (/^\/admin\/login\/?$/.test(pathname)) return NextResponse.next();
+  if (!req.cookies.get('session')?.value) return toAdminLogin(req);
+
+  const origin = process.env.API_ORIGIN || 'http://localhost:8790';
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ADMIN_SESSION_TIMEOUT_MS);
+  try {
+    const r = await fetch(`${origin}/auth/session`, {
+      headers: { cookie: req.headers.get('cookie') || '', accept: 'application/json' },
+      cache: 'no-store',
+      signal: ac.signal,
+    });
+    if (r.ok) {
+      const j = await r.json().catch(() => null);
+      if (!j?.authenticated) return toAdminLogin(req);
+    }
+  } catch {
+    // Unreachable API: served, see the comment above.
+  } finally {
+    clearTimeout(timer);
+  }
+  const res = NextResponse.next();
+  res.headers.set('cache-control', 'no-store');
+  return res;
+}
+
 export function middleware(req) {
   const { pathname } = req.nextUrl;
+  if (/^\/admin(\/|$)/.test(pathname)) return adminGate(req);
   if (!isProtected(pathname, req.method)) return NextResponse.next();
 
   const secret = process.env.OPERATOR_SECRET;
@@ -78,5 +131,7 @@ export const config = {
     // backend through the next.config rewrite, so the gate has to sit on the
     // path the browser actually calls or these become anonymous again.
     '/api/providers/:path*',
+    // Admin dashboard: session gate (adminGate). Matches /admin itself too.
+    '/admin/:path*',
   ],
 };

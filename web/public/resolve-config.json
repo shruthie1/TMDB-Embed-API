@@ -1,6 +1,6 @@
 {
-  "version": 5,
-  "ttlSec": 21600,
+  "version": 7,
+  "ttlSec": 300,
   "mapple": {
     "enabled": true,
     "bases": [
@@ -158,11 +158,11 @@
   "showsst": {
     "mirrors": [
       {
-        "api": "https://api.vidqueen.st",
-        "player": "https://player.vidqueen.st"
+        "api": "https://q.vidgold.vip",
+        "player": "https://vidqueen.st"
       },
       {
-        "api": "https://api.vidmario.net",
+        "api": "https://m.vidgold.vip",
         "player": "https://player.vidmario.net"
       }
     ],
@@ -191,7 +191,7 @@
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
   },
   "mmhub": {
-    "site": "https://m1.multimovies.courses",
+    "site": "https://m1.multimovies.bar",
     "searchPath": "/search?q={q}",
     "episodePath": "/season/{s}/episode/{e}",
     "titleLinkPatterns": [
@@ -233,9 +233,17 @@
         "extractor": "vidout"
       },
       {
+        "name": "^hubcloud$",
+        "hosts": [
+          "hdplay4u.tv"
+        ],
+        "extractor": "hubcloud"
+      },
+      {
         "name": "^gd mirror$",
         "hosts": [
-          "streams.iqsmartgames.com"
+          "streams.iqsmartgames.com",
+          "streams.theneozen.com"
         ],
         "extractor": "gdmirror"
       },
@@ -268,5 +276,14 @@
   },
   "nexus": {
     "enabled": true
+  },
+  "hubcloud": {
+    "enabled": true,
+    "prewarm": false,
+    "base": "https://hdplay4u.tv",
+    "budgetMs": 12000,
+    "sealSecrets": [
+      "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
+    ]
   }
 }

@@ -223,16 +223,17 @@ test('M5 remote host lists: https only, at most 10, netmirror.domains capped at 
     assert.ok(logs.lines.some((l) => l.startsWith('[selfheal-config] remote trim multimovies.bases 15->10')), logs.lines.join('\n'));
 });
 
-test('prewarm: /api/resolve-config passes boolean prewarm through (built-in v5 defaults), drops bad values', async () => {
+test('prewarm: /api/resolve-config passes boolean prewarm through (built-in v7 defaults), drops bad values', async () => {
     const shipped = path.join(__dirname, '..', 'routes', 'resolve-config.json');
     const snap = createConfig({ builtin: shipped }).snapshot();
-    assert.equal(snap.version, 5);
+    assert.equal(snap.version, 7);
     const on = Object.keys(snap).filter((k) => snap[k] && snap[k].prewarm === true).sort();
     assert.deepStrictEqual(on, ['castletv', 'mapple', 'multimovies', 'netmirror', 'vidrift']);
     for (const k of ['vaplayer', 'showsst', 'onetouchtv', 'insertunit', 'vidout']) assert.strictEqual(snap[k].prewarm, false, k);
     // The static web copy the APK falls back to carries the same flags.
     const web = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'public', 'resolve-config.json'), 'utf8'));
-    assert.equal(web.version, 5);
+    assert.equal(web.version, 7);
+    assert.deepStrictEqual(web.showsst, snap.showsst, 'web fallback and VM must ship the same API/player pairs');
     for (const k of Object.keys(snap)) if (snap[k] && typeof snap[k] === 'object' && 'prewarm' in snap[k]) assert.strictEqual(web[k].prewarm, snap[k].prewarm, k);
 
     // A remote edit wins per field; a non-boolean is dropped (APK reads it as false); heals never touch it.
@@ -244,4 +245,31 @@ test('prewarm: /api/resolve-config passes boolean prewarm through (built-in v5 d
     assert.strictEqual(s.mapple.prewarm, false);
     assert.ok(!('prewarm' in s.vidrift));
     assert.strictEqual(s.castletv.prewarm, true);
+});
+
+test('an older remote and its persisted copy cannot undo newer built-in endpoints; a later edit still wins',async()=>{
+ const file=tmpFile();fs.writeFileSync(file,JSON.stringify({version:5,showsst:{mirrors:[{api:'https://retired.example',player:'https://old.example'}]}}));
+ const builtin={version:6,showsst:{mirrors:[{api:'https://new.example',player:'https://player.example'}]}};
+ const c=createConfig({builtin,url:'https://config.test',file,fetch:fakeFetch([doc({version:5,showsst:{mirrors:[]}}),doc({version:7,showsst:{mirrors:[{api:'https://manual.example',player:'https://manual-player.example'}]}})])});
+ assert.equal(c.snapshot().showsst.mirrors[0].api,'https://new.example');
+ assert.equal((await c.refresh()).why,'older');assert.equal(c.snapshot().showsst.mirrors[0].api,'https://new.example');
+ assert.equal((await c.refresh()).ok,true);assert.equal(c.snapshot().showsst.mirrors[0].api,'https://manual.example');
+});
+test('ShowsSt snapshot expires a paired host and respects a changed manual seed',()=>{
+ const builtin={version:6,showsst:{mirrors:[{api:'https://seed.example',player:'https://seed-player.example'}]}};
+ const c=createConfig({builtin,url:null});
+ const base={base:'https://healed.example',player:'https://healed-player.example',seed:'https://seed.example',expiresAt:Date.now()+10000};
+ c.setHeals({showsst:{base}});assert.deepEqual(c.snapshot().showsst.mirrors[0],{api:base.base,player:base.player});
+ c.setHeals({showsst:{base:{...base,expiresAt:1}}});assert.equal(c.snapshot().showsst.mirrors[0].api,'https://seed.example');
+ c.setHeals({showsst:{base:{...base,seed:'https://old-manual.example'}}});assert.equal(c.snapshot().showsst.mirrors[0].api,'https://seed.example');
+});
+
+test('cloud-only operator edit invalidates an older heal and next lookup uses the edit',()=>{
+ const drops=[];const c=createConfig({builtin:{version:7,mmhub:{site:'https://seed.example'}},onDropHeal:(p,f)=>drops.push([p,f])});
+ c.setCloud({version:7,mmhub:{site:'https://seed.example'}});
+ c.setHeals({mmhub:{fields:{site:{value:'https://healed.example',over:'https://seed.example',verifiedAt:Date.now()}}}});
+ assert.equal(c.cfg('mmhub','site',''),'https://healed.example');
+ c.setCloud({version:8,mmhub:{site:'https://operator.example'}});
+ assert.equal(c.snapshot().mmhub.site,'https://operator.example');assert.deepStrictEqual(drops,[['mmhub','site']]);
+ assert.equal(c.cfg('mmhub','site',''),'https://operator.example');
 });

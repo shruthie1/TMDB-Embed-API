@@ -1,14 +1,16 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Row } from '../components/Row';
 import Hero from '../components/Hero';
 import { fetchRow, fetchTitleFull, fetchSimilar } from '../lib/api';
-import { getContinueWatching, getSeeds } from '../lib/progress';
-import { getList } from '../lib/list';
+import { getContinueWatching, getSeeds, getFinishedMovieKeys, PROGRESS_EVENT } from '../lib/progress';
+import { getList, LIST_EVENT } from '../lib/list';
 import { warmContinueWatching } from '../lib/prefetch';
 import { getPrefs, prefsQuery, effectiveLangs, PREFS_EVENT } from '../lib/prefs';
 import { homeRows, dedupeRows } from '../lib/homeRows';
-import { readHome, patchHome, clearHome } from '../lib/homeCache';
+import { readHome, patchHome, clearHome, cacheHomeRow } from '../lib/homeCache';
+import { rankRecommendations } from '../lib/recommendations';
+import { abortReason } from '../lib/abortReason';
 import { EARLY_ROWS_SCRIPT } from '../lib/earlyRows';
 
 // True once a Home has mounted in this tab. The first Home render is a
@@ -42,12 +44,19 @@ export default function Home() {
   // Personalised rows, derived from what has actually been watched. Kept
   // separate from the discovery rows because their labels and count depend on history.
   const [recs, setRecs] = useState(() => cached?.recs ?? []);
+  const [refresh, setRefresh] = useState(0);
+  const generation = useRef(0);
+  const rowRequests = useRef(new Map());
+  const titleOwners = useRef(new Map());
+  const ownerQuery = useRef(query);
+  if (ownerQuery.current !== query) { titleOwners.current.clear(); ownerQuery.current = query; }
+  const retryControllers = useRef(new Map());
   const rows = useMemo(() => (prefs ? homeRows(effectiveLangs(prefs)) : []), [prefs]);
 
   useEffect(() => {
     mountedOnce = true;
     // Read storage once mounted: the hydration render used null (see above).
-    setPrefs(getPrefs());
+    setPrefs(previous => previous || getPrefs());
     // A save in the header modal refreshes the rails in place. The cached rows
     // no longer match the new languages, so drop the cache too.
     const onSave = () => {
@@ -62,94 +71,127 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!prefs) return undefined;
-    let alive = true;
-    // Local rows (continue/list) are cheap and must stay current (a title just
-    // watched), so always refresh them from local storage. Remote rows already
-    // in the in-tab cache for this query are reused, so Back does not re-fetch.
-    const fresh = readHome(query);
-    const cw = getContinueWatching(3);
-    setData(d => ({ ...d, continue: cw, list: getList() }));
-    patchHome(query, { data: { ...(fresh?.data || {}), continue: cw, list: getList() } });
+    const resume = () => { if (document.visibilityState !== 'hidden') setRefresh(n => n + 1); };
+    window.addEventListener('focus', resume);
+    window.addEventListener('storage', resume);
+    window.addEventListener(PROGRESS_EVENT, resume);
+    window.addEventListener(LIST_EVENT, resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('storage', resume);
+      window.removeEventListener(PROGRESS_EVENT, resume);
+      window.removeEventListener(LIST_EVENT, resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, []);
 
-    // Season lists let the rail respect season/series boundaries (S1E7 ->
-    // S2E1, and a finished show drops off). Fetched only for shows already
-    // on the rail, and these records are cached server-side.
+  useEffect(() => {
+    if (!prefs) return undefined;
+    const version = ++generation.current;
+    const retries = retryControllers.current;
+    const ctrl = new AbortController();
+    const current = () => !ctrl.signal.aborted && generation.current === version;
+    const fresh = readHome(query);
+    setRowErrors(fresh?.rowErrors || {});
+    const completed = getFinishedMovieKeys();
+    if (fresh) fresh.data = Object.fromEntries(Object.entries(fresh.data).map(([kind, titles]) =>
+      [kind, kind === 'continue' || kind === 'list' ? titles : titles.filter(t => !completed.has(`${t.mediaType}:${t.tmdbId}`))]));
+    const cw = getContinueWatching(12);
+    const list = getList();
+    setData({ ...(fresh?.data || {}), continue: cw, list });
+    patchHome(query, { data: { continue: cw, list } });
+    const finished = getFinishedMovieKeys();
+    const visible = titles => titles.filter(t => !finished.has(`${t.mediaType}:${t.tmdbId}`));
+
     const shows = [...new Set(cw.filter(p => p.mediaType === 'tv').map(p => p.tmdbId))];
     if (shows.length) {
-      Promise.all(shows.map(id =>
-        fetchTitleFull('tv', id)
-          .then(r => (r.ok ? [id, r.body.seasonList] : null))
-          .catch(() => null)))
+      Promise.all(shows.map(id => fetchTitleFull('tv', id, { signal: ctrl.signal })
+        .then(r => r.ok ? [id, r.body.seasonList] : null)))
         .then(pairs => {
+          if (!current()) return;
           const map = Object.fromEntries(pairs.filter(Boolean));
-          if (Object.keys(map).length) {
-            setData(d => ({ ...d, continue: getContinueWatching(3, map) }));
-          }
-        });
+          if (Object.keys(map).length) setData(d => ({ ...d, continue: getContinueWatching(12, map) }));
+        }).catch(() => { /* optional season enrichment; local resume stays usable */ });
     }
-    // The most likely next play is whatever you were last watching.
     warmContinueWatching(cw);
-    // "Because you watched X" for up to three recent titles, spread through
-    // the page (see `display`) so they do not stack into one wall.
-    const seeds = getSeeds(3);
+    // One explainable rail; saved titles are a weaker cold-start signal.
+    const watched = getSeeds(3);
+    const seeds = watched.length ? watched : list.slice(0, 1);
+    const recKey = seeds.length ? `rec-${seeds.map(sd => `${sd.mediaType}-${sd.tmdbId}`).join('-')}` : null;
+    const previous = (fresh?.recs || []).filter(r => r.key === recKey);
+    setRecs(previous);
     if (seeds.length) {
-      Promise.all(seeds.map(sd =>
-        fetchSimilar(sd.mediaType, sd.tmdbId)
-          .then(r => (r.ok ? r.body : null))
-          .then(d => (d?.titles?.length
-            ? { key: `rec-${sd.mediaType}-${sd.tmdbId}`,
-                label: `Because you watched ${sd.title}`, titles: d.titles }
-            : null))
-          .catch(() => null)))
-        .then(rows => { if (alive) { const r = rows.filter(Boolean); setRecs(r); patchHome(query, { recs: r }); } });
-    }
-
-    // The rows on the first screen are requested at once; the rest wait for
-    // those to answer. All 19 at once shared a phone's link with the hero art
-    // and first posters (about 150kB of JSON on Slow 4G), and nobody can
-    // scroll to row 7 in that time.
-    const remote = rows.map(r => r.kind).filter(kind => kind !== 'continue' && kind !== 'list'
-      // Already fetched for this query and still fresh: keep it, don't re-fetch.
-      && !(fresh?.data && Array.isArray(fresh.data[kind])));
-    const load = (kind) => fetchRow(kind, { query }).then(res => {
-        if (!alive) return;
-        const titles = res.ok ? (res.body?.titles || []) : [];
-        setRowErrors(errors => {
-          const next = { ...errors, [kind]: res.ok ? null : (res.error || `Request failed${res.status ? ` (${res.status})` : ''}`) };
-          patchHome(query, { rowErrors: next });
-          return next;
+      Promise.all(seeds.map(seed => fetchSimilar(seed.mediaType, seed.tmdbId, { signal: ctrl.signal })))
+        .then(results => {
+          if (!current()) return;
+          if (!results.some(r => r.ok && r.body?.status !== 'error')) return;
+          const titles = rankRecommendations(results.flatMap(r => r.ok ? r.body?.titles || [] : []),
+            { langs: effectiveLangs(prefs), seed: seeds[0], finished })
+            .filter(t => !seeds.some(sd => sd.mediaType === t.mediaType && sd.tmdbId === t.tmdbId));
+          const next = titles.length ? [{ key: recKey,
+            label: `${watched.length ? 'Because you watched' : 'Inspired by your list'} ${seeds[0].title}`, titles }] : [];
+          setRecs(next); patchHome(query, { recs: next });
         });
-        if (process.env.NODE_ENV !== 'production') {
-          console.info('[chitram home] row', kind, {
-            ok: res.ok,
-            status: res.status,
-            count: titles.length,
-            error: res.error || res.body?.error || null,
-          });
+    } else patchHome(query, { recs: [] });
+
+    const remote = rows.map(r => r.kind).filter(kind => kind !== 'continue' && kind !== 'list' && (!fresh?.fresh?.[kind] || fresh?.rowErrors?.[kind]));
+    const load = async kind => {
+      // Explicit retry may have filled this still-queued rail already.
+      const latest = readHome(query);
+      if (latest?.fresh?.[kind] && !latest?.rowErrors?.[kind]) return;
+      const seq = (rowRequests.current.get(kind) || 0) + 1;
+      rowRequests.current.set(kind, seq);
+      const res = await fetchRow(kind, { query, signal: ctrl.signal });
+      if (!current() || res.aborted || rowRequests.current.get(kind) !== seq) return;
+      const usable = res.ok && res.body?.status !== 'error' && Array.isArray(res.body?.titles);
+      const degraded = res.body?.status === 'degraded' || res.body?.stale;
+      const error = !usable || degraded ? 'Showing saved picks when available. Refresh this section to try again.' : null;
+      setRowErrors(errors => ({ ...errors, [kind]: error }));
+      patchHome(query, { rowErrors: { [kind]: error } });
+      if (usable) {
+        const titles = visible(res.body.titles);
+        // A partial empty response must not erase the last successful rail.
+        if (!degraded || titles.length || !readHome(query)?.data?.[kind]) {
+          setData(d => ({ ...d, [kind]: titles }));
+          if (!degraded) cacheHomeRow(query, kind, res.body.titles, res.body);
         }
-        setData(d => {
-          const next = { ...d, [kind]: titles };
-          patchHome(query, { data: next });
-          return next;
-        });
-      });
-    const first = remote.slice(0, FIRST_ROWS);
-    Promise.allSettled(first.map(load))
-      .then(() => { if (alive) remote.slice(FIRST_ROWS).forEach(load); });
-    return () => { alive = false; };
-  }, [prefs, rows, query]);
+      } else if (!readHome(query)?.data?.[kind]) setData(d => ({ ...d, [kind]: [] }));
+    };
+    // Bound concurrency while giving the first visible rails priority.
+    let cursor = 0;
+    const worker = async () => { while (current() && cursor < remote.length) await load(remote[cursor++]); };
+    Promise.allSettled(Array.from({ length: Math.min(FIRST_ROWS, remote.length) }, worker));
+    return () => {
+      ctrl.abort(abortReason('home changed or closed'));
+      for (const c of retries.values()) c.abort(abortReason('home changed or closed'));
+      retries.clear();
+    };
+  }, [prefs, rows, query, refresh]);
 
-  const retryRow = (kind) => {
-    setRowErrors(errors => ({ ...errors, [kind]: null }));
-    fetchRow(kind, { query }).then(res => {
-      const titles = res.ok ? (res.body?.titles || []) : [];
-      setData(dataNow => ({ ...dataNow, [kind]: titles }));
-      setRowErrors(errors => ({
-        ...errors,
-        [kind]: res.ok ? null : (res.error || `Request failed${res.status ? ` (${res.status})` : ''}`),
-      }));
-    });
+  const retryRow = async kind => {
+    const version = generation.current;
+    const seq = (rowRequests.current.get(kind) || 0) + 1;
+    rowRequests.current.set(kind, seq);
+    retryControllers.current.get(kind)?.abort(abortReason('retry superseded'));
+    const ctrl = new AbortController();
+    retryControllers.current.set(kind, ctrl);
+    try {
+      const res = await fetchRow(kind, { query, signal: ctrl.signal, force: true });
+      if (ctrl.signal.aborted || generation.current !== version || rowRequests.current.get(kind) !== seq) return;
+      const usable = res.ok && res.body?.status !== 'error' && Array.isArray(res.body?.titles);
+      const degraded = res.body?.status === 'degraded' || res.body?.stale;
+      const error = !usable || degraded ? 'Could not refresh this section. Try again.' : null;
+      setRowErrors(e => ({ ...e, [kind]: error }));
+      patchHome(query, { rowErrors: { [kind]: error } });
+      if (usable && (!degraded || res.body.titles.length || !readHome(query)?.data?.[kind])) {
+        const finished = getFinishedMovieKeys();
+        setData(d => ({ ...d, [kind]: res.body.titles.filter(t => !finished.has(`${t.mediaType}:${t.tmdbId}`)) }));
+        if (!degraded) cacheHomeRow(query, kind, res.body.titles, res.body);
+      }
+    } finally {
+      if (retryControllers.current.get(kind) === ctrl) retryControllers.current.delete(kind);
+    }
   };
 
   // Returning viewers lead the carousel with unfinished titles. Trending fills
@@ -157,7 +199,7 @@ export default function Home() {
   // hero into a static banner.
   const heroTitles = data.continue === undefined || data.top10 === undefined
     ? undefined
-    : [...(data.continue || []), ...(data.top10 || []), ...(data.trending || [])]
+    : [...(data.continue || []), ...(data.top10 || []), ...(data.recent || []), ...(data.series || [])]
       // Continue-watching entries are intentionally lightweight local records
       // and usually have no backdrop. Filter before limiting the pool, or
       // three such records would consume all hero slots and leave no trending
@@ -183,7 +225,7 @@ export default function Home() {
   // third after the first and second language blocks. Built into ONE ordered
   // list with the fixed rows so dedupe and render walk the same order.
   const display = useMemo(() => {
-    const anchors = ['trending', ...rows.filter(r => r.kind.startsWith('series-')).map(r => r.kind)];
+    const anchors = ['series', 'trending', ...rows.filter(r => r.kind.startsWith('series-')).map(r => r.kind)];
     const out = [];
     for (const row of rows) {
       out.push(row);
@@ -194,7 +236,7 @@ export default function Home() {
   }, [rows, recs]);
   const shown = useMemo(() => dedupeRows(display, {
     ...data, ...Object.fromEntries(recs.map(r => [r.key, r.titles])),
-  }), [display, data, recs]);
+  }, titleOwners.current), [display, data, recs]);
 
   return (
     <div className="home-page">
@@ -222,7 +264,7 @@ export default function Home() {
         const titles = shown[kind];
         // Hide a row that is empty, or thin once earlier rows have claimed
         // their titles, rather than showing a near-empty rail.
-        if (thin && titles && titles.length < thin) return null;
+        if (thin && titles && titles.length < thin && !rowErrors[kind]) return null;
         // Local rows are instant; hide them when empty rather than showing
         // an empty rail or a skeleton that never fills.
         if ((kind === 'continue' || kind === 'list') && (!titles || titles.length === 0)) return null;

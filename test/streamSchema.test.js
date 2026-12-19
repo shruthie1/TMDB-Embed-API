@@ -68,6 +68,16 @@ test('every stream carries the full field contract', () => {
 
 // --- levels: the ladder a UI quality menu is built from -------------------
 
+test('measured video width and stereo/surround renditions survive normalization', () => {
+    const out = s.normaliseStream({ url: 'https://media.example/master.m3u8', provider: 'hubcloud', audioTagsOnly: true,
+        levels: [{ width: 1920, height: 804, quality: '1080p' }, { width: 1280, height: 536, quality: '720p' }],
+        audio: [{ languageCode: 'te', name: 'Telugu (5.1)', channels: 6, tagged: true },
+            { languageCode: 'te', name: 'Telugu', channels: 2, tagged: true }] });
+    assert.deepEqual(out.levels.map(l => l.width), [1920, 1280]);
+    assert.deepEqual(out.audio.map(a => a.channels), [6, 2]);
+    assert.deepEqual(out.languages, ['Telugu']);
+});
+
 test('levels are normalised, sorted best-first, and junk dropped', () => {
     const out = s.normaliseStream({
         url: 'https://x/a.m3u8', provider: 'P',

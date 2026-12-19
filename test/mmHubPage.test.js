@@ -12,7 +12,7 @@ const state = require('../lib/mmhub/state');
 const FX = path.join(__dirname, 'fixtures', 'mmhub');
 const TITLE = fs.readFileSync(path.join(FX, 'rrr-title.html'), 'utf8');
 const SEARCH = fs.readFileSync(path.join(FX, 'search-rrr.html'), 'utf8');
-const SITE = 'https://m1.multimovies.courses';
+const SITE = 'https://m1.multimovies.bar';
 
 function fakeFetch(routes, calls = []) {
     return async (url, opts = {}) => {
@@ -168,10 +168,10 @@ test('site down: 3xx/5xx/network marks the configured host down on health and lo
     const f = fakeFetch({ [`${SITE}/search?q=RRR`]: { status: 301, body: '' } });
     assert.strictEqual(await page.read({ tmdbId: 579974, type: 'movie' }, deps(f, { log: (l) => logs.push(l) })), null);
     const snap = state.snapshot();
-    assert.strictEqual(snap.host, 'm1.multimovies.courses');
+    assert.strictEqual(snap.host, 'm1.multimovies.bar');
     assert.strictEqual(snap.hostState, 'down');
     assert.match(snap.hostLastErr, /HTTP 301/);
-    assert.ok(logs.some((l) => /^\[mm\] site down m1\.multimovies\.courses HTTP 301/.test(l)));
+    assert.ok(logs.some((l) => /^\[mm\] site down m1\.multimovies\.bar HTTP 301/.test(l)));
 });
 
 test('parse failure: redacted sample saved, no query strings or tokens in it', async () => {
@@ -196,4 +196,51 @@ test('redact: strips query strings and long token-like runs', () => {
     assert.ok(!s.includes('t=1'));
     assert.ok(!s.includes('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef'));
     assert.ok(s.includes('https://h.example/p/master.m3u8'));
+});
+
+// gdmirror 0 rows, prod 2026-12-19 (docs/diagnostics/2026-12-19-gdmirror-zero-rows.md):
+// new titles come back from /api/search with no numeric suffix
+// ("/movie/ramayana-rise-of-a-legend"). The suffix-only filter dropped them,
+// so every new title read as notListed. Old titles (RRR, the canary) kept it.
+test('jsonCandidates: a title URL without a numeric suffix is a candidate (new 2026 titles)', () => {
+    const reply = JSON.stringify({ results: [
+        { url: '/movie/ramayana-the-epic-143636', title: 'Ramayana: The Epic' },
+        { url: '/movie/ramayana-rise-of-a-legend', title: 'Ramayana: Rise of a Legend' },
+        { url: '/series/ramayana', title: 'Ramayana' },
+        { url: '/movie/../etc', title: 'bad' },
+    ] });
+    assert.deepStrictEqual(page.jsonCandidates(reply, 'movie'),
+        ['/movie/ramayana-the-epic-143636', '/movie/ramayana-rise-of-a-legend']);
+});
+
+test('read: an unsuffixed search hit is read and accepted on the ID proof (Ramayana: Rise of a Legend)', async () => {
+    const html = TITLE.replace(/579974/g, '656908').replace(/tt8178634/g, 'tt27988879');
+    const f = fakeFetch({
+        [`${SITE}/api/search?q=Ramayana%20Rise%20of%20a%20Legend&limit=20`]: '{"results":[{"url":"/movie/ramayana-rise-of-a-legend","title":"Ramayana: Rise of a Legend"}],"total":1}',
+        [`${SITE}/movie/ramayana-rise-of-a-legend`]: html,
+    });
+    const r = await page.read({ tmdbId: 656908, type: 'movie' }, deps(f, { details: async () => ({ title: 'Ramayana: Rise of a Legend' }) }));
+    assert.strictEqual(r.path, '/movie/ramayana-rise-of-a-legend');
+    assert.ok(r.servers.some((s) => s.name === 'GD mirror'));
+});
+
+// "O.M: Operation Mole": stripping the dots makes "OM", a word the site does
+// not have. Measured 2026-12-19: "OM Operation Mole" 0 hits, "Operation Mole" 1.
+test('searchQueries: a head with in-word punctuation also tries the part after the separator', () => {
+    assert.deepStrictEqual(page.searchQueries('O.M: Operation Mole'), ['OM Operation Mole', 'OM', 'Operation Mole']);
+    assert.deepStrictEqual(page.searchQueries('Pushpa 2 - The Rule'), ['Pushpa 2 The Rule', 'Pushpa 2']);
+});
+
+test('read: O.M: Operation Mole is found through the part after the separator', async () => {
+    const html = TITLE.replace(/579974/g, '1384528').replace(/tt8178634/g, 'tt34515768');
+    const empty = '{"results":[],"total":0}';
+    const f = fakeFetch({
+        [`${SITE}/api/search?q=OM%20Operation%20Mole&limit=20`]: empty,
+        [`${SITE}/api/search?q=OM&limit=20`]: empty,
+        [`${SITE}/api/search?q=Operation%20Mole&limit=20`]: '{"results":[{"url":"/movie/o-m-operation-mole","title":"O.M: Operation Mole"}],"total":1}',
+        [`${SITE}/movie/o-m-operation-mole`]: html,
+    });
+    const r = await page.read({ tmdbId: 1384528, type: 'movie' }, deps(f, { details: async () => ({ title: 'O.M: Operation Mole' }) }));
+    assert.strictEqual(r.path, '/movie/o-m-operation-mole');
+    assert.ok(r.servers.some((s) => s.name === 'GD mirror'));
 });

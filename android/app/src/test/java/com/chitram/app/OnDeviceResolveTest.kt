@@ -684,4 +684,18 @@ class OnDeviceResolveTest {
         assertEquals(4, Ranking.merge(ranked, listOf(mapple), "Telugu").size)
         assertFalse(Ranking.merge(ranked, listOf(mapple), "Telugu").map { it.id }.toSet().size < 4)
     }
+    @Test fun mappleChangedBootstrapConfigurationCreatesNewSessionThenReusesIt() = runBlocking {
+        mappleSite()
+        val kv=MemoryKeyValue();val resolver=MappleResolver(client,HostBook(kv),kv)
+        val cfg=mappleCfg("s12")
+        assertNotNull(resolver.resolve(cfg,"movie",770906))
+        seen.clear()
+        val changed=cfg.copy(userAgent=cfg.userAgent+" config-change")
+        assertNotNull(resolver.resolve(changed,"movie",770906))
+        assertTrue(seen.any{it.requestUrl!!.encodedPath=="/api/ui/session"})
+        assertTrue(seen.first{it.requestUrl!!.encodedPath.startsWith("/watch/")}.getHeader("User-Agent")!!.endsWith("config-change"))
+        seen.clear();assertNotNull(resolver.resolve(changed,"movie",770906))
+        assertTrue(seen.none{it.requestUrl!!.encodedPath.startsWith("/watch/")})
+    }
+
 }

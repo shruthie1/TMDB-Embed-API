@@ -391,6 +391,20 @@ module.exports = {
 
 const describeCache = new Map();
 const DESCRIBE_TTL_MS = 10 * 60 * 1000;
+// Upper bound on entries. Expired entries were only dropped when the same key
+// was read again, so every distinct stream url ever described stayed resident.
+const DESCRIBE_CACHE_MAX = 500;
+
+// Store, then sweep expired entries and drop the oldest past the cap. A
+// re-set key moves to the end, so eviction order is least recently written.
+function rememberDescribe(key, value) {
+    describeCache.delete(key);
+    describeCache.set(key, { at: Date.now(), value });
+    if (describeCache.size <= DESCRIBE_CACHE_MAX) return;
+    const now = Date.now();
+    for (const [k, v] of describeCache) if (now - v.at > DESCRIBE_TTL_MS) describeCache.delete(k);
+    while (describeCache.size > DESCRIBE_CACHE_MAX) describeCache.delete(describeCache.keys().next().value);
+}
 
 function cacheKey(stream) { return `${stream.provider}|${stream.url}`; }
 
@@ -431,7 +445,7 @@ async function describeStream(stream) {
     }
     const headers = stream.headers || {};
     const masterText = await getText(stream.url, headers);
-    if (!masterText) { describeCache.set(key, { at: Date.now(), value: null }); return null; }
+    if (!masterText) { rememberDescribe(key, null); return null; }
 
     // Audio side: renditions declared in the master we just fetched.
     const renditions = parseAudioRenditions(masterText, stream.url);
@@ -459,7 +473,7 @@ async function describeStream(stream) {
         seconds = totalSeconds(probe);
     }
 
-    if (!seconds) { describeCache.set(key, { at: Date.now(), value: null }); return null; }
+    if (!seconds) { rememberDescribe(key, null); return null; }
 
     const value = {
         provider: stream.provider,
@@ -470,7 +484,7 @@ async function describeStream(stream) {
             : null,
         audio: renditions.length ? { renditions } : null,
     };
-    describeCache.set(key, { at: Date.now(), value });
+    rememberDescribe(key, value);
     return value;
 }
 
@@ -558,6 +572,8 @@ module.exports.describeStream = describeStream;
 module.exports.planPairings = planPairings;
 module.exports.audioScore = audioScore;
 module.exports._describeCache = describeCache;
+module.exports._rememberDescribe = rememberDescribe;
+module.exports.DESCRIBE_CACHE_MAX = DESCRIBE_CACHE_MAX;
 
 // ---------------------------------------------------------------------------
 // Master construction

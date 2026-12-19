@@ -30,6 +30,11 @@ describe('matchTier', () => {
     expect(tier('ramam', 'Sita Ramam')).toBe(TIER.WORD_PREFIX);
   });
 
+  it('matches titles written in Telugu instead of discarding the query', () => {
+    expect(tier('హనుమాన్', 'హనుమాన్')).toBe(TIER.EXACT);
+    expect(tier('హను', 'హనుమాన్')).toBe(TIER.PREFIX);
+  });
+
   it('rejects unrelated titles', () => {
     expect(tier('pushpa', 'Interstellar')).toBe(0);
     expect(tier('kan', '')).toBe(0);
@@ -37,6 +42,16 @@ describe('matchTier', () => {
 });
 
 describe('rankScore', () => {
+  it('honors the full ordered language preference list within a relevance band', () => {
+    const langs = ['te', 'ta', 'hi', 'ml', 'kn'];
+    const score = lang => rankScore({ tier: TIER.PREFIX, lang }, langs);
+    expect(score('te')).toBeGreaterThan(score('ta'));
+    expect(score('ta')).toBeGreaterThan(score('hi'));
+    expect(score('kn')).toBeGreaterThan(score('en'));
+    expect(rankScore({ tier: TIER.EXACT, lang: 'en' }, langs)).toBeGreaterThan(
+      rankScore({ tier: TIER.PREFIX, lang: 'te', votes: 1e20, popularity: 1e20 }, langs));
+  });
+
   const base = { votes: 500, popularity: 10, year: 2024 };
   it('lets a preferred-language prefix beat a same-tier foreign title', () => {
     const te = rankScore({ ...base, tier: TIER.PREFIX, lang: 'te' }, ['te']);

@@ -134,6 +134,10 @@ html[data-tv="true"] .search-ico{width:28px;height:28px}
 /* Search on TV: one ring around the whole field. The generic [data-focus]
    ring also landed on the input itself, so the icon sat in its own box. */
 html[data-tv="true"] .search-field{max-width:min(880px,100%);padding-inline:var(--space-4) var(--space-2);gap:var(--space-3)}
+/* The search page's field fills the content width so it lines up with the
+   result grid; the gutter (main padding) keeps its focus outline off the screen
+   edge. Scoped to .search-page so the shared/Lab field keeps the 880px cap. */
+html[data-tv="true"] .search-page .search-field{max-width:none;width:100%;min-width:0}
 html[data-tv="true"] .search-field .search-input{padding-block:var(--space-3)}
 html[data-tv="true"] .search-field [data-focus].search-input:focus{outline:none;box-shadow:none}
 html[data-tv="true"] .search-field:has(.search-input:focus){outline:var(--focus-ring);outline-offset:var(--focus-offset);box-shadow:var(--focus-glow)}

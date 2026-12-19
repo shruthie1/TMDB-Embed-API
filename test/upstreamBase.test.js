@@ -36,7 +36,9 @@ function fakeFetch(routes) {
     return f;
 }
 
-beforeEach(() => { up._reset(); fs.rmSync(path.dirname(FILE), { recursive: true, force: true }); });
+beforeEach(() => {
+    const stores = require('../utils/store');
+    stores._setStore(stores.openStore(':memory:')); up._reset(); fs.rmSync(path.dirname(FILE), { recursive: true, force: true }); });
 afterEach(() => { up._reset(); });
 
 test('getBase returns the seed when the state file and its dir are missing', () => {
@@ -169,7 +171,7 @@ test('registry: a failure streak heals showsst onto the host its old api redirec
     // 148 min). The heal run reads the MP4 row's mvhd duration.
     const mvhd = Buffer.alloc(32);
     mvhd.write('mvhd', 0); mvhd.writeUInt32BE(1000, 16); mvhd.writeUInt32BE(148 * 60 * 1000, 20);
-    const redirects = fakeFetch({ 'HEAD https://api.vidqueen.st': res(301, { location: 'https://api.vidfresh.example/' }) });
+    const redirects = fakeFetch({ 'HEAD https://q.vidgold.vip': res(301, { location: 'https://api.vidfresh.example/' }) });
     const proof = require('../lib/selfheal/proof');
     proof._setDeps({
         getDetails: async () => ({ runtime: 148 }),
@@ -192,7 +194,7 @@ test('registry: a failure streak heals showsst onto the host its old api redirec
         assert.ok(job, 'streak started a background rediscover');
         const out = await job;
         assert.equal(out.applied, 'https://api.vidfresh.example');
-        assert.equal(up.getBase('showsst', 'https://api.vidqueen.st'), 'https://api.vidfresh.example');
+        assert.equal(up.getBase('showsst', 'https://q.vidgold.vip'), 'https://api.vidfresh.example');
 
         hits.length = 0;
         const streams = await p.fetch(ctx);
@@ -213,8 +215,11 @@ test('registry: an empty answer on a non-mainstream title does not count as a fa
         const p = getProvider('showsst');
         assert.deepEqual([...await p.fetch({ type: 'movie', tmdbId: '999999' })], []);
         assert.equal(up.failStreak('showsst'), 0);
+        // On the validation title an empty is drift (2026-12-19 audit item 1):
+        // heal-needed in the ledger, no host streak.
         assert.deepEqual([...await p.fetch({ type: 'movie', tmdbId: '27205' })], []);
-        assert.equal(up.failStreak('showsst'), 1);
+        assert.equal(up.failStreak('showsst'), 0);
+        assert.equal(require('../lib/selfheal/ledger').ledger().get('showsst').state, 'drift');
     } finally {
         global.fetch = realFetch;
     }

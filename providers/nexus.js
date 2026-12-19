@@ -30,10 +30,12 @@ async function solve(seed,prefix='000',{deadline,signal,now=Date.now,maxIteratio
 }
 function quota(response){
  const error=quotaError(response,'Nexus',_deps.now());
- if(error){blockedUntil=_deps.now()+error.retryAfter*1000;throw error;}
+ // Every Nexus request goes to one upstream, so its limit is provider-wide:
+ // the fan-out skips Nexus for retryAfter instead of counting a miss.
+ if(error){blockedUntil=_deps.now()+error.retryAfter*1000;error.throttleScope='provider';throw error;}
 }
 async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null){
- if(blockedUntil>_deps.now())throw Object.assign(new Error('Nexus quota cooldown active'),{status:429,kind:'down',rule:'quota',retryAfter:Math.ceil((blockedUntil-_deps.now())/1000)});
+ if(blockedUntil>_deps.now())throw Object.assign(new Error('Nexus quota cooldown active'),{status:429,kind:'down',rule:'quota',throttleScope:'provider',retryAfter:Math.ceil((blockedUntil-_deps.now())/1000)});
  const type=mediaType==='movie'?'movie':'tv';if(type==='tv'&&!(season&&episode))return Object.assign([],{notListed:true});
  const deadline=_deps.now()+16000;
  const signal=AbortSignal.timeout(16000);

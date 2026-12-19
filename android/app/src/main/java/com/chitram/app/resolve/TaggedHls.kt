@@ -24,7 +24,8 @@ object TaggedHls {
             .filter { it["TYPE"] == "AUDIO" && (group == null || it["GROUP-ID"] == null || it["GROUP-ID"] == group) }
             .map { a ->
                 val lang = a["LANGUAGE"]?.trim()?.takeIf { it.isNotEmpty() }
-                AudioTrack(lang, a["NAME"], a["DEFAULT"] == "YES", tagged = true)
+                AudioTrack(lang, a["NAME"], a["DEFAULT"] == "YES", tagged = true,
+                    uri = a["URI"]?.let { Hls.resolve(it, url) }, channels = a["CHANNELS"]?.substringBefore('/')?.toIntOrNull(), codec = a["CODECS"])
             }
         return Resolved(
             provider = provider,
@@ -36,6 +37,7 @@ object TaggedHls {
             audio = audio,
             levels = m.levels,
             codecs = m.codecs,
+            variantCodecs = m.variantCodecs,
             key = "$provider-" + MultiMoviesResolver.masterKey(url),
         )
     }

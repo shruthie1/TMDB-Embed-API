@@ -9,7 +9,11 @@ async function getGdMirrorStreams(tmdbId,mediaType='movie',season=null,episode=n
  const catalog=await _deps.read(ctx,{signal});
  if(!catalog)throw new Error('GD mirror: catalog lookup unavailable');
  const server=catalog.servers.find(s=>/^gd mirror$/i.test(s.name));
- if(!server)return Object.assign([],{notListed:true});
+ if(!server){
+  // Prod 2026-12-19: 7 runs said only "returned 0 streams". Name the empty.
+  console.warn(`[gdmirror] ${ctx.tmdbId} not listed: ${catalog.notListed||!catalog.path?'MultiMovies catalogue has no page for the title':`MultiMovies page ${catalog.path} has no GD mirror server`}`);
+  return Object.assign([],{notListed:true});
+ }
  ctx.imdbId=await _deps.imdbOf(ctx.type,ctx.tmdbId);
  return _deps.resolveLinked(server.url,ctx,{provider:'gdmirror',display:'GD mirror',signal});
 }

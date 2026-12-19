@@ -2,6 +2,9 @@ package com.chitram.app.ui.phone
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
@@ -117,6 +120,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chitram.app.ui.common.CatalogResume
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chitram.app.App
 import com.chitram.app.ui.common.prefetchArt
@@ -249,7 +253,7 @@ private fun Nav.open(t: Title) {
 @Composable
 private fun PhoneHome(nav: Nav, listState: LazyListState) {
     val vm: HomeVm = viewModel()
-    LaunchedEffect(Unit) { vm.load() }
+    CatalogResume { vm.load() }
     val shown = vm.rows.filter { it.shown }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Landscape: the hero is the visible height above the tab bar, so Watch now stays in view.
@@ -257,6 +261,7 @@ private fun PhoneHome(nav: Nav, listState: LazyListState) {
         LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             item(key = "hero") { Box { HeroCarousel(vm.heroTitles, nav, wideHeroH); HomeHeader(nav) } }
             items(shown, key = { it.kind }) { row -> PhoneRow(row, nav, onRetry = { vm.retry(row.kind) }) }
+
         }
         // Once the hero scrolls away, a solid strip keeps the status bar readable.
         val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 300 } }
@@ -276,6 +281,22 @@ private fun HomeHeader(nav: Nav) {
     }
 }
 
+/**
+ * True when the system has animations turned off (animation scale 0 or an
+ * accessibility "remove animations" setting). Mirrors the web hero's
+ * prefers-reduced-motion check so the carousel does not move on its own.
+ */
+@Composable
+private fun reducedMotion(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+}
+
 /** Web Hero: up to 6 titles, swipe, auto-advance every 8 s, dots. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -290,8 +311,11 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, wideHeight: Dp? = null)
     }
     if (titles.isEmpty()) { Spacer(Modifier.statusBarsPadding().height(56.dp)); return }
     val pager = rememberPagerState { titles.size }
-    LaunchedEffect(pager.currentPage, pager.isScrollInProgress, titles.size) {
-        if (titles.size < 2 || pager.isScrollInProgress) return@LaunchedEffect
+    // Reduced motion (system animations off): do not auto-advance. Mirrors the
+    // web hero's prefers-reduced-motion pause; swipe still changes slides.
+    val reduce = reducedMotion()
+    LaunchedEffect(pager.currentPage, pager.isScrollInProgress, titles.size, reduce) {
+        if (titles.size < 2 || pager.isScrollInProgress || reduce) return@LaunchedEffect
         delay(8000)
         pager.animateScrollToPage((pager.currentPage + 1) % titles.size)
     }
@@ -324,7 +348,11 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, wideHeight: Dp? = null)
         }
         if (titles.size > 1) Row(Modifier.align(Alignment.BottomStart).padding(start = GUTTER, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(titles.size) { k ->
-                Box(Modifier.height(4.dp).width(if (k == pager.currentPage) 22.dp else 10.dp).background(if (k == pager.currentPage) Tok.text else Tok.fill3, Tok.pill))
+                // The active dot grows instead of snapping (200 ms, the TV card lift time).
+                val on = k == pager.currentPage
+                val w by animateDpAsState(if (on) 22.dp else 10.dp, tween(200), label = "hero-dot")
+                val c by animateColorAsState(if (on) Tok.text else Tok.fill3, tween(200), label = "hero-dot-color")
+                Box(Modifier.height(4.dp).width(w).background(c, Tok.pill))
             }
         }
     }
@@ -352,10 +380,15 @@ private fun Badge(text: String) {
 }
 
 @Composable
-private fun RowHeader(label: String, onSeeAll: (() -> Unit)? = null, action: String = "See all") {
+private fun RowHeader(label: String, onSeeAll: (() -> Unit)? = null, action: String = "See all", onRetry: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = GUTTER, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Tok.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (onSeeAll != null) TextButton(onClick = onSeeAll, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        // A refresh failed but the shown titles are still good: a Retry in the
+        // header, so the row stays usable and nothing shifts below it.
+        if (onRetry != null) TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(Icons.Filled.Replay, null, Modifier.size(16.dp), tint = Tok.textMuted)
+            Spacer(Modifier.width(4.dp)); Text("Retry", color = Tok.textMuted, fontSize = 13.sp)
+        } else if (onSeeAll != null) TextButton(onClick = onSeeAll, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(action, color = Tok.textMuted, fontSize = 13.sp)
             Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = Tok.textMuted)
         }
@@ -370,10 +403,13 @@ private fun PhoneRow(row: HomeRow, nav: Nav, onRetry: () -> Unit) {
             row.seeAll != null && !row.loading && !row.error -> ({ nav.push(Screen.Browse(row.seeAll)) })
             else -> null
         }
-        RowHeader(row.label, seeAll)
+        // A failed refresh with last-good titles stays usable: the titles show
+        // and Retry moves into the header, so nothing below the header shifts.
+        val staleWithTitles = row.error && row.titles.isNotEmpty()
+        RowHeader(row.label, seeAll, onRetry = if (staleWithTitles) onRetry else null)
         // Every state is one card tall (an invisible skeleton reserves it), so a row
         // never changes height as it loads, fails or loses titles, and Home stays put.
-        if (row.error) {
+        if (row.error && row.titles.isEmpty()) {
             Box(Modifier.padding(horizontal = GUTTER), contentAlignment = Alignment.CenterStart) {
                 CardSkeleton(CARD_W, Modifier.alpha(0f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -423,8 +459,14 @@ private fun PosterCard(t: Title, modifier: Modifier = Modifier, progress: Progre
             }
         }
         Text(t.title, color = Tok.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-        val meta = if (progress != null && progress.mediaType == "tv") "S${progress.season} E${progress.episode}" + (progress.epTitle?.let { " · $it" } ?: "")
-            else t.year?.toString() ?: ""
+        // Mixed grids (search, browse, My list) state the title's ORIGINAL
+        // language and year: a metadata fact, not a claim the stream has that
+        // audio. Home rows keep year, or S/E for Continue watching.
+        val meta = when {
+            progress != null && progress.mediaType == "tv" -> "S${progress.season} E${progress.episode}" + (progress.epTitle?.let { " · $it" } ?: "")
+            showType -> listOfNotNull(langName(t.originalLang), t.year?.toString()).joinToString(" · ")
+            else -> t.year?.toString() ?: ""
+        }
         Text(meta, color = Tok.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -924,13 +966,22 @@ private fun PhoneBrowse(nav: Nav, initial: BrowseFilters) {
                 )
             }
         }
-        if (vm.error != null && vm.titles.isEmpty()) full("err") { EmptyState("Couldn't load titles", vm.error!!, "Try again") { vm.retry() } }
+        if (vm.error != null) full("err") {
+            if (vm.titles.isEmpty()) EmptyState("Couldn't load titles", vm.error!!, "Try again") { vm.retry() }
+            else Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(vm.error!!, color = Tok.textMuted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.retry() }) {
+                    Icon(Icons.Filled.Replay, null, Modifier.size(16.dp), tint = Tok.text)
+                    Spacer(Modifier.width(4.dp)); Text("Retry", color = Tok.text)
+                }
+            }
+        }
         else if (!vm.loading && vm.titles.isEmpty() && vm.total != null) full("empty") {
             EmptyState("No titles match those filters", "Try removing a filter, or widen the decade.", "Clear filters") { vm.set(f.cleared()) }
         }
     }, titles = vm.titles, nav = nav, footer = {
         if (vm.loading && vm.titles.isEmpty()) items(12, key = { "sk$it" }) { CardSkeleton(104.dp) }
-        if (vm.titles.isNotEmpty() && (vm.hasMore || vm.loading)) full("more") {
+        if (vm.error == null && vm.titles.isNotEmpty() && (vm.hasMore || vm.loading)) full("more") {
             // Reaching the end loads the next page (web "Load more").
             LaunchedEffect(vm.titles.size) { vm.loadMore() }
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Tok.accent, strokeWidth = 3.dp, modifier = Modifier.size(28.dp)) }
@@ -984,6 +1035,7 @@ private val SUGGEST = listOf(
 @Composable
 private fun PhoneSearch(nav: Nav) {
     val vm: SearchVm = viewModel()
+    CatalogResume { vm.refreshPreferences() }
     val kb = LocalSoftwareKeyboardController.current
     val idle = vm.query.trim().isEmpty()
     TitleGrid(header = {
@@ -1016,7 +1068,7 @@ private fun PhoneSearch(nav: Nav) {
                     }
                 }
             }
-            vm.error != null -> full("err") { EmptyState("Search failed", vm.error!!, "Try again") { vm.retry() } }
+            vm.error != null -> full("err") { EmptyState(if (vm.results.isEmpty()) "Search unavailable" else "Partial search results", vm.error!!, "Try again") { vm.retry() } }
             vm.loading && vm.results.isEmpty() -> items(6, key = { "sk$it" }) { CardSkeleton(104.dp) }
             vm.query.trim().length >= 2 && vm.resultsFor == vm.query.trim() && vm.results.isEmpty() -> full("none") {
                 EmptyState("Nothing found for “${vm.query.trim()}”", "Check the spelling, or browse by language and genre instead.", "Browse") { nav.tab(Screen.Browse()) }

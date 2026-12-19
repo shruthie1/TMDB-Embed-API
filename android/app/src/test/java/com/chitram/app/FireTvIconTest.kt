@@ -41,13 +41,28 @@ class FireTvIconTest {
         }
     }
 
-    @Test fun noIconFallbackThatWouldShadowTheMipmap() {
+    @Test fun api25HasNoIconFallbackThatWouldShadowTheMipmap() {
         val dirs = res.listFiles()!!.filter { it.isDirectory }
         val shadows = dirs.flatMap { d ->
             d.listFiles()!!.filter { it.nameWithoutExtension == "ic_launcher" }
                 .filter { d.name.startsWith("drawable") || d.name.contains("anydpi") || it.extension == "xml" }
+                .filterNot { d.name == "mipmap-anydpi-v26" && it.name == "ic_launcher.xml" }
         }
         assertTrue("ic_launcher shadowed by $shadows", shadows.isEmpty())
+    }
+
+    @Test fun modernPhonesHaveDarkAdaptiveArtworkWithTheSameVectorMark() {
+        val adaptive = File(res,"mipmap-anydpi-v26/ic_launcher.xml").readText()
+        assertTrue(adaptive.contains("<adaptive-icon"))
+        assertTrue(adaptive.contains("@color/chitram_launcher_background"))
+        assertTrue(adaptive.contains("@drawable/ic_launcher_foreground"))
+        assertTrue(File(res,"values/launcher_colors.xml").readText().contains("#05070a"))
+        val foreground = File(res,"drawable/ic_launcher_foreground.xml").readText()
+        assertTrue(foreground.contains("#f7f7f5"))
+        assertTrue(foreground.contains("android:scaleX=\"0.67\""))
+        val svg = listOf(File("branding/launcher.svg"),File("../branding/launcher.svg")).first { it.exists() }.readText()
+        val path = Regex(" d=\"([^\"]+)\"").find(svg)!!.groupValues[1]
+        assertTrue("Adaptive glyph must match the frozen vector brand",foreground.contains("android:pathData=\"$path\""))
     }
 
     @Test fun bannerLivesInDensityDirsNotNodpi() {
@@ -58,5 +73,9 @@ class FireTvIconTest {
             assertEquals("${f.path} must be 16:9", w * 9, h * 16)
         }
         assertFalse(File(res, "drawable-nodpi/banner.png").exists())
+    }
+
+    @Test fun sharedReleaseCarriesItsUniversalSurfaceMarker() {
+        assertEquals("universal", file("src/main/assets/chitram-surface.txt").readText().trim())
     }
 }

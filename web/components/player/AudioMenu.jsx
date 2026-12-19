@@ -4,6 +4,7 @@ import Icon from '../Icon';
 import MenuRow from './MenuRow';
 import PlayerMenu from './PlayerMenu';
 import SyncBar from './SyncBar';
+import { orderAudioGroups } from '../../lib/player/menuOrder';
 import { Copy } from '../../lib/player/loadingModel';
 
 /**
@@ -28,7 +29,7 @@ const OTHER_SERVERS = 'Other servers';
 /** In-stream rows first (stable), each group headed once. */
 function grouped(tracks, currentAudio) {
   const inStream = (t) => t.kind === 'muxed' || t.kind === 'in-file' || t.id === currentAudio;
-  const rows = [...tracks.filter(inStream), ...tracks.filter(t => !inStream(t))];
+  const rows = orderAudioGroups(tracks,currentAudio);
   return rows.map((t, i) => {
     const group = inStream(t) ? IN_STREAM : OTHER_SERVERS;
     const prev = i ? (inStream(rows[i - 1]) ? IN_STREAM : OTHER_SERVERS) : null;
@@ -87,7 +88,7 @@ export default function AudioMenu({
       </button>
 
       {open && !only && (
-        <PlayerMenu title="Audio" icon="audio" onClose={onToggle} onTouch={onTouch}>
+        <PlayerMenu prioritizeFirst title="Audio" icon="audio" onClose={onToggle} onTouch={onTouch}>
           {/* Same grouping as the APK: tracks this stream carries, then
               languages that need another server. */}
           {grouped(audioTracks, currentAudio).map(({ t, head }) => (

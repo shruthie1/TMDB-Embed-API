@@ -73,7 +73,10 @@ data class PersonResponse(val person: Person? = null, val titles: List<Title> = 
 
 /** /api/discover (Browse). */
 @Serializable
-data class DiscoverResponse(val page: Int = 1, val totalPages: Int = 1, val totalResults: Int = 0, val titles: List<Title> = emptyList())
+data class DiscoverResponse(
+    val page: Int = 1, val totalPages: Int = 1, val totalResults: Int = 0,
+    val titles: List<Title> = emptyList(), val status: String = "success", val stale: Boolean = false,
+)
 
 @Serializable
 data class Episode(
@@ -91,7 +94,7 @@ data class Episode(
 data class SeasonResponse(val season: Int = 0, val episodes: List<Episode> = emptyList())
 
 @Serializable
-data class Level(val height: Int = 0, val quality: String? = null, val bandwidth: Long = 0, val codecs: String? = null)
+data class Level(val height: Int = 0, val quality: String? = null, val bandwidth: Long = 0, val codecs: String? = null, val width: Int = 0)
 
 @Serializable
 data class SubtitleRef(val url: String = "", val lang: String? = null, val id: String? = null)

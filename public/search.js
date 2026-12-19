@@ -46,9 +46,9 @@
   }
 
   async function runSearch() {
+    const seq = ++requestSeq;
     const query = input.value.trim();
     if (!query) { grid.innerHTML = ''; heading.hidden = true; emptyPromptState(); return; }
-    const seq = ++requestSeq;
     loadingSkeleton();
     try {
       const data = await search(query, currentType);
@@ -69,7 +69,10 @@
 
   form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(debounceTimer); runSearch(); });
   input.addEventListener('input', () => {
+    ++requestSeq; // invalidate immediately, including the debounce interval
     clearTimeout(debounceTimer);
+    if (!input.value.trim()) { runSearch(); return; }
+    loadingSkeleton();
     debounceTimer = setTimeout(runSearch, 380);
   });
   chips.forEach((chip) => {

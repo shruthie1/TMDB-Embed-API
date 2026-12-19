@@ -36,3 +36,50 @@ test('vaplayer fetches an api_token, requests stream_urls with it, and signs eac
     assert.equal(streams.length, 1);
     assert.equal(streams[0].url, 'https://cdn.example/pl/abc/master.m3u8?token=HOSTTOKEN');
 });
+
+
+test('maintenance is an outage, not token drift, and the next normal resolve recovers', async (t) => {
+    const seen = [];
+    let maintenance = true;
+    const realFetch = global.fetch;
+    const tmdb = require('../utils/tmdb');
+    const resolve = tmdb.resolveImdbId;
+    t.after(() => { global.fetch = realFetch; tmdb.resolveImdbId = resolve; });
+    tmdb.resolveImdbId = async () => 'tt1';
+    global.fetch = async (url) => {
+        const u = String(url); seen.push(u);
+        const res = (body) => ({ ok: true, status: 200, text: async () => body, json: async () => JSON.parse(body) });
+        if (u.includes('va_src.php')) return res(JSON.stringify({ src: 'https://player.example/embed/movie/tt1' }));
+        if (u.startsWith('https://player.example/')) return res(maintenance
+            ? '<html><h2>Our service is under maintenance</h2><p>We will be back shortly.</p></html>'
+            : '<script>const CONFIG={"apiToken":"RECOVERED"};</script>');
+        if (u.includes('api.php')) return res(JSON.stringify({ status_code: '404' }));
+        throw new Error('unexpected request');
+    };
+    delete require.cache[require.resolve('../providers/vaplayer')];
+    const { getVaplayerStreams } = require('../providers/vaplayer');
+    const { explain, shouldHeal } = require('../lib/selfheal/classify');
+    await assert.rejects(getVaplayerStreams('1', 'movie'), (error) => {
+        assert.equal(error.status, 503);
+        assert.equal(error.code, 'UPSTREAM_MAINTENANCE');
+        assert.match(error.message, /maintenance/i);
+        assert.equal(shouldHeal(explain(error)), false);
+        return true;
+    });
+    assert.equal(seen.length, 2, 'maintenance stops before token/API/media calls');
+    maintenance = false;
+    assert.deepEqual(await getVaplayerStreams('1', 'movie'), []);
+    assert.ok(seen.some((url) => url.includes('api_token=RECOVERED')), 'next resolve proceeds normally');
+});
+
+test('maintenance recognition ignores scripts, comments, CSS and ordinary mentions', () => {
+    const { vaMaintenancePage } = require('../lib/selfheal/keys');
+    assert.equal(vaMaintenancePage('<h2>Our service is under maintenance</h2>'), true);
+    assert.equal(vaMaintenancePage('<H2 class="notice"> Our service\nis under maintenance </H2>'), true);
+    for (const page of [
+        '<script>const html="<h2>Our service is under maintenance</h2>";</script>',
+        '<!-- <h2>Our service is under maintenance</h2> -->',
+        '<style>/* maintenance notice */</style>',
+        '<p>There is no maintenance scheduled.</p>',
+    ]) assert.equal(vaMaintenancePage(page), false);
+});

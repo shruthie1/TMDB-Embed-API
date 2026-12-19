@@ -17,7 +17,15 @@
 //     rendition, NAME="Audio", no LANGUAGE; its init segment says `und` (mdhd,
 //     Original and Telugu).
 //
-// LANGUAGE. Per AUDIO rendition, its own LANGUAGE tag wins. Only when the
+// BIGBANG (live 2026-12-19, RRR on both hosts): orionStreams null, and
+// embedMeta.bigbangUrl (+ bigbangFallback, another CDN) is one public HLS
+// master, no EXT-X-KEY, AUDIO renditions NAME="Telugu"/"Russian" with no
+// LANGUAGE, 2160p..480p, no CODECS (bigbangCodec "h264"). It is one more row;
+// only a page with neither Orion nor BigBang is notListed. Prod read only
+// orionStreams: RRR notListed 12-12..12-19, canary drift, heal loop.
+//
+// LANGUAGE. Per AUDIO rendition, its own LANGUAGE tag wins, then a NAME that
+// is only a language ("Telugu"; "Audio" is none). Only when the
 // master has exactly ONE untagged AUDIO rendition (or none, audio muxed) does
 // the page label apply: the part after "·" ("Bangla" -> Bengali). "Original"
 // names no language and stays "Original" (never the TMDB original_language,
@@ -33,6 +41,7 @@
 
 const axios = require('axios');
 const hls = require('../lib/media/hlsManifest');
+const { trackNameLanguage } = require('../utils/streamSchema');
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) '
     + 'Chrome/124.0 Mobile Safari/537.36';
@@ -217,12 +226,16 @@ function tierOf(level) {
     return t ? `${t}p` : null;
 }
 
-function videoCodecOf(masterText, masterUrl) {
+// `pageCodec`: embedMeta.bigbangCodec ("h264" for RRR, 2026-12-19), used
+// only when the master states no CODECS.
+function videoCodecOf(masterText, masterUrl, pageCodec = null) {
     const stated = hls.videoCodecFamily(hls.masterCodecs(masterText));
     if (stated) return stated;
     let u = String(masterUrl || '');
     try { u += ' ' + decodeURIComponent(u); } catch { /* keep raw */ }
-    return /(h265|hevc|x265|hvc1|hev1)/i.test(u) ? 'hevc' : null;
+    if (/(h265|hevc|x265|hvc1|hev1)/i.test(u)) return 'hevc';
+    const p = String(pageCodec || '');
+    return /^(h265|hevc|x265|hvc1|hev1)$/i.test(p) ? 'hevc' : /^(h264|avc|avc1|x264)$/i.test(p) ? 'avc' : null;
 }
 
 // An HLS playlist URL (.m3u8 in the path, or in a ?url= the bridge wraps).
@@ -249,7 +262,10 @@ function streamFromMaster(entry, masterText, masterUrl, base, opts = null) {
     const page = dropLabel ? { language: null, label: 'Unknown' } : listed;
     const renditions = hls.parseMedia(masterText, masterUrl, 'AUDIO');
     const audio = renditions.map((m) => {
-        const stated = langName(m.languageCode);
+        // LANGUAGE first; else a NAME that is only a language ("Telugu": the
+        // BigBang master states its renditions that way, live 2026-12-19).
+        // "Audio" / "Audio 1" name none (utils/streamSchema trackNameLanguage).
+        const stated = langName(m.languageCode) || trackNameLanguage(m.name);
         // The page names the master's one language; only a single untagged
         // rendition can be that one. Several: leave them as the master states.
         const language = stated || (renditions.length === 1 ? page.language : null);
@@ -269,7 +285,7 @@ function streamFromMaster(entry, masterText, masterUrl, base, opts = null) {
         .map((s, i) => ({ url: s.url, lang: s.languageCode || s.name || `Subtitle ${i + 1}`, id: `vr-sub-${i}` }));
     return {
         name: `Vidrift | ${quality} | ${label}`,
-        title: `Vidrift · Orion · ${label}${note}`,
+        title: `Vidrift · ${(entry && entry.server) || 'Orion'} · ${label}${note}`,
         url: masterUrl,
         provider: 'vidrift',
         quality,
@@ -279,7 +295,7 @@ function streamFromMaster(entry, masterText, masterUrl, base, opts = null) {
         selectableAudio: audio.some((a) => a.language),
         levels: levels.map((l) => ({ height: l.height, quality: tierOf(l), bandwidth: l.bandwidth, codecs: l.codecs })),
         codecs: hls.masterCodecs(masterText),
-        videoCodec: videoCodecOf(masterText, masterUrl),
+        videoCodec: videoCodecOf(masterText, masterUrl, entry && entry.codec),
         subtitles,
         headers: streamHeaders(base),
     };
@@ -315,15 +331,20 @@ async function fetchPage(tmdbId, type, season, episode, deadline) {
             if (!(res.status >= 200 && res.status < 300)) throw new Error(`HTTP ${res.status}`);
             const meta = parseEmbedMeta(res.text);
             if (!meta) throw new Error('no embedMeta in page');
-            if (meta.orionStreams === null) { titleEmpty = true; nullHosts += 1; throw new Error('orionStreams null'); }
-            if (!Array.isArray(meta.orionStreams)) throw new Error('orionStreams missing');
+            // BigBang (live 2026-12-19): RRR moved from Orion to one
+            // embedMeta.bigbangUrl master; orionStreams is null there.
+            if (!bigbangUrls(meta).length) {
+                if (meta.orionStreams === null) { titleEmpty = true; nullHosts += 1; throw new Error('orionStreams null'); }
+                if (!Array.isArray(meta.orionStreams)) throw new Error('orionStreams missing');
+            }
             console.log(`[vidrift] page ${base} ${Date.now() - t0}ms`);
             return { meta, bases: [base, ...bases.filter((b) => b !== base)] };
         } catch (e) {
             const msg = e.name === 'TimeoutError' || e.name === 'AbortError' || e.code === 'ERR_CANCELED'
                 ? `no answer in ${Date.now() - t0}ms` : e.message;
             errors.push(`${base}: ${msg}`);
-            console.log(`[vidrift] host ${base} failed for ${tmdbId} (${Date.now() - t0}ms): ${msg}`);
+            const outcome = msg === 'orionStreams null' ? 'not-listed' : 'failed';
+            console.log(`[vidrift] host ${base} ${outcome} for ${tmdbId} (${Date.now() - t0}ms): ${msg}`);
             if (Date.now() >= deadline) break;
         }
     }
@@ -343,12 +364,26 @@ async function fetchPage(tmdbId, type, season, episode, deadline) {
     throw err;
 }
 
-// One master: the page host first, then the mirrors, inside the budget.
-// Returns the raw text; the row is built once the TMDB wait is over.
+// embedMeta.bigbangUrl then bigbangFallback (same master, another CDN):
+// absolute https URLs only. Measured RRR 2026-12-19: one master, AUDIO
+// renditions NAME="Russian" and NAME="Telugu", no LANGUAGE, no EXT-X-KEY.
+function bigbangUrls(meta) {
+    const out = [];
+    for (const u of [meta && meta.bigbangUrl, meta && meta.bigbangFallback]) {
+        if (typeof u === 'string' && /^https:\/\//.test(u) && !out.includes(u)) out.push(u);
+    }
+    return out;
+}
+
+// One master: the page host first, then the mirrors, inside the budget. A
+// BigBang entry carries absolute URLs: each is tried with the page host's
+// headers. Returns the raw text; the row is built once the TMDB wait is over.
 async function fetchMaster(entry, bases, deadline) {
     const errors = [];
-    for (const base of bases) {
-        const masterUrl = new URL(entry.url || entry.proxyUrl, `${base}/`).href;
+    const tries = entry.urls
+        ? entry.urls.map((u) => ({ masterUrl: u, base: bases[0] }))
+        : bases.map((base) => ({ masterUrl: new URL(entry.url || entry.proxyUrl, `${base}/`).href, base }));
+    for (const { masterUrl, base } of tries) {
         const t0 = Date.now();
         try {
             const r = await fetch(masterUrl, { headers: streamHeaders(base), signal: stepSignal(_config.masterTimeoutMs, deadline) });
@@ -358,11 +393,11 @@ async function fetchMaster(entry, bases, deadline) {
             return { entry, text, masterUrl, base, ms: Date.now() - t0 };
         } catch (e) {
             const msg = e.name === 'TimeoutError' || e.name === 'AbortError' ? `no answer in ${Date.now() - t0}ms` : e.message;
-            errors.push(`${new URL(base).host} ${msg}`);
+            errors.push(`${new URL(entry.urls ? masterUrl : base).host} ${msg}`);
             if (Date.now() >= deadline) break;
         }
     }
-    return { error: `"${entry.name}" ${errors.join(', ')}` };
+    return { error: `"${entry.name || entry.server}" ${errors.join(', ')}` };
 }
 
 async function getVidriftStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
@@ -376,8 +411,11 @@ async function getVidriftStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     const page = await fetchPage(tmdbId, type, seasonNum, episodeNum, deadline);
     if (page.notListed) return Object.assign([], { notListed: true });
     const { meta, bases } = page;
-    const entries = meta.orionStreams
+    const entries = (Array.isArray(meta.orionStreams) ? meta.orionStreams : [])
         .filter((s) => s && (s.url || s.proxyUrl) && (s.type || 'hls') === 'hls');
+    // No page language for BigBang: its master names each rendition.
+    const bb = bigbangUrls(meta);
+    if (bb.length) entries.push({ server: 'BigBang', name: '', urls: bb, codec: meta.bigbangCodec || null });
     if (!entries.length) {
         console.log(`[vidrift] page lists no orion streams for ${tmdbId}`);
         return [];
@@ -393,7 +431,7 @@ async function getVidriftStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
                 + `kept entry ${winner} (listed later)`);
         }
         const row = streamFromMaster(r.entry, r.text, r.masterUrl, r.base, { dropLabel });
-        console.log(`[vidrift] "${r.entry.name}" -> ${row.languages.join('/') || 'unlabelled'} ${row.quality} `
+        console.log(`[vidrift] "${r.entry.name || r.entry.server}" -> ${row.languages.join('/') || 'unlabelled'} ${row.quality} `
             + `${row.videoCodec || '?'} audio=${row.audio.length} ${r.base} (${r.ms}ms)`);
         return row;
     });
@@ -417,6 +455,7 @@ module.exports = {
     streamHeaders,
     embedUrl,
     parseEmbedMeta,
+    bigbangUrls,
     pageLanguage,
     teluguClaimWinner,
     streamFromMaster,

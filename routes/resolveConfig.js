@@ -19,20 +19,60 @@
 // /api/resolve-config must not pin a stale config for long.
 const CACHE_CONTROL = 'public, max-age=300';
 
+// `revision`: a content hash of the served config (built-in, remote, cloud
+// and heals together), so the APK can tell whether its copy is current and
+// report which config it resolved with (cfgRev, docs/api/events.md). The
+// Supabase revision alone misses local heals and built-in edits.
+const crypto = require('crypto');
+function revisionOf(doc) {
+    const { revision, ...rest } = doc || {};
+    return crypto.createHash('sha256').update(JSON.stringify(rest)).digest('hex').slice(0, 16);
+}
+function sourceOf(source) { return source || require('../lib/selfheal/config'); }
+
+// `tmdb.apiKey` (2026-12-19, user decision): lets the APK ask TMDB for an
+// IMDb id itself when this server is down (OnDevice.imdbFor). Added at serve
+// time only: never written to routes/resolve-config.json or the web copy.
+// The first configured key, not getTmdbApiKey()'s random pick, so the
+// revision and ETag stay stable between requests. No key: no block.
+function tmdbKey() {
+    const { config } = require('../utils/config');
+    const keys = Array.isArray(config.tmdbApiKeys) ? config.tmdbApiKeys : [];
+    const k = String(keys[0] || process.env.TMDB_API_KEY || '').trim();
+    return k || null;
+}
+/** The served document without `revision`: snapshot plus the serve-time tmdb block. */
+function servedDoc(source) {
+    const doc = sourceOf(source).snapshot();
+    const key = tmdbKey();
+    return key ? { ...doc, tmdb: { apiKey: key } } : doc;
+}
+/** The revision currently served. Throws when the snapshot fails. */
+function currentRevision(source = null) { return revisionOf(servedDoc(source)); }
+function matches(header, etag) {
+    if (!header) return false;
+    return String(header).split(',').map((t) => t.trim().replace(/^W\//, '')).some((t) => t === '*' || t === etag);
+}
+
 function registerResolveConfigRoute(app, source = null) {
     app.get('/api/resolve-config', (req, res) => {
         let text;
+        let etag;
         try {
-            const src = source || require('../lib/selfheal/config');
-            text = JSON.stringify(src.snapshot());
+            const doc = servedDoc(source);
+            const revision = revisionOf(doc);
+            etag = `"${revision}"`;
+            text = JSON.stringify({ ...doc, revision });
         } catch (e) {
             console.error(`[resolve-config] snapshot failed: ${e.message}`);
             return res.status(500).json({ error: 'resolve-config unavailable' });
         }
         res.set('Content-Type', 'application/json; charset=utf-8');
         res.set('Cache-Control', CACHE_CONTROL);
+        res.set('ETag', etag);
+        if (matches(req.headers['if-none-match'], etag)) return res.status(304).end();
         res.send(text);
     });
 }
 
-module.exports = { registerResolveConfigRoute };
+module.exports = { registerResolveConfigRoute, currentRevision, revisionOf };

@@ -3,6 +3,7 @@ import { abortReason } from './abortReason';
 import { lookupIndex } from './searchIndex';
 import { prepQuery, tierOf, rankScore, yearOf, TIER } from './searchRank';
 import { DEFAULT_PREFS, INDIA_PROVIDERS } from './prefs';
+import { catalogJson, catalogFetchOptions, mapCatalogDetails } from './catalogResult';
 
 // Server-side catalog. Runs in Next.js route handlers — plain HTTP only,
 // no browser, so it deploys to Vercel. Cinemeta first (~0.02s), TMDB for
@@ -22,13 +23,23 @@ export const LANGS = [
 ];
 
 async function j(url, ms = 9000) {
-  const c = new AbortController();
-  const t = setTimeout(() => c.abort(abortReason(`timeout after ${ms}ms`)), ms);
-  try {
-    const r = await fetch(url, { signal: c.signal, next: { revalidate: 21600 } });
-    return r.ok ? await r.json() : null;
-  } catch { return null; }
-  finally { clearTimeout(t); }
+  return catalogJson(url, async () => {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(abortReason(`timeout after ${ms}ms`)), ms);
+    try {
+      const r = await fetch(url, { signal: c.signal, ...catalogFetchOptions() });
+      if (!r.ok) return null;
+      const data = await r.json();
+      if (data?.success === false || data?.error) return null;
+      // A JSON error body with HTTP 200 is not an authoritative empty catalog.
+      const path = new URL(url).pathname;
+      if (/\/(discover|trending)\//.test(path) || path.endsWith('/search/multi') || /\/(recommendations|similar)$/.test(path)) {
+        if (!Array.isArray(data?.results)) return null;
+      }
+      return data;
+    } catch { return null; }
+    finally { clearTimeout(t); }
+  });
 }
 
 const tmdbUrl = (path, params = {}) =>
@@ -86,6 +97,8 @@ export async function trendingIndia({ limit = 18, langs = LANGS.map(l => l.code)
     // far below Hollywood on TMDB - high enough to skip unranked uploads.
     'vote_count.gte': '15',
     'primary_release_date.gte': recent,
+    'primary_release_date.lte': new Date().toISOString().slice(0, 10),
+    include_adult: 'false',
     page: String(p),
   }));
   const pages = await Promise.all([page(1), page(2)]);
@@ -159,7 +172,10 @@ export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs,
   }));
   let d = await ask(180);
   // A quiet half-year (or one narrow language) must not leave a bare rail.
-  if ((d?.results || []).length < 8) d = await ask(540);
+  if ((d?.results || []).length < 8) {
+    const wider = await ask(540);
+    if (wider) d = wider; // keep the first usable pool if widening fails
+  }
   return dedupe((d?.results || []).map(m => fromTmdb(m, 'movie'))).slice(0, limit);
 }
 
@@ -215,7 +231,7 @@ export async function comingSoon({ limit = 18, langs = DEFAULT_PREFS.langs } = {
   const d = await j(tmdbUrl('/discover/movie', {
     with_original_language: langs.join('|'),
     region: 'IN',
-    sort_by: 'popularity.desc',
+    sort_by: 'primary_release_date.asc',
     'primary_release_date.gte': isoDaysAgo(-1),
     'primary_release_date.lte': isoDaysAgo(-180),
     include_adult: 'false',
@@ -241,6 +257,7 @@ export async function ottSeries(langs, { limit = 18, providers = INDIA_PROVIDERS
     without_genres: NOT_SERIES,
     sort_by: 'popularity.desc',
     'first_air_date.gte': '2022-01-01',
+    'first_air_date.lte': isoDaysAgo(0),
     'vote_count.gte': '3',
     include_adult: 'false',
   };
@@ -249,8 +266,7 @@ export async function ottSeries(langs, { limit = 18, providers = INDIA_PROVIDERS
   const d2 = (d?.total_pages || 1) > 1 ? await j(tmdbUrl('/discover/tv', { ...params, page: '2' })) : null;
   const pool = dedupeRaw([...(d?.results || []), ...(d2?.results || [])]).slice(0, limit + 12);
   // One detail lookup per candidate, cached 6 h like every TMDB call here.
-  const details = await Promise.all(pool.map(m =>
-    j(tmdbUrl(`/tv/${m.id}`), 4000).catch(() => null)));
+  const details = await mapCatalogDetails(pool, m => j(tmdbUrl(`/tv/${m.id}`), 4000));
   const kept = pool.filter((m, i) => !(details[i]?.number_of_episodes > SOAP_EPISODES));
   return dedupe(kept.map(m => fromTmdb(m, 'tv'))).slice(0, limit);
 }

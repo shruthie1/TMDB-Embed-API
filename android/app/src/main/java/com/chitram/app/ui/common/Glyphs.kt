@@ -44,6 +44,9 @@ object Glyphs {
     val seekFwd = line("M20.4 10.5A9 9 0 1 0 21 15M21 5.5V11h-5.5")
     val check = line("M4 12.5 9.5 18 20 6.5")
     val restart = line("M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4")
+    // Centred on the 24 grid (y 9..15) so the chevron sits on the text's optical middle.
+    val chevronUp = line("M6 15l6-6 6 6")
+    val chevronDown = line("M6 9l6 6 6-6")
 
     private fun rect(x: Float, y: Float, w: Float, h: Float, r: Float) =
         "M${x + r} ${y}H${x + w - r}A$r $r 0 0 1 ${x + w} ${y + r}V${y + h - r}A$r $r 0 0 1 ${x + w - r} ${y + h}" +

@@ -1,0 +1,681 @@
+{
+ "_comment": "Fixtures in the shapes of docs/api/admin.md (routes/admin.js). Used by mocks/admin-mock.mjs and test/admin*.test.*. Timestamps are epoch ms relative to `now`; the mock shifts them to the real clock. Credentials are fake.",
+ "now": 1797681600000,
+ "credentials": {
+  "username": "admin",
+  "password": "mock-password"
+ },
+ "expectedBadges": {
+  "vidrock": "Healthy",
+  "multimovies": "Breaker open",
+  "castletv": "Quarantined",
+  "showsst": "Healing",
+  "netmirror": "Canary: drift",
+  "onetouchtv": "No Telugu",
+  "vidrift": "Throttled",
+  "castle": "Heal: failing",
+  "mapple": "Not checked",
+  "vidout": "Disabled"
+ },
+ "overview": {
+  "now": 1797681600000,
+  "uptimeSec": 273900,
+  "memory": {
+   "rssMB": 412.4,
+   "heapUsedMB": 188.2,
+   "externalMB": 24.1,
+   "arrayBuffersMB": 9.8
+  },
+  "store": {
+   "mode": "sqlite",
+   "schemaVersion": 8
+  },
+  "history": {
+   "persistent": true,
+   "retentionDays": 30,
+   "lastFlushAt": 1797681560000,
+   "lastFlushError": null,
+   "note": null
+  },
+  "totals": {
+   "requests": 18233,
+   "streamRequests": 4120,
+   "providerCalls": 29880
+  },
+  "providers": [
+   {
+    "name": "vidrock",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "ok",
+     "lastRun": 1797680880000,
+     "lastOk": 1797680880000,
+     "lastError": null,
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": null,
+     "attempts": 0,
+     "failed": 0,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 500,
+     "ok": 450,
+     "empty": 30,
+     "error": 15,
+     "timeout": 5,
+     "streams": 1300,
+     "teluguRows": 210,
+     "p50Ms": 2000,
+     "p95Ms": 8000
+    }
+   },
+   {
+    "name": "multimovies",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": true,
+     "misses": 9,
+     "trips": 2,
+     "throttles": 4
+    },
+    "canary": {
+     "state": "blocked",
+     "lastRun": 1797680880000,
+     "lastOk": 1797663600000,
+     "lastError": "HTTP 429 from VidBolt server 3",
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 40
+    },
+    "heal": {
+     "state": "failing",
+     "attempts": 3,
+     "failed": 3,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 320,
+     "ok": 96,
+     "empty": 20,
+     "error": 180,
+     "timeout": 24,
+     "streams": 1300,
+     "teluguRows": 40,
+     "p50Ms": 8000,
+     "p95Ms": 20000
+    }
+   },
+   {
+    "name": "castletv",
+    "enabled": true,
+    "quarantined": true,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "down",
+     "lastRun": 1797680880000,
+     "lastOk": 1797422400000,
+     "lastError": "master returned 403",
+     "teluguOk": false,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": "quarantined",
+     "attempts": 6,
+     "failed": 6,
+     "nextAllowedAt": 1797688800000,
+     "quarantinedAt": 1797595200000
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 12,
+     "ok": 0,
+     "empty": 0,
+     "error": 12,
+     "timeout": 0,
+     "streams": 0,
+     "teluguRows": 0,
+     "p50Ms": 3000,
+     "p95Ms": 5000
+    }
+   },
+   {
+    "name": "showsst",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "ok",
+     "lastRun": 1797680880000,
+     "lastOk": 1797680880000,
+     "lastError": "step timeout after 8000 ms",
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": "healing",
+     "attempts": 2,
+     "failed": 1,
+     "nextAllowedAt": 1797682200000,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 80,
+     "ok": 52,
+     "empty": 6,
+     "error": 10,
+     "timeout": 12,
+     "streams": 1300,
+     "teluguRows": 18,
+     "p50Ms": 2000,
+     "p95Ms": 8000
+    }
+   },
+   {
+    "name": "netmirror",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "drift",
+     "lastRun": 1797680880000,
+     "lastOk": 1797676200000,
+     "lastError": "600 s clip: masterMatchesTitle rejected",
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": "ok",
+     "attempts": 0,
+     "failed": 0,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 140,
+     "ok": 70,
+     "empty": 40,
+     "error": 20,
+     "timeout": 10,
+     "streams": 1300,
+     "teluguRows": 55,
+     "p50Ms": 3000,
+     "p95Ms": 8000
+    }
+   },
+   {
+    "name": "onetouchtv",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "ok",
+     "lastRun": 1797680880000,
+     "lastOk": 1797680880000,
+     "lastError": null,
+     "teluguOk": false,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": null,
+     "attempts": 0,
+     "failed": 0,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 60,
+     "ok": 50,
+     "empty": 30,
+     "error": 15,
+     "timeout": 5,
+     "streams": 1300,
+     "teluguRows": 0,
+     "p50Ms": 2000,
+     "p95Ms": 8000
+    }
+   },
+   {
+    "name": "vidrift",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "ok",
+     "lastRun": 1797680880000,
+     "lastOk": 1797680880000,
+     "lastError": null,
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": "throttled",
+     "attempts": 4,
+     "failed": 2,
+     "nextAllowedAt": 1797683400000,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 44,
+     "ok": 30,
+     "empty": 30,
+     "error": 15,
+     "timeout": 5,
+     "streams": 1300,
+     "teluguRows": 9,
+     "p50Ms": 2000,
+     "p95Ms": 8000
+    }
+   },
+   {
+    "name": "castle",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "ok",
+     "lastRun": 1797680880000,
+     "lastOk": 1797680880000,
+     "lastError": null,
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": "failing",
+     "attempts": 1,
+     "failed": 1,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 25,
+     "ok": 15,
+     "empty": 30,
+     "error": 15,
+     "timeout": 5,
+     "streams": 1300,
+     "teluguRows": 4,
+     "p50Ms": 2000,
+     "p95Ms": 8000
+    }
+   },
+   {
+    "name": "mapple",
+    "enabled": true,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": null,
+     "lastRun": null,
+     "lastOk": null,
+     "lastError": null,
+     "teluguOk": null,
+     "runs": 0,
+     "fails": 0
+    },
+    "heal": {
+     "state": null,
+     "attempts": 0,
+     "failed": 0,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 0,
+     "empty": 0,
+     "error": 0,
+     "timeout": 0,
+     "lastAt": null
+    },
+    "window24h": {
+     "calls": 0,
+     "ok": 0,
+     "empty": 0,
+     "error": 0,
+     "timeout": 0,
+     "streams": 0,
+     "teluguRows": 0,
+     "p50Ms": null,
+     "p95Ms": null
+    }
+   },
+   {
+    "name": "vidout",
+    "enabled": false,
+    "quarantined": false,
+    "breaker": {
+     "open": false,
+     "misses": 0,
+     "trips": 0,
+     "throttles": 0
+    },
+    "canary": {
+     "state": "ok",
+     "lastRun": 1797680880000,
+     "lastOk": 1797680880000,
+     "lastError": null,
+     "teluguOk": true,
+     "runs": 288,
+     "fails": 3
+    },
+    "heal": {
+     "state": null,
+     "attempts": 0,
+     "failed": 0,
+     "nextAllowedAt": null,
+     "quarantinedAt": null
+    },
+    "device": {
+     "ok": 40,
+     "empty": 4,
+     "error": 1,
+     "timeout": 0,
+     "lastAt": 1797679800000
+    },
+    "window24h": {
+     "calls": 0,
+     "ok": 0,
+     "empty": 0,
+     "error": 0,
+     "timeout": 0,
+     "streams": 0,
+     "teluguRows": 0,
+     "p50Ms": null,
+     "p95Ms": null
+    }
+   }
+  ]
+ },
+ "analytics": {
+  "range": "24h",
+  "since": 1797595200000,
+  "requests": 18233,
+  "streamRequests": 4120,
+  "titles": 933,
+  "teluguHitRate": 0.734,
+  "cacheHitRate": null,
+  "cacheHitRateReason": "no /api/streams memo lookups in range (refresh=1 requests skip the memo)",
+  "providerShare": [
+   {
+    "provider": "vidrock",
+    "rows": 1300,
+    "share": 0.5308289097590854
+   },
+   {
+    "provider": "multimovies",
+    "rows": 288,
+    "share": 0.1175990200081666
+   },
+   {
+    "provider": "netmirror",
+    "rows": 420,
+    "share": 0.17149857084524295
+   },
+   {
+    "provider": "showsst",
+    "rows": 156,
+    "share": 0.06369946917109025
+   },
+   {
+    "provider": "onetouchtv",
+    "rows": 150,
+    "share": 0.06124948958758677
+   },
+   {
+    "provider": "vidrift",
+    "rows": 90,
+    "share": 0.03674969375255206
+   },
+   {
+    "provider": "castle",
+    "rows": 45,
+    "share": 0.01837484687627603
+   }
+  ],
+  "playback": {
+   "reports": 611,
+   "startupP50Ms": 2000,
+   "startupP95Ms": 8000,
+   "failRate": 0.082,
+   "stalls": 37
+  },
+  "deviceVsServer": [
+   {
+    "provider": "vidrock",
+    "deviceOkRate": 0.89,
+    "serverOkRate": 0.9
+   },
+   {
+    "provider": "netmirror",
+    "deviceOkRate": 0.81,
+    "serverOkRate": 0.5
+   },
+   {
+    "provider": "multimovies",
+    "deviceOkRate": 0.4,
+    "serverOkRate": 0.3
+   },
+   {
+    "provider": "mapple",
+    "deviceOkRate": null,
+    "serverOkRate": null
+   }
+  ],
+  "history": {
+   "persistent": true,
+   "retentionDays": 30,
+   "lastFlushAt": 1797681560000,
+   "lastFlushError": null,
+   "note": null
+  },
+  "notes": [
+   "titles counts distinct titles per UTC day, so a range starts at the first UTC day it touches",
+   "playback counts sources whose last report landed in range (source_stats keeps the latest report per source)",
+   "deviceOkRate is lifetime (device_provider_stats is cumulative); serverOkRate covers the range"
+  ]
+ },
+ "system": {
+  "memory": {
+   "rssMB": 412.4,
+   "heapUsedMB": 188.2,
+   "externalMB": 24.1,
+   "arrayBuffersMB": 9.8
+  },
+  "loadavg": [
+   0.42,
+   0.51,
+   0.48
+  ],
+  "cpuCount": 4,
+  "processErrors": 3,
+  "processErrorsDetail": {
+   "uncaught": 1,
+   "unhandled": 2
+  },
+  "nodeVersion": "v20.18.0",
+  "configRevision": "r42",
+  "versions": {
+   "api": "1.0.0",
+   "node": "20.18.0",
+   "v8": "11.3.244.8-node.23",
+   "betterSqlite3": "11.7.0"
+  },
+  "store": {
+   "mode": "sqlite",
+   "schemaVersion": 8
+  },
+  "history": {
+   "persistent": true,
+   "retentionDays": 30,
+   "lastFlushAt": 1797681560000,
+   "lastFlushError": null,
+   "note": null
+  }
+ },
+ "recentErrors": {
+  "multimovies": [
+   {
+    "ts": 1797681360000,
+    "message": "HTTP 429 from VidBolt server 3",
+    "origin": "request"
+   },
+   {
+    "ts": 1797680340000,
+    "message": "settle cut at 9500 ms",
+    "origin": "canary"
+   }
+  ],
+  "castletv": [
+   {
+    "ts": 1797678000000,
+    "message": "master returned 403",
+    "origin": "canary"
+   }
+  ],
+  "netmirror": [
+   {
+    "ts": 1797681060000,
+    "message": "600 s clip: masterMatchesTitle rejected",
+    "origin": "request"
+   }
+  ]
+ },
+ "calls": [
+  {
+   "ts": 1797681595000,
+   "provider": "vidrock",
+   "outcome": "ok",
+   "ms": 1700,
+   "streams": 3,
+   "telugu": 2,
+   "origin": "request"
+  },
+  {
+   "ts": 1797681591000,
+   "provider": "multimovies",
+   "outcome": "error",
+   "ms": 9500,
+   "streams": 0,
+   "telugu": 0,
+   "origin": "request"
+  },
+  {
+   "ts": 1797681585000,
+   "provider": "netmirror",
+   "outcome": "empty",
+   "ms": 2400,
+   "streams": 0,
+   "telugu": 0,
+   "origin": "canary"
+  }
+ ]
+}

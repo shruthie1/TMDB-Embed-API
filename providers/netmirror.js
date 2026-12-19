@@ -56,7 +56,7 @@ function nextLang() { return ACCEPT_LANG_POOL[langIndex++ % ACCEPT_LANG_POOL.len
 // Scoped to this module with a local dispatcher rather than
 // setGlobalDispatcher, so no other provider's DNS behaviour changes.
 const { Agent } = require('undici');
-const { dohLookup } = require('../utils/dohResolver');
+const { dohLookup, isNxdomain, markNxdomain } = require('../utils/dohResolver');
 const { probeAudioTracks } = require('../lib/media/mp4AudioProbe');
 
 // Long keep-alive: on the prod VM (Hostinger AS47583) a middlebox resets most
@@ -211,7 +211,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // that dies silently the next time the operators move.
 //
 // Ordered; the first that answers wins and is remembered for the process.
-const DEFAULT_API_MIRRORS = ['https://net27.cc', 'https://netfree.cc', 'https://iosmirror.cc', 'https://net79.cc'];
+// iosmirror.cc left 2026-12-19: NXDOMAIN (Cloudflare DoH Status 3, VM dig).
+// A mirror that goes NXDOMAIN later is skipped by withMirror on its own.
+const DEFAULT_API_MIRRORS = ['https://net27.cc', 'https://netfree.cc', 'https://net79.cc'];
 const selfheal = require('../lib/selfheal/config');
 // Env first, then config netmirror.webMirrors, then today's list. Read per call;
 // the walk itself (when and how often) is unchanged.
@@ -235,9 +237,30 @@ function apiBase() {
  * ACT, or a 404/HTML page), so walking the list costs little and means the
  * provider survives an operator moving domains.
  */
+function mirrorHost(base) {
+    try { return new URL(base).hostname; } catch { return ''; }
+}
+
+// A plain ENOTFOUND (system resolver, no DoH Status 3) may be transient: the
+// mirror is skipped only this long (review 2026-12-19 finding 8).
+const TRANSIENT_SKIP_MS = 60 * 1000;
+const transientSkip = new Map(); // host -> until
+function transientlySkipped(host) {
+    const until = transientSkip.get(host);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    transientSkip.delete(host);
+    return false;
+}
+
 async function withMirror(build) {
-    const mirrors = apiMirrors();
-    const order = liveMirror
+    const all = apiMirrors();
+    // A mirror whose name does not exist (NXDOMAIN, utils/dohResolver) is
+    // skipped until its window ends. When every mirror is marked, all are
+    // still tried: a stale mark must not take the provider down.
+    const alive = all.filter((m) => !isNxdomain(mirrorHost(m)) && !transientlySkipped(mirrorHost(m)));
+    const mirrors = alive.length ? alive : all;
+    const order = liveMirror && mirrors.includes(liveMirror)
         ? [liveMirror, ...mirrors.filter((m) => m !== liveMirror)]
         : mirrors;
     let lastErr = null;
@@ -254,6 +277,17 @@ async function withMirror(build) {
         } catch (err) {
             lastErr = err;
             console.log(`[NetMirror] mirror ${base} failed: ${err.cause?.code || err.message}`);
+            const code = err.cause?.code || err.code;
+            if (code === 'ENOTFOUND') {
+                // 6 h only on a confirmed NXDOMAIN (DoH Status 3 sets
+                // nxdomain); any other ENOTFOUND is a short skip.
+                if (err.cause?.nxdomain === true || err.nxdomain === true) markNxdomain(mirrorHost(base));
+                else {
+                    if (transientSkip.size >= 64) transientSkip.delete(transientSkip.keys().next().value);
+                    transientSkip.set(mirrorHost(base), Date.now() + TRANSIENT_SKIP_MS);
+                }
+                if (liveMirror === base) liveMirror = null;
+            }
         }
     }
     if (lastErr) throw lastErr;
@@ -1440,4 +1474,6 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
 // while the VIDEO rungs point at one shared decoy id. Measured 2026-09-22 on
 // 155 (The Dark Knight) and 693134 (Dune: Part Two) - both served video from
 // files/220884.
-module.exports = { getNetmirrorStreams, masterMatchesTitle, nmFetch, _resolveNewTvApi: resolveNewTvApi };
+module.exports = { getNetmirrorStreams, masterMatchesTitle, nmFetch, _resolveNewTvApi: resolveNewTvApi,
+    _withMirror: withMirror, _apiMirrors: apiMirrors, _resetLiveMirror: () => { liveMirror = null; },
+    _clearMirrorSkips: () => transientSkip.clear() };

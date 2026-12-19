@@ -36,7 +36,7 @@ class HttpCacheTest {
                 val (code, cc, body) = when {
                     path.startsWith("/api/streams") -> Triple(200, "public, max-age=600", """{"success":true,"count":0}""")
                     path.startsWith("/api/rows/broken") -> Triple(500, "public, max-age=600", "{}")
-                    else -> Triple(200, "public, max-age=0, must-revalidate", """{"titles":[],"episodes":[]}""")
+                    else -> Triple(200, "public, max-age=0, must-revalidate", """{"status":"empty","titles":[],"episodes":[]}""")
                 }
                 return MockResponse().setResponseCode(code).setHeader("Cache-Control", cc)
                     .setHeader("Content-Type", "application/json").setBody(body)
@@ -71,6 +71,8 @@ class HttpCacheTest {
         assertTrue(cc.noStore)
         assertTrue(cc.noCache)
         assertFalse(api.request("/api/rows/top10").cacheControl.noStore)
+        assertEquals("2", api.request("/api/rows/top10").url.queryParameter("_catalog"))
+        assertNull(api.request("/api/streams/movie/1").url.queryParameter("_catalog"))
     }
 
     @Test fun catalogServedFromCacheOnRevisit() = runBlocking {
@@ -92,4 +94,37 @@ class HttpCacheTest {
         repeat(2) { try { api.row("broken") } catch (_: HttpException) {} }
         assertEquals(2, hits("/api/rows/broken"))
     }
+    @Test fun degradedOrNoStoreSuccessIsNotPinnedAndNextRequestCanRecover() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            var n = 0
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                n++
+                return if (n == 1) MockResponse().setHeader("Cache-Control", "no-store")
+                    .setBody("""{"status":"degraded","titles":[{"tmdbId":1}]}""")
+                else MockResponse().setHeader("Cache-Control", "public,max-age=60")
+                    .setBody("""{"status":"success","titles":[{"tmdbId":2}]}""")
+            }
+        }
+        assertTrue(api.rowResult("recent").degraded)
+        assertEquals(2L, api.row("recent").single().tmdbId)
+        assertEquals(2L, api.row("recent").single().tmdbId)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun legacyEmptyResponseIsNotCachedAndForceRetrySkipsFreshHttpCache() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            var n = 0
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                n++
+                return MockResponse().setHeader("Cache-Control", "public,max-age=60")
+                    .setBody(if (n == 1) """{"titles":[]}""" else """{"status":"success","titles":[{"tmdbId":$n}]}""")
+            }
+        }
+        assertTrue(api.row("recent").isEmpty())
+        assertEquals(2L, api.row("recent").single().tmdbId)
+        assertEquals(2L, api.row("recent").single().tmdbId)
+        assertEquals(3L, api.rowResult("recent", refresh = true).titles.single().tmdbId)
+        assertEquals(3, server.requestCount)
+    }
+
 }

@@ -157,14 +157,14 @@ class V1267Test {
     private fun wrapped(plain: String) = MockResponse().setBody("""{"data":"${encrypt(plain)}"}""")
 
     /** Castle with a Telugu and a Hindi track; [ok] says which languageIds answer getVideo2. */
-    private fun castleApi(ok: Set<String>) = serve { r ->
+    private fun castleApi(ok: Set<String>, versions: com.chitram.app.resolve.CastleApiVersions = com.chitram.app.resolve.CastleApiVersions()) = serve { r ->
         val p = r.path!!
         when {
             p.startsWith("/v0.1/system/getSecurityKey") -> MockResponse().setBody("""{"code":200,"data":"$sec"}""")
-            p.startsWith("/film-api/v1.1.0/movie/searchByKeyword") -> wrapped("""{"code":200,"data":{"rows":[{"id":"m1","title":"Mirai"}]}}""")
-            p.startsWith("/film-api/v1.9.9/movie") -> wrapped("""{"code":200,"data":{"episodes":[{"id":"e1","number":1,"tracks":[
+            p.startsWith("/film-api/${versions.search}/movie/searchByKeyword") -> wrapped("""{"code":200,"data":{"rows":[{"id":"m1","title":"Mirai"}]}}""")
+            p.startsWith("/film-api/${versions.details}/movie") -> wrapped("""{"code":200,"data":{"episodes":[{"id":"e1","number":1,"tracks":[
                 {"languageId":"1","languageName":"Telugu","isDefault":true},{"languageId":"2","languageName":"Hindi"}]}]}}""")
-            p.startsWith("/film-api/v2.0.1/movie/getVideo2") -> {
+            p.startsWith("/film-api/${versions.video}/movie/getVideo2") -> {
                 val lang = Regex("\"languageId\":\"(\\d+)\"").find(r.body.readUtf8())?.groupValues?.get(1)
                 if (lang != null && lang in ok) wrapped("""{"code":200,"data":{"videos":[{"url":"https://cdn.test/$lang/index.m3u8","resolution":1080,"resolutionDescription":"1080P"}]}}""")
                 else MockResponse().setResponseCode(500)
@@ -191,4 +191,13 @@ class V1267Test {
         castleApi(ok = setOf("1", "2"))
         assertFalse(CastleResolver(OkHttpClient(), base).resolve("movie", "Mirai", null, 0, 0, "Telugu")!!.incomplete)
     }
+    @Test fun castleAllConfiguredVersionsReachActualRequests()=runBlocking{
+        val versions=com.chitram.app.resolve.CastleApiVersions("v3.1.0","v3.2.0","v3.3.0")
+        castleApi(setOf("1","2"),versions)
+        val resolver=CastleResolver(OkHttpClient(),base,config={com.chitram.app.resolve.CastleConfig(bases=listOf(base),apiVersions=versions)})
+        assertNotNull(resolver.resolve("movie","Mirai",null,0,0,"Telugu"))
+        for(version in listOf(versions.search,versions.details,versions.video))assertTrue(version,seen.any{it.path!!.startsWith("/film-api/$version/")})
+        assertTrue(seen.none{it.path!!.startsWith("/film-api/v1.")||it.path!!.startsWith("/film-api/v2.")})
+    }
+
 }

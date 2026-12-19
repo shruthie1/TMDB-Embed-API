@@ -6,7 +6,12 @@ const cat = vi.hoisted(() => ({ title: null, full: null, similar: [], episodes: 
 vi.mock('../lib/catalog', () => ({
   getTitle: vi.fn(async () => cat.title),
   getTitleFull: vi.fn(async () => cat.full),
-  similarTitles: vi.fn(async () => cat.similar),
+  similarTitles: vi.fn(async () => {
+    const { noteCatalogRequest } = await import('../lib/catalogResult');
+    const fetchedAt = Date.now();
+    noteCatalogRequest(true, { fetchedAt, expiresAt: fetchedAt + 21600e3 });
+    return cat.similar;
+  }),
   seasonEpisodes: vi.fn(async () => cat.episodes),
   personInfo: vi.fn(async () => cat.person),
   personCredits: vi.fn(async () => ({ titles: [] })),
@@ -48,10 +53,14 @@ describe('catalog route edge cache', () => {
     cat.full = { tmdbId: 1, source: 'cinemeta' };
     expect(cc(await full.GET(new Request('http://x'), { params: { type: 'movie', id: '1' } }))).toBe(SHORT);
   });
-  it('similar and season keep an empty answer only briefly', async () => {
-    expect(cc(await similar.GET(new Request('http://x'), { params: { type: 'movie', id: '1' } }))).toBe(SHORT);
+  it('similar uses typed six-hour success/empty while season retains its existing contract', async () => {
+    const empty = await similar.GET(new Request('http://x'), { params: { type: 'movie', id: '1001' } });
+    expect(cc(empty)).toMatch(/^public, s-maxage=21[56]\d{2}, stale-while-revalidate=3600$/);
+    expect((await empty.json()).status).toBe('empty');
     cat.similar = [{ tmdbId: 2 }];
-    expect(cc(await similar.GET(new Request('http://x'), { params: { type: 'movie', id: '1' } }))).toBe(WEEK);
+    const success = await similar.GET(new Request('http://x'), { params: { type: 'movie', id: '1002' } });
+    expect(cc(success)).toMatch(/^public, s-maxage=21[56]\d{2}, stale-while-revalidate=3600$/);
+    expect((await success.json()).status).toBe('success');
     cat.episodes = [{ episode: 1 }];
     expect(cc(await season.GET(new Request('http://x'), { params: { id: '1', season: '1' } }))).toBe(WEEK);
   });

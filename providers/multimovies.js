@@ -37,8 +37,11 @@
 // listing; one with no 2xx answer inside AUDIO_TIMEOUT_MS leaves audio[].
 
 const hls = require('../lib/media/hlsManifest');
+const vidboltProtocol = require('../lib/media/vidboltProtocol');
 const mmDash = require('../lib/media/mmDash');
 const mpdHls = require('../lib/media/mpdHls');
+const languagesLater = require('../lib/media/languagesLater');
+const partialHeal = require('../lib/mmhub/partialHeal');
 const { knownLanguage } = require('../utils/streamSchema');
 
 // EVERY VIDBOLT SERVER. /api/resolve with no server choice walks VidBolt's
@@ -52,10 +55,11 @@ const { knownLanguage } = require('../utils/streamSchema');
 // FALLBACK_SERVERS until it is read. Measured 2026-11-21, `only=` per server:
 // RRR orion/quasar 0.7-0.9 s null, callisto 1.1 s, luna 3.7 s, vega 9.2 s and
 // quantum 10.8 s null; 1423253 callisto 1.7 s (6 languages incl. Telugu),
-// orion 2.2 s, quantum 14.1 s (4K). The plain resolve took 2.0-2.6 s. Each
-// call is capped at resolveStepMs; the phase ends when all have answered, or
-// when the plain resolve has answered and settleMs has passed, so a slow
-// server does not hold the common case. Masters start as each answer lands.
+// orion 2.2 s, quantum 14.1 s (4K). The plain resolve took 2.0-2.6 s. The ask
+// phase waits resolveStepMs from the asks' start (inside budgetMs minus
+// masterReserveMs); it ends when all have answered, or (only when settleMs is
+// set) when the plain resolve has answered and settleMs has passed. Masters
+// start as each answer lands.
 // VidBolt's Cloudflare answers 403 to /api/resolve without a Referer.
 
 const ORIGIN = 'https://vidbolt.xyz';
@@ -81,11 +85,28 @@ const _config = {
     audioTimeoutMs: 8000,
     // Hard wall clock for the whole call, below the 20 s registry deadline.
     budgetMs: 15000,
-    // Cap on each /api/resolve and embed-page call.
-    resolveStepMs: 5000,
+    // Cap on the embed-page (bootstrap) call.
+    bootstrapStepMs: 5000,
+    // How long the ask phase waits for the VidBolt servers, measured from
+    // when the asks go out (after the embed page), not from the call start.
+    // Was 5000 from the call start: prod 2026-12-17..19 had 16 asks time out
+    // at it (comet 7, quantum 6), and Nov measured vega 9.2 s and quantum
+    // 10.8 s (14.1 s once). 12 s takes the 9-11 s ones; a slower one is
+    // still healed in the background (lateAskMs).
+    resolveStepMs: 12000,
+    // The phase also ends at budgetMs minus this, so the masters of a server
+    // that answered at the end still fit the budget. Prod 2026-12-17..19:
+    // after the phase, a run with rows took 1.06 s median, 2.46 s p90;
+    // 101 of 110 runs finished within 2.5 s.
+    masterReserveMs: 2500,
     // After the plain resolve answers, stop waiting for slower servers once
-    // this much time has passed since the start.
-    settleMs: 2000,
+    // this much time has passed since the start. null (default): no settle,
+    // every asked server gets its full resolveStepMs. A 2000 ms settle cut
+    // servers that answered tens of ms later (VM1 out logs 2026-12-18/19:
+    // 69 and 60 late answers vs 5 and 5 late timeouts), and on Pushpa 2
+    // 857598 it cut quantum/vega/dracula, the only servers with the Telugu
+    // master. CLAUDE.md rule 1: blocking is fine, losing a language is not.
+    settleMs: null,
     // After an HTTP 429 from VidBolt, ask only the plain resolve for this long.
     throttleCooldownMs: 60000,
     // Per-server cooldown after COOLDOWN_STREAK unanswered asks in a row.
@@ -93,6 +114,15 @@ const _config = {
     // Cap on each source's index.mpd GET (all in parallel). Short: on a miss
     // the title falls back to "last listed wins".
     mpdTimeoutMs: 2500,
+    // An ask still open when the step cap ends the phase keeps running in the
+    // background up to this long. Its rows are kept for the title
+    // (lateRowsTtlMs) and carried by the next run and the next provider-cache
+    // hit. Nov measured vega 9.2 s and quantum 10.8-14.1 s against the 5 s
+    // cap: about 5 real answers a day were lost. null: asks end at the cap.
+    lateAskMs: 20000,
+    // Same as apiServer's PROVIDER_PARTIAL_TTL_MS: a late row lives as long
+    // as the partial answer it heals.
+    lateRowsTtlMs: 5 * 60 * 1000,
 };
 // Replaceable for tests. (No TMDB lookup: "Original" never takes the
 // title's original_language, see sourceLanguage.)
@@ -107,30 +137,34 @@ const DISGUISE_CACHE_MS = 6 * 60 * 60 * 1000;
 const STREAM_HEADERS = { 'User-Agent': UA, Referer: `${ORIGIN}/`, Origin: ORIGIN };
 const upstream = require('../utils/upstreamBase');
 const selfheal = require('../lib/selfheal/config');
+const callConfig = new (require('node:async_hooks').AsyncLocalStorage)();
 const strip = (u) => String(u).replace(/\/+$/, '');
 const mmSeed = () => strip(selfheal.cfg('multimovies', 'bases', CONFIG_DEFAULTS.bases)[0]);
 // The live VidBolt origin for THIS call (a heal or remote edit wins over today's).
-function origin() { return upstream.getBase('multimovies', mmSeed()); }
+function origin() { return callConfig.getStore()?.origin || upstream.getBase('multimovies', mmSeed()); }
 function streamHeaders() {
     const o = origin();
     return { 'User-Agent': UA, Referer: `${o}/`, Origin: o };
 }
 function resolvePath() {
-    const p = selfheal.cfg('multimovies', 'resolvePath', CONFIG_DEFAULTS.resolvePath);
+    const p = callConfig.getStore()?.resolvePath || selfheal.cfg('multimovies', 'resolvePath', CONFIG_DEFAULTS.resolvePath);
     return /^\/[\w./-]*$/.test(p) ? p : CONFIG_DEFAULTS.resolvePath;
 }
 // healRun: the VidBolt discovery chain (lib/selfheal/vidbolt.js), one per
 // rediscover, so its GET and validation caps are per run.
 // The VidBolt player page path (`/movie/{id}`), used as Referer and for the
 // server-list page. Config or a `playerPath` heal may change it.
+const playerTrial = new (require('node:async_hooks').AsyncLocalStorage)();
 function playerPath(tmdbId) {
-    const t = selfheal.cfg('multimovies', 'playerPath', CONFIG_DEFAULTS.playerPath);
+    const t = playerTrial.getStore() || callConfig.getStore()?.playerPath || selfheal.cfg('multimovies', 'playerPath', CONFIG_DEFAULTS.playerPath);
     return (/^\/[^\s]*\{id\}/.test(t) ? t : CONFIG_DEFAULTS.playerPath).replace('{id}', tmdbId);
 }
 const UPSTREAM = {
     name: 'multimovies',
     get seed() { return mmSeed(); },
-    healRun: () => require('../lib/selfheal/vidbolt').createRun(),
+    healRun: () => require('../lib/selfheal/vidbolt').createRun({
+        ownResolvePath: (path, fn, t) => playerTrial.run(path, () => fn(t.tmdbId,t.mediaType,t.season,t.episode)),
+    }),
 };
 
 function embedPath(tmdbId, mediaType, season, episode) {
@@ -172,6 +206,41 @@ const serverPausedUntil = new Map(); // server id -> ms epoch
 // Bumped by _clearServerList so a late answer from an earlier call (tests)
 // cannot write into a later call's server health.
 let healthGen = 0;
+let serverIdentity = null;
+function clearServerState() { serverList = null; throttledUntil = 0; serverHealth.clear(); serverPausedUntil.clear(); lateRows.clear(); healthGen += 1; }
+
+// Rows from VidBolt answers that landed after the step cap ended their call.
+// title key -> Map(masterKey -> { row, server, at }). Read by the next run of
+// the title; also handed to languagesLater so a provider-cache hit of the
+// partial answer carries them. latePending: background heals (tests).
+const lateRows = new Map();
+const latePending = new Set();
+function lateRowsFor(titleKey) {
+    const m = lateRows.get(titleKey);
+    if (!m) return [];
+    const now = Date.now();
+    for (const [k, e] of m) if (now - e.at > _config.lateRowsTtlMs) m.delete(k);
+    if (!m.size) { lateRows.delete(titleKey); return []; }
+    return [...m.entries()].map(([k, e]) => ({ k, ...e }));
+}
+// Review 2026-12-19 finding 6: titles never asked again kept their rows until
+// restart. Every write prunes expired entries of all titles and keeps at most
+// LATE_TITLES_MAX titles (oldest written dropped first).
+const LATE_TITLES_MAX = 500;
+function rememberLate(titleKey, entries, at = Date.now()) {
+    const now = Date.now();
+    for (const [t, m] of lateRows) {
+        for (const [k, e] of m) if (now - e.at > _config.lateRowsTtlMs) m.delete(k);
+        if (!m.size) lateRows.delete(t);
+    }
+    let kept = lateRows.get(titleKey);
+    if (kept) lateRows.delete(titleKey); // re-insert: newest last
+    else kept = new Map();
+    for (const { k, row, server } of entries) kept.set(k, { row, server, at });
+    if (kept.size) lateRows.set(titleKey, kept);
+    while (lateRows.size > LATE_TITLES_MAX) lateRows.delete(lateRows.keys().next().value);
+}
+upstream.onHostApplied((name) => { if (name === 'multimovies') { clearServerState(); serverIdentity = null; } });
 
 // PER-SERVER COOLDOWN (owner ruling 2026-11-21). A server with no 2xx answer
 // (cut, timeout, HTTP error; a 429 leaves the streak as is) on COOLDOWN_STREAK asks in a row, across
@@ -557,13 +626,13 @@ function disguisedHost(levelUrl) {
     return null;
 }
 
-// Set of AUDIO rendition URLs whose playlist gave no 2xx within the timeout.
-// `capMs` below audioTimeoutMs means the call budget cut the wait short: a
-// rendition that did not answer in that shorter window is kept, not dropped.
+// Set of AUDIO rendition URLs whose playlist answered an error. A rendition
+// that gives no answer within `capMs` is kept, not dropped: slow is not dead,
+// and dropping it takes its language out of the ranking (CLAUDE.md rule 1;
+// prod 2026-12-19T05:59:09 dropped `ta` for 857598 on an 8000ms timeout).
 async function deadAudioUrls(masterText, masterUrl, tmdbId, capMs = _config.audioTimeoutMs) {
     const media = hls.parseMedia(masterText, masterUrl, 'AUDIO').filter((m) => m.url);
     const dead = new Set();
-    const cut = capMs < _config.audioTimeoutMs;
     await Promise.all(media.map(async (m) => {
         const t0 = Date.now();
         try {
@@ -571,14 +640,14 @@ async function deadAudioUrls(masterText, masterUrl, tmdbId, capMs = _config.audi
             if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
         } catch (e) {
-            if (cut && e.name === 'TimeoutError') {
+            if (e.name === 'TimeoutError') {
                 console.log(`[multimovies] audio rendition ${m.languageCode || m.name || '?'} kept for ${tmdbId}: `
-                    + `budget left only ${capMs}ms to check it`);
+                    + `no answer in ${capMs}ms, slow is not dead (${Date.now() - t0}ms)`);
                 return;
             }
             dead.add(m.url);
             console.log(`[multimovies] audio rendition ${m.languageCode || m.name || '?'} dropped for ${tmdbId}: `
-                + `${e.name === 'TimeoutError' ? `no answer in ${_config.audioTimeoutMs}ms` : e.message} (${Date.now() - t0}ms)`);
+                + `${e.message} (${Date.now() - t0}ms)`);
         }
     }));
     return dead;
@@ -586,9 +655,9 @@ async function deadAudioUrls(masterText, masterUrl, tmdbId, capMs = _config.audi
 
 // One /api/resolve call. { ok: true, server, sources } on 2xx JSON (sources:
 // hls only, may be empty); { ok: false, timedOut, error } otherwise.
-async function askVidbolt(url, referer, signal) {
+async function askVidbolt(url, referer, signal, token = null) {
     try {
-        const res = await fetch(url, { headers: { 'User-Agent': UA, Referer: referer }, signal });
+        const res = await fetch(url, { headers: vidboltProtocol.resolveHeaders(UA, referer, token), redirect: 'manual', signal });
         if (!res.ok) return { ok: false, timedOut: false, status: res.status, error: `HTTP ${res.status}` };
         const body = await res.json();
         const stream = body && body.stream;
@@ -601,6 +670,12 @@ async function askVidbolt(url, referer, signal) {
 }
 
 async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
+    if (!callConfig.getStore()) return callConfig.run({ origin: origin(), resolvePath: resolvePath(),
+        playerPath: selfheal.cfg('multimovies','playerPath',CONFIG_DEFAULTS.playerPath) },
+        () => getMultimoviesStreams(tmdbId,mediaType,seasonNum,episodeNum));
+    const trial = upstream.pinned('multimovies');
+    const identity = `${origin()}|${resolvePath()}|${playerPath(0)}`;
+    if (!trial && serverIdentity !== identity) { if (serverIdentity !== null) clearServerState(); serverIdentity = identity; }
     const type = mediaType === 'tv' ? 'tv' : 'movie';
     console.log(`[multimovies] Fetching streams for TMDB ID: ${tmdbId}, Type: ${type}`);
     const t0 = Date.now();
@@ -609,24 +684,32 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     const path = embedPath(tmdbId, type, seasonNum, episodeNum);
     const referer = type === 'movie' ? `${origin()}${playerPath(tmdbId)}` : `${origin()}/${path}`;
     const phase = new AbortController();
-    const stepSignal = () => AbortSignal.any([phase.signal, AbortSignal.timeout(Math.max(1, Math.min(_config.resolveStepMs, left())))]);
+    const stepSignal = () => AbortSignal.any([phase.signal, AbortSignal.timeout(Math.max(1, Math.min(_config.bootstrapStepMs, left())))]);
+    const bootstrapGeneration = healthGen;
+    const bootstrap = vidboltProtocol.bootstrap(fetch, referer, UA, stepSignal())
+        .catch(() => ({ html: null, token: null, status: 0 }));
     // VidBolt asks are NOT aborted when the settle ends the phase: an ask cut
     // by the settle keeps running to its own step cap in the background, so
     // its real outcome (late 2xx, timeout, error) feeds the server cooldown.
     // No extra request is sent; only the open one is allowed to finish.
-    const askSignal = () => AbortSignal.timeout(Math.max(1, Math.min(_config.resolveStepMs, left())));
+    // With lateAskMs set the ask outlives the step cap (and the budget): the
+    // phase still ends at the cap, and a late 2xx heals the next request.
+    const askSignal = () => AbortSignal.timeout(_config.lateAskMs == null
+        ? Math.max(1, Math.min(_config.resolveStepMs, left()))
+        : Math.max(1, _config.resolveStepMs, _config.lateAskMs));
+    const titleKey = `${type}:${tmdbId}:${seasonNum ?? ''}:${episodeNum ?? ''}`;
 
     // A /dash/ source -> one dash-direct row, or null when its index.mpd GET
     // failed (then masterJob tries the bridge as before). Liveness is that
     // GET: 200 and a video Representation. The bridge is not asked.
-    const dashJob = async (src, k) => {
+    const dashJob = async (src, k, planOf = langPlan) => {
         const m = await mpds.get(k);
         if (!m || !m.ok) {
             // No usable MPD: the old bridge path, so no row is lost to it.
             console.log(`[multimovies] mpd unreadable for ${tmdbId} ${k}: ${(m && m.error) || 'no mpd'} - bridge path`);
             return null;
         }
-        const plan = await langPlan();
+        const plan = await planOf();
         const d = plan.sources.get(k);
         // The plan decides (mpd-lang rule). Only in its fallback (another
         // source's MPD failed) does this source's own MPD tag win, as evidence.
@@ -653,15 +736,20 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     };
 
     // One master -> one row (or null). Starts as soon as its server answers.
-    const masterJob = async (src) => {
+    // `late`: a source from an answer after the step cap. Its fetches are not
+    // held to the call budget (the call has returned) and it takes the
+    // late plan (latePlan) for its language.
+    const masterJob = async (src, late = null) => {
+        const planOf = late ? late.plan : langPlan;
+        const leftNow = late ? () => Infinity : left;
         const dk = masterKey(src.url);
         if (mpdUrlOf(src.url) && mpds.has(dk)) {
-            const direct = await dashJob(src, dk);
+            const direct = await dashJob(src, dk, planOf);
             if (direct) return direct;
         }
         let text;
         try {
-            const cap = Math.min(MASTER_TIMEOUT_MS, left());
+            const cap = Math.min(MASTER_TIMEOUT_MS, leftNow());
             if (cap <= 0) throw new Error('budget exhausted');
             const r = await fetch(src.url, { headers: streamHeaders(), signal: AbortSignal.timeout(cap) });
             if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
@@ -670,19 +758,20 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             console.log(`[multimovies] master unreadable for ${tmdbId}, dropped: ${e.message}`);
             // A 5xx, timeout or network error is a blip: the answer is
             // partial and must not be cached as complete for 30 min.
-            if (!(e.status >= 400 && e.status < 500)) masterDrops.push(e.message);
+            // A late source's blip keeps its run partial (late.drops).
+            if (!(e.status >= 400 && e.status < 500)) (late ? late.drops || [] : masterDrops).push(e.message);
             return null;
         }
         if (!hls.parseLevels(text, src.url).length) {
             console.log(`[multimovies] master has no variants for ${tmdbId}, dropped`);
             return null;
         }
-        const audioCap = Math.max(0, Math.min(_config.audioTimeoutMs, left()));
+        const audioCap = Math.max(0, Math.min(_config.audioTimeoutMs, leftNow()));
         const dead = await deadAudioUrls(text, src.url, tmdbId, audioCap);
         // The title's language plan (MPD tags, or the last-wins fallback)
         // needs every answer and every MPD: ready after the ask phase plus
         // at most mpdTimeoutMs.
-        const plan = await langPlan();
+        const plan = await planOf();
         const d = plan.sources.get(masterKey(src.url));
         const row = streamFromMaster(src, text, src.url, dead,
             d ? { language: d.language, dropLabel: d.drop, reason: d.reason } : null);
@@ -702,8 +791,8 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
 
     // Resolve phase: the plain resolve, `only=` for every known server, and
     // (when the cached list is stale) the embed page for the current list.
-    const throttled = Date.now() < throttledUntil;
-    const listed = throttled ? [] : knownServers();
+    const throttled = !trial && Date.now() < throttledUntil;
+    const listed = trial || throttled ? [] : knownServers();
     const servers = [...(listed || FALLBACK_SERVERS)];
     // Servers actually asked this call (cooled ones are skipped).
     const asked = [];
@@ -718,9 +807,9 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     const jobs = new Map(); // masterKey -> Promise<row|null>
     const mpds = new Map(); // masterKey -> Promise<{ ok, lang } | { ok: false, error }>
     // index.mpd for one source of this title, started as its answer lands.
-    const fetchMpd = async (mpdUrl) => {
+    const fetchMpd = async (mpdUrl, late = false) => {
         try {
-            const signal = AbortSignal.timeout(Math.max(1, Math.min(_config.mpdTimeoutMs, left())));
+            const signal = AbortSignal.timeout(Math.max(1, late ? _config.mpdTimeoutMs : Math.min(_config.mpdTimeoutMs, left())));
             const r = await fetch(mpdUrl, { headers: streamHeaders(), signal });
             if (!r.ok) { if (r.body && r.body.cancel) r.body.cancel().catch(() => {}); return { ok: false, error: `HTTP ${r.status}` }; }
             const text = await r.text();
@@ -760,16 +849,24 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     }));
     let pending = 0;
     let endPhase;
+    let settleExpired = false;
     const phaseDone = new Promise((r) => { endPhase = r; });
     const check = () => {
         if (pending === 0) endPhase('all answered');
-        else if (answers.has('default') && Date.now() - t0 >= _config.settleMs) endPhase('settled');
+        else if (answers.has('default') && settleExpired) endPhase('settled');
     };
     const track = (p) => { pending += 1; p.finally(() => { pending -= 1; check(); }); };
-    const ask = (server) => { const p = askVidbolt(resolveUrl(tmdbId, type, seasonNum, episodeNum, server), referer, askSignal());
-        if (server) askPromises.set(server, p);
+    const ask = (server) => { const p = bootstrap.then((auth) => {
+        if (phase.signal.aborted || (!trial && bootstrapGeneration !== healthGen))
+            return { ok: false, timedOut: true, error: 'bootstrap cancelled' };
+        if (auth.status >= 400 && auth.status !== 404)
+            return { ok: false, timedOut: false, status: auth.status, error: `embed HTTP ${auth.status}` };
+        return askVidbolt(resolveUrl(tmdbId, type, seasonNum, episodeNum, server), referer, askSignal(), auth.token);
+    });
+        askPromises.set(server || 'default', p);
         track(p.then((a) => {
-        if (a.status === 429) {
+        if (gen !== healthGen) return;
+        if (!trial && gen === healthGen && a.status === 429) {
             if (server) {
                 serverPausedUntil.set(server, Date.now() + _config.throttleCooldownMs);
                 console.log(`[multimovies] vidbolt 429 on server=${server} for ${tmdbId}: ${server} paused ${_config.throttleCooldownMs}ms, other servers still asked`);
@@ -781,7 +878,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         // Cut by the settle: the answer came too late for this call.
         if (phaseOver) return;
         answers.set(server || 'default', a);
-        if (!throttled && a.ok && a.server && !servers.includes(a.server)) {
+        if (!trial && !throttled && a.ok && a.server && !servers.includes(a.server)) {
             // VidBolt named a server we do not list yet: ask it too.
             servers.push(a.server);
             askServer(a.server);
@@ -796,6 +893,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         }
     })); };
     function askServer(id) {
+        if (trial || gen !== healthGen) return;
         const until = serverPausedUntil.get(id) || 0;
         if (Date.now() < until) {
             paused.push(id);
@@ -808,10 +906,10 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     }
     ask(null);
     servers.forEach((s) => askServer(s));
-    if (!listed) {
-        track(fetch(referer, { headers: { 'User-Agent': UA, Referer: `${origin()}/` }, signal: stepSignal() })
-            .then((r) => (r.ok ? r.text() : null))
+    if (!trial) {
+        track(bootstrap.then((auth) => auth.html)
             .then((html) => {
+                if (trial || gen !== healthGen) return;
                 const ids = parseServerIds(html);
                 if (!ids) {
                     console.log(`[multimovies] server list unreadable from embed page, using ${servers.join(',')}`);
@@ -824,11 +922,24 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             })
             .catch((e) => console.log(`[multimovies] server list fetch failed, using ${servers.join(',')}: ${e.message}`)));
     }
-    const settleTimer = setTimeout(check, _config.settleMs);
-    const capTimer = setTimeout(() => endPhase('step cap'), _config.resolveStepMs);
+    // A timer can fire slightly before a Date.now comparison reaches its target.
+    // Record the deadline explicitly so a pending server cannot defer us to the hard cap.
+    const settleTimer = _config.settleMs == null ? null
+        : setTimeout(() => { settleExpired = true; check(); }, Math.max(0, _config.settleMs - (Date.now() - t0)));
+    // The wait runs from the asks' start (the embed page answered), so a slow
+    // embed page does not eat a server's wait. The budget cap ends the phase
+    // in time for the masters of an answer that lands at the end.
+    let capTimer = null;
+    bootstrap.then(() => {
+        if (!phaseOver) capTimer = setTimeout(() => endPhase('step cap'), _config.resolveStepMs);
+    });
+    // The reserve never takes more than half the budget (APK twin: a second host gets what is left).
+    const budgetTimer = setTimeout(() => endPhase('budget cap'),
+        Math.max(0, left() - Math.min(_config.masterReserveMs, _config.budgetMs / 2)));
     const why = await phaseDone;
     clearTimeout(settleTimer);
     clearTimeout(capTimer);
+    clearTimeout(budgetTimer);
     phaseOver = true;
     phase.abort();
 
@@ -836,6 +947,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     // A server cut by the settle is recorded only when its own ask finishes
     // (late 2xx clears, timeout or error counts): a cut is not a failure.
     const record = (id, a) => {
+        if (trial || gen !== healthGen) return;
         if (a && a.status === 429) { health(id).probing = false; return; }
         recordServer(id, Boolean(a && a.ok));
     };
@@ -845,8 +957,8 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         const p = askPromises.get(id);
         if (!p) { record(id, null); continue; }
         p.then((late) => {
-            if (gen !== healthGen) return;
-            console.log(`[multimovies] server-late ${id} for ${tmdbId}: ${late.ok ? 'answered' : late.timedOut ? 'timeout' : late.error} after the settle`);
+            if (trial || gen !== healthGen) return;
+            console.log(`[multimovies] server-late ${id} for ${tmdbId}: ${late.ok ? 'answered' : late.timedOut ? 'timeout' : late.error} after the ${why === 'settled' ? 'settle' : why}`);
             record(id, late);
         });
     }
@@ -860,6 +972,78 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     console.log(`[multimovies] servers for ${tmdbId} after ${Date.now() - t0}ms (${why}): ${summary}`
         + `${cooled.length ? ` cooled=${cooled.join(',')}` : ''}`);
 
+    // Late heal. An ask with no answer when the phase ended runs on (up to
+    // lateAskMs). A 2xx then brings sources this call never saw: their rows
+    // are built in the background and kept for the title, so the next run
+    // and the next provider-cache hit of this partial answer carry them.
+    // anchorsP: the urls this call answered with (set when it returns).
+    let setAnchors;
+    const anchorsP = new Promise((r) => { setAnchors = r; });
+    const latePlan = async (lateSources) => {
+        const base = await langPlan();
+        const lists = [...[...answers.values()].map((a) => (a && a.ok ? a.sources : [])), lateSources];
+        const got = new Map();
+        await Promise.all([...mpds].map(async ([k, p]) => got.set(k, await p)));
+        const plan = mpdLanguagePlan(lists, got);
+        // No MPD evidence and this call already had a Telugu claim: the late
+        // claim is not stamped (the duplicate rule), never a second guess.
+        if (plan.fallback && base.claims > 0) {
+            for (const src of lateSources) {
+                const d = plan.sources.get(masterKey(src.url));
+                if (d && d.listed === TELUGU && !d.drop) Object.assign(d, { language: null, drop: true, reason: 'duplicate' });
+            }
+        }
+        return plan;
+    };
+    // label -> Promise<boolean>: true when the late answer was 2xx and every
+    // new master built or was dropped for a non-blip reason (4xx, no variants).
+    const heals = new Map();
+    const lateBuilt = []; // rows built from late answers, for partialHeal
+    for (const l of labels) {
+        const p = answers.get(l) ? null : askPromises.get(l);
+        if (!p || trial || _config.lateAskMs == null) continue;
+        const heal = p.then(async (late) => {
+            if (gen !== healthGen || !late || !late.ok) return false;
+            const fresh = [];
+            for (const src of late.sources) {
+                const k = masterKey(src.url);
+                if (jobs.has(k) || fresh.some((f) => masterKey(f.url) === k)) continue;
+                fresh.push(src);
+                const mpdUrl = mpdUrlOf(src.url);
+                if (mpdUrl && !mpds.has(k)) mpds.set(k, fetchMpd(mpdUrl, true));
+            }
+            if (!fresh.length) {
+                console.log(`[multimovies] late-heal ${l} for ${tmdbId}: ${late.sources.length} source(s), none new`);
+                return true;
+            }
+            const plan = await latePlan(late.sources);
+            const drops = [];
+            const built = (await Promise.all(fresh.map(async (src) => ({ k: masterKey(src.url), row: await masterJob(src, { plan: async () => plan, drops }) }))))
+                .filter((x) => x.row);
+            if (gen !== healthGen) return false;
+            if (!built.length) {
+                console.log(`[multimovies] late-heal ${l} for ${tmdbId}: ${fresh.length} new source(s), no row built`);
+                return !drops.length;
+            }
+            lateBuilt.push(...built.map((x) => x.row));
+            rememberLate(titleKey, built.map(({ k, row }) => ({ k, row, server: l })));
+            const anchors = await anchorsP;
+            if (anchors.length) languagesLater.rowsLater('multimovies', tmdbId, anchors, built.map((x) => x.row), _config.lateRowsTtlMs);
+            console.log(`[multimovies] late-heal ${l} for ${tmdbId}: ${built.length} row(s) kept ${Math.round(_config.lateRowsTtlMs / 1000)}s `
+                + `(${built.map((x) => x.row.languages.join('/') || '?').join(', ')}) after ${Date.now() - t0}ms`
+                + `${anchors.length ? `, added to the cached answer` : ''}`);
+            return !drops.length;
+        }).catch((e) => { console.log(`[multimovies] late-heal ${l} for ${tmdbId} failed: ${e && e.message}`); return false; });
+        heals.set(l, heal);
+        latePending.add(heal);
+        heal.finally(() => latePending.delete(heal));
+    }
+    // Rows a server brought late on an earlier run of this title. Not carried
+    // when that server answered 2xx this time (its answer is the truth now).
+    const carry = (seenKeys) => lateRowsFor(titleKey)
+        .filter((e) => !seenKeys.has(e.k) && !(answers.get(e.server) && answers.get(e.server).ok))
+        .map((e) => ({ ...e.row }));
+
     // Every server we did not hear from (settle cut, timeout, error, 429, or
     // the 429 back-off that asked none) may hold the only Telugu master. Such
     // an answer is partial: apiServer serves it but caches none of it.
@@ -870,6 +1054,26 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     }), ...paused.map((l) => `${l}(paused 429)`)];
     const partialWhy = throttled ? 'vidbolt 429 back-off, per-server asks skipped'
         : notHeard.length ? `vidbolt server(s) not heard: ${notHeard.join(',')}` : null;
+    // The answer is partial only because some servers had not answered yet
+    // (cut, ask still running). When every one of them answers 2xx and its
+    // masters build, the answer the caller holds is complete: report it
+    // (lib/mmhub/partialHeal.js) so the cached answer loses its partial label.
+    // A 429, a timeout, an error or a master blip never heals.
+    if (partialWhy && !throttled && !paused.length && unheard.every((l) => heals.has(l))) {
+        const done = Promise.all([anchorsP, ...unheard.map((l) => heals.get(l))]).then(([anchors, ...oks]) => {
+            if (gen !== healthGen) return;
+            if (masterDrops.length || !oks.every(Boolean)) {
+                console.log(`[multimovies] partial stays for ${tmdbId}: late answers incomplete (${unheard.filter((l, i) => !oks[i]).join(',') || 'master dropped'})`);
+                return;
+            }
+            console.log(`[multimovies] partial-healed for ${tmdbId}: ${unheard.join(',')} answered after ${Date.now() - t0}ms, `
+                + `${lateBuilt.length} late row(s), answer of ${anchors.length} row(s) now complete`);
+            partialHeal.healed({ provider: 'multimovies', tmdbId: String(tmdbId), type, season: seasonNum ?? null,
+                episode: episodeNum ?? null, anchors, rows: lateBuilt.map((r) => ({ ...r })) });
+        }).catch((e) => console.log(`[multimovies] partial-heal check for ${tmdbId} failed: ${e && e.message}`));
+        latePending.add(done);
+        done.finally(() => latePending.delete(done));
+    }
     const partial = (rows) => {
         if (partialWhy) {
             rows.upstreamError = `multimovies ${partialWhy}`.slice(0, 300);
@@ -878,7 +1082,15 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         return rows;
     };
 
+    if (gen !== healthGen) { setAnchors([]); return Object.assign([], { obsolete: true, upstreamError: 'multimovies configuration changed during lookup' }); }
     if (!jobs.size) {
+        const carried = partialWhy ? carry(new Set()) : [];
+        // The carried rows are the answer the caller caches: they anchor a heal.
+        setAnchors(carried.map((r) => r.url).filter(Boolean));
+        if (carried.length) {
+            console.log(`[multimovies] late rows carried for ${tmdbId}: ${carried.length}`);
+            return partial(carried);
+        }
         const def = answers.get('default');
         // Empty is trusted only when VidBolt said so: the plain resolve (which
         // walks every server) or every listed server answered 2xx.
@@ -901,6 +1113,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     const done = new Map();
     // The plan logs its mpd-lang line even when every master fails.
     await Promise.all([langPlan(), ...[...jobs].map(async ([k, p]) => done.set(k, await p))]);
+    if (gen !== healthGen) { setAnchors([]); return Object.assign([], { obsolete: true, upstreamError: 'multimovies configuration changed during lookup' }); }
     const out = [];
     const seen = new Set();
     for (const l of labels) {
@@ -912,6 +1125,12 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             if (done.get(k)) out.push(done.get(k));
         }
     }
+    const carried = carry(seen);
+    if (carried.length) {
+        out.push(...carried);
+        console.log(`[multimovies] late rows carried for ${tmdbId}: ${carried.length}`);
+    }
+    setAnchors(out.map((r) => r.url).filter(Boolean));
     partial(out);
     if (masterDrops.length && !out.upstreamError) {
         out.upstreamError = `multimovies master(s) dropped: ${masterDrops.join('; ')}`.slice(0, 300);
@@ -927,7 +1146,7 @@ module.exports = {
     getMultimoviesStreams,
     CONFIG_DEFAULTS,
     UPSTREAM,
-    _internal: { origin, resolveUrl, streamHeaders },
+    _internal: { origin, resolveUrl, streamHeaders, playerPath },
     STREAM_HEADERS,
     streamFromMaster,
     audioFromMaster,
@@ -945,7 +1164,11 @@ module.exports = {
     _deps,
     _clearDisguiseCache: () => { disguiseCache.clear(); disguiseInflight.clear(); },
     _disguiseSettled: () => Promise.all([...disguiseInflight.values()]),
-    _clearServerList: () => { serverList = null; throttledUntil = 0; serverHealth.clear(); serverPausedUntil.clear(); healthGen += 1; },
+    _lateSettled: async () => { while (latePending.size) await Promise.all([...latePending]); },
+    _clearServerList: clearServerState,
+    _rememberLate: rememberLate,
+    _lateRows: lateRows,
+    LATE_TITLES_MAX,
     _serverHealth: (id) => ({ ...health(id) }),
     _serverHealthSet: (id, patch) => { Object.assign(health(id), patch); },
     _setServerList: (ids) => { serverList = { ids: [...ids], at: Date.now() }; },

@@ -24,8 +24,14 @@ export default {
       { source: '/api/capabilities',        destination: `${origin}/api/capabilities` },
       { source: '/api/providers/:path*',    destination: `${origin}/api/providers/:path*` },
       { source: '/api/status',              destination: `${origin}/api/status` },
+      // Liveness probe for the player (lib/backend.js SERVICE_PROBE): says
+      // "streams service is down" in seconds instead of a 120 s wait.
+      { source: '/api/health',              destination: `${origin}/api/health` },
       // Playback outcomes from the player feed the learned ranking.
       { source: '/api/playback-report',     destination: `${origin}/api/playback-report` },
+      // Batched device events v1 (docs/api/events.md). Without this a client
+      // posting via Vercel got a 404 and fell back to /api/playback-report.
+      { source: '/api/events',              destination: `${origin}/api/events` },
       { source: '/castle-demux/:path*',     destination: `${origin}/castle-demux/:path*` },
       { source: '/m3u8-proxy',              destination: `${origin}/m3u8-proxy` },
       { source: '/ts-proxy',                destination: `${origin}/ts-proxy` },
@@ -43,6 +49,12 @@ export default {
       { source: '/cast/:path*',             destination: `${origin}/cast/:path*` },
       // The Android app reads its resolver config from chtrm2.vercel.app.
       { source: '/api/resolve-config',      destination: `${origin}/api/resolve-config` },
+      // Admin dashboard (app/admin): the Express session login and the admin
+      // API, same-origin so the HttpOnly `session` cookie is sent. The live
+      // feed /api/admin/live is SSE through this rewrite; if a proxy buffers
+      // it, lib/adminLive.js falls back to polling /api/admin/overview.
+      { source: '/auth/:path*',             destination: `${origin}/auth/:path*` },
+      { source: '/api/admin/:path*',        destination: `${origin}/api/admin/:path*` },
     ];
   },
   images: {

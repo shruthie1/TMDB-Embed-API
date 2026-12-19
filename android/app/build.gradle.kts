@@ -22,17 +22,19 @@ android {
         applicationId = "com.chitram.app"
         minSdk = 25
         targetSdk = 35
-        versionCode = 80
-        versionName = "1.2.67"
+        versionCode = 91
+        versionName = "1.2.78"
+        // One versioned discovery descriptor for the web, phone and TV.
+        val discoveryContract = rootProject.file("../web/lib/contracts/discovery.v1.json").readText()
+            .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+        buildConfigField("String", "DISCOVERY_CONTRACT", "\"$discoveryContract\"")
         // Only ship the locales and densities we use.
         resourceConfigurations += listOf("en")
     }
 
-    // Fire TV's home row draws android:banner (wide 16:9), NOT android:icon.
-    // Working apps (incl. sideloaded com.home.yt) all pair a SQUARE icon with a
-    // wide banner; a wide icon gets squeezed into the square icon slot = the
-    // compressed tile. So one square mipmap/ic_launcher + one drawable/banner
-    // serve both phone and TV. No product flavors.
+    // Fire OS 6 redraws sideloaded application icons into a square, centred
+    // on its own grey tile. Keep the phone/Fire TV glyph square; Android TV
+    // reads the wide application banner. Amazon store tile art is separate.
     signingConfigs {
         create("release") {
             if (ksPass != null && File(ksFile).exists()) {

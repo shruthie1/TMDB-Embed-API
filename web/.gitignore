@@ -5,3 +5,6 @@
 .next-stale-*
 node_modules/
 .next/
+
+# All isolated Next.js verification/build output directories
+.next*/

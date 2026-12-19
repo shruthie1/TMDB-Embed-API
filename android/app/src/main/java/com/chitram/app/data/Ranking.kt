@@ -62,11 +62,28 @@ data class Source(
      * false so rows cached before 1.2.50 still parse (StreamCache).
      */
     val dash: Boolean = false,
+    /** Preserve each measured rendition, including stereo/surround variants, through caches. */
+    val audio: List<RawAudio> = emptyList(),
 )
 
 /** Answers "can this device decode this video codec family?" null = unknown. */
 fun interface CodecSupport {
     fun supports(videoCodec: String?, codecString: String?): Boolean?
+}
+
+/**
+ * False only when NO variant decodes here. The row's own codec answers first
+ * (unknown stays playable). When it is refused, any other video codec the row
+ * lists (each CODECS entry, a level's CODECS, every master variant) that decodes
+ * here keeps the row: ExoPlayer picks that variant (HubCloud 1080p HEVC + 720p
+ * AVC played on a device without HEVC, 2026-12-19).
+ */
+fun CodecSupport.anyVariantPlays(videoCodec: String?, codecString: String?, levels: List<Level> = emptyList(),
+    variantCodecs: List<String> = emptyList()): Boolean {
+    if (supports(videoCodec, codecString) != false) return true
+    return (listOfNotNull(codecString) + variantCodecs + levels.mapNotNull { it.codecs })
+        .flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        .any { supports(null, it) == true }
 }
 
 object Ranking {
@@ -185,7 +202,11 @@ object Ranking {
 
     // ALL-CAPS label words that are audio/codec/accessibility terms, never language codes.
     private val CODEC_WORDS = setOf("HE", "LC", "AAC", "AC", "EAC", "DD", "DDP", "DTS", "ATMOS", "CH", "SD", "HD",
-        "SDH", "DV", "PCM", "HI", "AD", "VO", "ORI", "LAT", "ALT", "BR", "IN", "MA")
+        "SDH", "DV", "PCM", "HI", "AD", "VO", "ORI", "LAT", "ALT", "BR", "IN", "MA",
+        // 2026-12-19, server utils/streamSchema.js: no 2-letter it/id/ar codes. In an ALL-CAPS
+        // label "IT", "ID" and "AR" are far more often English words than Italian, Indonesian
+        // or Arabic; ITA, IND and ARA (and the full names) still name them.
+        "IT", "ID", "AR")
 
     // Words a label may carry beside its language and still name only that
     // language: codec, channel and track words. Not BR, LAT or IN: those qualify
@@ -306,8 +327,9 @@ object Ranking {
             subtitles = s.subtitles.filter { it.url.isNotEmpty() },
             videoCodec = s.videoCodec,
             codecString = s.codecs,
-            unsupported = codecs.supports(s.videoCodec, s.codecs) == false,
+            unsupported = !codecs.anyVariantPlays(s.videoCodec, s.codecs, s.levels),
             audioLanguages = audioLanguages,
+            audio = s.audio.orEmpty(),
             audioTagsOnly = s.audioTagsOnly,
             languageSource = s.languageSource,
             providerGroup = s.providerGroup,
@@ -320,6 +342,15 @@ object Ranking {
                 (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it }
             }.toMap() else emptyMap(),
         )
+    }
+
+    /** Known playable choices, excluding catalogue-only or unselectable audio. */
+    fun playableAudioLanguages(source: Source): List<String> {
+        // A muxed row (several PMT-tagged tracks in one TS) offers each: the TsAudioSwap plays the one picked.
+        val offered = if (source.selectableAudio) source.audioLanguages ?: source.languages
+            else if (com.chitram.app.resolve.TsAudioSwap.wanted(source)) source.languages
+            else (source.audioLanguages?.takeIf { it.isNotEmpty() } ?: source.languages).take(1)
+        return offered.mapNotNull(::languageLabel).filter(::isKnownAudioLanguage).distinctBy { it.lowercase() }
     }
 
     /** Pixel height of a source's best level. 0 when unknown. */
@@ -355,15 +386,16 @@ object Ranking {
         )
 
     /**
-     * Server menu order (web trackChoices.videoChoices): best picture first,
-     * progressive after HLS, rows this device cannot decode at the bottom.
+     * Server modal only: playable Telugu first, then descending quality.
+     * Progressive/HLS breaks equal-quality ties; unsupported rows remain last.
      * Label it with [labels] so numbering runs once across the whole menu.
      */
     fun menuOrder(sources: List<Source>): List<Source> =
         sources.sortedWith(
             compareBy<Source> { if (it.unsupported) 1 else 0 }
-                .thenBy { if (it.progressive) 1 else 0 }
-                .thenByDescending { height(it) },
+                .thenBy { if (playableAudioLanguages(it).any { lang -> sameLanguage(lang,"Telugu") }) 0 else 1 }
+                .thenByDescending { height(it) }
+                .thenBy { if (it.progressive) 1 else 0 },
         )
 
     /**

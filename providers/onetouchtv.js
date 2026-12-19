@@ -68,8 +68,12 @@ const LAST_GOOD_MAX = 500;
 const lastGood = new Map();
 const timing = { notFoundRetryMs: 1000 };
 
+function cacheIdentity() {
+    return require('crypto').createHash('sha256').update(JSON.stringify([mainUrl(), ottFront(),
+        selfheal.cfg('onetouchtv','key',CONFIG_DEFAULTS.key),selfheal.cfg('onetouchtv','iv',CONFIG_DEFAULTS.iv)])).digest('hex');
+}
 function lastGoodKey(tmdbId, mediaType, season, episode) {
-    return `${mediaType}:${tmdbId}:${season ?? ''}:${episode ?? ''}`;
+    return `${cacheIdentity()}:${mediaType}:${tmdbId}:${season ?? ''}:${episode ?? ''}`;
 }
 
 function getLastGood(key) {
@@ -163,9 +167,10 @@ function isRetryable(err) {
 
 async function fetchEncrypted(path, cacheTtlMs = CACHE_TTL_MS) {
     const url = path.startsWith('https://') ? path : `${mainUrl()}${path}`;
+    const key = `${cacheIdentity()}:${url}`;
 
     if (cacheTtlMs > 0) {
-        const cached = fromCache(url);
+        const cached = upstream.pinned('onetouchtv') ? null : fromCache(key);
         if (cached !== null) return cached;
     }
 
@@ -173,7 +178,7 @@ async function fetchEncrypted(path, cacheTtlMs = CACHE_TTL_MS) {
     for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
         try {
             const data = await fetchEncryptedOnce(url);
-            if (cacheTtlMs > 0) toCache(url, data);
+            if (cacheTtlMs > 0 && !upstream.pinned('onetouchtv')) toCache(key, data);
             return data;
         } catch (err) {
             lastErr = err;
@@ -308,10 +313,10 @@ async function getOnetouchtvStreams(tmdbId, mediaType = 'movie', seasonNum = nul
     const key = lastGoodKey(tmdbId, mediaType, seasonNum, episodeNum);
     try {
         const streams = await resolveStreams(tmdbId, mediaType, seasonNum, episodeNum);
-        setLastGood(key, streams);
+        if (!upstream.pinned('onetouchtv')) setLastGood(key, streams);
         return streams;
     } catch (err) {
-        if (!err || err.status !== 404) throw err;
+        if (!err || err.status !== 404 || upstream.pinned('onetouchtv')) throw err;
         const prev = getLastGood(key);
         if (prev) {
             console.log(`[OneTouchTV] last-good served for ${key} after HTTP 404 (${prev.length} rows)`);
@@ -320,7 +325,7 @@ async function getOnetouchtvStreams(tmdbId, mediaType = 'movie', seasonNum = nul
         console.log(`[OneTouchTV] HTTP 404 for ${key}, no last-good; retrying once in ${timing.notFoundRetryMs}ms`);
         await sleep(timing.notFoundRetryMs);
         const streams = await resolveStreams(tmdbId, mediaType, seasonNum, episodeNum);
-        setLastGood(key, streams);
+        if (!upstream.pinned('onetouchtv')) setLastGood(key, streams);
         return streams;
     }
 }

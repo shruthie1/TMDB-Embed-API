@@ -1,30 +1,32 @@
 import { searchAll } from '../../../lib/catalog';
-import { createCache, TTL_SEC } from '../../../lib/ttl';
+import { collectCatalog, createCatalogCache, catalogHeaders } from '../../../lib/catalogResult';
+import { TTL_SEC } from '../../../lib/ttl';
 import { parseLangs } from '../../../lib/prefs';
 
-export const revalidate = 3600;
-// Search ranking and provider fallbacks can improve independently of a page
-// deploy. Do not let Next's response cache preserve an obsolete result after
-// the local search cache has been corrected.
 export const dynamic = 'force-dynamic';
-
-// Same query typed twice should be instant: TMDB search measured at ~920ms,
-// the slowest path in the app. Bounded by BOTH age and size so a long-lived
-// server process cannot accumulate stale entries.
-const cache = createCache({ ttlMs: TTL_SEC.SEARCH * 1000, max: 200 });
+const cache = createCatalogCache({ freshMs: TTL_SEC.SEARCH * 1000, staleMs: 24 * 3600e3, max: 200 });
 
 export async function GET(req) {
   const params = new URL(req.url).searchParams;
-  const q = (params.get('q') || '').trim().toLowerCase();
-  if (!q) return Response.json({ q, titles: [] });
-  // Preferred languages change the ranking, so they are part of the key.
+  const q = (params.get('q') || '').trim().toLowerCase().slice(0, 200);
   const langs = parseLangs(params.get('langs'));
+  if (!q) return Response.json({ q, langs, titles: [], status: 'empty' });
   const key = `${q}|${langs.join(',')}`;
-
   const hit = cache.get(key);
-  if (hit) return Response.json({ q, langs, titles: hit, cached: true });
-
-  const titles = await searchAll(q, { langs });
-  cache.set(key, titles);
-  return Response.json({ q, langs, titles });
+  if (hit && !hit.stale) return Response.json({ q, langs, ...hit.value,
+    fetchedAt: hit.fetchedAt, expiresAt: hit.expiresAt, cached: true }, {
+    headers: catalogHeaders(hit.value.status, TTL_SEC.SEARCH, hit.expiresAt),
+  });
+  const result = await collectCatalog(() => searchAll(q, { langs }));
+  const healthy = result.status === 'success' || result.status === 'empty';
+  const now = Date.now();
+  const fallback = !healthy && hit;
+  const body = { titles: fallback ? hit.value.titles : result.value,
+    status: fallback ? 'degraded' : result.status,
+    source: healthy ? 'tmdb+local-index' : 'available-catalog', stale: Boolean(fallback),
+    fetchedAt: fallback ? hit.fetchedAt : result.fetchedAt,
+    expiresAt: fallback ? hit.expiresAt : (healthy ? Math.min(now + TTL_SEC.SEARCH * 1000, result.expiresAt) : now) };
+  if (healthy) cache.set(key, body, body.fetchedAt, body.expiresAt);
+  return Response.json({ q, langs, ...body }, { status: body.status === 'error' ? 503 : 200,
+    headers: catalogHeaders(body.status, TTL_SEC.SEARCH, body.expiresAt) });
 }

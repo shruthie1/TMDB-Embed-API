@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **HubCloud (HDPlay4u) returned no rows on every title.** The page now leaves
+  `streams[].m3u8_url` empty and seals the URLs in `__PA_PLAY__.k` (v2: sha256
+  proof of work, then a sha256 keystream). `lib/mmhub/hubcloudV2.js` decodes it
+  without running page JS, in about 50 ms, with the secret from
+  `hubcloud.sealSecrets` (first is current, the rest are fallbacks). All secrets
+  failing raises `HubCloud seal secret rejected`, which the MM canary reports. A
+  failed master is retried on the title's `rv` relay hosts. A failed host is
+  skipped for 12 h and the last good host goes first. Live check, TMDB 1709391:
+  one 1080p row on neopulse.vip, audio Hindi, Tamil, Telugu, Kannada, Gujarati,
+  Malayalam. v1 pages still use the plain URL.
+
 - **Title matching served the WRONG FILM on accented titles.** `normalizeTitle`
   stripped to `[a-z0-9]` without deaccenting first, so a macron became a SPACE:
   `"Bahubali: The Beginning"` (a-macron) normalised to `"b hubali the beginning"`.

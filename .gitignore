@@ -11,3 +11,11 @@ restart.trigger
 # Real runtime overrides; may hold keys. Tracked template: utils/user-config.example.json
 /utils/user-config.json
 /user-config.json
+
+# Local configuration backups and Supabase CLI link cache
+/utils/user-config.json.bak*
+/supabase/.temp/
+
+# Session HMAC secret (utils/auth.js); created on first boot, mode 0600. Never commit.
+/data/session.secret
+/utils/auth-users.json

@@ -37,6 +37,8 @@ export function describe(e) {
     case 'fast-fail':     return `${e.provider} unavailable · trying browser sources`;
     case 'fast-hit':      return `Fast API ready (${e.provider})`;
     case 'fast-lost':     return `${e.provider} answered but a faster source won`;
+    case 'service-down':  return 'Streams service is down · retrying';
+    case 'service-up':    return 'Streams service is back · waiting for sources';
     default:              return null;
   }
 }
@@ -166,6 +168,9 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
   const [providers, setProviders] = useState([]);
   const [stage, setStage] = useState(0);
   const [error, setError] = useState(null);
+  // /api/health failed while the source list was on its way (lib/backend.js
+  // SERVICE_PROBE). The loading screen says so instead of "Finding sources".
+  const [serviceDown, setServiceDown] = useState(false);
   const cancelRef = useRef(null);
 
   // A tv resolve needs to know WHICH episode. The effect below fires as soon as
@@ -195,7 +200,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     // goes to same-origin `/api/resolve/...`, so the browser can no longer be
     // blocked by scheme mismatch and a misconfigured resolver surfaces as the
     // relay's 502 through onFail instead. See the note in lib/api.js.
-    setError(null); setStage(0); setLog([]); setProviders([]);
+    setError(null); setStage(0); setLog([]); setProviders([]); setServiceDown(false);
     setRefreshing(Boolean(refresh));
     setSourcesPending(true);
     // "Refresh sources" after a failure: its answer replaces the old rows.
@@ -233,6 +238,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
           });
         }
         if (e.type === 'resolved') { setSourcesPending(false); return; }
+        if (e.type === 'service-down') setServiceDown(true);
+        if (e.type === 'service-up') setServiceDown(false);
         // Before describe()'s early return: the track cares about events
         // that produce no log line, and vice versa.
         setProviders(rows => trackReducer(rows, e));
@@ -242,6 +249,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
         if (e.type === 'extract-ok' || e.type === 'cache-check') setStage(1);
       },
       onDone: (d) => {
+        setServiceDown(false);
         setStage(2);
         setStream(d);
         setCurrentSource(d.provider ?? null);
@@ -395,7 +403,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     setError(reason);
   }, []);
 
-  return { stream, sources, currentSource, currentSourceId, sourcesPending, log, stage, error, providers, refreshing,
+  return { stream, sources, currentSource, currentSourceId, sourcesPending, log, stage, error, providers, refreshing, serviceDown,
            mergeSources, replaceSource, replaceSources, requestedAt,
            load, switchSource, setError, stop };
 }

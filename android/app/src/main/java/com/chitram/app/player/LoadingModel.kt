@@ -18,6 +18,14 @@ object LoadingModel {
     const val LOADING_RETRY_MS = 30_000L
     /** 0 rows this long after Play ends the search with the no-sources card (owner 2026-11-24). */
     const val NO_SOURCE_CAP_MS = 45_000L
+    /**
+     * The VM health probe (web lib/backend.js SERVICE_PROBE): first ask 3 s after a
+     * streams call with no answer, each ask capped at 3 s, then every 5 s while down.
+     * A failed probe sets [Input.serviceDown].
+     */
+    const val SERVICE_PROBE_AFTER_MS = 3_000L
+    const val SERVICE_PROBE_TIMEOUT_MS = 3_000L
+    const val SERVICE_PROBE_EVERY_MS = 5_000L
 
     /**
      * The search for rows is over: 0 rows and every path (VM, on-device, background
@@ -41,6 +49,7 @@ object LoadingModel {
     enum class Phase(val key: String) {
         FINDING("finding"), FINDING_SLOW("finding-slow"), FOUND("found"), STARTING("starting"),
         SWITCHING("switching"), ADVANCING("advancing"), ADVANCING_SKIP("advancing-skip"), FAILED("failed"),
+        SERVICE_DOWN("service-down"),
     }
 
     /**
@@ -72,6 +81,11 @@ object LoadingModel {
         /** The source list took longer than LOADING_SLOW_HINT_MS, with no switch in flight. */
         const val FINDING_SLOW = "Still finding sources…"
         const val FINDING_SLOW_DETAIL = "First play of a title can take up to a minute."
+        /** /api/health failed while the list was on its way ([SERVICE_PROBE_AFTER_MS]). */
+        const val SERVICE_DOWN = "Streams service is down, retrying…"
+        const val SERVICE_DOWN_DETAIL = "Playback starts by itself when it is back."
+        /** End card detail when the search ended while the service was down. */
+        const val SERVICE_DOWN_FAILED = "The streams service is down. Try again in a minute."
         /** Row status: the viewer picked another server while this one was starting. */
         const val ROW_LEFT = "Left"
         /** Names used when a row has no label. */
@@ -135,6 +149,8 @@ object LoadingModel {
          * over the slow hint and the advance notice: the wait is the switch.
          */
         val switching: Boolean = false,
+        /** The VM health probe failed while the list was on its way (web useResolve serviceDown). */
+        val serviceDown: Boolean = false,
     )
 
     data class Row(
@@ -250,7 +266,7 @@ object LoadingModel {
 
         if (i.failed) {
             val distinct = triedAttempts.map { it.id }.distinct().size
-            val detail = if (distinct > 0) "We tried $distinct sources. None of them played." else i.failMessage.ifEmpty { "No playable source found." }
+            val detail = if (distinct > 0) "We tried $distinct sources. None of them played." else i.failMessage.ifEmpty { if (i.serviceDown) Copy.SERVICE_DOWN_FAILED else "No playable source found." }
             // Rows tried and none played: "Couldn't play any source" + Pick a source. Nothing tried
             // (no rows, or late rows after the card): "No sources found for <title>". Both: Try again, Back.
             val none = distinct == 0
@@ -264,6 +280,9 @@ object LoadingModel {
             val facts = listOfNotNull(target?.let { langOf(it, i.preferred) }, target?.let { qualityOf(it) })
             val detail = (facts + if (list != null && k > 0) listOf(tried) else emptyList()).joinToString(" · ")
             return View(Phase.SWITCHING, Copy.SWITCHING_SERVER, detail, chooser, false, rows, footer)
+        }
+        if (list == null && i.serviceDown) {
+            return View(Phase.SERVICE_DOWN, Copy.SERVICE_DOWN, Copy.SERVICE_DOWN_DETAIL, showChooser = false, showTryAgain = true, rows = rows, footer = footer)
         }
         if (list == null) {
             val slow = t >= LOADING_SLOW_HINT_MS

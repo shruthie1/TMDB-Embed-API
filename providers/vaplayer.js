@@ -26,7 +26,7 @@ const selfheal = require('../lib/selfheal/config');
 // Env first (as today), then config wrapperBases[0]. Read per call.
 const vaSeed = () => (process.env.VAPLAYER_WRAPPER_ORIGIN
     || selfheal.cfg('vaplayer', 'wrapperBases', ['https://vaplayer.ru'])[0]).replace(/\/+$/, '');
-const UPSTREAM = { name: 'vaplayer', get seed() { return vaSeed(); } };
+const UPSTREAM = { name: 'vaplayer', get seed() { return vaSeed(); }, get extra() { return selfheal.cfg('vaplayer', 'wrapperBases', [WRAPPER_ORIGIN]).slice(1); } };
 function wrapperOrigin() { return upstream.getBase('vaplayer', vaSeed()); }
 // api.php lives on streamdata.<wrapper host>. Unhealed it is the fixed
 // STREAM_API; after a heal it follows the new wrapper host. A wrong guess here
@@ -38,7 +38,7 @@ function streamApi(pageUrl) {
     const healed = selfheal.cfg('vaplayer', 'streamDataApiUrl', '');
     if (/^https:\/\//.test(healed)) return healed;
     if (typeof pageUrl === 'string' && /^https:\/\/[^/]+\/\S*$/.test(pageUrl)) return pageUrl;
-    if (!upstream.isHealed('vaplayer', vaSeed())) return STREAM_API;
+    if (!upstream.isHealed('vaplayer', vaSeed()) && new URL(wrapperOrigin()).host === new URL(WRAPPER_ORIGIN).host) return STREAM_API;
     return `https://streamdata.${new URL(wrapperOrigin()).host}/api.php`;
 }
 const STEP_TIMEOUT_MS = Number(process.env.VAPLAYER_STEP_TIMEOUT_MS) || 8000;
@@ -69,13 +69,20 @@ async function getApiToken(imdb, type, season, episode) {
     if (!vs || !vs.src) return null;
     const page = await getText(vs.src, { 'User-Agent': USER_AGENT, Referer: `${wrapperOrigin()}/` });
     const m = page.match(/"apiToken":"([^"]+)"/);
-    const conf = require('../lib/selfheal/keys').parseVaConfig(page) || {};
+    const pageInfo = require('../lib/selfheal/keys');
+    const conf = pageInfo.parseVaConfig(page) || {};
     if (conf.rateLimited === true) {
         console.warn(`[VaPlayer] token rateLimited ${imdb}`);
         throw new Error(require('../lib/selfheal/keys').vaRateLimitedMessage());
     }
     const fromConf = typeof conf.apiToken === 'string' && conf.apiToken ? conf.apiToken : null;
     if (!m && fromConf) console.log(`[VaPlayer] token via CONFIG ${imdb} (regex missed)`);
+    if (!m && !fromConf && pageInfo.vaMaintenancePage(page)) {
+        // An outage cannot be repaired by token or host rediscovery.
+        throw Object.assign(new Error('vaplayer: upstream service is under maintenance'), {
+            status: 503, code: 'UPSTREAM_MAINTENANCE',
+        });
+    }
     const api = typeof conf.streamDataApiUrl === 'string' && /^https:\/\//.test(conf.streamDataApiUrl) ? conf.streamDataApiUrl : null;
     return { apiToken: m ? m[1] : fromConf, streamDataApiUrl: api, rateLimited: false };
 }

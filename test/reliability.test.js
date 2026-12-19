@@ -25,6 +25,8 @@ stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001' });
 process.env.PROXY_RATE_LIMIT_PER_MIN = '3';
 
 const { recordProviderOutcome, BREAKER_THRESHOLD } = require('../lib/runtime/metrics');
+// Operator detail lives behind admin auth (routes/admin.js).
+const adminAuth = require('./_adminAuth').setupAdminAuth();
 const app = require('../apiServer');
 
 let base, server;
@@ -35,9 +37,9 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-test('/api/health reports memory, uptime and open breakers', async () => {
+test('/api/admin/health reports memory, uptime and open breakers', async () => {
     for (let i = 0; i < BREAKER_THRESHOLD; i++) recordProviderOutcome('netmirror', 'error', 1, 0);
-    const d = await (await fetch(`${base}/api/health`)).json();
+    const d = await (await fetch(`${base}/api/admin/health`, { headers: adminAuth.headers() })).json();
     assert.equal(d.ok, true);
     assert.equal(typeof d.memory.rssMB, 'number');
     assert.equal(typeof d.uptimeS, 'number');
