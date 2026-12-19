@@ -46,17 +46,18 @@ class ShowsstResolver(
         val mirrors = this.mirrors ?: cfg?.mirrors ?: MIRRORS
         val series = type == "tv" || type == "series"
         // `season`/`episode` spelled out: `s`/`e` get {"error":"missing parameters"}.
-        val path = if (series) "/tv?id=$tmdbId&season=${season.coerceAtLeast(1)}&episode=${episode.coerceAtLeast(1)}&mode=json"
+        val base = if (series) "/tv?id=$tmdbId&season=${season.coerceAtLeast(1)}&episode=${episode.coerceAtLeast(1)}&mode=json"
             else "/movie?id=$tmdbId&mode=json"
+        // s2/s3 answer only with vh=1 (server parity, providers/showsst.js VH_SOURCES).
+        fun pathFor(src: String?) = if (src != null) "$base&sources=$src${if (src in VH_SOURCES) "&vh=1" else ""}" else base
+        val tally = DropBook.Tally(PROVIDER)
         // Fail over on transport errors and non-2xx only: a null source is the shared backend's answer.
         var body: JsonObject? = null
         var mirror: Mirror? = null
         var last: Exception? = null
         for (m in mirrors) {
             try {
-                val r = http.fetch(apiRequest(m, path))
-                if (!r.ok) throw StepException("showsst", r.code, "HTTP ${r.code} from ${m.api}")
-                body = json.parseToJsonElement(r.body) as? JsonObject ?: throw StepException("showsst", r.code, "not a JSON object")
+                body = ask(m, pathFor(SOURCES.first()))
                 mirror = m
                 break
             } catch (e: Exception) {
@@ -66,6 +67,18 @@ class ShowsstResolver(
             }
         }
         if (body == null || mirror == null) throw StepException("showsst", (last as? StepException)?.code ?: 0, "all ${mirrors.size} mirrors failed for $tmdbId")
+        // A null from one named source says nothing about the next: ask each in
+        // turn on the mirror that answered. A later failure is logged and skipped
+        // (server parity, providers/showsst.js SOURCES).
+        for (src in SOURCES.drop(1)) {
+            if (body!!["source"] !is JsonNull) break
+            try {
+                body = ask(mirror, pathFor(src))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                log("${mirror.api} sources=${src ?: "default"} failed for $tmdbId: ${e.message}")
+            }
+        }
         val source = body["source"] as? JsonObject
         val sourceUrl = source?.let { str(it, "url") }
         // Only an explicit {"source":null} is a catalogue miss (server parity,
@@ -76,7 +89,7 @@ class ShowsstResolver(
             throw ShapeDriftException(ShapeDrift("showsst", tmdbId, host,
                 if (body.containsKey("source")) "source without url" else "no source field", listOf("source.url")))
         }
-        if (source == null || sourceUrl.isNullOrBlank()) return emptyList<DeviceRow>().also { log("no source url for $tmdbId") }
+        if (source == null || sourceUrl.isNullOrBlank()) return emptyList<DeviceRow>().also { log("no source url for $tmdbId"); tally.finish(0) }
 
         val subtitles = (body["subtitles"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .mapNotNull { s -> (str(s, "file") ?: str(s, "url"))?.let { it to s } }
@@ -85,7 +98,10 @@ class ShowsstResolver(
         val headers = streamHeaders(mirror.player)
         val qualities = (source["qualities"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val hasQualities = qualities.isNotEmpty()
-        // HEVC dropped as the server drops it (providers/showsst.js).
+        // HEVC dropped as the server drops it (providers/showsst.js), and counted.
+        val listedUrls = qualities.count { str(it, "url") != null }
+        tally.found(if (hasQualities) listedUrls else 1)
+        tally.drop("hevc", qualities.count { str(it, "url") != null && str(it, "codec") == "hevc" })
         val variants = (if (hasQualities) qualities.filter { str(it, "url") != null && str(it, "codec") != "hevc" }
             .map { str(it, "url")!! to (str(it, "quality") ?: "Auto") }
             else listOf(sourceUrl to if (source["manifest"] is JsonPrimitive && (source["manifest"] as JsonPrimitive).isString) "Auto" else "1080p"))
@@ -95,6 +111,7 @@ class ShowsstResolver(
         val container = probeContainer(variants.first().first, headers, if (hasQualities) "mp4" else "hls")
         val label = str(source, "label") ?: "source"
         log("got ${variants.size} stream(s) for $tmdbId ($label, $container, ${mirror.api})")
+        tally.finish(variants.size)
         return variants.mapIndexed { i, (url, quality) ->
             DeviceRow(
                 Resolved(
@@ -129,6 +146,12 @@ class ShowsstResolver(
         return fallback
     }
 
+    private suspend fun ask(m: Mirror, path: String): JsonObject {
+        val r = http.fetch(apiRequest(m, path))
+        if (!r.ok) throw StepException("showsst", r.code, "HTTP ${r.code} from ${m.api}")
+        return json.parseToJsonElement(r.body) as? JsonObject ?: throw StepException("showsst", r.code, "not a JSON object")
+    }
+
     private fun apiRequest(m: Mirror, path: String): Request = Request.Builder().url(m.api + path)
         .header("User-Agent", UA)
         .header("Accept", "application/json")
@@ -151,6 +174,16 @@ class ShowsstResolver(
     companion object {
         const val PROVIDER = "showsst"
         const val UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+        /**
+         * The player's named sources, asked in this order; null is the bare route.
+         * Same as providers/showsst.js SOURCES. 2026-12-19 16:40Z (laptop): the bare
+         * route was null for 27205 and 579974; s4 "Obsidian" (HLS, first segment 200,
+         * 5.6 MB MPEG-TS) and s1 "Bloodstone" answered for both. s1's first segment
+         * was 403 from the laptop, so s4 goes first.
+         */
+        val SOURCES: List<String?> = listOf("s4", "s1", "s3", "s2", null)
+        /** Named sources that answer only with `&vh=1` (server providers/showsst.js VH_SOURCES, 2026-12-19). */
+        val VH_SOURCES = setOf("s2", "s3")
         // Same order as providers/showsst.js MIRRORS (vidqueen first, vidmario next).
         val MIRRORS = listOf(
             Mirror("https://q.vidgold.vip", "https://vidqueen.st"),

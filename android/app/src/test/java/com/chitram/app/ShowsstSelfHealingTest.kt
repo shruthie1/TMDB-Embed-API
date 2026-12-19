@@ -91,7 +91,8 @@ class ShowsstSelfHealingTest {
             assertTrue(ShowsstResolver(client).resolveAll("movie",27205,0,0,ShowsstConfig(listOf(ShowsstResolver.Mirror("$base/new","https://new-player.example")))).isEmpty())
         }
         assertTrue(store.ifCurrent(fresh){wrote=true});assertTrue(wrote)
-        assertEquals(3,seen.size);assertFalse(seen.any{it.contains("forbidden")})
+        // /config, /old (obsolete), then one call per named source on /new.
+        assertEquals(2+ShowsstResolver.SOURCES.size,seen.size);assertFalse(seen.any{it.contains("forbidden")})
     }
 
     @Test fun callerCancellationDoesNotStartAnotherMirrorOrProbe() = runBlocking {

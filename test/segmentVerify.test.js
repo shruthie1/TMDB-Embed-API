@@ -337,3 +337,32 @@ test('forgetting a verdict during verification prevents stale refill and allows 
   assert.equal(sv.forgetVerify(row.url), true);
   assert.equal(sv.forgetVerify(row.url), false);
 });
+
+// VM 2026-12-19 request adcaa960 (1384528): multimovies logged "first segment
+// refused ... http 403 (proxy.vidbolt.xyz)", yet the answer carried
+// byteCheck {ok:false, reason:"timeout"}. The generic check ran out of its
+// attempt time on the VidBolt relay (master + a 0.76 MB variant) and its
+// verdict replaced the provider's measured 403. The APK reads "http 403" as
+// refused (Ranking.refusedBy); "timeout" cost one useless proxy try.
+test('a provider-measured refusal is not replaced by an inconclusive verdict', async () => {
+    const f = fakeFetch({ 'https://relay/m.m3u8': { body: master('v.m3u8'), delayMs: 5000 } });
+    const refused = { ok: false, reason: 'segment http 403' };
+    const list = [s('MM', 'https://relay/m.m3u8', { byteCheck: refused })];
+    const out = await sv.verifyTopStreams(list, { fetchImpl: f, attemptMs: 100, budgetMs: 500 });
+    assert.equal(out.length, 1);
+    assert.deepEqual(out[0].byteCheck, refused);
+    // A cached inconclusive verdict must not replace it either.
+    const again = await sv.verifyTopStreams(list, { fetchImpl: f, attemptMs: 100, budgetMs: 500 });
+    assert.deepEqual(again[0].byteCheck, refused);
+});
+
+test('bytes proven playable still replace a provider refusal', async () => {
+    const f = fakeFetch({
+        'https://relay2/m.m3u8': { body: master('v.m3u8') },
+        'https://relay2/v.m3u8': { body: media('s0.ts') },
+        'https://relay2/s0.ts': { body: tsBytes() },
+    });
+    const list = [s('MM', 'https://relay2/m.m3u8', { byteCheck: { ok: false, reason: 'segment http 403' } })];
+    const out = await sv.verifyTopStreams(list, { fetchImpl: f, attemptMs: 1000, budgetMs: 2000 });
+    assert.equal(out[0].byteCheck.ok, true);
+});

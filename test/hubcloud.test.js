@@ -344,6 +344,8 @@ const RELAYS = ['https://relay-one.example', 'https://relay-two.example'];
 const patches = (url = V2_MASTER, relays = RELAYS) => [
     [['p', 'streams', 0, 'm3u8_url'], url],
     [['p', 'streams', 0, 'thumbs_vtt_url'], 'https://primary.example/range/thumb.css'],
+    [['p', 'streams', 0, 'thumbs_sprite_url'], 'https://primary.example/range/sprite.html'],
+    [['p', 'item', 'thumbs_url'], 'https://primary.example/range/item-thumb.css'],
     [['p', 'item', 'video_url'], url],
     [['window', 'evil'], 'ignored'],
     [['p', 'rv'], [...relays, 'https://relay.example/with/path', 'http://plain.example', 'https://127.0.0.1']],
@@ -364,9 +366,10 @@ function useV2(read) {
 }
 beforeEach(() => v2._resetMemo());
 
-test('v2 round trip: decode applies only stream URL, label, video_url and rv patches', () => {
+test('v2 round trip: decode applies only stream URL, label, thumbnails, video_url and rv patches', () => {
     const parsed = page.parse(htmlV2(), ctx, { secrets: [SECRET] });
-    assert.deepEqual(parsed.sources, [{ url: V2_MASTER, label: 'Hindi' }]);
+    assert.deepEqual(parsed.sources, [{ url: V2_MASTER, label: 'Hindi',
+        thumbs: { vtt: 'https://primary.example/range/thumb.css', sprite: 'https://primary.example/range/sprite.html' } }]);
     assert.deepEqual(parsed.relays, RELAYS);
     assert.equal(parsed.incomplete, false);
     assert.equal(v2._counters.pow, 1);
@@ -418,6 +421,45 @@ test('real vector: HDPlay4u k for tt39390582 decodes with the configured secret'
     assert.ok(hub.CONFIG_DEFAULTS.sealSecrets.every(s => v2.SECRET_RE.test(s)));
     for (const f of ['../routes/resolve-config.json', '../web/public/resolve-config.json'])
         assert.deepEqual(require(f).hubcloud.sealSecrets, [...hub.CONFIG_DEFAULTS.sealSecrets]);
+});
+
+test('real vector: the fixture k also carries the seek thumbnail VTT and sprite on the master host', () => {
+    const { k } = require('./fixtures/hubcloud-v2-k-tt39390582.json');
+    const decoded = v2.decode(k, hub.CONFIG_DEFAULTS.sealSecrets, { publicUrl: page.publicUrl });
+    assert.match(decoded.streams[0].thumbsVtt, /^https:\/\/neopulse\.vip\/range\/[A-Za-z0-9_-]+\.css$/);
+    assert.match(decoded.streams[0].thumbsSprite, /^https:\/\/neopulse\.vip\/range\/[A-Za-z0-9_-]+\.html$/);
+    assert.deepEqual(decoded.thumbs, { vtt: decoded.streams[0].thumbsVtt, sprite: decoded.streams[0].thumbsSprite });
+});
+
+test('thumbnail URLs never count as a playable master', () => {
+    const only = [[['p', 'streams', 0, 'thumbs_vtt_url'], 'https://primary.example/range/thumb.css']];
+    assert.throws(() => v2.decode(v2._encrypt(only, SECRET), [SECRET], { publicUrl: page.publicUrl }), /rejected/);
+    const bad = [...patches(), [['p', 'streams', 1, 'thumbs_vtt_url'], 'http://plain.example/t.css'], [['p', 'streams', 1, 'm3u8_url'], V2_MASTER + '&b=2']];
+    const decoded = v2.decode(v2._encrypt(bad, SECRET), [SECRET], { publicUrl: page.publicUrl });
+    assert.equal(decoded.streams[1].thumbsVtt, undefined);
+});
+
+test('item-level thumbnails stand in when a stream has none', () => {
+    const list = patches().filter(([p]) => p[3] !== 'thumbs_vtt_url' && p[3] !== 'thumbs_sprite_url');
+    const parsed = page.parse(htmlV2({ k: v2._encrypt(list, SECRET, { n: 4321 }) }), ctx, { secrets: [SECRET] });
+    assert.deepEqual(parsed.sources[0].thumbs, { vtt: 'https://primary.example/range/item-thumb.css' });
+});
+
+test('v2 provider row carries thumbnails with the HubCloud Referer, and the row is unchanged otherwise', async () => {
+    useV2();
+    const rows = await hub.getHubcloudStreams('1709391');
+    assert.deepEqual(rows[0].thumbnails, {
+        vtt: 'https://primary.example/range/thumb.css', sprite: 'https://primary.example/range/sprite.html',
+        headers: rows[0].headers,
+    });
+    assert.equal(rows[0].thumbnails.headers.Referer, 'https://hdplay4u.tv/');
+    // The thumbnails are never fetched while resolving: playback path untouched.
+    assert.ok(calls.every(c => !/thumb|sprite/.test(c.url)));
+});
+
+test('v1 page: plain thumbs_vtt_url on a stream reaches the row too', async () => {
+    const text = html().replace('"streams":[{', '"streams":[{"thumbs_vtt_url":"https://cdn.example/t.vtt","thumbs_sprite_url":"https://cdn.example/s.jpg",');
+    assert.deepEqual(page.parse(text, ctx).sources[0].thumbs, { vtt: 'https://cdn.example/t.vtt', sprite: 'https://cdn.example/s.jpg' });
 });
 
 test('v2 provider row keeps every tagged audio track from the real master text', async () => {

@@ -181,7 +181,10 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
                 const check = await runtimeCheck(master.text, master.url, runtime, read);
                 active(signal);
                 if (check.verdict === 'mismatch') { mismatched++; continue; }
-                rows.push({ ...row, providerGroup: 'MultiMovies', serverLabel: source.label ? `HubCloud / ${source.label}` : 'HubCloud' });
+                rows.push({ ...row, providerGroup: 'MultiMovies', serverLabel: source.label ? `HubCloud / ${source.label}` : 'HubCloud',
+                    // Seek thumbnails: URLs only, never fetched here (off the playback path).
+                    // Same Referer as the master: without it the host answers 302 to google.com.
+                    ...(source.thumbs ? { thumbnails: { ...source.thumbs, headers } } : {}) });
             } catch (error) {
                 active(signal);
                 partial = true;

@@ -106,7 +106,44 @@ class ShowsstOneTouchApkTest {
         serve { p -> if (p.startsWith("/tv?")) MockResponse().setBody("""{"source":null}""") else MockResponse().setResponseCode(404) }
         val rows = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("tv", 93405, 2, 3)
         assertTrue(rows.isEmpty())
-        assertEquals("/tv?id=93405&season=2&episode=3&mode=json", seen.single().path)
+        // A null asks every named source in order, then the bare route (server parity).
+        assertEquals(listOf(
+            "/tv?id=93405&season=2&episode=3&mode=json&sources=s4",
+            "/tv?id=93405&season=2&episode=3&mode=json&sources=s1",
+            "/tv?id=93405&season=2&episode=3&mode=json&sources=s3&vh=1",
+            "/tv?id=93405&season=2&episode=3&mode=json&sources=s2&vh=1",
+            "/tv?id=93405&season=2&episode=3&mode=json",
+        ), seen.map { it.path })
+    }
+
+    // 2026-12-19 16:40Z (laptop): the bare route answered {"source":null} for
+    // 27205 and 579974; the player's sources=s4 and s1 answered for both.
+    @Test fun showsstAsksNamedSourcesWhenTheBareAnswerIsNull() = runBlocking {
+        assertEquals(listOf("s4", "s1", "s3", "s2", null), ShowsstResolver.SOURCES)
+        serve { p ->
+            when {
+                p.endsWith("&sources=s1") -> MockResponse().setBody("""{"source":{"label":"Bloodstone","url":"$base/hls/master","manifest":true}}""")
+                p.startsWith("/movie") -> MockResponse().setBody("""{"source":null}""")
+                else -> MockResponse().setBody("#EXTM3U\n")
+            }
+        }
+        val rows = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("movie", 27205, 0, 0)
+        assertEquals("showsst · Bloodstone", rows.single().resolved.label)
+        assertEquals(listOf("/movie?id=27205&mode=json&sources=s4", "/movie?id=27205&mode=json&sources=s1"),
+            seen.map { it.path }.filter { it!!.startsWith("/movie") })
+    }
+
+    @Test fun showsstFailedLaterSourceDoesNotHideTheNextAnswer() = runBlocking {
+        serve { p ->
+            when {
+                p.endsWith("&sources=s4") -> MockResponse().setBody("""{"source":null}""")
+                p.endsWith("&sources=s1") -> MockResponse().setResponseCode(502)
+                p.startsWith("/movie") -> MockResponse().setBody("""{"source":{"label":"Mega Knight","url":"$base/hls/master","manifest":"x"}}""")
+                else -> MockResponse().setBody("#EXTM3U\n")
+            }
+        }
+        val rows = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("movie", 27205, 0, 0)
+        assertEquals("showsst · Mega Knight", rows.single().resolved.label)
     }
 
     @Test fun showsstFailsOverToTheNextMirrorOnNon2xxButNotOnANullSource() = runBlocking {

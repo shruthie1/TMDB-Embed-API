@@ -27,6 +27,14 @@ const when = (ts) => {
   return t == null ? null : `${new Date(t).toLocaleString('en-IN', { hour12: false })} (${fmtAgo(ts)})`;
 };
 
+// Selfheal (2026-12-19): one drop account as a line. dropped-all means the
+// upstream listed rows and our filter kept nothing usable: not a dead provider.
+const dropLine = (a) => {
+  const why = Object.entries(a.drops || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+  return `${a.state}: found ${a.found}, kept ${a.kept}, usable ${a.usable}${why ? ` (${why})` : ''}${a.droppedAllCount ? `, ${a.droppedAllCount} times` : ''}`;
+};
+const variantLine = (v) => `${v.variant}${v.promoted_at ? ' (promoted)' : ''}${v.demoted_until ? ' (demoted)' : ''} ok ${v.ok ?? 0} / fail ${v.fail ?? 0}`;
+
 export default function AdminProviderPage({ params }) {
   const name = decodeURIComponent(params?.name || '');
   const [range, setRange] = useState('24h');
@@ -45,6 +53,10 @@ export default function AdminProviderPage({ params }) {
   const h = p.heal || {};
   const b = p.breaker || {};
   const d = p.device || {};
+  const r = p.route || {};
+  const sh = p.selfheal || {};
+  const acct = (src) => (sh.drops || []).find((a) => a.source === src);
+  const showSelfheal = (sh.drops || []).length > 0 || (sh.variants || []).length > 0;
 
   return (
     <>
@@ -99,10 +111,27 @@ export default function AdminProviderPage({ params }) {
                      ['Misses / trips / throttles', `${b.misses ?? 0} / ${b.trips ?? 0} / ${b.throttles ?? 0}`]]} />
         </section>
         <section className="ad-panel">
+          <h3 className="ad-h3">Route</h3>
+          <KV rows={[['Web / APK', r.web ? `${r.web} / ${r.apk}` : null],
+                     ['Hosts', Object.entries(r.hosts || {}).map(([k, v]) => `${k}: ${v.web} / ${v.apk}`).join(', ') || null],
+                     ['Proxy reason', r.proxyReason],
+                     ['Checked', r.checkedAt ? <span className={r.stale ? 'st-bad' : undefined}>{r.checkedAt}{r.stale ? ` (over ${r.staleAfterDays} days, recheck)` : ''}</span> : <span className="st-bad">never</span>]]} />
+        </section>
+        <section className="ad-panel">
           <h3 className="ad-h3">Device reports</h3>
           <KV rows={[['ok / empty', `${d.ok ?? 0} / ${d.empty ?? 0}`], ['error / timeout', `${d.error ?? 0} / ${d.timeout ?? 0}`],
                      ['Last report', when(d.lastAt)]]} />
         </section>
+        {showSelfheal && (
+          <section className="ad-panel">
+            <h3 className="ad-h3">Self-heal</h3>
+            <KV rows={[['Server drops', acct('server') ? dropLine(acct('server')) : null],
+                       ['Server title', acct('server') ? `${acct('server').tmdbId || '-'}, ${when(acct('server').at) || '-'}` : null],
+                       ['APK drops', acct('apk') ? dropLine(acct('apk')) : null],
+                       ['APK title', acct('apk') ? `${acct('apk').tmdbId || '-'}, ${when(acct('apk').at) || '-'}` : null],
+                       ['Variants', (sh.variants || []).length ? (sh.variants || []).map((v) => <div key={v.variant}>{variantLine(v)}</div>) : null]]} />
+          </section>
+        )}
       </div>
 
       <section className="ad-panel">

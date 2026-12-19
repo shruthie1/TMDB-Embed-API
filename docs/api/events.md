@@ -90,6 +90,9 @@ A successful `play` without the preferred language clears `play_fails` but does 
 | `rows` | int | Rows found. |
 | `note` | string | Max 80 chars, for example `throttled`, `breaker open`. |
 | `t`, `tmdb` | | Optional title. |
+| `drops` | object | Optional. The device's drop account for this resolve: `{"found": 17, "kept": 13, "usable": 13, "reasons": {"no-variants": 4}}`. `found`: rows the upstream listed. `kept`: rows the device returned. `usable`: kept rows not known dead. `reasons`: rows dropped per reason, at most 8 keys matching `[a-z0-9][a-z0-9-]{0,23}`; other keys are dropped. Counts only, max 10000. |
+
+`drops` is stored as the provider's latest `apk` drop account (`selfhealDropsPut`, one row per provider and source, overwritten). It is not under the hourly provider window. The admin provider page shows it beside the server's account. State `dropped-all` (found > 0, no usable row, our filter dropped rows) is not a dead provider. Reasons the device sends today: `unsupported-kind`, `no-variants`, `master-unreadable`, `hevc`, `dead-segments`, `label`.
 
 ### kind `heal`
 

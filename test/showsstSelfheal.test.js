@@ -51,7 +51,7 @@ test('verification never falls through to a good configured mirror after its can
  const s=require('../providers/showsst');const calls=[];
  global.fetch=async u=>{calls.push(String(u));return new Response(null,{status:404});};
  await assert.rejects(up.withBase('showsst','https://bad.example',()=>s.getShowsstStreams(27205),'https://player.example'));
- assert.deepEqual(calls,['https://bad.example/movie?id=27205&mode=json']);
+ assert.deepEqual(calls,['https://bad.example/movie?id=27205&mode=json&sources=s4']);
  assert.equal(s._mirrors()[0].api,'https://q.vidgold.vip');
 });
 test('malformed explicit declarations are ignored; a rejected candidate cannot change live config',async()=>{

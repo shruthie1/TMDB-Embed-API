@@ -179,6 +179,12 @@ test('overview has the contract shape; a streams request feeds the provider wind
     assert.match(detail.recentErrors[0].message, /secret-host/);
     assert.equal(detail.timeseries.step, 300);
     assert.equal(detail.timeseries.points.length, 288);
+    // Centralised routes: the provider page shows the route row from providerRoutes.js.
+    assert.equal(detail.route.web, 'proxy');
+    assert.equal(detail.route.apk, 'direct');
+    assert.match(detail.route.checkedAt, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(typeof detail.route.stale, 'boolean');
+    assert.ok(detail.route.proxyReason);
     assert.equal((await fetch(`${base}/api/admin/providers/nope`, { headers: h })).status, 404);
     assert.equal((await fetch(`${base}/api/admin/timeseries?range=2y`, { headers: h })).status, 400);
 

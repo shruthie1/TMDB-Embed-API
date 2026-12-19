@@ -139,6 +139,15 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
             ...providerObject(p, at, windows, null),
             recentErrors: hist().recentErrors(key),
             timeseries: hist().timeseries({ provider: key, range: '24h', at }),
+            // Centralised routes: web/apk route, proxyReason, checkedAt, stale after 14 days.
+            route: safe(() => require('../lib/routing/providerRoutes').routeInfo(key, at)),
+            // Selfheal A/B/F: the latest drop account from the server and the
+            // APK (found, kept, usable, state, drops by reason) and the learned
+            // variant order. dropped-all is our filter, not a dead provider.
+            selfheal: {
+                drops: safe(() => storeOf().selfhealDropsFor(key), []),
+                variants: safe(() => storeOf().selfhealVariantList(key), []),
+            },
         };
     }
 

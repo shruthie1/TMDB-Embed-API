@@ -72,8 +72,15 @@ test('an untagged rendition keeps its NAME as the language', () => {
     assert.deepEqual(audioFromMaster(text, 'https://x/m.m3u8').map((a) => a.language), ['Telugu']);
 });
 
-test('a master with no variants yields no row', () => {
-    assert.equal(streamFromMaster({}, '#EXTM3U\n#EXTINF:4,\na.ts\n', 'https://x/m.m3u8'), null);
+// 2026-12-19: VidBolt server vega lists media playlists (no variants) that
+// play (docs/diagnostics/2026-12-19-vidbolt-revive.md). They are one level.
+test('a playlist with neither variants nor segments yields no row; a media playlist is one level', () => {
+    assert.equal(streamFromMaster({}, '#EXTM3U\n#EXT-X-ENDLIST\n', 'https://x/m.m3u8'), null);
+    const r = streamFromMaster({ quality: '720p', language: 'Telugu' }, '#EXTM3U\n#EXTINF:4,\na.ts\n', 'https://x/m.m3u8');
+    assert.equal(r.levels.length, 1);
+    assert.equal(r.quality, '720p');
+    assert.deepEqual(r.languages, ['Telugu']);
+    assert.equal(r.selectableAudio, false);
 });
 
 test('image-header segments are detected; MPEG-TS is not', () => {
@@ -356,10 +363,11 @@ test('all servers: plain resolve gives luna, callisto adds its two "Telugu" rows
     const rows = (await mm.getMultimoviesStreams('579974', 'movie')).map(normaliseStream);
     // The dropped claim's rendition is NAME "Audio", no LANGUAGE: unknown,
     // never the language "Audio" (VM 2026-11-24 shipped languages ["Audio"]).
-    assert.deepEqual(rows.map((r) => r.languages.join('/')), ['', '', 'Telugu']);
+    assert.deepEqual(rows.map((r) => r.languages.join('/')), ['', '', 'Telugu', 'Russian']);
     assert.equal(rows.filter((r) => r.languages.includes('Telugu')).length, 1);
     assert.match(rows.find((r) => r.languages.includes('Telugu')).url, /5355663801620775816/);
-    assert.ok(rows.every((r) => r.container === 'hls'), 'mp4 sources stay out');
+    // 2026-12-19: kind "mp4" sources are progressive rows (vidbolt-revive).
+    assert.deepEqual(rows.map((r) => r.container), ['hls', 'hls', 'hls', 'mp4']);
     const asked = calls.filter((u) => u.includes('/api/resolve')).map((u) => serverOf(u) || 'default');
     assert.deepEqual(asked.sort(), ['callisto', 'default', 'luna', 'orion', 'quantum', 'quasar', 'vega']);
 });
@@ -373,7 +381,7 @@ test('all servers: the same master from two servers (other signature) is one row
         : inner(u));
     stubVidbolt(t, routes);
     const rows = await mm.getMultimoviesStreams('579974', 'movie');
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     assert.equal(mm.masterKey(sign(RRR_URL, 1)), '5820588283537016992');
     assert.equal(mm.masterKey(sign(RRR_URL, 1)), mm.masterKey(sign(RRR_URL, 2)));
 });
@@ -409,7 +417,7 @@ test('all servers: a server that never answers does not hold the result past set
     const rows = await mm.getMultimoviesStreams('579974', 'movie');
     const ms = Date.now() - t0;
     assert.ok(ms < 600, `took ${ms}ms`);
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     // vega/quantum may hold the only Telugu master: partial, so it is not cached.
     assert.match(rows.upstreamError, /not heard: vega\(cut\),quantum\(cut\)/);
 });
@@ -438,7 +446,7 @@ test('all servers: one server erroring keeps the rows and marks the result parti
     const mm = freshMM(t);
     stubVidbolt(t, rrrVidbolt({ fail: ['orion'] }));
     const rows = await mm.getMultimoviesStreams('579974', 'movie');
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     assert.match(rows.upstreamError, /orion/);
 });
 
@@ -454,13 +462,13 @@ test('all servers: HTTP 429 on one server pauses only that server, logged; next 
     const fail = ['quasar']; fail.status = 429;
     const calls = stubVidbolt(t, rrrVidbolt({ fail }));
     const first = await mm.getMultimoviesStreams('579974', 'movie');
-    assert.equal(first.length, 3);
+    assert.equal(first.length, 4);
     assert.ok(logs.some((l) => /vidbolt 429 on server=quasar for 579974: quasar paused 60000ms/.test(l)), logs.join('\n'));
     calls.length = 0;
     const second = await mm.getMultimoviesStreams('579974', 'movie');
     const asked = calls.filter((u) => u.includes('/api/resolve')).map((u) => serverOf(u) || 'default').sort();
     assert.deepEqual(asked, ['callisto', 'default', 'luna', 'orion', 'quantum', 'vega'], 'only quasar paused');
-    assert.equal(second.length, 3, 'callisto Telugu rows still come back');
+    assert.equal(second.length, 4, 'callisto Telugu rows still come back');
     assert.match(second.upstreamError, /quasar\(paused 429\)/, 'a paused server still makes the answer partial');
     assert.ok(logs.some((l) => /server quasar skipped for 579974: own 429 back-off/.test(l)));
 });
@@ -504,7 +512,7 @@ test('all servers: a complete answer is not partial; a 429 or its back-off is pa
     const hit = await mm.getMultimoviesStreams('579974', 'movie');
     assert.match(hit.upstreamError, /quasar\(HTTP 429\)/);
     const backoff = await mm.getMultimoviesStreams('579974', 'movie');
-    assert.equal(backoff.length, 3, 'only quasar is paused');
+    assert.equal(backoff.length, 4, 'only quasar is paused');
     assert.match(backoff.upstreamError, /quasar\(paused 429\)/);
 });
 
@@ -534,7 +542,7 @@ test('cooldown: 3 asks in a row that time out (after the settle cut) cool a serv
     const cooledRows = await mm.getMultimoviesStreams('579974', 'movie');
     assert.ok(!calls.some((u) => serverOf(u) === 'quantum'), 'a cooled server is not asked');
     assert.equal(cooledRows.upstreamError, undefined, 'a cooled server does not make the result partial');
-    assert.equal(cooledRows.length, 3);
+    assert.equal(cooledRows.length, 4);
     // The hour is over: one probe; it answers 2xx, the streak clears.
     mm._config.cooldownMs = 0;
     mm._serverHealthSet('quantum', { until: 0 });
@@ -996,14 +1004,14 @@ test('master dropped on HTTP 502 marks the answer partial; a 404 drop does not',
     routes.splice(2, 1, [/luna-rrr\.m3u8/, () => new Response('bad gateway', { status: 502 })]);
     stubVidbolt(t, routes);
     const rows = await mm.getMultimoviesStreams('579974', 'movie');
-    assert.equal(rows.length, 2, 'callisto rows kept, luna dropped');
+    assert.equal(rows.length, 3, 'callisto rows (2 hls + 1 mp4) kept, luna dropped');
     assert.match(rows.upstreamError, /master\(s\) dropped: HTTP 502/);
     mm._clearServerList();
     const routes404 = rrrVidbolt();
     routes404.splice(2, 1, [/luna-rrr\.m3u8/, () => new Response('gone', { status: 404 })]);
     stubVidbolt(t, routes404);
     const rows404 = await mm.getMultimoviesStreams('579974', 'movie');
-    assert.equal(rows404.length, 2);
+    assert.equal(rows404.length, 3);
     assert.equal(rows404.upstreamError, undefined, '404 is the master gone, not a blip: cacheable');
 });
 

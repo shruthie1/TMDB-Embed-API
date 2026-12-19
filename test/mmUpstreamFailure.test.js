@@ -7,7 +7,9 @@ test('Retry-After handles seconds, HTTP dates and malformed/missing values',()=>
  assert.equal(retryAfterSeconds(new Date(now+7200_000).toUTCString(),now),7200);
  for(const v of [undefined,'','invalid','-1',new Date(now-1000).toUTCString()])assert.equal(retryAfterSeconds(v,now),null);
  assert.equal(quotaError({status:429,text:'',retryAfter:'bad'}).retryAfter,900);
- assert.equal(quotaError({status:503,text:'Error 1027'}).retryAfter,3600);
+ // Cloudflare 1027 is a daily plan limit: wait until 00:00 UTC, not one hour (selfheal case 4).
+ assert.equal(quotaError({status:503,text:'Error 1027'},'MultiMovies',now+6*3600_000).retryAfter,18*3600);
+ assert.equal(quotaError({status:503,text:'quota exceeded'},'MultiMovies',now).retryAfter,3600);
 });
 test('response classification separates quota, rate limits, challenges and transport failures',()=>{
  const quota=quotaError({status:503,text:'Error 1027: The owner has reached their plan limits.'},'Nexus');

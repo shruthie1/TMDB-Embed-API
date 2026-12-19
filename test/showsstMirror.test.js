@@ -119,11 +119,78 @@ test('showsst returns [] on a null source without trying other mirrors', async (
         calls.push({ url: String(url) });
         return json({ meta: null, source: null, subtitles: [] });
     };
-    const { getShowsstStreams } = load();
+    const { getShowsstStreams, SOURCES } = load();
     const out = await getShowsstStreams('1', 'movie');
     assert.deepEqual([...out], []);
     assert.equal(out.notListed, true, 'no source url: not in catalogue, out of the breaker');
-    assert.equal(calls.length, 1);
+    // One call per named source on the first mirror, none on the second.
+    assert.equal(calls.length, SOURCES.length);
+    assert.ok(calls.every((c) => c.url.startsWith('https://q.vidgold.vip/')));
+});
+
+// Measured 2026-12-19 16:40Z from the laptop: the default answer (no
+// `sources=`) was {"source":null} for 27205 and 579974, while the player's own
+// `sources=s4` ("Obsidian", HLS on cdn2.ngcloud.app, first segment 200 with
+// 5.6 MB of MPEG-TS) and `sources=s1` ("Bloodstone") answered for both.
+test('showsst asks the named sources in order when the default answer is null', async () => {
+    global.fetch = async (url) => {
+        calls.push({ url: String(url) });
+        const u = new URL(url);
+        if (u.hostname === 'q.vidgold.vip') {
+            const src = u.searchParams.get('sources');
+            if (src === 's1') return json({ source: { label: 'Bloodstone', url: 'https://b.example/api?d=B', manifest: true }, subtitles: [] });
+            return json({ meta: null, source: null, subtitles: [] });
+        }
+        if (u.hostname === 'b.example') return new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
+        throw new Error(`getaddrinfo ENOTFOUND ${u.hostname}`);
+    };
+    const { getShowsstStreams, SOURCES } = load();
+    // s3 and s2 (`&vh=1`) asked after s1 since the false-dead review (2026-12-19).
+    assert.deepEqual(SOURCES, ['s4', 's1', 's3', 's2', null]);
+    const out = await getShowsstStreams('27205', 'movie');
+    assert.equal(out.length, 1);
+    assert.equal(out[0].title, 'showsst · Bloodstone');
+    const api = calls.filter((c) => c.url.startsWith('https://q.vidgold.vip/')).map((c) => c.url);
+    assert.deepEqual(api, [
+        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s4',
+        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s1',
+    ]);
+});
+
+test('showsst stops at the first named source that answers and keeps the TV route', async () => {
+    global.fetch = async (url) => {
+        calls.push({ url: String(url) });
+        const u = new URL(url);
+        if (u.hostname === 'q.vidgold.vip') return json({ source: { label: 'Obsidian', url: 'https://o.example/x', qualities: [{ quality: 'Auto', codec: 'h264', url: 'https://o.example/x' }] }, subtitles: [] });
+        if (u.hostname === 'o.example') return new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
+        throw new Error(`getaddrinfo ENOTFOUND ${u.hostname}`);
+    };
+    const { getShowsstStreams } = load();
+    const out = await getShowsstStreams('1399', 'tv', 1, 2);
+    assert.equal(out.length, 1);
+    assert.deepEqual(calls.filter((c) => c.url.includes('vidgold')).map((c) => c.url),
+        ['https://q.vidgold.vip/tv?id=1399&season=1&episode=2&mode=json&sources=s4']);
+});
+
+test('showsst: a failed later source does not lose an answer from the next one', async () => {
+    global.fetch = async (url) => {
+        calls.push({ url: String(url) });
+        const u = new URL(url);
+        if (u.hostname === 'q.vidgold.vip') {
+            const src = u.searchParams.get('sources');
+            if (src === 's4') return json({ source: null, subtitles: [] });
+            if (src === 's1') return new Response('bad gateway', { status: 502 });
+            return json({ source: { label: 'Mega Knight', url: 'https://d.example/api?d=D' }, subtitles: [] });
+        }
+        if (u.hostname === 'd.example') return new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
+        throw new Error(`getaddrinfo ENOTFOUND ${u.hostname}`);
+    };
+    const { getShowsstStreams } = load();
+    const out = await getShowsstStreams('27205', 'movie');
+    assert.equal(out.length, 1);
+    assert.equal(out[0].title, 'showsst · Mega Knight');
+    // s1 failed (502): the next source in order (s3, `&vh=1`) still answers.
+    assert.ok(calls.some((c) => c.url === 'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s3&vh=1'), 's3 asked after the failed s1');
 });
 
 // 2026-12-19: only an explicit {"source":null} is a catalogue miss. Any other

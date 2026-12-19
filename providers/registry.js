@@ -349,6 +349,17 @@ function verifyTitleOf(name) {
   return (module && module.UPSTREAM && module.UPSTREAM.verifyTitle) || (module && module.CANARY_TITLE) || null;
 }
 
+/**
+ * Selfheal B/D: the provider's explore hook (module.exploreVariants), which
+ * asks every source variant once with no segment reads, or null. The canary
+ * calls it at most once per run when the main path kept nothing playable.
+ */
+function exploreOf(name) {
+  const info = providerFiles.find((p) => p.name === String(name).toLowerCase());
+  const module = info && loadProvider(info.file);
+  return module && typeof module.exploreVariants === 'function' ? module.exploreVariants : null;
+}
+
 // Create fetch function for a provider. wrapProviderFetch counts every call
 // for the admin API (lib/metrics/history.js) and changes nothing else.
 function createFetchFunction(providerInfo) {
@@ -437,7 +448,13 @@ function createFetchFunction(providerInfo) {
 
       if (!Array.isArray(result)) return [];
       if (result.obsolete) throw Object.assign(new Error(result.upstreamError || 'provider configuration changed'), { obsolete: true });
-      if (!(result.upstreamError && result.length === 0)) {
+      // Drop accounting (lib/selfheal/dropAccount.js): the upstream listed
+      // candidates and our filter kept none. Not an empty answer, not a host
+      // move, not drift on the validation title: logged and stored by the
+      // provider, and the caller keeps it out of the breaker and the empty cache.
+      const droppedAll = result.length === 0 && result.drops && result.drops.state === 'dropped-all';
+      if (droppedAll) console.warn(`[heal] ${providerInfo.name} dropped-all ${ctx.tmdbId}: found=${result.drops.found}, our filter kept none; no drift, no rediscover`);
+      else if (!(result.upstreamError && result.length === 0)) {
         noteUpstream(providerInfo, module, result.length ? 'ok' : 'empty', ctx, null, { notListed: result.notListed === true });
       }
 
@@ -454,6 +471,8 @@ function createFetchFunction(providerInfo) {
       // is shaped identically regardless of what that provider emits.
       const out = normaliseStreams(result.map(s => ({ ...s, provider: s.provider || providerInfo.name })));
       if (result.upstreamError) out.upstreamError = result.upstreamError;
+      if (result.drops) out.drops = result.drops;
+      if (droppedAll) out.droppedAll = true;
       // `notListed`: the provider's catalogue answered that it lacks this
       // title. The caller keeps such an empty out of the breaker count.
       if (result.notListed === true && out.length === 0) out.notListed = true;
@@ -538,4 +557,4 @@ function isQuarantined(name) {
 
 function getCookieStats() { return lastCookieStats; }
 
-module.exports = { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
+module.exports = { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };

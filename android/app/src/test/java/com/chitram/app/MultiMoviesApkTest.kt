@@ -371,8 +371,9 @@ class MultiMoviesApkTest {
         val asked = serveRrrAllServers()
         val rows = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
         // Both callisto masters say Telugu: only the later one keeps it (teluguClaimWinner).
-        assertEquals(listOf(emptyList(), emptyList(), listOf("Telugu")), rows.map(::labels))
-        assertEquals(listOf("multimovies-5820588283537016992", "multimovies-5355663801620775816"), rows.drop(1).map { it.key })
+        assertEquals(listOf(emptyList(), emptyList(), listOf("Telugu"), listOf("Russian")), rows.map(::labels)) // the mp4 source is a row since 2026-12-19 (vidbolt-revive)
+        assertEquals(listOf("multimovies-5820588283537016992", "multimovies-5355663801620775816"), rows.drop(1).take(2).map { it.key })
+        assertTrue(rows.last().progressive) // the mp4 source (2026-12-19, vidbolt-revive)
         assertEquals(listOf("callisto", "default", "luna", "orion", "quantum", "quasar", "vega"), asked.sorted())
     }
 
@@ -385,7 +386,7 @@ class MultiMoviesApkTest {
         MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
         // Cached list (callisto, nova) replaces the fallback list; luna is asked because the plain resolve named it.
         assertEquals(listOf("callisto", "default", "luna", "nova"), asked.sorted())
-        assertTrue(server.requestCount - before < 10)
+        assertTrue(server.requestCount - before < 11) // +1: the mp4 source first-bytes check (2026-12-19)
         assertEquals(listOf("orion", "luna"), MultiMoviesResolver.parseServerIds(""""servers":[{"id":"orion"},{"id":"bad id!"},{"id":"luna"}]"""))
         assertEquals(null, MultiMoviesResolver.parseServerIds("<html></html>"))
     }
@@ -395,7 +396,7 @@ class MultiMoviesApkTest {
         val t0 = System.currentTimeMillis()
         val rows = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
         val ms = System.currentTimeMillis() - t0
-        assertEquals(3, rows.size)
+        assertEquals(4, rows.size)
         assertTrue("took ${ms}ms", ms < MultiMoviesResolver.RESOLVE_STEP_MS + 1_500)
     }
 
@@ -407,12 +408,12 @@ class MultiMoviesApkTest {
     @Test fun aServerAnsweringAfterTwoSecondsKeepsItsTeluguRow() = runBlocking {
         serveRrrAllServers(lateMs = mapOf("callisto" to 2_600L))
         val rows = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
-        assertEquals(listOf(emptyList(), emptyList(), listOf("Telugu")), rows.map(::labels))
+        assertEquals(listOf(emptyList(), emptyList(), listOf("Telugu"), listOf("Russian")), rows.map(::labels)) // the mp4 source is a row since 2026-12-19 (vidbolt-revive)
     }
 
     @Test fun http429PausesTheFanOutAndEveryErrorThrows() = runBlocking {
         val asked = serveRrrAllServers(status = mapOf("quasar" to 429))
-        assertEquals(3, MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0).size)
+        assertEquals(4, MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0).size)
         asked.clear()
         val second = MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0)
         assertEquals(listOf("default"), asked.toList())
@@ -464,7 +465,7 @@ class MultiMoviesApkTest {
         assertEquals(3, asked.count { it == "quantum" })
         assertTrue(MultiMoviesResolver.serverHealth("quantum").until > System.currentTimeMillis() + 59 * 60 * 1000L)
         asked.clear()
-        assertEquals(3, resolver.resolveAll("movie", 579974, 0, 0).size)
+        assertEquals(4, resolver.resolveAll("movie", 579974, 0, 0).size)
         assertFalse("cooled server asked: $asked", "quantum" in asked)
         // Hour over, probe still fails: one ask, another hour.
         MultiMoviesResolver.endCooldown("quantum")

@@ -42,6 +42,8 @@ const mmDash = require('../lib/media/mmDash');
 const mpdHls = require('../lib/media/mpdHls');
 const languagesLater = require('../lib/media/languagesLater');
 const partialHeal = require('../lib/mmhub/partialHeal');
+const dropAccount = require('../lib/selfheal/dropAccount');
+const headerProfile = require('../lib/selfheal/headerProfile');
 const { knownLanguage } = require('../utils/streamSchema');
 
 // EVERY VIDBOLT SERVER. /api/resolve with no server choice walks VidBolt's
@@ -407,6 +409,23 @@ function mpdAudioLang(text) {
     return langs.size === 1 ? [...langs][0] : null;
 }
 
+// The winner's quality twins: when the winning Telugu claim is an mp4 file,
+// the other Telugu mp4 files of the same answer at another quality are the
+// same listing (atlas lists each language at 1080p and 480p, 2026-12-19).
+// They keep Telugu. HLS claims are untouched (RRR's two "Telugu" masters).
+function mp4Siblings(lists, winner) {
+    const out = new Set();
+    if (!winner) return out;
+    for (const list of lists || []) {
+        const w = (list || []).find((s) => s && s.url && masterKey(s.url) === winner);
+        if (!w || w.kind !== 'mp4') continue;
+        for (const s of list) {
+            if (s && s.url && s.kind === 'mp4' && sourceLanguage(s) === TELUGU && s.quality !== w.quality) out.add(masterKey(s.url));
+        }
+    }
+    return out;
+}
+
 // Pure. `lists`: each answer's sources in arrival order. `mpd`: masterKey ->
 // { ok: true, lang } | { ok: false, error }; a key with no entry has no MPD.
 // Returns { fallback, why, claims, tel, fixed, sources: masterKey ->
@@ -431,8 +450,9 @@ function mpdLanguagePlan(lists, mpd) {
     const unsigned = keys.filter((k) => sources.get(k).listed === TELUGU && !mpd.has(k));
     if (failed.length || unsigned.length) {
         const winner = teluguClaimWinner(lists);
+        const siblings = mp4Siblings(lists, winner);
         for (const [k, s] of sources) {
-            if (s.listed === TELUGU && winner !== null && winner !== k) {
+            if (s.listed === TELUGU && winner !== null && winner !== k && !siblings.has(k)) {
                 Object.assign(s, { language: null, drop: true, reason: 'duplicate' });
             }
         }
@@ -528,14 +548,18 @@ function isHlsPlaylistUrl(url) {
 // teluguClaimWinner in the fallback). `opts.language`: the language to stamp
 // in place of the listed one (mpdLanguagePlan).
 function streamFromMaster(src, masterText, masterUrl, deadAudioUrls = null, opts = null) {
-    const levels = hls.parseLevels(masterText, masterUrl);
+    // A media playlist (server vega, 2026-12-19: no variants, muxed TS that
+    // plays) is one level at the listed quality, its audio the listed language.
+    const media = isMediaPlaylist(masterText);
+    const levels = media ? [{ url: masterUrl, height: listedHeight(src), width: 0, bandwidth: 0, codecs: null }]
+        : hls.parseLevels(masterText, masterUrl);
     if (!levels.length) return null;
     const o = opts && typeof opts === 'object' ? opts : {};
     const dropLabel = Boolean(o.dropLabel);
     const listed = sourceLanguage(src);
     // `o.language` (mpdLanguagePlan) replaces the listed language when given.
     const stamp = dropLabel ? null : ('language' in o ? o.language : listed);
-    const audio = audioFromMaster(masterText, masterUrl, deadAudioUrls, stamp);
+    const audio = media ? listedAudio(stamp) : audioFromMaster(masterText, masterUrl, deadAudioUrls, stamp);
     const languages = teluguFirst([...new Set(audio.map((a) => a.language).filter(Boolean))]);
     const quality = tierOf(levels[0]) || (/\b(2160|1440|1080|720|480|360)p\b/i.exec(src.quality || '') || [])[0] || 'Auto';
     const subtitles = hls.parseMedia(masterText, masterUrl, 'SUBTITLES')
@@ -561,12 +585,63 @@ function streamFromMaster(src, masterText, masterUrl, deadAudioUrls = null, opts
         container: 'hls',
         languages,
         audio,
-        selectableAudio: audio.length > 0,
+        selectableAudio: !media && audio.length > 0,
         levels: levels.map((l) => ({ height: l.height, quality: tierOf(l), bandwidth: l.bandwidth, codecs: l.codecs })),
         codecs: hls.masterCodecs(masterText),
         videoCodec: videoCodecOf(masterText, masterUrl),
         subtitles,
-        headers: streamHeaders(),
+        headers: rowHeaders(src),
+    };
+}
+
+// No variants, but segments: a playable media playlist.
+function isMediaPlaylist(text) {
+    return !hls.parseLevels(text, 'https://x.invalid/').length && /^#EXTINF/m.test(String(text || ''));
+}
+function listedHeight(src) {
+    return Number((/\b(2160|1440|1080|720|480|360)p\b/i.exec((src && src.quality) || '') || [])[1]) || 0;
+}
+// One untagged track stamped with the source's language (the dash-direct
+// shape), so normaliseStream and linkedResolver read the language from audio[].
+function listedAudio(language) {
+    return language ? [{ language, name: null, channels: null, codec: null }] : [];
+}
+// The headers a row's playlist, segment and file fetches carry. noReferrer:
+// the VidBolt player sends no Referer, and its file CDN answers 429 to one.
+function rowHeaders(src) {
+    const own = src && src.noReferrer ? { 'User-Agent': UA } : streamHeaders();
+    // A host whose header profile was learned (lib/selfheal/headerProfile.js:
+    // 403/429 with a Referer, 2xx without, or the reverse) starts with it.
+    return src && src.url ? headerProfile.headerBook().apply(src.url, own, streamHeaders()) : own;
+}
+
+// Pure: the row for one progressive mp4 source (kind "mp4"). Exported for tests.
+// `opts` as for streamFromMaster.
+function streamFromFile(src, opts = null) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const listed = sourceLanguage(src);
+    const language = o.dropLabel ? null : ('language' in o ? o.language : listed);
+    const height = listedHeight(src);
+    const quality = height ? `${height}p` : 'Auto';
+    const isOriginal = /^original$/i.test(String((src && src.language) || '').trim());
+    const label = language || (isOriginal ? 'Original' : 'Unknown');
+    const note = o.dropLabel && listed
+        ? (o.reason === 'mpd' ? ' [audio tag disagrees, unverified]' : ' [duplicate listing, unverified]') : '';
+    return {
+        name: `MultiMovies | ${quality} | ${label}`,
+        title: `MultiMovies · VidBolt · ${label}${language ? ` (${language})` : ''}${note}`,
+        url: src.url,
+        provider: 'multimovies',
+        quality,
+        container: 'mp4',
+        languages: language ? [language] : [],
+        audio: listedAudio(language),
+        selectableAudio: false,
+        levels: height ? [{ height, quality, bandwidth: 0, codecs: null }] : [],
+        codecs: null,
+        videoCodec: null,
+        subtitles: [],
+        headers: rowHeaders(src),
     };
 }
 
@@ -634,13 +709,33 @@ function disguisedHost(levelUrl) {
 // dead). Measured 2026-12-19: VidBolt's relay (proxy.vidbolt.xyz) answers
 // 403 {"error":"upstream refused"} on EVERY segment of some sources (RRR
 // 579974 Telugu, 1003596 hi/en) while the master and variants answer 200.
-// Referer, Origin, UA, Range and client IP made no difference, so no header
-// fix exists; the row must not rank as playable.
-function firstSegmentRefused(masterText, masterUrl, capMs) {
+// Referer, Origin, UA, Range and client IP made no difference for those
+// sources (server dracula's multi-audio master, re-measured 16:42Z). The vega
+// media playlists and the atlas mp4 files of the same title play (see
+// docs/diagnostics/2026-12-19-vidbolt-revive.md); a refused row must not rank
+// as playable. `masterText` null: `masterUrl` is a progressive file, checked
+// at its first bytes. `headers`: the row's own (rowHeaders).
+// `onHeaders(h)`: called when the check only passed with the other header
+// profile (headerProfile.fetchProfiled: one alternate on a 403/429), so the
+// row can carry the headers that work instead of sinking.
+function firstSegmentRefused(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null) {
     // The cap holds even when a fetch ignores its abort signal.
     let timer;
     const cap = new Promise((res) => { timer = setTimeout(() => res(null), Math.max(1, capMs)); });
-    return Promise.race([segmentStatus(masterText, masterUrl, capMs), cap]).finally(() => clearTimeout(timer));
+    const status = masterText == null ? fileStatus(masterUrl, capMs, headers, onHeaders) : segmentStatus(masterText, masterUrl, capMs, headers, onHeaders);
+    return Promise.race([status, cap]).finally(() => clearTimeout(timer));
+}
+async function fileStatus(url, capMs, headers, onHeaders = null) {
+    try {
+        const signal = AbortSignal.timeout(Math.max(1, capMs));
+        const p = await headerProfile.fetchProfiled(fetch, url, headers, { init: { headers: { Range: 'bytes=0-15' }, signal }, refererHeaders: streamHeaders() });
+        const r = p.res;
+        if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+        if (r.ok && onHeaders && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
+        return r.ok ? null : r.status;
+    } catch {
+        return null;
+    }
 }
 // The first URI line of a media playlist, reading only as far as it. Relay
 // variants are 0.5-1.2 MB (1003596: 504987 b in 796 ms from the laptop).
@@ -661,17 +756,29 @@ async function firstUri(resp) {
         reader.cancel().catch(() => {});
     }
 }
-async function segmentStatus(masterText, masterUrl, capMs) {
-    const level = hls.parseLevels(masterText, masterUrl)[0];
+async function segmentStatus(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null) {
+    const media = isMediaPlaylist(masterText);
+    const level = media ? { url: masterUrl } : hls.parseLevels(masterText, masterUrl)[0];
     if (!level || !level.url) return null;
     try {
         const signal = AbortSignal.timeout(Math.max(1, capMs));
-        const v = await fetch(level.url, { headers: streamHeaders(), signal });
-        if (!v.ok) return v.status;
-        const seg = await firstUri(v);
+        let seg;
+        if (media) {
+            seg = String(masterText).split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith('#')) || null;
+        } else {
+            const v = await fetch(level.url, { headers, signal });
+            if (!v.ok) return v.status;
+            seg = await firstUri(v);
+        }
         if (!seg) return null;
-        const r = await fetch(hls.resolveUri(seg, level.url), { headers: { ...streamHeaders(), Range: 'bytes=0-15' }, signal });
+        const segUrl = hls.resolveUri(seg, level.url);
+        // One alternate header profile on a 403/429. The row's headers change
+        // only when the segment sits on the playlist's own host: one header
+        // set must then serve both.
+        const p = await headerProfile.fetchProfiled(fetch, segUrl, headers, { init: { headers: { Range: 'bytes=0-15' }, signal }, refererHeaders: streamHeaders() });
+        const r = p.res;
         if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+        if (r.ok && onHeaders && hostOf(segUrl) === hostOf(masterUrl) && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
         return r.ok ? null : r.status;
     } catch {
         return null;
@@ -713,8 +820,16 @@ async function askVidbolt(url, referer, signal, token = null) {
         if (!res.ok) return { ok: false, timedOut: false, status: res.status, error: `HTTP ${res.status}` };
         const body = await res.json();
         const stream = body && body.stream;
-        const sources = ((stream && stream.sources) || []).filter((s) => s && s.url && s.kind === 'hls');
-        return { ok: true, server: (stream && stream.server) || null, sources };
+        // kind "mp4": a progressive file (server atlas, bcdnt.hakunaymatata.com,
+        // 2026-12-19). `noReferrer`: the player sends no Referer, and that CDN
+        // answers 429 to one (Telugu 1080p: 206 ftyp without, 429 with).
+        const noReferrer = Boolean(stream && stream.noReferrer);
+        const listed = ((stream && stream.sources) || []).filter((s) => s && s.url);
+        const sources = listed.filter((s) => s.kind === 'hls' || s.kind === 'mp4')
+            .map((s) => (noReferrer ? { ...s, noReferrer } : s));
+        // Listed in a kind we cannot play yet: counted (drop accounting), never silent.
+        const skipped = listed.filter((s) => s.kind !== 'hls' && s.kind !== 'mp4').map((s) => ({ url: s.url, kind: String(s.kind || '?').slice(0, 16) }));
+        return { ok: true, server: (stream && stream.server) || null, sources, skipped };
     } catch (e) {
         const timedOut = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
         return { ok: false, timedOut, error: timedOut ? 'no answer in time' : (e && e.message) || String(e) };
@@ -750,6 +865,21 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         ? Math.max(1, Math.min(_config.resolveStepMs, left()))
         : Math.max(1, _config.resolveStepMs, _config.lateAskMs));
     const titleKey = `${type}:${tmdbId}:${seasonNum ?? ''}:${episodeNum ?? ''}`;
+    // Drop accounting (lib/selfheal/dropAccount.js): what VidBolt listed, what
+    // became a row, and why each other source went. variantOf: masterKey ->
+    // the server that listed it first.
+    const acct = dropAccount.createDropAccount('multimovies', { tmdbId });
+    const variantOf = new Map();
+    const dropWhy = new Map();
+    const skippedSeen = new Set();
+    // labelDrops: Telugu claims the language plan left unverified (the row
+    // stays, its tag does not). Called once, at each return with rows.
+    const finish = (rows, labelDrops = 0) => {
+        for (const [k, why] of dropWhy) acct.drop(why, variantOf.get(k));
+        if (labelDrops) acct.drop('label', null, labelDrops);
+        for (const r of rows) acct.keep(r, r.variant || null);
+        return dropAccount.attach(rows, dropAccount.record(acct.summary(rows)));
+    };
 
     // A /dash/ source -> one dash-direct row, or null when its index.mpd GET
     // failed (then masterJob tries the bridge as before). Liveness is that
@@ -799,14 +929,34 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             const direct = await dashJob(src, dk, planOf);
             if (direct) return direct;
         }
+        const headers = rowHeaders(src);
+        if (src.kind === 'mp4') {
+            // A progressive file: no playlist to read. Its first bytes are the check.
+            let healed = null;
+            const check = firstSegmentRefused(null, src.url, Math.max(1, Math.min(_config.segmentCheckMs, leftNow())), headers, (h, profile) => { healed = { h, profile }; });
+            const d = (await planOf()).sources.get(dk);
+            const row = streamFromFile(src, d ? { language: d.language, dropLabel: d.drop, reason: d.reason } : null);
+            const refused = await check;
+            if (healed) {
+                row.headers = healed.h;
+                console.log(`[selfheal] header-heal multimovies ${hostOf(src.url) || '?'} for ${tmdbId}: row headers now ${healed.profile} (first bytes refused with the other profile)`);
+            }
+            if (refused) {
+                row.byteCheck = { ok: false, reason: `segment http ${refused}` };
+                console.log(`[multimovies] first bytes refused for ${tmdbId}: http ${refused} (${hostOf(src.url) || '?'}), row sinks`);
+            }
+            console.log(`[multimovies] mp4 file ${row.quality} ${row.languages.join('/') || '?'} (${hostOf(src.url) || '?'})`);
+            return row;
+        }
         let text;
         try {
             const cap = Math.min(MASTER_TIMEOUT_MS, leftNow());
             if (cap <= 0) throw new Error('budget exhausted');
-            const r = await fetch(src.url, { headers: streamHeaders(), signal: AbortSignal.timeout(cap) });
+            const r = await fetch(src.url, { headers, signal: AbortSignal.timeout(cap) });
             if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
             text = await r.text();
         } catch (e) {
+            dropWhy.set(dk, e.status >= 400 && e.status < 500 ? 'master-http' : 'master-unreadable');
             console.log(`[multimovies] master unreadable for ${tmdbId}, dropped: ${e.message}`);
             // A 5xx, timeout or network error is a blip: the answer is
             // partial and must not be cached as complete for 30 min.
@@ -814,14 +964,16 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             if (!(e.status >= 400 && e.status < 500)) (late ? late.drops || [] : masterDrops).push(e.message);
             return null;
         }
-        if (!hls.parseLevels(text, src.url).length) {
+        if (!hls.parseLevels(text, src.url).length && !isMediaPlaylist(text)) {
+            dropWhy.set(dk, 'no-variants');
             console.log(`[multimovies] master has no variants for ${tmdbId}, dropped`);
             return null;
         }
         const audioCap = Math.max(0, Math.min(_config.audioTimeoutMs, leftNow()));
         // Runs beside the audio check, which already waits for every rendition.
         // Capped at segmentCheckMs: no answer by then is "unknown", not dead.
-        const segCheck = firstSegmentRefused(text, src.url, Math.max(1, Math.min(_config.segmentCheckMs, leftNow())));
+        let healed = null;
+        const segCheck = firstSegmentRefused(text, src.url, Math.max(1, Math.min(_config.segmentCheckMs, leftNow())), headers, (h, profile) => { healed = { h, profile }; });
         const dead = await deadAudioUrls(text, src.url, tmdbId, audioCap);
         // The title's language plan (MPD tags, or the last-wins fallback)
         // needs every answer and every MPD: ready after the ask phase plus
@@ -832,10 +984,15 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             d ? { language: d.language, dropLabel: d.drop, reason: d.reason } : null);
         const top = hls.parseLevels(text, src.url)[0];
         if (top && top.url && disguisedHost(top.url) === true) {
+            dropWhy.set(dk, 'disguised');
             console.log(`[multimovies] segments disguised as images for ${tmdbId}, dropped`);
             return null;
         }
         const refused = await segCheck;
+        if (healed) {
+            row.headers = healed.h;
+            console.log(`[selfheal] header-heal multimovies ${hostOf(src.url) || '?'} for ${tmdbId}: row headers now ${healed.profile} (segment refused with the other profile)`);
+        }
         if (refused) {
             // Kept, never dropped: the byte check sinks it inside its language group.
             row.byteCheck = { ok: false, reason: `segment http ${refused}` };
@@ -944,8 +1101,17 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             servers.push(a.server);
             askServer(a.server);
         }
+        const v = server || (a.ok && a.server) || 'default';
+        for (const sk of a.ok ? a.skipped || [] : []) {
+            if (skippedSeen.has(sk.url)) continue;
+            skippedSeen.add(sk.url);
+            acct.found(1, v);
+            acct.drop('unsupported-kind', v);
+            console.log(`[multimovies] source kind ${sk.kind} not playable yet for ${tmdbId} (server=${v}): counted as dropped`);
+        }
         for (const src of a.ok ? a.sources : []) {
             const k = masterKey(src.url);
+            if (!variantOf.has(k)) { variantOf.set(k, v); acct.found(1, v); }
             if (!mpds.has(k) && !jobs.has(k)) {
                 const mpdUrl = mpdUrlOf(src.url);
                 if (mpdUrl) mpds.set(k, fetchMpd(mpdUrl));
@@ -1150,7 +1316,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         setAnchors(carried.map((r) => r.url).filter(Boolean));
         if (carried.length) {
             console.log(`[multimovies] late rows carried for ${tmdbId}: ${carried.length}`);
-            return partial(carried);
+            return finish(partial(carried));
         }
         const def = answers.get('default');
         // Empty is trusted only when VidBolt said so: the plain resolve (which
@@ -1160,7 +1326,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             // VidBolt answered 2xx with no source: no rows for this title.
             // When some server went unheard the answer stays partial (not
             // cached) but is marked titleEmpty, so it never moves the host.
-            const rows = partial([]);
+            const rows = finish(partial([]));
             if (rows.upstreamError) rows.titleEmpty = true;
             return rows;
         }
@@ -1183,7 +1349,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             const k = masterKey(src.url);
             if (seen.has(k)) continue;
             seen.add(k);
-            if (done.get(k)) out.push(done.get(k));
+            if (done.get(k)) out.push(Object.assign(done.get(k), { variant: variantOf.get(k) || l }));
         }
     }
     const carried = carry(seen);
@@ -1200,7 +1366,8 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     const direct = out.filter((r) => r.dashDirect).length;
     console.log(`[multimovies] dash-direct ${tmdbId} sources=${direct} bridge=${out.length - direct}`);
     console.log(`[multimovies] Got ${out.length} stream(s) for ${tmdbId} in ${Date.now() - t0}ms`);
-    return out;
+    const plan = await langPlan();
+    return finish(out, [...plan.sources.values()].filter((d) => d && d.drop).length);
 }
 
 module.exports = {
@@ -1210,6 +1377,7 @@ module.exports = {
     _internal: { origin, resolveUrl, streamHeaders, playerPath },
     STREAM_HEADERS,
     streamFromMaster,
+    streamFromFile,
     audioFromMaster,
     teluguClaimWinner,
     mpdLanguagePlan,

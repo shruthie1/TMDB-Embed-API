@@ -389,6 +389,7 @@ function sqliteBackend(file) {
         ...healLedgerSqlite(db), // heal ledger section
         ...require('../lib/metrics/storeSection').metricsSqlite(db), // metrics history section
         ...require('../lib/plays/storeSection').playsSqlite(db), // play counts section
+        ...require('../lib/selfheal/storeSection').selfhealSqlite(db), // self-heal learning section (drops, variants, header profiles)
         // Admin analytics: playback reports (one row per source) updated since `at`.
         playbackSince: (at) => db.prepare('select provider, startup_ms, play_fails, stall_count, updated_at, played_ok_at, audio_lang from source_stats where updated_at>=?').all(at),
         close: () => db.close(),
@@ -507,6 +508,7 @@ function jsonBackend(file) {
         ...healLedgerJson(() => data, flush), // heal ledger section
         ...require('../lib/metrics/storeSection').metricsJson(), // metrics history section
         ...require('../lib/plays/storeSection').playsJson(), // play counts section
+        ...require('../lib/selfheal/storeSection').selfhealJson(() => data, flush), // self-heal learning section
         playbackSince: (at) => Object.values(data.source_stats).filter((r) => r.updated_at >= at),
         close: () => { if (timer) { clearTimeout(timer); flushNow(); } },
     };
@@ -963,6 +965,13 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         playsCount: () => b.playsCount(),
         playTitleGet: (type, tmdbId) => b.playTitleGet(normType(type), Math.trunc(tmdbId)),
         playTitlePut: (row) => b.playTitlePut(row),
+        // self-heal learning section (lib/selfheal/storeSection.js): no user_version bump, created on open.
+        selfhealDropsPut: (row) => b.selfhealDropsPut({ ...row, provider: lc(row.provider) }),
+        selfhealDropsFor: (provider) => b.selfhealDropsFor(lc(provider)),
+        selfhealVariantList: (provider) => b.selfhealVariantList(lc(provider)),
+        selfhealVariantPut: (row) => b.selfhealVariantPut({ ...row, provider: lc(row.provider) }),
+        selfhealHeaderGet: (host) => b.selfhealHeaderGet(lc(host)),
+        selfhealHeaderPut: (row) => b.selfhealHeaderPut({ ...row, host: lc(row.host) }),
         close: () => b.close(),
     };
 }

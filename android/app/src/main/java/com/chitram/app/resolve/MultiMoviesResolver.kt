@@ -62,6 +62,8 @@ class MultiMoviesResolver(
     private val bootstrapStepMs: Long = BOOTSTRAP_STEP_MS,
     /** The ask phase also ends at budgetMs minus this, so late masters fit (server masterReserveMs). */
     private val masterReserveMs: Long = MASTER_RESERVE_MS,
+    /** Cap on a row's first-segment check (server segmentCheckMs). */
+    private val segmentCheckMs: Long = SEGMENT_CHECK_MS,
 ) {
     private val hosts = hosts ?: HostBook(com.chitram.app.data.MemoryKeyValue())
     /** Tried after the config hosts, so a config list without it never removes it (review I2). */
@@ -205,6 +207,8 @@ class MultiMoviesResolver(
         // Arrival order: teluguClaimWinner reads the first answer that lists two Telugu sources.
         val answers = LinkedHashMap<String, Answer>()
         val masters = LinkedHashMap<String, kotlinx.coroutines.Deferred<Resolved?>>()
+        // masterKey -> listed quality, for every progressive file source (mpdLanguagePlan twins).
+        val files = LinkedHashMap<String, String?>()
         var pending = 0
 
         // Each ask's call, kept so an unanswered one can run on past the ask phase (late heal).
@@ -238,17 +242,50 @@ class MultiMoviesResolver(
         // The title's language plan, complete after the ask phase plus at most masterTimeoutMs (the MPD GETs).
         val langPlan = kotlinx.coroutines.CompletableDeferred<LangPlan>()
 
+        // Selfheal F: what VidBolt listed vs what this call kept, with a reason per
+        // drop (server twin lib/selfheal/dropAccount.js). Counting only.
+        fun account(rows: List<Resolved>, done: Map<String, Resolved?> = emptyMap()): List<Resolved> {
+            val tally = DropBook.Tally(NAME)
+            val skipped = answers.values.filter { it.ok }.flatMap { it.skipped }.map(::masterKey).toSet() - masters.keys
+            tally.found(masters.size + skipped.size)
+            tally.drop("unsupported-kind", skipped.size)
+            tally.drop("master-unreadable", done.values.count { it == null })
+            tally.finish(rows.size, rows.count { !it.segmentRefused })
+            return rows
+        }
+
         // One GET per MPD: the language evidence AND, for a dash-direct row, its liveness
         // (200 with a Representation). Capped like a master: the MPD is now the row's master.
         fun mpdFetch(mpdUrl: String) = async { fetchMpd(mpdUrl, headers, minOf(masterTimeoutMs, left())) }
 
-        fun master(url: String, raw: String?) = async {
-            val m = fetchMaster(url, headers, minOf(masterTimeoutMs, left())) ?: return@async null
+        fun master(url: String, raw: String?, quality: String?, hdrs: Map<String, String>) = async {
+            val m = fetchMaster(url, hdrs, minOf(masterTimeoutMs, left()), quality) ?: return@async null
+            // Server twin firstSegmentRefused: runs beside the plan wait, capped at
+            // SEGMENT_CHECK_MS; no answer is "unknown", not dead.
+            val seg = async { segmentRefused(m, hdrs, minOf(segmentCheckMs, left())) }
             // "Original" labels nothing (sourceLanguage). The title's plan
             // (MPD tags, or last-listed-wins when an MPD failed) decides the
             // language stamped on a lone generic rendition.
             val d = langPlan.await().sources[masterKey(url)]
-            hlsRow(url, m, if (d != null) d.language else sourceLanguage(raw), headers)
+            val row = hlsRow(url, m, if (d != null) d.language else sourceLanguage(raw), hdrs)
+            val refused = seg.await()
+            if (refused == null) row else {
+                // Kept, never dropped (its language stays visible): it sinks and fails over at once.
+                android.util.Log.i("Chitram", "[multimovies] first segment refused for $tmdbId: http $refused (${url.toHttpUrlOrNull()?.host ?: "?"}), row sinks")
+                row.copy(segmentRefused = true)
+            }
+        }
+
+        // A progressive file (VidBolt kind "mp4"): no playlist. Its first bytes are the check.
+        fun fileJob(url: String, raw: String?, quality: String?, hdrs: Map<String, String>) = async {
+            val code = async { fileRefused(url, hdrs, minOf(segmentCheckMs, left())) }
+            val d = langPlan.await().sources[masterKey(url)]
+            val row = fileRow(url, quality, if (d != null) d.language else sourceLanguage(raw), hdrs)
+            val refused = code.await()
+            if (refused == null) row else {
+                android.util.Log.i("Chitram", "[multimovies] first bytes refused for $tmdbId: http $refused (${url.toHttpUrlOrNull()?.host ?: "?"}), row sinks")
+                row.copy(segmentRefused = true)
+            }
         }
 
         // A sacdn /dash/ source plays its signed index.mpd directly (media3 DASH): the
@@ -313,11 +350,15 @@ class MultiMoviesResolver(
                     for ((url, lang) in ev.sources) masterKey(url).let { k ->
                         if (k !in masters) {
                             val mpdUrl = mpdUrlOf(url)
-                            if (mpdUrl != null) {
+                            val hdrs = if (ev.noReferrer) noReferrerHeaders() else headers
+                            if (url in ev.files) {
+                                files[k] = ev.qualities[url]
+                                masters[k] = fileJob(url, lang, ev.qualities[url], hdrs)
+                            } else if (mpdUrl != null) {
                                 val f = mpdFetch(mpdUrl)
                                 mpds[k] = f
                                 masters[k] = dashJob(k, mpdUrl, lang, f)
-                            } else masters[k] = master(url, lang)
+                            } else masters[k] = master(url, lang, ev.qualities[url], hdrs)
                         }
                     }
                 }
@@ -360,7 +401,8 @@ class MultiMoviesResolver(
             val known = masters.keys.toSet()
             val baseLists = answers.values.filter { it.ok }.map { it.sources }
             val baseMpds = mpds.toMap()
-            late.forEach { l -> heals[l] = healLate(l, calls.getValue(l), path, tmdbId, known, baseLists, baseMpds, headers, lease, t0, onLate) }
+            val baseFiles = files.toMap()
+            late.forEach { l -> heals[l] = healLate(l, calls.getValue(l), path, tmdbId, known, baseLists, baseMpds, baseFiles, headers, lease, t0, onLate) }
         }
         val short = labels.filter { answers[it]?.ok != true }
         // Server twin partialHeal: partial only because some servers had not answered yet.
@@ -386,14 +428,14 @@ class MultiMoviesResolver(
             if (carried.isNotEmpty()) {
                 android.util.Log.i("Chitram", "[multimovies] late rows carried for $tmdbId: ${carried.size}")
                 watchHeal(carried, 0)
-                return@coroutineScope carried.map { it.copy(incomplete = true) }
+                return@coroutineScope account(carried.map { it.copy(incomplete = true) })
             }
             val def = answers[DEFAULT]
             // Empty is trusted only when VidBolt said so: the plain resolve (which
             // walks every server) or every listed server answered 2xx.
             if (def?.ok == true || (asked.isNotEmpty() && asked.all { answers[it]?.ok == true })) {
                 android.util.Log.i("Chitram", "[multimovies] no hls source for $tmdbId")
-                return@coroutineScope emptyList()
+                return@coroutineScope account(emptyList())
             }
             val err = StepException("multimovies resolve", def?.code ?: 0, summary)
             val dead = def != null && !def.ok && !def.timedOut && (def.dead || def.code >= 500 || def.error == NOT_JSON)
@@ -401,7 +443,7 @@ class MultiMoviesResolver(
         }
 
         val lists = listedSources.await()
-        val plan = mpdLanguagePlan(lists, mpds.mapValues { it.value.await() })
+        val plan = mpdLanguagePlan(lists, mpds.mapValues { it.value.await() }, files)
         if (plan.fallback) {
             android.util.Log.i("Chitram", "[multimovies] mpd-lang fallback for $tmdbId: ${plan.why} - last listed Telugu wins")
             val winner = teluguClaimWinner(lists)
@@ -433,9 +475,9 @@ class MultiMoviesResolver(
         if (throttled || short.isNotEmpty() || dropped > 0) {
             android.util.Log.i("Chitram", "[multimovies] partial for $tmdbId:${if (throttled) " throttled" else ""}${if (short.isEmpty()) "" else " unheard=${short.joinToString(",")}"}${if (dropped > 0) " dropped=$dropped" else ""}")
             watchHeal(rows, dropped)
-            return@coroutineScope rows.map { it.copy(incomplete = true) }
+            return@coroutineScope account(rows.map { it.copy(incomplete = true) }, done)
         }
-        rows
+        account(rows, done)
     }
 
     /** One /api/resolve ask, capped at [cap] (the step, or lateAskMs for a late ask). */
@@ -447,11 +489,17 @@ class MultiMoviesResolver(
             if (!r.ok) return@withTimeoutOrNull Answer(label, code = r.code)
             val body = MappleResolver.obj(r.body) ?: return@withTimeoutOrNull Answer(label, code = r.code, error = NOT_JSON)
             val stream = body["stream"] as? JsonObject
-            val sources = (stream?.get("sources") as? JsonArray).orEmpty()
+            // kind "mp4": a progressive file (server atlas, bcdnt.hakunaymatata.com, 2026-12-19).
+            val all = (stream?.get("sources") as? JsonArray).orEmpty()
                 .mapNotNull { it as? JsonObject }
-                .filter { str(it, "kind") == "hls" }
-                .mapNotNull { o -> str(o, "url")?.let { it to str(o, "language") } }
-            Answer(label, ok = true, code = r.code, server = stream?.let { str(it, "server") }, sources = sources)
+                .filter { str(it, "url") != null }
+            val listed = all.filter { str(it, "kind") == "hls" || str(it, "kind") == "mp4" }
+            val sources = listed.map { o -> str(o, "url")!! to str(o, "language") }
+            Answer(label, ok = true, code = r.code, server = stream?.let { str(it, "server") }, sources = sources,
+                qualities = listed.associate { o -> str(o, "url")!! to str(o, "quality") },
+                files = listed.filter { str(it, "kind") == "mp4" }.map { str(it, "url")!! }.toSet(),
+                skipped = (all - listed.toSet()).map { str(it, "url")!! }.toSet(),
+                noReferrer = (stream?.get("noReferrer") as? JsonPrimitive)?.contentOrNull == "true")
         } ?: Answer(label, timedOut = true)
     } catch (x: Exception) {
         if (x is kotlinx.coroutines.CancellationException) throw x
@@ -477,8 +525,39 @@ class MultiMoviesResolver(
         }
     }
 
-    /** The HLS master, or null (no answer in [cap], an error, no video level). */
-    private suspend fun fetchMaster(url: String, headers: Map<String, String>, cap: Long): Master? {
+    /**
+     * Server twin segmentStatus (providers/multimovies.js): the first variant's
+     * first segment, Range bytes=0-15. Its HTTP code when the variant or the
+     * segment answered non-2xx; null when both answered, or no answer in [cap]
+     * (unknown), or the master has no variant. The variant is read only as far
+     * as its first URI (relay variants are 0.5-1.2 MB).
+     */
+    private suspend fun segmentRefused(m: Master, headers: Map<String, String>, cap: Long): Int? {
+        val variant = m.firstVariant ?: return null
+        if (cap <= 0) return null
+        // The calls carry the deadline too: a blocking read ignores the coroutine timeout.
+        val deadline = System.currentTimeMillis() + cap
+        return withTimeoutOrNull(cap + 250) {
+            fun call(url: String, range: Boolean) = FirstSegment.bounded(http.newCall(Request.Builder().url(url).apply {
+                headers.forEach { (k, v) -> header(k, v) }
+                if (range) header("Range", "bytes=0-15")
+            }.build()), deadline)
+            try {
+                kotlinx.coroutines.runInterruptible(Dispatchers.IO) { FirstSegment.status(::call, variant)?.takeIf { it !in 200..299 } }
+            } catch (x: Exception) {
+                if (x is kotlinx.coroutines.CancellationException) throw x
+                null
+            }
+        }
+    }
+
+    /**
+     * The HLS master, or null (no answer in [cap], an error, no video level). A media
+     * playlist (server vega, 2026-12-19: no variants, its segments play) is one level at
+     * the listed [quality], with one untagged track for the source language, and is its
+     * own first variant for the segment check.
+     */
+    private suspend fun fetchMaster(url: String, headers: Map<String, String>, cap: Long, quality: String? = null): Master? {
         if (cap <= 0) return null
         val m = withTimeoutOrNull(cap) {
             try {
@@ -489,8 +568,47 @@ class MultiMoviesResolver(
                 null
             }
         }
+        if (m != null && m.isMaster && m.levels.isEmpty() && m.firstVariant == null) {
+            val h = listedHeight(quality)
+            return m.copy(levels = listOf(com.chitram.app.data.Level(height = h, quality = if (h > 0) "${h}p" else null)),
+                audio = listOf(AudioTrack(null, "Audio", true)), firstVariant = url)
+        }
         return m?.takeIf { it.levels.isNotEmpty() }
     }
+
+    /** HTTP code when a progressive file's first bytes are refused (non-2xx), else null (timeout: unknown). */
+    private suspend fun fileRefused(url: String, headers: Map<String, String>, cap: Long): Int? {
+        if (cap <= 0) return null
+        val deadline = System.currentTimeMillis() + cap
+        return withTimeoutOrNull(cap + 250) {
+            try {
+                kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+                    val c = FirstSegment.bounded(http.newCall(Request.Builder().url(url).apply {
+                        headers.forEach { (k, v) -> header(k, v) }
+                        header("Range", "bytes=0-15")
+                    }.build()), deadline)
+                    try { c.execute().use { r -> r.code.takeIf { it !in 200..299 } } } finally { c.cancel() }
+                }
+            } catch (x: Exception) {
+                if (x is kotlinx.coroutines.CancellationException) throw x
+                null
+            }
+        }
+    }
+
+    /** One progressive file (VidBolt kind "mp4"): one level at the listed quality, the source language stamped. */
+    private fun fileRow(url: String, quality: String?, lang: String?, headers: Map<String, String>) = Resolved(
+        provider = "multimovies",
+        label = "MultiMovies",
+        url = url,
+        headers = headers,
+        segmentToken = null,
+        audio = withSourceLanguage(listOf(AudioTrack(null, "Audio", true)), lang),
+        levels = listedHeight(quality).takeIf { it > 0 }?.let { listOf(com.chitram.app.data.Level(height = it, quality = "${it}p")) }.orEmpty(),
+        codecs = null,
+        key = "multimovies-${masterKey(url)}",
+        progressive = true,
+    )
 
     private fun hlsRow(url: String, m: Master, lang: String?, headers: Map<String, String>) = Resolved(
         provider = "multimovies",
@@ -530,7 +648,7 @@ class MultiMoviesResolver(
      * keeps them [LATE_ROWS_TTL_MS]. A row it cannot build is not added; nothing is dropped.
      */
     private fun healLate(label: String, call: kotlinx.coroutines.Deferred<Answer>, path: String, tmdbId: Long, known: Set<String>,
-                         baseLists: List<List<Pair<String, String?>>>, baseMpds: Map<String, kotlinx.coroutines.Deferred<MpdResult>>,
+                         baseLists: List<List<Pair<String, String?>>>, baseMpds: Map<String, kotlinx.coroutines.Deferred<MpdResult>>, baseFiles: Map<String, String?>,
                          headers: Map<String, String>, lease: kotlin.coroutines.CoroutineContext, t0: Long,
                          onLate: ((List<Resolved>) -> Unit)? = null): kotlinx.coroutines.Deferred<List<Resolved>?> =
         lateScope.async(lease) {
@@ -546,7 +664,7 @@ class MultiMoviesResolver(
             }
             val freshMpds = fresh.mapNotNull { (u, _) -> mpdUrlOf(u)?.let { masterKey(u) to (it to fetchMpd(it, headers, masterTimeoutMs)) } }.toMap()
             val got = baseMpds.mapNotNull { (k, d) -> runCatching { d.await() }.getOrNull()?.let { k to it } }.toMap() + freshMpds.mapValues { it.value.second }
-            val plan = mpdLanguagePlan(baseLists + listOf(late.sources), got)
+            val plan = mpdLanguagePlan(baseLists + listOf(late.sources), got, baseFiles + late.files.associate { masterKey(it) to late.qualities[it] })
             val baseClaims = baseLists.flatten().filter { sourceLanguage(it.second) == TELUGU }.map { masterKey(it.first) }.distinct().size
             if (plan.fallback && baseClaims > 0) fresh.forEach { (u, _) ->
                 plan.sources[masterKey(u)]?.let { d -> if (d.listed == TELUGU && !d.drop) { d.language = null; d.drop = true; d.reason = "duplicate" } }
@@ -556,8 +674,10 @@ class MultiMoviesResolver(
                 val d = plan.sources[k]
                 val lang = if (d != null) d.language else sourceLanguage(raw)
                 val dash = freshMpds[k]
-                val row = if (dash != null) dash.second.takeIf { it.ok }?.let { dashRow(k, dash.first, it, lang, headers) }
-                    else fetchMaster(u, headers, masterTimeoutMs)?.let { hlsRow(u, it, lang, headers) }
+                val hdrs = if (late.noReferrer) noReferrerHeaders() else headers
+                val row = if (u in late.files) fileRow(u, late.qualities[u], lang, hdrs)
+                    else if (dash != null) dash.second.takeIf { it.ok }?.let { dashRow(k, dash.first, it, lang, headers) }
+                    else fetchMaster(u, hdrs, masterTimeoutMs, late.qualities[u])?.let { hlsRow(u, it, lang, hdrs) }
                 row?.let { k to it }
             }
             if (built.isEmpty()) {
@@ -585,6 +705,14 @@ class MultiMoviesResolver(
         val sources: List<Pair<String, String?>> = emptyList(),
         /** The fetch threw a non-timeout error (refused, reset, DNS). */
         val dead: Boolean = false,
+        /** Listed quality per source url ("1080p"). */
+        val qualities: Map<String, String?> = emptyMap(),
+        /** Source urls with `kind:"mp4"`: one progressive file each. */
+        val files: Set<String> = emptySet(),
+        /** Selfheal F: source urls listed with a kind this resolver does not play (dash, mkv, ...). */
+        val skipped: Set<String> = emptySet(),
+        /** `stream.noReferrer`: the VidBolt player sends no Referer (its file CDN answers 429 to one). */
+        val noReferrer: Boolean = false,
     )
     private class EmbedIds(val ids: List<String>?)
     /** The embed page settled at [at] ms after the call start: the asks go out then. */
@@ -599,6 +727,8 @@ class MultiMoviesResolver(
         const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         private const val API_TIMEOUT_MS = 10_000L
         const val MASTER_TIMEOUT_MS = 8_000L
+        /** Cap on a row's first-segment check (server segmentCheckMs). */
+        const val SEGMENT_CHECK_MS = 1_500L
         /**
          * Ask-phase wait from when the asks go out (server resolveStepMs). Was 5 s from the
          * call start: prod 2026-12-17..19 had 16 asks time out at it (comet 7, quantum 6);
@@ -803,7 +933,8 @@ class MultiMoviesResolver(
          *  - eng, und, no tag: the label stands.
          * Any MPD failed, or a Telugu claim without one: [teluguClaimWinner] for the whole title.
          */
-        internal fun mpdLanguagePlan(lists: List<List<Pair<String, String?>>>, mpd: Map<String, MpdResult>): LangPlan {
+        internal fun mpdLanguagePlan(lists: List<List<Pair<String, String?>>>, mpd: Map<String, MpdResult>,
+                                     files: Map<String, String?> = emptyMap()): LangPlan {
             val sources = LinkedHashMap<String, SourcePlan>()
             for ((url, raw) in lists.flatten()) masterKey(url).let { k -> if (k !in sources) sourceLanguage(raw).let { sources[k] = SourcePlan(it, it) } }
             val claims = sources.values.count { it.listed == TELUGU }
@@ -811,7 +942,8 @@ class MultiMoviesResolver(
             val unsigned = sources.filter { (k, s) -> s.listed == TELUGU && k !in mpd }.keys
             if (failed.isNotEmpty() || unsigned.isNotEmpty()) {
                 val winner = teluguClaimWinner(lists)
-                sources.forEach { (k, s) -> if (s.listed == TELUGU && winner != null && winner != k) { s.language = null; s.drop = true; s.reason = "duplicate" } }
+                val twins = mp4Twins(lists, winner, files)
+                sources.forEach { (k, s) -> if (s.listed == TELUGU && winner != null && winner != k && k !in twins) { s.language = null; s.drop = true; s.reason = "duplicate" } }
                 val why = listOfNotNull(
                     failed.takeIf { it.isNotEmpty() }?.joinToString(",", "mpd failed ") { "$it(${mpd[it]?.error})" },
                     unsigned.takeIf { it.isNotEmpty() }?.joinToString(",", "no mpd for Telugu claim "),
@@ -832,6 +964,28 @@ class MultiMoviesResolver(
             }
             return LangPlan(false, null, claims, tel, fixed, sources)
         }
+
+        /**
+         * Server mp4Siblings: when the winning Telugu claim is a progressive file, the other
+         * Telugu files of the same answer at another quality are the same listing (atlas lists
+         * each language at 1080p and 480p, 2026-12-19) and keep Telugu. HLS claims are untouched.
+         * [files]: masterKey -> listed quality of every file source.
+         */
+        internal fun mp4Twins(lists: List<List<Pair<String, String?>>>, winner: String?, files: Map<String, String?>): Set<String> {
+            if (winner.isNullOrEmpty() || winner !in files) return emptySet()
+            val out = HashSet<String>()
+            for (l in lists) {
+                if (l.none { masterKey(it.first) == winner }) continue
+                l.forEach { (u, raw) -> masterKey(u).let { k -> if (k in files && sourceLanguage(raw) == TELUGU && files[k] != files[winner]) out += k } }
+            }
+            return out
+        }
+
+        private val LISTED_HEIGHT = Regex("\\b(2160|1440|1080|720|480|360)p\\b", RegexOption.IGNORE_CASE)
+        internal fun listedHeight(quality: String?): Int =
+            LISTED_HEIGHT.find(quality.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+        fun noReferrerHeaders() = mapOf("User-Agent" to UA)
 
         /**
          * Server teluguClaimWinner. Two sources of one title may each say
