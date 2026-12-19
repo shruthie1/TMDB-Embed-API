@@ -13,6 +13,8 @@ import { videoChoices, audioChoices, pairingFor, videoIdOf } from '../lib/player
 import { SIZES } from '../lib/subtitles';
 import { toggleFullscreen } from '../lib/player/useRotateFullscreen';
 import { addAudioLanguages } from './player/addAudioJourney';
+import { cueAt, tileStyle, previewBox } from '../lib/player/seekThumbs';
+import { useSeekThumbnails } from '../lib/player/useSeekThumbnails';
 
 // How long the settings sheet stays open with no interaction; any action
 // inside it restarts the clock. 3s was too short everywhere: a remote needs
@@ -505,6 +507,20 @@ export default function PlayerControls({
   const [drag, setDrag] = useState(null);
   const scrubRef = useRef(null);
 
+  /**
+   * Seek preview: the sprite tile for the time under the mouse, the finger or
+   * the remote's preview marker, with the time under it. The playing picture's
+   * row supplies the thumbnails (a pair's video half). Fetched once playback
+   * has started, never before the first frame. No thumbnails: time only.
+   */
+  const [hover, setHover] = useState(null);
+  const [started, setStarted] = useState(false);
+  useEffect(() => { if (!started && state.playing && !covered) setStarted(true); }, [started, state.playing, covered]);
+  const playingRow = useMemo(() => {
+    const id = videoIdOf(currentSourceId, sources);
+    return (sources || []).find((s) => s && s.id === id) || null;
+  }, [currentSourceId, sources]);
+  const thumbTrack = useSeekThumbnails(playingRow, started);
   const fracFrom = (clientX) => {
     const el = scrubRef.current;
     if (!el) return 0;
@@ -512,6 +528,10 @@ export default function PlayerControls({
     if (!r.width) return 0;
     return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
   };
+
+  // Mouse only: a touch has no hover, its preview is the drag.
+  const onScrubHover = (e) => { if (e.pointerType === 'mouse') setHover(fracFrom(e.clientX)); };
+  const onScrubLeave = () => setHover(null);
 
   const onScrubDown = (e) => {
     const el = scrubRef.current;
@@ -764,6 +784,24 @@ export default function PlayerControls({
   const pct = state.dur ? (state.t / state.dur) * 100 : 0;
   const bufPct = state.dur ? (state.buffered / state.dur) * 100 : 0;
 
+  // Tile width: the study's 160 px box, 140 on a phone, larger at TV distance.
+  const thumbW = tv ? 240 : compact ? 140 : 160;
+  function seekPreview() {
+    const frac = drag !== null ? drag / 100 : hover;
+    if (frac == null || !state.dur) return null;
+    const t = frac * state.dur;
+    const cue = thumbTrack ? cueAt(thumbTrack.cues, t) : null;
+    const tile = cue && thumbTrack.loaded.has(cue.url) ? tileStyle(cue, thumbTrack.sheets, thumbW) : null;
+    const width = scrubRef.current?.getBoundingClientRect().width || 0;
+    return (
+      <div className={`pctl-thumb${tile ? '' : ' time-only'}`} aria-hidden="true"
+           style={{ left: previewBox(frac, width, tile ? thumbW : 64) }}>
+        {tile && <span className="pctl-thumb-img" style={tile} />}
+        <span className="pctl-thumb-time">{fmt(t)}</span>
+      </div>
+    );
+  }
+
   return (
     <div className={`pctl ${visible || scrubbing ? 'show' : ''}`} data-focus-group=""
          ref={rootRef} inert={covered ? '' : undefined}
@@ -819,8 +857,10 @@ export default function PlayerControls({
              aria-valuenow={Math.round(drag ?? pct)}
              aria-valuetext={fmt(((drag ?? pct) / 100) * (state.dur || 0))}
              onPointerDown={onScrubDown}
+             onPointerMove={onScrubHover} onPointerLeave={onScrubLeave}
              onKeyDown={onScrubKey} onKeyUp={onScrubKeyUp}
              onBlur={() => { if (preview.current) commitScrub(); }}>
+          {seekPreview()}
           <div className="pctl-track">
             <span className="pctl-buf" style={{ width: `${bufPct}%` }} />
             <span className="pctl-played" style={{ width: `${drag ?? pct}%` }} />

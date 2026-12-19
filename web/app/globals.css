@@ -1152,6 +1152,26 @@ kbd{
 .pctl-scrub:focus-visible .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1)}
 /* Pressed: the knob grows a little so the grab registers physically. */
 .pctl-scrub:active .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1.25)}
+/* Seek preview (PlayerControls seekPreview, lib/player/seekThumbs.js): the
+   sprite tile for the time under the pointer, finger or remote marker, with the
+   time under it. `left` is the centre, kept inside the bar. No thumbnails: the
+   time alone (.time-only). Never takes the pointer from the bar. */
+.pctl-thumb{
+  position:absolute;bottom:calc(100% + 6px);transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:var(--space-1);
+  pointer-events:none;z-index:2;animation:pctl-thumb-in .12s var(--ease);
+}
+.pctl-thumb-img{
+  display:block;background-repeat:no-repeat;border-radius:var(--radius-sm);
+  background-color:rgb(var(--rgb-black) / .6);
+  box-shadow:0 0 0 1px rgb(var(--rgb-text) / .25), 0 2px 10px rgb(var(--rgb-black) / .6);
+}
+.pctl-thumb-time{
+  font-size:12px;color:var(--paper);font-variant-numeric:tabular-nums;letter-spacing:.02em;
+  background:rgb(var(--rgb-black) / .72);padding:2px var(--space-1-5);border-radius:var(--radius-sm);white-space:nowrap;
+}
+@keyframes pctl-thumb-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){ .pctl-thumb{animation:none} }
 /* NO ring on the track. Keyboard focus is shown by the knob appearing and the
    track thickening - both already visible - rather than by a box drawn around
    the whole width, which read as a stray outline over the film. */
@@ -1496,7 +1516,7 @@ kbd{
 
 /* The viewer's caption size setting. Without a default here every cue
    font-size calc() is invalid and the text has no size at all. */
-:root{ --cue-scale:1; }
+:root{ --cue-scale:.82; }
 
 /* Captions are painted by .cue-layer, not the UA.
    The browser positions its own cue box against the <video> ELEMENT, and the
@@ -1509,103 +1529,51 @@ kbd{
    the picture. */
 .cue-layer{
   position:absolute;z-index:3;pointer-events:none;
-  /* Makes cqw in .cue-text resolve against the PICTURE box, which is what
-     this element is sized to. Without it cqw falls back to the viewport and
-     the caption stops tracking the picture again. */
-  container-type:inline-size;
   display:flex;align-items:flex-end;justify-content:center;
-  /* PIXELS, not a percentage.
-     A percentage resolves against the layer's own height, which is the
-     picture - so the same 5% put captions 18px up on a phone and 40px up on a
-     TV, and the gap grew with every larger screen. A pixel value sits the same
-     distance off the lower edge everywhere, which is what "just above the
-     bottom" actually means.
-     16px is roughly one caption line's descender plus breathing room. It was
-     28px, which sat the captions higher than they needed to on a large
-     picture; lower reads closer to how a TV or cinema places them.
-     min() caps it against a SHORT picture: in a narrow window a 16:9 film is
-     only ~170px tall, where a flat 28px is a sixth of the frame. The cap
-     binds only below ~320px of picture height; above that this is still a
-     plain 16px, so the constant-distance behaviour above is unchanged. */
-  padding:0 6% min(var(--space-4), 5%);
-  transition:padding .18s var(--ease);
+  /* Gap under the caption. Player.jsx sets --cue-bottom from the picture
+     height: 8% at rest, or overlap + 12px while the control bar covers the
+     picture (lib/player/cueStyle.js). A css % cannot do this: padding %
+     resolves against the WIDTH of .player, not the picture height.
+     The fallback is the first frame only, before the effect has measured. */
+  padding:0 6% var(--cue-bottom, min(var(--space-4), 5%));
+  transition:padding .25s var(--ease);
 }
-/* Lifted clear of the control bar only while it is UP.
-   :has() is Chrome 105+, so this rule simply does not apply on Fire TV's Silk
-   (Chrome 70) - which is safe, because the fallback is captions sitting lower
-   rather than higher, and Silk paints its own captions there anyway. */
-/* Lift the caption clear of the control bar - but only by however much the bar
-   actually COVERS the picture.
-   This cannot be a CSS length. The bar is a fixed strip at the bottom of the
-   WINDOW while the picture is a letterboxed box floating inside it, so the
-   overlap is a relationship between two boxes that CSS cannot read. A flat
-   96px, and the `26%` that replaced it, both lifted the caption even when the
-   bar was nowhere near the picture: measured on a tall narrow window, the
-   picture ended at y963 and the bar began at y1642 - 679px apart - yet the
-   caption still rose 71px, landing 63% of the way up the frame.
-   Player.jsx measures the real overlap and sets --cue-lift; it is 0 whenever
-   the bar and the picture do not touch. */
-.player:has(.pctl.show) .cue-layer{
-  padding-bottom:calc(min(var(--space-4), 5%) + var(--cue-lift, 0px));
-}
-
+/* HubCloud caption look (docs/diagnostics/2026-12-19-hubcloud-player-study.md,
+   section 3): near-white text, no box, a tight dark edge, line-height 1.25. */
 .cue-text{
   display:flex;flex-direction:column;align-items:center;
   /* line-height here, not on the spans: this is what sets the gap between two
-     lines of one cue, which read as too far apart when it was on the block. */
-  line-height:1.18;
+     lines of one cue. */
+  line-height:1.25;
+  letter-spacing:.005em;
   text-align:center;
   text-wrap:balance;
-  /* Wrap before the frame edge. Measured on a 390px phone in portrait: a long
-     cue ran 343px wide inside a 390px picture - 88% of the frame, effectively
-     edge to edge, which is what the caption-placement report was about. The
-     side padding alone did not bound it because `balance` prefers fewer, wider
-     lines. 88% leaves a visible margin at every width. */
-  max-width:88%;
+  /* Wrap well before the frame edge: `balance` prefers fewer, wider lines,
+     so the side padding alone does not bound a long cue. */
+  max-width:80%;
 }
 .cue-text i{font-style:italic}
 .cue-text b{font-weight:600}
 .cue-text > span{
-  color:var(--color-white);
+  color:#f2f2f2;
   font-family:var(--ui);
-  /* vh alone is far too small on a phone held close: 844px tall gives ~13px.
-     Scaling from viewport WIDTH too gives a phone legible text without making
-     a TV shout. --cue-scale is the viewer's size setting. */
-  /* Scales with the PICTURE, not the viewport.
-     The viewport formula below is the fallback for the first frame, before
-     videoWidth is known. It was also the bug: vw/vh clamp at a 19px floor
-     while the picture keeps shrinking past it, so a caption sized for the
-     window overflowed a small one. Measured on a 16:9 film at a 380px-wide
-     window: ~40 characters per line, and a two-line cue filled the frame.
-     4.2cqw against the layer (which IS the picture) holds ~24 characters at
-     any width, so the line count stays put as the window narrows.
-     The clamp keeps it legible on a phone and stops it shouting on a TV. */
-  /* The floor wraps the SCALED value, not the base. `clamp(11px, …) * scale`
-     multiplies after clamping, so Small (0.62) reached 8.9px on a 390px phone
-     picture - below the floor that was meant to keep captions readable.
-     10px is the smallest that stays legible at arm's length; the ceiling is
-     scaled too, so Extra large can still grow past the 26px base. */
-  /* 2026-11-20: Medium was 26px at most, which the viewer found too small on
-     a laptop and a TV. Base 4.2cqw/26px -> 4.8cqw/32px; the presets scale
-     from it, so a saved size choice keeps its place on the ladder. */
-  font-size:clamp(10px, calc(4.8cqw * var(--cue-scale)), calc(32px * var(--cue-scale)));
+  /* Size follows the PICTURE HEIGHT: Player.jsx sets --cue-px to 2.66% of it
+     (4.2% on a phone). --cue-scale is the viewer's preset; Medium (0.82, the
+     default) maps to exactly 1x, so a saved preset keeps its place on the
+     ladder. The fallback covers the first frame, before the box is known. */
+  font-size:max(10px, calc(var(--cue-px, 19px) * var(--cue-scale) / 0.82));
   font-weight:500;
-  /* A soft shadow reads on any frame without drawing a box over the film -
-     same reasoning as the buffering overlay. */
-  text-shadow:0 1px 3px var(--color-overlay-5), 0 2px 10px var(--color-overlay-4);
+  /* The edge: no outline, no box. Four tight shadows; the first three are in
+     em, so the edge grows and shrinks with the text. A soft wide shadow
+     blurred into the picture and lost the edge on a bright frame. */
+  text-shadow:
+    0 0 .05em rgb(0 0 0 / .9),
+    .03em .03em .04em rgb(0 0 0 / .85),
+    -.03em .03em .04em rgb(0 0 0 / .6),
+    0 1px 4px rgb(0 0 0 / .5);
   white-space:pre-wrap;
 }
-/* A TV is viewed from across the room: bigger floor, and further from the edge
-   so the panel's own overscan does not clip it. */
-[data-tv="true"] .cue-text span{
-  /* 2026-11-20: 32-50px base made Medium (x1) fill the frame on a 1080p TV.
-     Lowered so Medium lands ~36px; presets scale from here. */
-  font-size:calc(clamp(26px, 1.9vw + 1.0vh, 44px) * var(--cue-scale));
-}
-[data-tv="true"] .cue-layer{ padding:0 8% var(--space-10); }
 
-/* A 10-foot screen needs a slightly larger floor, but the same token still
-   scales it. */
 
 /* Caption settings, inside the subtitles picker - shown only once a language
    is on, since size and sync are meaningless with captions off. */

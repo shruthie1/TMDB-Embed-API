@@ -29,6 +29,7 @@ import { abortReason } from './abortReason';
 import { isUnsupported } from './player/codecSupport';
 import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, PARTIAL_CACHE_TTL_MS } from './streamCache';
 import { clearPlaylists } from './player/playlistCache';
+import { rowThumbnails } from './player/seekThumbs';
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -316,6 +317,8 @@ export function toSource(s, i = 0) {
     // the ranking treats it as the top tier.
     hybrid: Boolean(s.hybrid),
     subtitles: Array.isArray(s.subtitles) ? s.subtitles : [],
+    // Seek-bar thumbnails (docs/api/thumbnails.md), read through /api/thumbs.
+    thumbnails: rowThumbnails(s.thumbnails),
     // The video codec the backend measured ("hevc", "avc", ...; null when not
     // known) and the master's CODECS string. `unsupported` is true only when
     // this browser is known NOT to decode it: such a row plays audio over a

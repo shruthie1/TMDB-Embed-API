@@ -48,7 +48,7 @@ app.use(requestIdMiddleware);
 const proxyRateLimit = createRateLimit({
   max: process.env.PROXY_RATE_LIMIT_PER_MIN === undefined ? 600 : Number(process.env.PROXY_RATE_LIMIT_PER_MIN) || 0,
 });
-app.use(['/m3u8-proxy', '/ts-proxy', '/sub-proxy'], proxyRateLimit);
+app.use(['/m3u8-proxy', '/ts-proxy', '/sub-proxy', '/api/thumbs'], proxyRateLimit);
 
 // Mount proxy routes early so downstream handlers can use them.
 //
@@ -291,6 +291,10 @@ app.get('/api/status', (req,res) => {
 registerCapabilityRoutes(app);
 // Home top10 ranking signal: asks and languages that played well, per title.
 require('./routes/rowsSignal').registerRowsSignalRoute(app);
+// Seek-bar thumbnails for the browser (docs/api/thumbnails.md): serves only
+// URLs a row we answered with named. Never on the /api/streams path.
+const seekThumbs = require('./lib/media/seekThumbs').createSeekThumbs();
+seekThumbs.register(app);
 
 // Providers list
 // Bound every field of a playback report (ott server.js /api/playback-report).
@@ -652,9 +656,14 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
       // A provider's own "not in my catalogue" (r.notListed) is no evidence
       // about its health: it must not count toward the breaker.
       const notListed = n === 0 && r && r.notListed === true;
-      recordProviderOutcome(name, n > 0 ? 'hit' : 'empty', ms, n, titleIsResolvable && !notListed, titleKey);
+      // Dropped-all (lib/selfheal/dropAccount.js): the upstream listed
+      // candidates, our filter kept none. Our side, not the provider's health
+      // and not "this title has no streams": no breaker count, no empty cache.
+      const droppedAll = n === 0 && r && r.droppedAll === true;
+      recordProviderOutcome(name, n > 0 ? 'hit' : 'empty', ms, n, titleIsResolvable && !notListed && !droppedAll, titleKey);
       if (n > 0) providerHitSet(ck, r);
-      else if (titleIsResolvable) providerEmptyCache.set(ck, true);
+      else if (titleIsResolvable && !droppedAll) providerEmptyCache.set(ck, true);
+      if (droppedAll) console.log(`[api] provider-dropped-all ${name} tmdbId=${ctx.tmdbId}: not counted toward breaker, not cached empty`);
       console.log(`[api] provider ${name} returned ${n} streams`);
       return { outcome: n > 0 ? 'hit' : 'empty', ms, streams: Array.isArray(r) ? r : [] };
     } catch (e) {
@@ -974,6 +983,8 @@ function serverUrlFor(req) {
 // the multimovies bridge through the VM for nothing. `url` stays proxied for
 // old clients; see lib/routing/providerRoutes.js for the contract.
 function routeStreamsForBrowser(streams, serverUrl) {
+  // Allow /api/thumbs to serve the thumbnails these rows name (URLs only, no fetch).
+  try { seekThumbs.remember(streams); } catch (e) { console.warn(`[thumbs] remember failed: ${e.message}`); }
   return routeStreams(streams, serverUrl, {
     enableProxy: config.enableProxy,
     processStreamsForProxy,

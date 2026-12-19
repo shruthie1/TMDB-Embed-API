@@ -114,6 +114,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.zIndex
+import com.chitram.app.player.CueStyle
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -196,6 +204,8 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
     val menuAnchors = remember { mutableStateMapOf<Menu, Rect>() }
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var seekHint by remember { mutableIntStateOf(0) } // -1 back, 1 forward, for the double-tap badge
+    // Seek-bar thumbnails of the playing row: fetched after the first frame, kept while the bar hides.
+    val thumbTrack = com.chitram.app.player.rememberThumbnailTrack(vm.current?.thumbnails, vm.framed)
     val playerPrefs = App.instance.playerPrefs
     var fit by remember { mutableStateOf(playerPrefs.fitFor(isTv)) }
     val playFocus = remember { FocusRequester() }
@@ -345,12 +355,30 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
         }
 
         if (vm.cues.isNotEmpty()) {
-            BasicText(
-                vm.cues,
-                style = TextStyle(color = Color.White, fontSize = if (isTv) 20.sp else 14.sp, textAlign = TextAlign.Center),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) (if (isTv) 170.dp else 130.dp) else 40.dp, start = 48.dp, end = 48.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), Tok.radiusMd).padding(horizontal = 12.dp, vertical = 4.dp),
-            )
+            // HubCloud caption look (CueStyle): size and gap are shares of the player
+            // height, no box, a four-shadow edge. Rises above the controls only while
+            // they are actually drawn (same condition as Controls below).
+            val barUp = controls && (isTv || LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) &&
+                vm.phase is PlayerVm.Phase.Playing && vm.framed && vm.nextUp == null
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val h = maxHeight.value
+                val density = LocalDensity.current
+                val fontDp = CueStyle.fontDp(h, isTv)
+                val controlsDp = if (!barUp) 0f else if (isTv) CueStyle.TV_CONTROLS_DP else CueStyle.PHONE_CONTROLS_DP
+                val bottom by animateDpAsState(CueStyle.bottomDp(h, controlsDp).dp, tween(250), label = "cueBottom")
+                // Exact share of the height: undo the system font scale that sp would add.
+                val base = TextStyle(
+                    color = CueStyle.COLOR, fontSize = (fontDp / density.fontScale).sp, fontWeight = FontWeight.Medium,
+                    lineHeight = (fontDp * CueStyle.LINE_HEIGHT / density.fontScale).sp, letterSpacing = 0.005.em, textAlign = TextAlign.Center,
+                )
+                val edge = with(density) { CueStyle.edge(fontDp.dp.toPx(), 1.dp.toPx()) }
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom, start = maxWidth * 0.06f, end = maxWidth * 0.06f).fillMaxWidth(0.8f)) {
+                    // One pass per shadow, then the plain fill on top so no shadow darkens a glyph.
+                    // Only the fill is in the semantics tree, so a screen reader reads the cue once.
+                    edge.forEach { sh -> BasicText(vm.cues, style = base.copy(shadow = sh), modifier = Modifier.fillMaxWidth().clearAndSetSemantics {}) }
+                    BasicText(vm.cues, style = base, modifier = Modifier.fillMaxWidth())
+                }
+            }
         }
 
         if (loading || vm.phase is PlayerVm.Phase.Failed) {
@@ -376,7 +404,7 @@ fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (controls && (isTv || landscape) && vm.phase is PlayerVm.Phase.Playing && vm.framed && vm.nextUp == null) {
             Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); playerPrefs.save(isTv, fit); poke() }, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
-                onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r })
+                onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r }, thumbs = thumbTrack)
         }
 
         vm.nextUp?.let { next -> NextUpCard(next, isTv, onPlay = { vm.start(next) }, onDismiss = { vm.dismissNext(); controls = true }) }
@@ -632,6 +660,7 @@ private fun Controls(
     fit: VideoFit, onFit: () -> Unit,
     onMenu: (Menu) -> Unit, onBack: () -> Unit, poke: () -> Unit,
     onAnchor: (Menu, Rect) -> Unit = { _, _ -> },
+    thumbs: com.chitram.app.player.ThumbnailTrack? = null,
 ) {
     val m = CtlMetrics.of(isTv)
     fun anchor(k: Menu) = Modifier.onGloballyPositioned { onAnchor(k, it.boundsInRoot()) }.focusRequester(menuFocus.getValue(k))
@@ -689,7 +718,7 @@ private fun Controls(
             Row(Modifier.fillMaxWidth().padding(horizontal = m.side), verticalAlignment = Alignment.CenterVertically) {
                 val tw = Modifier.width(m.timeWidth)
                 BasicText(fmtTime(vm.positionMs), style = TextStyle(color = Tok.text, fontSize = m.time, fontWeight = FontWeight.Medium), modifier = tw)
-                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { SeekBar(vm, isTv, seekFocus, poke) }
+                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { SeekBar(vm, isTv, seekFocus, poke, thumbs) }
                 BasicText(
                     when { vm.durationMs <= 0 -> "--:--"; remaining -> "-" + fmtTime(vm.durationMs - vm.positionMs); else -> fmtTime(vm.durationMs) },
                     style = TextStyle(color = Tok.text, fontSize = m.time, fontWeight = FontWeight.Medium, textAlign = TextAlign.End),
@@ -741,11 +770,26 @@ private class CtlMetrics(
  * seek happens on release. TV: the line takes focus (Up from the buttons) and
  * Left/Right then seek 10 s. Focus shows as a thicker line and a bigger knob,
  * no outline round the bar.
+ *
+ * Seek preview (docs/api/thumbnails.md): while a finger drags, or for 1.5 s
+ * after each Left/Right on TV, the sprite tile for that time sits above the
+ * bar with the time under it. No thumbnails or tile not loaded: time only.
  */
 @Composable
-private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke: () -> Unit) {
+private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke: () -> Unit,
+    thumbs: com.chitram.app.player.ThumbnailTrack? = null) {
     val dur = vm.durationMs
     var drag by remember { mutableStateOf<Float?>(null) }
+    // TV: where the last Left/Right sent the video, shown until 1.5 s after the last key.
+    var tvTarget by remember { mutableLongStateOf(-1L) }
+    var tvKeys by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tvKeys) { if (tvKeys > 0) { kotlinx.coroutines.delay(1_500); tvTarget = -1L } }
+    fun tvStep(delta: Long) {
+        val from = if (tvTarget >= 0) tvTarget else vm.positionMs
+        tvTarget = (from + delta).coerceIn(0L, maxOf(0L, dur))
+        tvKeys++
+        vm.seekBy(delta)
+    }
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val frac = drag ?: if (dur > 0) (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
@@ -757,8 +801,8 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke
                 .onPreviewKeyEvent { e ->
                         if (!focused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
-                            Key.DirectionLeft -> { vm.seekBy(-10_000); poke(); true }
-                            Key.DirectionRight -> { vm.seekBy(10_000); poke(); true }
+                            Key.DirectionLeft -> { tvStep(-10_000); poke(); true }
+                            Key.DirectionRight -> { tvStep(10_000); poke(); true }
                             else -> false
                         }
                     }
@@ -789,6 +833,39 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke
         }
         val knob = when { focused -> 26.dp; active -> 18.dp; isTv -> 16.dp; else -> 14.dp }
         Box(Modifier.offset(x = (w - knob) * frac).size(knob).shadow(3.dp, Tok.pill).background(Color.White, Tok.pill))
+        val previewMs = when { dur <= 0 -> -1L; drag != null -> (drag!! * dur).toLong(); isTv && focused && tvTarget >= 0 -> tvTarget; else -> -1L }
+        if (previewMs >= 0) SeekPreview(thumbs, previewMs, (previewMs.toFloat() / dur).coerceIn(0f, 1f), w, isTv, barHalf = if (isTv) 14.dp else 16.dp)
+    }
+}
+
+/** The tile and time above the seek bar at [frac] of width [w], kept inside the bar. */
+@Composable
+private fun SeekPreview(track: com.chitram.app.player.ThumbnailTrack?, ms: Long, frac: Float, w: Dp, isTv: Boolean, barHalf: Dp) {
+    val cue = track?.let { com.chitram.app.player.ThumbVtt.cueAt(it.cues, ms) }
+    var shown by remember { mutableStateOf<Pair<com.chitram.app.player.ThumbVtt.Cue, android.graphics.Bitmap>?>(null) }
+    LaunchedEffect(cue, track?.spritesReady) {
+        val bitmap = if (cue != null) track?.tile(cue) else null
+        shown = if (cue != null && bitmap != null) cue to bitmap else null
+    }
+    val tile = shown?.takeIf { it.first == cue }
+    // The study's 160x90 box, 140 wide on a phone; larger at TV distance.
+    val boxW = if (isTv) 240.dp else 140.dp
+    val boxH = tile?.let { boxW * (it.first.h.toFloat() / it.first.w) } ?: 0.dp
+    val label = if (isTv) 30.dp else 24.dp
+    val total = if (tile != null) boxH + 4.dp + label else label
+    val width = if (tile != null) boxW else 72.dp
+    val x = (w * frac - width / 2).coerceIn(0.dp, maxOf(0.dp, w - width))
+    Column(
+        Modifier.offset(x = x, y = -(total / 2 + barHalf + 6.dp)).width(width).zIndex(2f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (tile != null) androidx.compose.foundation.Image(
+            bitmap = tile.second.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds,
+            modifier = Modifier.size(boxW, boxH).clip(RoundedCornerShape(4.dp)).border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(4.dp)),
+        )
+        if (tile != null) Spacer(Modifier.height(4.dp))
+        BasicText(fmtTime(ms), style = TextStyle(color = Color.White, fontSize = if (isTv) 17.sp else 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+            modifier = Modifier.height(label).background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
     }
 }
 

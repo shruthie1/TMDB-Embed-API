@@ -40,6 +40,7 @@ import { canCast, castBody, prepareCast } from '../lib/cast';
 import { pairDecodable } from '../lib/player/codecSupport';
 import { pairDonors } from '../lib/player/addAudio';
 import { makeNotice } from '../lib/player/notice';
+import { capCueLines, cueBottomPx, cueFontPx, cueLiftPx, isPhoneCaptionsNow } from '../lib/player/cueStyle';
 import { createAddAudioJourney, makeCheckPair, pairedStream, resumePoint, streamKey } from './player/addAudioJourney';
 import {
   useResolve, useHls, useRecovery, useControlVisibility, HIDE_MS, HIDE_TV_MS,
@@ -979,17 +980,15 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const apply = () => {
       const bar = root.querySelector('.pctl-bottom');
       const layer = root.querySelector('.cue-layer');
-      if (!bar || !layer || !controls.visible) {
-        root.style.setProperty('--cue-lift', '0px');
-        return;
-      }
-      const b = bar.getBoundingClientRect();
+      if (!layer) return;
       const l = layer.getBoundingClientRect();
-      // Only the part of the bar that actually sits over the picture.
-      const overlap = Math.max(0, l.bottom - b.top);
-      // Never lift past the picture: on a very short picture a full-height bar
-      // would push the caption out of the frame entirely.
-      root.style.setProperty('--cue-lift', `${Math.min(overlap, l.height * 0.4)}px`);
+      // Only the part of the bar that actually sits over the picture, capped
+      // so a short picture never pushes the caption out of frame.
+      const lift = bar
+        ? cueLiftPx({ layer: l, bar: bar.getBoundingClientRect(), visible: controls.visible })
+        : 0;
+      // 8% of the picture at rest, overlap + 12px while the bar covers it.
+      root.style.setProperty('--cue-bottom', `${cueBottomPx(l.height, lift)}px`);
     };
     apply();
     // The bar animates in, so its box is not final on the first frame.
@@ -2227,9 +2226,11 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
              style={cues.box ? {
                left: cues.box.left, top: cues.box.top,
                width: cues.box.width, height: cues.box.height,
+               // Size from the picture height: 2.66% (4.2% on a phone).
+               '--cue-px': `${cueFontPx(cues.box.height, { phone: isPhoneCaptionsNow(onTvDevice || tvRemote) })}px`,
              } : undefined}>
           <div className="cue-text">
-            {cues.lines.map((segs, i) => (
+            {capCueLines(cues.lines).map((segs, i) => (
               <span key={i}>
                 {segs.map((sg, j) => {
                   if (sg.i) return <i key={j}>{sg.text}</i>;

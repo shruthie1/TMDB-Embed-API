@@ -370,6 +370,12 @@ function normaliseStream(raw) {
         ...(raw.byteCheck && typeof raw.byteCheck === 'object' ? { byteCheck: raw.byteCheck } : {}),
         // Survives normalisation so the player can pick its buffering profile.
         ...(raw.hybrid ? { hybrid: true } : {}),
+        // The upstream server or source the row came from (VidBolt atlas,
+        // ShowsSt s4): the canary checks media bytes per variant
+        // (lib/selfheal/canary.js, lib/selfheal/variants.js).
+        ...(typeof raw.variant === 'string' && /^[a-z0-9_-]{1,32}$/i.test(raw.variant) ? { variant: raw.variant } : {}),
+        // Seek-bar thumbnails (docs/api/thumbnails.md): { vtt, sprite?, headers }.
+        ...((t) => (t ? { thumbnails: t } : {}))(require('../lib/media/seekThumbs').sanitize(raw.thumbnails)),
     };
 }
 

@@ -33,6 +33,9 @@ export default {
       // posting via Vercel got a 404 and fell back to /api/playback-report.
       { source: '/api/events',              destination: `${origin}/api/events` },
       { source: '/castle-demux/:path*',     destination: `${origin}/castle-demux/:path*` },
+      // Seek-bar thumbnails (docs/api/thumbnails.md): the VTT and its sprite
+      // with the Referer the video host needs. The VTT points at /api/thumbs/sprite.
+      { source: '/api/thumbs/:path*',       destination: `${origin}/api/thumbs/:path*` },
       { source: '/m3u8-proxy',              destination: `${origin}/m3u8-proxy` },
       { source: '/ts-proxy',                destination: `${origin}/ts-proxy` },
       // Viewer-chosen pairing: POST /hybrid/pair fuses a video source with an
