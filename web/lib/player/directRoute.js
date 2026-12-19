@@ -35,6 +35,30 @@ export function directReferrerPolicy(src, mode) {
   return mode === 'direct' && src?.webReferrer === 'origin' ? 'origin' : null;
 }
 
+/**
+ * The stream for one row. Every path builds through here: the first play,
+ * a manual switch, failover, a revert, a stale-url refresh and a pairing.
+ * The whole row is kept, so webDirectUrl and webReferrer reach planPlayUrl
+ * the same way on each path (a manual switch once dropped them and sent
+ * vidrock and vidout through the VM proxy). A paired master is a new url
+ * the server built, so it never keeps the video row's direct route.
+ */
+export function streamFromRow(row) {
+  if (!row?.masterUrl) return null;
+  const out = {
+    ...row,
+    referer: row.referer ?? null,
+    variants: row.variants ?? [],
+    progressive: row.progressive ?? false,
+    audioTracks: row.audioTracks ?? [],
+    codecs: row.codecs ?? null,
+    webDirectUrl: row.webDirectUrl || null,
+    webReferrer: row.webReferrer || null,
+  };
+  if (out.hybrid) { out.webDirectUrl = null; out.webReferrer = null; }
+  return out;
+}
+
 /** @returns {{url: string, mode: 'direct'|'proxy', reason: string, referrerPolicy?: 'origin'}} */
 export function planPlayUrl(src) {
   const direct = src?.webDirectUrl || null;

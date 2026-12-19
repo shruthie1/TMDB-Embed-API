@@ -7,6 +7,7 @@ import { resolveLive as resolveStreamLive } from '../backend';
 import { getLastProvider } from '../lastProvider';
 import { oneTouchRowsCached } from '../clientPrewarm';
 import { keepPlayingRow } from './refreshModel';
+import { streamFromRow } from './directRoute';
 
 // The VM failed or found nothing: OneTouchTV resolved in this browser. Rows a
 // details-page prewarm already kept (30 min) cost no request; a prewarm still
@@ -251,7 +252,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
       onDone: (d) => {
         setServiceDown(false);
         setStage(2);
-        setStream(d);
+        setStream(streamFromRow(d) ?? d);
         setCurrentSource(d.provider ?? null);
         setCurrentSourceId(d.id ?? null);
         // `done` carries everything validated so far, including on a cache hit
@@ -327,18 +328,11 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     setCurrentSource(src.provider);
     setCurrentSourceId(src.id ?? null);
     setError(null);
-    setStream({
-      provider: src.provider, masterUrl: src.masterUrl,
-      referer: src.referer ?? null, variants: src.variants ?? [],
-      // Carry the SHAPE of the source, not just its url. Dropping this meant a
-      // manual switch to netmirror handed useHls a stream with progressive
-      // undefined, so a raw .mp4 went down the hls.js path and died parsing a
-      // playlist that was never a playlist. The picker said netmirror; the
-      // picture stayed on the old source.
-      progressive: src.progressive ?? false,
-      audioTracks: src.audioTracks ?? [],
-      codecs: src.codecs ?? null,
-    });
+    // One builder for every path (lib/player/directRoute.js): the row's
+    // shape (progressive, audio, codecs) and its web route (webDirectUrl,
+    // webReferrer) survive the switch. Dropping progressive once fed an mp4
+    // to hls.js; dropping webDirectUrl sent direct rows through the proxy.
+    setStream(streamFromRow(src));
     return src;
   }, []);
 
