@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Released
 
+- **APK 1.2.86 (versionCode 99) (2026-12-20).** Ships HEAD 60afa86:
+  - Audio track follows the full language order (7e2e60a). With languages
+    te,ta,hi, a row with hi DEFAULT and ta now plays Tamil, not Hindi. The
+    manifest DEFAULT decides only when no language in the order matches.
+  - Baked route table: vidrock, vidout and gdmirror globalexportgoods.shop
+    are direct (2c73d10).
+
 - **APK 1.2.85 (versionCode 98) (2026-12-19).** Ships HEAD 82533e1:
   - Direct-first playback. The APK plays a row direct and falls back once
     to the proxy before the first frame.
