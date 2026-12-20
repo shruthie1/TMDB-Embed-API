@@ -124,6 +124,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.selected
 import com.chitram.app.ui.common.Btn
+import com.chitram.app.ui.common.BtnPrimary
+import com.chitram.app.ui.common.primaryPlay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.RowScope
 import com.chitram.app.ui.common.selectedMark
 import com.chitram.app.ui.common.CatalogResume
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -309,6 +315,27 @@ private fun reducedMotion(): Boolean {
     }
 }
 
+/**
+ * Primary Play (BtnPrimary, web .btn-play): the accent gradient, white ink;
+ * on keyboard / D-pad focus lighter stops, the 1.04 lift and an accent glow.
+ * Only the home hero Watch now and the details Play / Resume use it.
+ */
+@Composable
+private fun PrimaryPlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val pressed by src.collectIsPressedAsState()
+    val shape = ButtonDefaults.shape
+    Button(
+        onClick = onClick,
+        modifier = modifier.primaryPlay(focused, pressed, shape, isTv = false, glowElevation = 14.dp),
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = BtnPrimary.fg),
+        interactionSource = src,
+        content = content,
+    )
+}
+
 /** Web Hero: up to 6 titles, swipe, auto-advance every 8 s, dots. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -330,7 +357,6 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, height: Dp, wide: Boole
         delay(8000)
         pager.animateScrollToPage((pager.currentPage + 1) % titles.size)
     }
-    val myList = App.instance.myList
     Box(mod) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { titles[it].key }) { i ->
             val t = titles[i]
@@ -344,14 +370,10 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, height: Dp, wide: Boole
                     }
                     MetaRow(t.year, null, t.rating, t.originalLang, Modifier.padding(top = 8.dp))
                     if (!wide) t.overview?.let { Text(it, color = Tok.textSecondary, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)) }
-                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { nav.open(t) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Btn.bg, contentColor = Btn.fg)) {
+                    // One action: no My List on the home hero (2026-12-20); the details page keeps it.
+                    Row(Modifier.padding(top = 14.dp)) {
+                        PrimaryPlayButton(onClick = { nav.open(t) }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Watch now", fontWeight = FontWeight.Medium)
-                        }
-                        var saved by remember(t.key) { mutableStateOf(myList.contains(t)) }
-                        OutlinedButton(onClick = { saved = myList.toggle(t) }, border = null, colors = ButtonDefaults.outlinedButtonColors(containerColor = Btn.bg, contentColor = Btn.fg)) {
-                            Icon(if (saved) Icons.Filled.Check else Icons.Filled.Add, null, Modifier.size(18.dp), tint = Tok.text)
-                            Spacer(Modifier.width(6.dp)); Text("My List", color = Tok.text)
                         }
                     }
                 }
@@ -680,16 +702,15 @@ private class RefreshAction(val running: Boolean, val desc: String, val onClick:
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailActions(vm: DetailVm, nav: Nav, wide: Boolean, refresh: RefreshAction, modifier: Modifier = Modifier, onToast: (String) -> Unit) {
-    // The one button style (Btn, web buttons.css): every action translucent,
-    // no outline and no white Play. Play leads by order, icon and width.
+    // The one button style (Btn, web buttons.css) for every action but Play,
+    // which is the accent gradient (BtnPrimary, web .btn-play). No outline.
     val outline: androidx.compose.foundation.BorderStroke? = null
     val btnColors = ButtonDefaults.outlinedButtonColors(containerColor = Btn.bg, contentColor = Btn.fg)
     val h = 44.dp
     val play = @Composable { m: Modifier ->
-        Button(
+        PrimaryPlayButton(
             onClick = { vm.playRequest()?.let { nav.push(Screen.Player(it)) } },
             modifier = m,
-            colors = ButtonDefaults.buttonColors(containerColor = Btn.bg, contentColor = Btn.fg),
         ) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(vm.playLabel(), fontWeight = FontWeight.Medium, fontSize = 16.sp, maxLines = 1) }
     }
     val startOver = @Composable { m: Modifier ->

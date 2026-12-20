@@ -8,6 +8,26 @@ class PlayerRemote {
     data class Decision(val consumed: Boolean, val action: Action = Action.NONE, val reveal: Boolean = false, val focus: Focus = Focus.NONE)
     private var selectUpPending = false
 
+    /** What one Back press does, innermost layer first. */
+    enum class Back { CLOSE_DETAILS, SERVER_UP, CLOSE_MENU, DISMISS_NEXT, HIDE_CONTROLS, EXIT }
+
+    companion object {
+        /**
+         * Back in the player. Today: controls hide on Back only while playing.
+         * v2 (Netflix, YouTube TV, Prime, Leanback): visible controls hide first,
+         * playing or paused; Back with nothing on screen leaves. One press each.
+         */
+        fun back(details: Boolean, serverDrilled: Boolean, menuOpen: Boolean, nextUp: Boolean,
+                 controls: Boolean, playing: Boolean, v2: Boolean): Back = when {
+            details -> Back.CLOSE_DETAILS
+            menuOpen && serverDrilled -> Back.SERVER_UP
+            menuOpen -> Back.CLOSE_MENU
+            nextUp -> Back.DISMISS_NEXT
+            controls && (playing || v2) -> Back.HIDE_CONTROLS
+            else -> Back.EXIT
+        }
+    }
+
     fun handle(button: Button, down: Boolean, repeat: Int, hidden: Boolean, playable: Boolean, overlay: Boolean): Decision {
         if (button == Button.SELECT) {
             if (!down && selectUpPending) {

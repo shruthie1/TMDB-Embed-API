@@ -97,3 +97,15 @@ export function tvPlayerKey({ key, controlsVisible, focusInBar }) {
     default: return null;
   }
 }
+
+/**
+ * Back inside the player on a TV remote (Netflix, YouTube TV, Prime Video,
+ * Android TV Leanback): an open panel closes first, then visible controls
+ * hide, and only a Back with nothing on screen leaves the player. One press
+ * each, no confirm. Current and v2 players both use it (user, 2026-12-20).
+ */
+export function tvPlayerBack({ menuOpen, controlsVisible }) {
+  if (menuOpen) return 'close-menu';
+  if (controlsVisible) return 'hide-controls';
+  return 'exit';
+}

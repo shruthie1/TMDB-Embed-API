@@ -78,8 +78,8 @@
 
   /* ── Buttons: one style (2026-12-20, user decision) ──
      Every button, chip, nav and menu item, player control and picker row
-     (buttons.css). No outline ring on any of them. No always-filled primary:
-     Play and Resume stand out by order, icon and (phone) width.
+     (buttons.css). No outline ring on any of them. One exception: the hero
+     Play / Resume / Watch now (--btn-primary-*, below).
      APK mirror: Btn in ui/common/Common.kt (FocusSpecTest keeps them equal). */
   --btn-bg:rgb(var(--rgb-white) / .14);              /* rest */
   --btn-bg-hover:rgb(var(--rgb-white) / .24);        /* mouse hover only */
@@ -114,10 +114,28 @@
   --sel-mark-h:2px;
   --sel-mark-w:40%;
   --sel-mark-inset:4px;
+  /* Primary Play (2026-12-20 user request): ONLY Play / Resume / Watch now on
+     the details hero and the home hero (.btn-play in buttons.css). The accent
+     gradient (user decision "use gradients"), 120deg violet to cyan. White
+     text is 4.35:1 on the violet stop and about 1.8:1 on the cyan stop; the
+     label sits left of centre, over the violet half. Focus: a lighter stop
+     pair (violet luminance x1.45, cyan x1.27), the control lift and a soft
+     accent glow (blur only, no spread ring). Each state is a stop pair so the
+     APK can mirror it (BtnPrimary in ui/common/Common.kt, FocusSpecTest). */
+  --rgb-btn-primary-hover-from:138 108 255;
+  --rgb-btn-primary-hover-to:70 222 244;
+  --rgb-btn-primary-focus-from:149 123 255;
+  --rgb-btn-primary-focus-to:103 232 249;
+  --rgb-btn-primary-pressed-from:106 74 230;
+  --rgb-btn-primary-pressed-to:20 184 210;
+  --btn-primary-bg:var(--color-accent-gradient);     /* rest: --rgb-accent-from to --rgb-accent-to */
+  --btn-primary-bg-hover:linear-gradient(120deg,rgb(var(--rgb-btn-primary-hover-from)),rgb(var(--rgb-btn-primary-hover-to)));
+  --btn-primary-bg-focus:linear-gradient(120deg,rgb(var(--rgb-btn-primary-focus-from)),rgb(var(--rgb-btn-primary-focus-to)));
+  --btn-primary-bg-pressed:linear-gradient(120deg,rgb(var(--rgb-btn-primary-pressed-from)),rgb(var(--rgb-btn-primary-pressed-to)));
+  --btn-primary-fg:var(--color-on-accent);
+  --btn-primary-glow:0 0 28px rgb(var(--rgb-accent-from) / .6);
+  --btn-primary-scale-focus:var(--focus-scale);      /* 1.04 desktop, 1.08 TV */
   /* Legacy names, now the one style. */
-  --btn-primary-bg:var(--btn-bg);
-  --btn-primary-bg-hover:var(--btn-bg-hover);
-  --btn-primary-fg:var(--btn-fg);
   --btn-secondary-bg:var(--btn-bg);
   --btn-secondary-bg-hover:var(--btn-bg-hover);
   --btn-on-art-bg:var(--btn-bg);
@@ -125,6 +143,74 @@
   --chip-on-bg:var(--sel-bg);
   --chip-on-fg:var(--sel-fg);
   --chip-on-border:transparent;
+
+  /* ── Player (2026-12-20 redesign, docs/diagnostics/2026-12-20-player-redesign.md) ──
+     The player is NOT a button surface: controls are plain icons and labels on a
+     gradient scrim, never a fill at rest, never an outline. Focus is a soft round
+     highlight plus a small lift, shown only while focused. Panels are one dark
+     translucent sheet with plain rows. player-v2.css uses these; the APK mirror
+     is PlayerUi in ui/common/PlayerUi.kt (PlayerUiTest keeps them equal). */
+  --player-fg:rgb(var(--rgb-white));                    /* icon and label, focused or active */
+  --player-fg-rest:rgb(var(--rgb-white) / .88);         /* icon and label at rest */
+  --player-fg-dim:rgb(var(--rgb-white) / .7);           /* panel rows that are not active */
+  --player-fg-muted:rgb(var(--rgb-white) / .55);        /* secondary lines, section labels */
+  --player-icon-shadow:drop-shadow(0 1px 3px rgb(var(--rgb-black) / .6));
+  --player-icon:24px;                                   /* bar icon glyph */
+  --player-hit:44px;                                    /* bar icon target */
+  --player-center-play:72px;                            /* phone centre play target */
+  --player-center-play-icon:40px;
+  --player-center-seek-icon:32px;
+  --player-label:14px;                                  /* labels beside icons, time */
+  --player-title:18px;
+  --player-weight:var(--weight-medium);                 /* desktop weight on every surface, never bold */
+  --player-focus-bg:rgb(var(--rgb-white) / .12);        /* soft round highlight, focus only */
+  --player-hover-bg:rgb(var(--rgb-white) / .10);        /* mouse hover only */
+  --player-pressed-bg:rgb(var(--rgb-white) / .16);
+  --player-focus-scale:1.1;                             /* icons grow on focus */
+  --player-card-scale:1.03;                             /* cards and pills lift on focus */
+  --player-scrim-top:linear-gradient(to bottom,rgb(var(--rgb-black) / .6),rgb(var(--rgb-black) / 0));
+  --player-scrim-bottom:linear-gradient(to top,rgb(var(--rgb-black) / .78),rgb(var(--rgb-black) / .4) 55%,rgb(var(--rgb-black) / 0));
+  --player-scrim-top-h:128px;
+  --player-scrim-bottom-h:200px;
+  --player-panel-bg:rgb(12 12 16 / .88);
+  --player-panel-blur:blur(20px);
+  --player-panel-radius:var(--radius-lg);
+  --player-panel-w:320px;
+  --player-panel-bottom:96px;                           /* panel sits above the control bar, bottom-right */
+  --player-panel-pad:var(--space-4);
+  --player-divider:rgb(var(--rgb-white) / .08);         /* at most one, under the panel title */
+  --player-row-h:44px;
+  --player-row-h-touch:48px;                            /* phone touch target */
+  --player-row-pad-x:var(--space-4);
+  --player-row-gap:var(--space-3);
+  --player-row-font:15px;
+  --player-row-meta-font:13px;
+  --player-row-radius:var(--radius-md);
+  --player-row-focus-bg:rgb(var(--rgb-white) / .12);
+  --player-check:20px;
+  --player-section-font:12px;
+  --player-hide-ms:4000;                                /* useControlVisibility HIDE_MS */
+  --player-subtitle:14px;                               /* title line 2: year, language */
+  --player-chevron:20px;                                /* panel back arrow glyph */
+  --player-back-hit:40px;                               /* its hit target, round highlight */
+  /* TV (1920x1080, ten feet). Mapped onto --player-* under [data-tv="true"]. */
+  --player-tv-icon:36px;
+  --player-tv-hit:64px;
+  --player-tv-label:20px;                               /* time, pick labels */
+  --player-tv-title:28px;
+  --player-tv-subtitle:18px;
+  --player-tv-scrim-bottom-h:300px;
+  --player-tv-panel-w:420px;
+  --player-tv-panel-bottom:200px;                       /* clears the timeline (y 899 of 1080) */
+  --player-tv-row-h:56px;
+  --player-tv-row-pad-x:var(--space-5);
+  --player-tv-row-font:20px;
+  --player-tv-row-meta-font:17px;
+  --player-tv-check:24px;
+  --player-tv-section-font:16px;
+  --player-tv-hide-ms:5000;                             /* HIDE_TV_MS in v2 */
+  --player-tv-chevron:24px;
+  --player-tv-back-hit:48px;
 
   /* Lab demo art: fixed illustrative gradients, not UI colour. */
   --art-warm:linear-gradient(145deg,#795743,#251B18 66%,#B68C5C);
@@ -312,4 +398,23 @@
   --text-xl:28px;
   --text-2xl:34px;
   --gap:var(--space-4);
+  /* Player at ten feet: the --player-tv-* values from :root take over. */
+  --player-icon:var(--player-tv-icon);
+  --player-hit:var(--player-tv-hit);
+  --player-label:var(--player-tv-label);
+  --player-title:var(--player-tv-title);
+  --player-subtitle:var(--player-tv-subtitle);
+  --player-scrim-bottom-h:var(--player-tv-scrim-bottom-h);
+  --player-panel-w:var(--player-tv-panel-w);
+  --player-panel-bottom:var(--player-tv-panel-bottom);
+  --player-panel-blur:none;
+  --player-row-h:var(--player-tv-row-h);
+  --player-row-pad-x:var(--player-tv-row-pad-x);
+  --player-row-font:var(--player-tv-row-font);
+  --player-row-meta-font:var(--player-tv-row-meta-font);
+  --player-check:var(--player-tv-check);
+  --player-section-font:var(--player-tv-section-font);
+  --player-hide-ms:var(--player-tv-hide-ms);
+  --player-chevron:var(--player-tv-chevron);
+  --player-back-hit:var(--player-tv-back-hit);
 }

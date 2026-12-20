@@ -231,10 +231,10 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     val loading = vm.phase is PlayerVm.Phase.Resolving || (vm.phase is PlayerVm.Phase.Playing && !vm.framed)
     fun poke() { lastInput = System.currentTimeMillis() }
 
-    // Auto-hide the controls after 4s of no input while playing.
+    // Auto-hide the controls after 4s of no input while playing (5s on TV in v2).
     LaunchedEffect(controls, menu, vm.isPlaying, lastInput) {
         if (controls && menu == null && vm.isPlaying) {
-            delay(4000)
+            delay(PlayerUi.hideMs(isTv))
             controls = false
         }
     }
@@ -254,13 +254,14 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
 
     val back: () -> Unit = {
         android.util.Log.i("Chitram", "[back] menu=$menu provider=$serverProvider details=$details")
-        when {
-            details -> details = false
-            menu == Menu.Server && serverProvider != null -> serverProvider = null
-            menu != null -> menu = null
-            vm.nextUp != null -> vm.dismissNext()
-            controls && vm.isPlaying -> controls = false
-            else -> onBack()
+        when (PlayerRemote.back(details, menu == Menu.Server && serverProvider != null, menu != null,
+                vm.nextUp != null, controls, vm.isPlaying, PlayerUi.ENABLED)) {
+            PlayerRemote.Back.CLOSE_DETAILS -> details = false
+            PlayerRemote.Back.SERVER_UP -> serverProvider = null
+            PlayerRemote.Back.CLOSE_MENU -> menu = null
+            PlayerRemote.Back.DISMISS_NEXT -> vm.dismissNext()
+            PlayerRemote.Back.HIDE_CONTROLS -> controls = false
+            PlayerRemote.Back.EXIT -> onBack()
         }
     }
     // Touch and gesture back. The remote's Back key is handled in the preview
@@ -893,8 +894,8 @@ private fun CtlButton(
     val focused by src.collectIsFocusedAsState()
     // The one button style (Btn): translucent at rest, white with dark ink on
     // focus. The play disc stands out by size, not by a brighter fill.
-    val bg = Btn.container(focused)
-    val fg = Btn.content(focused)
+    val bg = if (PlayerUi.ENABLED) PlayerUi.controlContainer(focused) else Btn.container(focused)
+    val fg = if (PlayerUi.ENABLED) PlayerUi.controlContent(focused) else Btn.content(focused)
     val h = if (primary) m.primary else m.target
     val shape = Tok.pill
     Row(
@@ -941,8 +942,8 @@ private fun NextUpCard(next: PlayRequest, isTv: Boolean, onPlay: () -> Unit, onD
 fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null, busy: Boolean = false, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val bg = Btn.container(focused)
-    val fg = Btn.content(focused)
+    val bg = if (PlayerUi.ENABLED) PlayerUi.controlContainer(focused) else Btn.container(focused)
+    val fg = if (PlayerUi.ENABLED) PlayerUi.controlContent(focused) else Btn.content(focused)
     Row(
         modifier
             .controlFocus(focused, Tok.pill)
@@ -1020,7 +1021,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                     else if (isTv || layout.bottomSheet) Modifier.width(layout.width.dp)
                     else Modifier.widthIn(min = 200.dp, max = minOf(360f, screenW - layout.inset * 2).dp).width(IntrinsicSize.Max))
                 .heightIn(max = (tvMenu?.maxHeight ?: layout.height).dp)
-                .clip(shape).background(Tok.surfaceSolid).border(1.dp, Tok.border, shape)
+                .clip(shape).then(if (PlayerUi.ENABLED) Modifier.background(PlayerUi.panelBg) else Modifier.background(Tok.surfaceSolid).border(1.dp, Tok.border, shape))
                 .focusProperties { canFocus = false }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 // TV: D-pad focus stays inside the open sheet; the controls behind the scrim are unreachable.
@@ -1040,14 +1041,15 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                 BasicText(title, style = TextStyle(color = Tok.text, fontSize = if (isTv) 20.sp else 14.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f).padding(horizontal = if (isTv) 10.dp else 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val closeSource = remember { MutableInteractionSource() }
                 val closeFocused by closeSource.collectIsFocusedAsState()
-                Box(Modifier.size(if (isTv) 48.dp else 40.dp).focusRequester(closeFocus).controlFocus(closeFocused, Tok.radiusMd)
-                    .clip(Tok.radiusMd).background(Btn.container(closeFocused))
+                // v2: a plain icon, no fill; none on TV, where Back is the remote key.
+                if (!(PlayerUi.ENABLED && isTv && items.isNotEmpty())) Box(Modifier.size(if (isTv) 48.dp else 40.dp).focusRequester(closeFocus).controlFocus(closeFocused, Tok.radiusMd)
+                    .clip(Tok.radiusMd).background(if (PlayerUi.ENABLED) PlayerUi.controlContainer(closeFocused) else Btn.container(closeFocused))
                     .clickable(interactionSource = closeSource, indication = null, onClick = onClose)
                     .semantics { contentDescription = "Close $title" }, contentAlignment = Alignment.Center) {
-                    Icon(Glyphs.close, contentDescription = null, tint = if (closeFocused) Focus.ink else Tok.text, modifier = Modifier.size(headIcon))
+                    Icon(Glyphs.close, contentDescription = null, tint = if (PlayerUi.ENABLED) PlayerUi.controlContent(closeFocused) else if (closeFocused) Focus.ink else Tok.text, modifier = Modifier.size(headIcon))
                 }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Tok.fill2))
+            if (!PlayerUi.ENABLED) Box(Modifier.fillMaxWidth().height(1.dp).background(Tok.fill2))
             if (items.isEmpty()) BasicText("Nothing to choose here.", style = TextStyle(color = Tok.textMuted, fontSize = 14.sp), modifier = Modifier.padding(24.dp))
             // A plain scrolling Column: the phone panel's IntrinsicSize.Max width needs intrinsic measurement, which LazyColumn lacks.
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = if (isTv) 6.dp else 4.dp, vertical = if (isTv) 4.dp else 2.dp)) {
@@ -1069,7 +1071,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             .clip(Tok.radiusMd)
                             // The one button style; the selected row (active server, audio,
                             // subtitle) takes the selected tint and keeps its check mark.
-                            .background(Btn.container(focused, selected = item.selected))
+                            .background(if (PlayerUi.ENABLED) PlayerUi.rowContainer(focused) else Btn.container(focused, selected = item.selected))
                             // Press feedback on touch only; TV keeps the white focus fill.
                             .clickable(interactionSource = src, indication = if (isTv) null else ripple(color = Color.White)) { picks++; onPick(item.key) }
                             .semantics {
@@ -1085,17 +1087,17 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             if (item.key == com.chitram.app.player.REFRESH_KEY) {
                                 if (item.label == com.chitram.app.player.RefreshModel.Copy.RUNNING) CircularProgressIndicator(color = if (focused) Focus.ink else Tok.accent, strokeWidth = 2.dp, modifier = Modifier.size(if (isTv) 16.dp else 13.dp).clearAndSetSemantics { })
                                 else Icon(Glyphs.restart, contentDescription = null, tint = if (focused) Focus.ink else Tok.text, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
-                            } else if (item.selected) Icon(Glyphs.check, contentDescription = "Selected", tint = if (focused) Focus.ink else Tok.text, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
+                            } else if (item.selected) Icon(Glyphs.check, contentDescription = "Selected", tint = if (PlayerUi.ENABLED) PlayerUi.fg else if (focused) Focus.ink else Tok.text, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
                         }
                         Spacer(Modifier.width(if (isTv) 12.dp else 8.dp))
                         Column(Modifier.weight(1f)) {
-                            val labelColor = if (focused) Focus.ink else if (item.dim) Tok.textDim else Tok.text
+                            val labelColor = if (PlayerUi.ENABLED) PlayerUi.rowContent(item.selected, focused) else if (focused) Focus.ink else if (item.dim) Tok.textDim else Tok.text
                             val weight = if (item.selected) FontWeight.Medium else FontWeight.Normal
                             BasicText(item.label, style = if (isTv) TextStyle(color = labelColor, fontSize = 18.sp, fontWeight = weight)
                                 else TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines, fontWeight = weight), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val detailColor = if (focused) Focus.ink.copy(alpha = 0.7f) else Tok.textMuted
+                            val detailColor = if (PlayerUi.ENABLED) PlayerUi.fgMuted else if (focused) Focus.ink.copy(alpha = 0.7f) else Tok.textMuted
                             if (item.detail.isNotEmpty()) BasicText(item.detail, style = if (isTv) TextStyle(color = detailColor, fontSize = 14.sp)
-                                else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines))  // Rule 1: wraps, never cut
                         }
                     }
                 } }

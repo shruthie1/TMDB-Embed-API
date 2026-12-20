@@ -148,6 +148,83 @@ object Btn {
 }
 
 /**
+ * Primary Play (web --btn-primary-*, buttons.css .btn-play; 2026-12-20 user
+ * request, "use gradients"). ONLY Play / Resume / Watch now on the details hero
+ * and the home hero; every other control keeps [Btn]. The accent gradient at
+ * 120deg (CSS angle), white ink. Focus: lighter stops, the control lift and a
+ * soft accent glow. PrimaryPlayTest keeps these equal to tokens.css.
+ */
+object BtnPrimary {
+    /** --rgb-accent-from / --rgb-accent-to: rest (--color-accent-gradient). */
+    val from = Tok.accentFrom
+    val to = Tok.accent
+    /** --rgb-btn-primary-hover-*: mouse hover only on web. */
+    val hoverFrom = Color(138, 108, 255)
+    val hoverTo = Color(70, 222, 244)
+    /** --rgb-btn-primary-focus-*: keyboard / D-pad focus. */
+    val focusFrom = Color(149, 123, 255)
+    val focusTo = Color(103, 232, 249)
+    /** --rgb-btn-primary-pressed-*. */
+    val pressedFrom = Color(106, 74, 230)
+    val pressedTo = Color(20, 184, 210)
+    /** --btn-primary-fg: --color-on-accent. */
+    val fg = Color.White
+    /** --btn-primary-glow: 0 0 28px accent-from at .6 (blur only, no spread). */
+    val glow = Tok.accentFrom.copy(alpha = 0.6f)
+    const val GLOW_BLUR_CSS_PX = 28f
+    /** CSS gradient angle: 0deg points up, clockwise. */
+    const val ANGLE_DEG = 120f
+
+    /** --btn-primary-scale-focus: var(--focus-scale), 1.04 phone, 1.08 TV. */
+    fun scale(isTv: Boolean): Float = Focus.spec(isTv).controlScale
+
+    /** Web order: focus beats hover; focused and pressed is the rest pair (:focus:active). */
+    fun stops(focused: Boolean = false, pressed: Boolean = false, hovered: Boolean = false): Pair<Color, Color> = when {
+        focused && pressed -> from to to
+        focused -> focusFrom to focusTo
+        pressed -> pressedFrom to pressedTo
+        hovered -> hoverFrom to hoverTo
+        else -> from to to
+    }
+
+    /** The CSS gradient line for a w x h box: through the centre, |w sin a| + |h cos a| long. */
+    fun line(w: Float, h: Float): Pair<androidx.compose.ui.geometry.Offset, androidx.compose.ui.geometry.Offset> {
+        val a = Math.toRadians(ANGLE_DEG.toDouble())
+        val dx = kotlin.math.sin(a).toFloat()
+        val dy = -kotlin.math.cos(a).toFloat()
+        val half = (kotlin.math.abs(w * dx) + kotlin.math.abs(h * dy)) / 2f
+        val c = androidx.compose.ui.geometry.Offset(w / 2f, h / 2f)
+        val d = androidx.compose.ui.geometry.Offset(dx * half, dy * half)
+        return (c - d) to (c + d)
+    }
+
+    /** Brush.linearGradient on the CSS line, sized to the drawn box. */
+    fun brush(focused: Boolean = false, pressed: Boolean = false, hovered: Boolean = false): Brush {
+        val (a, b) = stops(focused, pressed, hovered)
+        return object : androidx.compose.ui.graphics.ShaderBrush() {
+            override fun createShader(size: androidx.compose.ui.geometry.Size): androidx.compose.ui.graphics.Shader {
+                val (s, e) = line(size.width, size.height)
+                return androidx.compose.ui.graphics.LinearGradientShader(s, e, listOf(a, b))
+            }
+        }
+    }
+}
+
+/**
+ * Fill, glow and lift of a primary Play. The caller sets a transparent
+ * container and [BtnPrimary.fg] content; this paints the gradient behind it.
+ * `lift` off: the caller already lifts (TV pages use their own controlLift).
+ */
+@Composable
+fun Modifier.primaryPlay(focused: Boolean, pressed: Boolean, shape: Shape, isTv: Boolean, glowElevation: Dp, lift: Boolean = true): Modifier {
+    val spec = Focus.spec(isTv)
+    val f by animateFloatAsState(if (focused && lift) 1f else 0f, tween(spec.controlMs, easing = ControlLiftEase), label = "primaryPlay")
+    val lifted = if (f > 0f) this.graphicsLayer { val s = 1f + (BtnPrimary.scale(isTv) - 1f) * f; scaleX = s; scaleY = s } else this
+    val glowing = if (focused) lifted.shadow(glowElevation, shape, clip = false, ambientColor = BtnPrimary.glow, spotColor = BtnPrimary.glow) else lifted
+    return glowing.background(BtnPrimary.brush(focused = focused, pressed = pressed), shape)
+}
+
+/**
  * The selected underline bar (web --sel-mark): centred at the bottom, 40% wide.
  * Kept when focus moves away; dark on the white focus fill.
  */

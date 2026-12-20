@@ -37,7 +37,7 @@ export function netmirrorNote(before, after) {
   return after > before ? `${after - before} added` : 'No new streams';
 }
 
-export default function VideoMenu({
+export default function VideoMenu({ serverNames = false,
   choices = [], currentId, currentSource = null, onPick,
   open, onToggle, onTouch, onCheckSources, checkingSources = false,
   provider: providerProp, onProvider,
@@ -88,8 +88,9 @@ export default function VideoMenu({
   // The button names the exact row ("CastleTV 2"), the same text as the
   // ticked row. With no row matched it says what useResolve says is playing,
   // never the first row's name, which claimed a server that was not on.
+  // v2 (serverNames): the server's own name ("VidBolt"), not the provider id ("multimovies 7").
   const badge = selectedIndex >= 0
-    ? labels[selectedIndex]
+    ? ((serverNames && choices[selectedIndex]?.source?.serverLabel) || labels[selectedIndex])
     : (currentSource || labels[0]);
   const incomplete = choices.some(c => c.source?.incomplete);
   const only = false;
@@ -101,8 +102,9 @@ export default function VideoMenu({
   const providerRows = groups.get(provider) || [];
   const goBack = () => { setFocusLabel(provider); setProvider(null); };
   const describe = rows => {
-    const languages = menuLanguages(rows.filter(c => !c.unsupported && !c.source?.unsupported).map(c => c.source)).slice(0, 3).join(', ');
-    // APK serverItems: count · up to three languages; NetMirror before a check says so.
+    const languages = menuLanguages(rows.filter(c => !c.unsupported && !c.source?.unsupported).map(c => c.source)).join(', ');
+    // APK serverItems: count · every language (never cut: an unlisted language is
+    // invisible to the viewer, CLAUDE.md rule 1); NetMirror before a check says so.
     if (!rows.length) return 'Check streams on demand';
     return [rows.length === 1 && rows[0].embed ? maxOf(rows[0]) : streamCount(rows.length), languages, rows.some(c => c.source?.incomplete) ? 'More streams pending' : ''].filter(Boolean).join(' · ');
   };

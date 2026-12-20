@@ -12,7 +12,7 @@ export CHITRAM_KS_PASS
 # After `adb install -r` the Appstore deletes that copy (its PACKAGE_REPLACED bug),
 # so the tile goes blank. install-apk.py performs the required registration repair.
 python3 -m unittest discover -s . -p 'test_*.py'
-./gradlew --no-daemon testReleaseUnitTest assembleRelease "$@"
+./gradlew testReleaseUnitTest assembleRelease "$@"
 version="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)"
 out="$HOME/Documents/Projects/local/chitram-android/Chitram-${version}.apk"
 cp app/build/outputs/apk/release/app-release.apk "$out"

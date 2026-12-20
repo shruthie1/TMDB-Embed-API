@@ -2207,7 +2207,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val dim = refreshModel.running
         if (provider == null) return listOf(refreshItem(now)) + MenuPresentation.providers(sources).map { rows ->
             val name = com.chitram.app.data.ProviderFamilies.group(rows.first())
-            val languages = MenuPresentation.summaryLanguages(rows).take(3).joinToString(", ")
+            val languages = MenuPresentation.summaryLanguages(rows).joinToString(", ") // every language, never cut (rule 1)
             MenuItem("group:$name", name, listOf(streamCount(rows.size), languages).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim)
         } + if (sources.none { it.provider.equals("netmirror", true) }) listOf(MenuItem("group:NetMirror", "NetMirror", "Check streams on demand")) else emptyList()
         val rows = Ranking.menuOrder(sources.filter { com.chitram.app.data.ProviderFamilies.group(it).equals(provider, true) })

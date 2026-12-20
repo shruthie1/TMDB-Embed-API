@@ -10,7 +10,8 @@ import TvBar from './player/TvBar';
 import Icon from './Icon';
 import { listSources, poster, reportPlayback } from '../lib/api';
 import { isTv as isTvMode, readOverride } from '../lib/dpad';
-import { isVidaa, mediaKeyAction, MEDIA_SEEK_SECS, tvPlayerKey } from '../lib/tvKeys';
+import { isVidaa, mediaKeyAction, MEDIA_SEEK_SECS, tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
+import { PLAYER_UI } from '../lib/player/playerUi';
 import { forgetProvider, rememberProvider, playedTimer } from '../lib/lastProvider';
 import { lateTeluguTarget, preferredState } from '../lib/player/lateTelugu';
 import { abortReason } from '../lib/abortReason';
@@ -1070,6 +1071,13 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
         // A menu is the innermost layer: close that first, so Back means
         // "up one level" rather than always "leave the film".
         if (menuOpen) { setMenuOpen(false); e.preventDefault(); return; }
+        // TV model (Netflix, YouTube TV, Leanback): Back hides visible controls
+        // before it leaves the player. One press each, no confirm. User
+        // 2026-12-20: never leave on the first Back while the controls are open.
+        if ((onTvDevice || tvRemote) && !useNative
+          && tvPlayerBack({ menuOpen, controlsVisible: controls.visible }) === 'hide-controls') {
+          controls.hide(); e.preventDefault(); return;
+        }
         e.preventDefault();
         onClose?.();
         return;
@@ -1124,9 +1132,15 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
         if (onControl && !inBar && playerRef.current?.contains(el)) return;
         const act = tvPlayerKey({ key: e.key, controlsVisible: controls.visible, focusInBar: inBar });
         if (act) {
-          if (act === 'rewind') seekBy(v, -MEDIA_SEEK_SECS);
-          else if (act === 'forward') seekBy(v, MEDIA_SEEK_SECS);
-          else if (act === 'toggle') { v.paused ? v.play().catch(() => {}) : v.pause(); }
+          // Focus lands in the bar it reveals, never on <body>: a seek on the
+          // timeline (the next Left/Right scrubs, as on Netflix), OK on Play.
+          if (act === 'rewind' || act === 'forward') {
+            seekBy(v, act === 'rewind' ? -MEDIA_SEEK_SECS : MEDIA_SEEK_SECS);
+            if (!inBar) bar?.querySelector('[role="slider"]')?.focus({ preventScroll: true });
+          } else if (act === 'toggle') {
+            v.paused ? v.play().catch(() => {}) : v.pause();
+            if (!inBar) bar?.querySelector('[data-primary]')?.focus({ preventScroll: true });
+          }
           else if (act === 'enter-bar') {
             // Back to the control used last, else Play.
             const last = lastBarFocus.current;
@@ -2210,6 +2224,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   return (
     <div className="player" ref={playerRef} role="dialog" aria-modal="true"
+         data-player-ui={PLAYER_UI || undefined}
          aria-label={`Playing ${title.title}`}
          data-switching={sourceLocked ? 'true' : undefined}>
       {!framedOnce && !error && title.backdrop && (
@@ -2295,6 +2310,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
       {stream && !useNative && !embedOn && (
         <PlayerControls
+          ui={PLAYER_UI}
           cast={cast}
           embed={vaEmbed}
           onPickEmbed={pickEmbed}

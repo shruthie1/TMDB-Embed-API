@@ -79,6 +79,42 @@ describe('one button style', () => {
   });
 });
 
+describe('the player is excluded from the generic button style', () => {
+  // The user rejected the translucent and white-fill look on player controls
+  // (2026-12-20). The v2 player has its own style in player-v2.css.
+  const EXCLUDE = ':where(:not([data-player-ui="v2"] *))';
+  it('every generic button rule that names .ov-load-row carries the exclusion', () => {
+    const generic = rules(buttons).filter((r) => r.sel.includes('.ov-load-row.focusable)'));
+    expect(generic.length).toBeGreaterThan(0);
+    for (const r of generic) {
+      const parts = r.sel.split(/,(?![^(]*\))/).filter((x) => x.includes('.ov-load-row.focusable)'));
+      for (const part of parts) expect(part, part).toContain(EXCLUDE);
+    }
+  });
+  it('the exclusion adds no specificity outside the player (zero-specificity :where)', () => {
+    expect(buttons).not.toMatch(/:not\(\[data-player-ui="v2"\] \*\)(?!\))/);
+  });
+});
+
+describe('the one primary exception: hero Play (.btn-play)', () => {
+  // 2026-12-20 user request: Play / Resume / Watch now on the two heroes take
+  // the accent fill. Nothing else may: .btn.primary (Retry, Done, Try again)
+  // keeps the one style. test/components/primaryPlay.test.jsx covers the rest.
+  it('only .btn-play rules use --btn-primary-*, and none of them is white', () => {
+    for (const f of FILES) {
+      for (const { sel, body } of rules(css[f])) {
+        if (!/--btn-primary-/.test(body)) continue;
+        if (f === 'tokens.css') continue;
+        expect(`${f}: ${sel}`).toMatch(/\.btn-play(?![-\w])/);
+      }
+    }
+    const root = block(tokens, ':root');
+    expect(root).toMatch(/--btn-primary-bg:var\(--color-accent-gradient\)/);
+    expect(root).toMatch(/--btn-primary-fg:var\(--color-on-accent\)/);
+    expect(root).not.toMatch(/--btn-primary-bg(?:-focus|-hover)?:(?:#fff|var\(--color-white\)|rgb\(var\(--rgb-white\)\))/);
+  });
+});
+
 describe('no focus rings, on any element', () => {
   it('no focus rule sets an outline, a spread ring or a border colour', () => {
     const bad = [];

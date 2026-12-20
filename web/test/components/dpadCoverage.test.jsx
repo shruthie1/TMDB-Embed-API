@@ -47,9 +47,15 @@ describe('D-pad reachability', () => {
     // Anchor on the isTv branch specifically: a second guard (the focused
     // slider, below) now shares the same `(dir === 'left' || ...)` opening, so
     // a loose match picked the wrong one.
-    const guard = src.match(/if \(\(dir === 'left' \|\| dir === 'right'\)\s*\n?\s*&& !isTv\(\)[\s\S]{0,200}?return;/);
+    // "Not a TV" is tvMode(): isTv() or <html data-tv="true"> (the player
+    // preview's TV frame sets data-tv without the 24h override, 2026-12-20).
+    const guard = src.match(/if \(\(dir === 'left' \|\| dir === 'right'\)\s*\n?\s*&& !tvMode\(\)[\s\S]{0,200}?return;/);
     expect(guard, 'lib/dpad.js must yield left/right to an open dialog off-TV').toBeTruthy();
-    expect(guard[0]).toMatch(/!isTv\(\)/);
+    expect(guard[0]).toMatch(/!tvMode\(\)/);
+    const tvMode = src.match(/function tvMode\(\) \{([\s\S]*?)\n\}/);
+    expect(tvMode, 'tvMode() must exist').toBeTruthy();
+    expect(tvMode[1]).toMatch(/isTv\(\) \|\| /);
+    expect(tvMode[1]).toMatch(/dataset\.tv === 'true'/);
     expect(guard[0]).toMatch(/role="dialog"\]\[aria-modal="true"/);
     // Up/down must NOT be surrendered, or the control row becomes unreachable.
     expect(guard[0]).not.toMatch(/'up'|'down'/);

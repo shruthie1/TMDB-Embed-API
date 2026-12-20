@@ -471,6 +471,17 @@ build. After every deploy run
 - `vi.spyOn` cannot observe ESM-internal calls.
 - NetMirror returned 0 streams for 1290190, 811941, 1273049 on a refresh sweep.
 
+## UI rules and parity (2026-12-20, user rule)
+
+Every UI change ships on web (desktop, phone, TV mode) AND the APK (phone,
+Fire TV) in the same change. Follow `.claude/skills/chitram-ui-change/SKILL.md`.
+Shared data lives in `web/lib/contracts/*.json`, which the APK bakes in. Tokens live in
+`web/app/tokens.css`, mirrored in `Common.kt`/`PlayerUi.kt`, with guard tests.
+Design rules: no outlines; one button style, except the primary Play gradient
+and the player; plain nav icons; TV text as plain as desktop; panels hug their content;
+no em or en dashes in copy. D-pad: every control is reachable in visual order, Back
+closes the innermost layer first, and this is proven by key-sequence tests.
+
 ## Conventions
 
 - Native APK installation: build/sign with `bash android/build-release.sh`,

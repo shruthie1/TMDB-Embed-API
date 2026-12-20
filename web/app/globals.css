@@ -2768,8 +2768,8 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
              box-shadow var(--duration-fast) var(--ease-standard);
 }
 .btn:hover{background:var(--btn-secondary-bg-hover);border-color:transparent}
-/* No always-filled primary (2026-12-20): Play and Resume take the one button
-   style (buttons.css) and stand out by order, icon and, on phone, width. */
+/* Only the hero Play / Resume / Watch now is filled (.btn-play, buttons.css);
+   every other .btn takes the one button style. */
 .btn:focus-visible,.btn.focusable:focus{border-color:transparent}
 .btn[disabled]{opacity:.4;box-shadow:none;cursor:not-allowed;transform:none}
 

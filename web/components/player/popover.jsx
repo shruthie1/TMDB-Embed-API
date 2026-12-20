@@ -55,7 +55,8 @@ export function useAnchoredSheet(ref, deps) {
     const el = ref.current;
     if (!el) return undefined;
     const opener = el.closest('.pmenu-wrap')?.querySelector(':scope > button');
-    const usable = opener && el.closest('.pctl') && !el.closest('.sheet-picks');
+    // Player v2 docks every panel as a side or bottom sheet (player-v2.css), never above its button.
+    const usable = opener && el.closest('.pctl') && !el.closest('.sheet-picks') && !el.closest('[data-player-ui="v2"]');
     const place = () => {
       const on = Boolean(usable) && anchoredLayout();
       el.toggleAttribute('data-anchored', on);

@@ -1,0 +1,123 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Player v2 style (docs/diagnostics/2026-12-20-player-redesign.md): no
+ * background at rest, no outline, no border, its own tokens, and none of the
+ * generic button tokens. The APK mirror is PlayerUi, checked by PlayerUiTest.
+ */
+const read = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+const v2 = read('../app/player-v2.css');
+const tokens = read('../app/tokens.css');
+const layout = read('../app/layout.jsx');
+
+const rules = (text) => {
+  const out = [];
+  const re = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = re.exec(text))) out.push({ sel: m[1].trim().replace(/\s+/g, ' '), body: m[2] });
+  return out;
+};
+const decl = (body, prop) => {
+  const m = body.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`));
+  return m ? m[1].trim() : null;
+};
+const tok = (name, scope = tokens) => {
+  const m = scope.match(new RegExp(`${name}:\\s*([^;]+);`));
+  return m ? m[1].trim() : null;
+};
+const tvBlock = tokens.slice(tokens.indexOf('[data-tv="true"]{'));
+const all = rules(v2);
+const CONTROLS = ['.icon-btn', '.pctl-pick-btn', '.pbtn'];
+
+describe('player v2 tokens', () => {
+  it('exist in :root with the agreed sizes', () => {
+    expect(tok('--player-icon')).toBe('24px');
+    expect(tok('--player-hit')).toBe('44px');
+    expect(tok('--player-row-h')).toBe('44px');
+    expect(tok('--player-row-h-touch')).toBe('48px');
+    expect(tok('--player-row-font')).toBe('15px');
+    expect(tok('--player-panel-w')).toBe('320px');
+    expect(tok('--player-focus-bg')).toMatch(/\/ \.12\)/);
+    expect(tok('--player-panel-bg')).toBe('rgb(12 12 16 / .88)');
+  });
+  it('TV sizes live in --player-tv-* and are mapped under [data-tv]', () => {
+    expect(tok('--player-tv-icon')).toBe('36px');
+    expect(tok('--player-tv-row-h')).toBe('56px');
+    expect(tok('--player-tv-row-font')).toBe('20px');
+    expect(tok('--player-tv-panel-w')).toBe('420px');
+    expect(tok('--player-tv-title')).toBe('28px');
+    expect(tok('--player-tv-subtitle')).toBe('18px');
+    for (const k of ['icon', 'hit', 'row-h', 'row-font', 'panel-w', 'panel-bottom', 'title', 'subtitle']) {
+      expect(tok(`--player-${k}`, tvBlock)).toBe(`var(--player-tv-${k})`);
+    }
+  });
+  it('player-v2.css loads after buttons.css', () => {
+    expect(layout.indexOf("'./player-v2.css'")).toBeGreaterThan(layout.indexOf("'./buttons.css'"));
+  });
+});
+
+describe('player v2 style', () => {
+  it('every rule is scoped to the v2 player', () => {
+    for (const r of all) {
+      for (const part of r.sel.split(/,(?![^(]*\))/)) {
+        if (/^(@|from|to|\d)/.test(part.trim())) continue;
+        expect(part, part).toContain('.player[data-player-ui="v2"]');
+      }
+    }
+  });
+  it('controls have no background, border, outline or shadow at rest', () => {
+    const rest = all.find((r) => CONTROLS.every((c) => r.sel.includes(c)) && !/:(hover|focus|active)/.test(r.sel));
+    expect(rest).toBeTruthy();
+    expect(decl(rest.body, 'background')).toMatch(/^(none|transparent)/);
+    expect(decl(rest.body, 'border')).toBe('0');
+    expect(decl(rest.body, 'outline')).toBe('none');
+    expect(decl(rest.body, 'box-shadow')).toBe('none');
+  });
+  it('focus is the soft highlight token, never a white fill', () => {
+    const focus = all.find((r) => CONTROLS.every((c) => r.sel.includes(c)) && /:focus-visible/.test(r.sel));
+    expect(decl(focus.body, 'background')).toBe('var(--player-focus-bg)');
+    expect(focus.sel).toContain('html[data-tv="true"]');
+  });
+  it('no rule sets an outline, a border colour, or a border on focus', () => {
+    for (const r of all) {
+      const o = decl(r.body, 'outline');
+      if (o) expect(o, r.sel).toBe('none');
+      if (/:focus/.test(r.sel)) {
+        const b = decl(r.body, 'border') || decl(r.body, 'border-color');
+        if (b) expect(b, r.sel).toMatch(/^(0|none|transparent)$/);
+      }
+    }
+  });
+  it('no player rule uses the generic button tokens', () => {
+    expect(v2).not.toMatch(/var\(--btn-/);
+  });
+  it('rows: no fill when selected, no transform on focus', () => {
+    const sel = all.find((r) => r.sel.includes('.pmenu-item') && r.sel.includes('[aria-checked="true"]'));
+    expect(decl(sel.body, 'background')).toBe('none');
+    const focus = all.find((r) => r.sel.includes('.pmenu-item') && /:focus-visible(?! \*)/.test(r.sel) && /background/.test(r.body));
+    expect(decl(focus.body, 'background')).toBe('var(--player-row-focus-bg)');
+    expect(decl(focus.body, 'transform')).toBe('none');
+  });
+  it('panels hug their content: height auto, bottom anchored, no full-height sheet', () => {
+    const panels = all.filter((r) => r.sel.includes('.pmenu-sheet') && /position:fixed/.test(r.body));
+    expect(panels.length).toBeGreaterThanOrEqual(2);
+    for (const p of panels) {
+      expect(decl(p.body, 'height')).toBe('auto');
+      expect(decl(p.body, 'top')).toBe('auto');
+    }
+    const tv = panels.find((p) => p.sel.startsWith('html[data-tv="true"]'));
+    expect(tv.sel).toContain('.pctl'); // beats globals.css `html[data-tv] .pctl .pmenu-sheet`
+  });
+  it('the meta line (audio languages) is never cut', () => {
+    const meta = all.filter((r) => r.sel.includes('.pmenu-meta'));
+    expect(meta.some((r) => decl(r.body, '-webkit-line-clamp') === 'unset')).toBe(true);
+    for (const r of meta) expect(decl(r.body, 'text-overflow') ?? 'clip').toBe('clip');
+  });
+  it('no close X in a TV panel: Back is the remote key', () => {
+    const r = all.find((x) => x.sel.startsWith('html[data-tv="true"]') && x.sel.includes('[aria-label^="Close"]'));
+    expect(decl(r.body, 'display')).toBe('none');
+  });
+});

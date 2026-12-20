@@ -54,6 +54,13 @@ describe('focus tokens', () => {
     expect(tvTokens).not.toMatch(/--chip-on-bg/);
   });
 
+  it('hero Play is the one primary exception: brighter accent, the control lift, a blur-only glow', () => {
+    expect(rootTokens).toMatch(/--btn-primary-scale-focus:var\(--focus-scale\)/);
+    expect(rootTokens).toMatch(/--btn-primary-glow:0 0 \d+px rgb\(var\(--rgb-accent-from\) \/ \.\d+\)/);
+    // TV gets 1.08 through --focus-scale, so the TV block sets no primary override.
+    expect(tvTokens).not.toMatch(/--btn-primary-/);
+  });
+
   it('a focused card shows a white title (focus stays visible without a ring)', () => {
     expect(cards).toMatch(/\.card-title,[^{]*\.ep-body b\{color:var\(--color-white\)\}/);
   });

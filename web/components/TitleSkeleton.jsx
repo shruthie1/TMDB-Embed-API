@@ -46,7 +46,7 @@ export function HeroInnerSkeleton({ seed = null, onPlay }) {
       </div>
       <div className="hero-actions">
         <div className="actions">
-          <Button ref={playRef} variant="primary" icon="play" onClick={onPlay} {...{ [PLAY_ATTR]: '' }}>Play</Button>
+          <Button ref={playRef} variant="primary" className="btn-play" icon="play" onClick={onPlay} {...{ [PLAY_ATTR]: '' }}>Play</Button>
           <span className="btn skel skel-btn" style={{ width: '8em' }} />
         </div>
       </div>

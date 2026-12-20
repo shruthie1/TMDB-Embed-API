@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { heroBackdrop } from '../lib/api';
 import TitleLogo, { useHeroLogo } from './TitleLogo';
 import { Badge, Skeleton } from './ui';
-import { inList, toggleList } from '../lib/list';
 import { languageName } from '../lib/subtitles';
 import { isTv } from '../lib/dpad';
 import { seedTitle } from '../lib/titleSeed';
@@ -28,7 +27,6 @@ function focusVisible(el) {
 export default function Hero({ titles = [], loading }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [saved, setSaved] = useState(false);
   const swipeStart = useRef(null);
   // Six, like the spotlight carousels on Netflix, Prime Video and JioHotstar.
   const pool = titles.filter(t => t.backdrop).slice(0, 6);
@@ -48,11 +46,6 @@ export default function Hero({ titles = [], loading }) {
 
   // Row titles carry no logo; the full record has it (text title until then).
   const heroLogo = useHeroLogo(current);
-
-  // Saved state belongs to the title on screen, so it must follow rotation.
-  useEffect(() => {
-    if (current) setSaved(inList(current.mediaType, current.tmdbId));
-  }, [current]);
 
   useEffect(() => {
     if (paused || pool.length < 2) return;
@@ -92,7 +85,6 @@ export default function Hero({ titles = [], loading }) {
           </p>
           <div className="actions">
             <span className="btn primary skel skel-btn" style={{ width: '9.5em' }} />
-            <span className="btn skel skel-btn" style={{ width: '8em' }} />
           </div>
         </div>
       </div>
@@ -126,10 +118,11 @@ export default function Hero({ titles = [], loading }) {
       }}
       onPointerCancel={() => { swipeStart.current = null; setPaused(false); }}
       onKeyDown={e => {
-        // TV: the remote must walk Watch now -> My List and leave the hero for
-        // the side rail. Taking every Left/Right trapped focus here, because
-        // dpad.js skips keys that are already defaultPrevented. So Left always
-        // goes to dpad, and Right cycles only from the last button.
+        // TV: Left must leave the hero for the side rail. Taking every
+        // Left/Right trapped focus here, because dpad.js skips keys that are
+        // already defaultPrevented. So Left always goes to dpad, and Right
+        // cycles only from the last button (Watch now is the only one since
+        // My List left the home hero, 2026-12-20).
         if (isTv() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
           const btns = [...e.currentTarget.querySelectorAll('.actions [data-focus]')];
           const at = btns.indexOf(document.activeElement);
@@ -155,18 +148,13 @@ export default function Hero({ titles = [], loading }) {
           {/* This navigates to the title page; playback starts there. Calling
               it "Play" promised something the click does not do. */}
           <Link href={`/title/${t.mediaType}/${t.tmdbId}`}
-                className="btn primary focusable" data-focus=""
+                className="btn primary btn-play focusable" data-focus=""
                 aria-label={`Open ${t.title}`} onClick={() => seedTitle(t)}>
             <svg className="ico" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
               <path d="M6 4v16l14-8z" />
             </svg>
             Watch now
           </Link>
-          <button className="btn focusable" data-focus=""
-                  aria-pressed={saved}
-                  onClick={() => { setSaved(toggleList(t)); }}>
-            {saved ? 'In My List' : '+ My List'}
-          </button>
         </div>
       </div>
       {/* Outside the text column, so it centres on the whole hero. */}

@@ -38,6 +38,11 @@ Do not duplicate `AGENTS.md` content here; update it there instead.
 7. **Git:** work on `main`. No commits, branches, pushes or merges unless the
    user asks for them.
 
+8. **Web and APK change together.** Any UI, style, search, home or player
+   change lands on web (desktop, phone, TV) and the APK (phone, TV) in the
+   same piece of work, with mirrored tokens and guard tests. Use the
+   `chitram-ui-change` skill. One surface only = not done.
+
 ## Working style
 
 - Measure before deciding, and put the numbers in the answer.

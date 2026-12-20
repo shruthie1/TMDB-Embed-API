@@ -18,10 +18,13 @@
    Loaded last (layout.jsx), so these rules win over older component rules.
    Values: tokens.css only. Tests: test/buttonStyle.test.js. */
 
-/* The button set. Keep in step with BUTTON_CLASSES in test/buttonStyle.test.js. */
+/* The button set. Keep in step with BUTTON_CLASSES in test/buttonStyle.test.js.
+   The player is excluded (2026-12-20, user rejected this style for the player):
+   every rule ends in :where(:not([data-player-ui="v2"] *)), zero specificity, so
+   nothing inside the redesigned player takes the fill. Its look is player-v2.css. */
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):not(.skel){
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):not(.skel){
   background-color:var(--btn-bg);background-image:none;color:var(--btn-fg);
   border-color:transparent;outline:none;box-shadow:none;
   transition:background-color var(--duration-base) var(--ease-out),color var(--duration-base) var(--ease-out),
@@ -31,7 +34,7 @@ html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
 @media (hover:hover){
   html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
     .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-    .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):not(.skel):hover{
+    .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):not(.skel):hover{
     background-color:var(--btn-bg-hover);color:var(--btn-fg);border-color:transparent;
   }
 }
@@ -39,7 +42,7 @@ html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
 /* Pressed. */
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):active{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):active{
   background-color:var(--btn-bg-pressed);
 }
 
@@ -49,10 +52,10 @@ html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
 html :is(.pmenu-item,.lang-opt,.ov-load-row){--sel-mark-w:0px}
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]),
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]),
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):hover{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):hover{
   background-color:var(--sel-bg);color:var(--sel-fg);
   background-image:linear-gradient(var(--sel-mark),var(--sel-mark));
   background-repeat:no-repeat;
@@ -64,10 +67,10 @@ html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
    a remote's focus is not always "focus-visible"). */
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus-visible,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):focus-visible,
 html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):focus{
   background-color:var(--btn-bg-focus);color:var(--btn-fg-focus);
   --sel-mark:var(--sel-mark-focus);
   border-color:transparent;outline:none;box-shadow:var(--btn-shadow-focus);text-shadow:none;
@@ -75,29 +78,29 @@ html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
 }
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus-visible *,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):focus-visible *,
 html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus *{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):focus *{
   color:var(--btn-fg-focus);
 }
 /* Focused and selected: white fill, dark bar (--sel-mark is swapped above). */
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):focus-visible,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):focus-visible,
 html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):focus{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):focus{
   background-color:var(--btn-bg-focus);color:var(--btn-fg-focus);
   background-image:linear-gradient(var(--sel-mark-focus),var(--sel-mark-focus));
 }
 /* Pressed while focused. */
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus-visible:active,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):focus-visible:active,
 html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus:active{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):focus:active{
   background-color:var(--btn-bg-focus-pressed);
 }
 /* List rows and grid tiles sit in a scrolling box: they do not lift, or the
@@ -111,9 +114,44 @@ html[data-tv="true"] :is(.pmenu-item,.ov-load-row.focusable,.sub-seg-btn,.lang-o
 /* Disabled. */
 html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
-  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):disabled{
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not([data-player-ui="v2"] *)):disabled{
   opacity:var(--btn-disabled-opacity);cursor:not-allowed;transform:none;
 }
+
+/* Primary Play: the one exception to the one style (2026-12-20 user request).
+   Only .btn-play: Play / Resume on the details hero, Watch now on the home
+   hero. Accent gradient, white ink, no outline or border. Hover slightly brighter.
+   Focus: brighter accent, lift (--btn-primary-scale-focus) and a soft accent
+   glow, so a TV that lands on Play first still shows focus. Each selector
+   matches or beats the generic rule above it and comes later, so it wins.
+   Tokens: --btn-primary-* (tokens.css). APK: BtnPrimary in Common.kt. */
+html .btn.btn-play:not(.skel){
+  background-color:var(--color-accent-from);background-image:var(--btn-primary-bg);
+  background-origin:border-box;background-repeat:no-repeat;color:var(--btn-primary-fg);
+  font-weight:var(--weight-medium);border-color:transparent;outline:none;box-shadow:none;
+}
+html .btn.btn-play:not(.skel) *{color:var(--btn-primary-fg)}
+@media (hover:hover){
+  html .btn.btn-play:not(.skel):hover{background-image:var(--btn-primary-bg-hover);color:var(--btn-primary-fg)}
+}
+html .btn.btn-play:not(.skel):active{background-image:var(--btn-primary-bg-pressed)}
+html .btn.btn-play:not(.skel):focus-visible,
+html[data-tv="true"] .btn.btn-play:not(.skel):focus{
+  background-image:var(--btn-primary-bg-focus);color:var(--btn-primary-fg);
+  border-color:transparent;outline:none;box-shadow:var(--btn-primary-glow);
+  transform:scale(var(--btn-primary-scale-focus));
+}
+/* Phone: no lift, like every hero action (globals.css "Action buttons stay
+   put"). The full-width details Play at 1.04 grew past its 358px row
+   (measured 372px at 390 wide). Brighter stops and the glow still mark focus. */
+@media (max-width:719px){
+  html .btn.btn-play:not(.skel):focus-visible{transform:none}
+}
+html .btn.btn-play:not(.skel):focus-visible *,
+html[data-tv="true"] .btn.btn-play:not(.skel):focus *{color:var(--btn-primary-fg)}
+html .btn.btn-play:not(.skel):focus-visible:active,
+html[data-tv="true"] .btn.btn-play:not(.skel):focus:active{background-image:var(--btn-primary-bg)}
+html .btn.btn-play:not(.skel):disabled{box-shadow:none}
 
 /* Text-only focusables (the logo): never a box. An underline bar marks focus. */
 html .brand:focus-visible,html[data-tv="true"] .brand:focus{

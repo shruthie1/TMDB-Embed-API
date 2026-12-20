@@ -162,7 +162,7 @@ export function initDpad() {
     // the Browse sort box was a trap (no way to the grid or the side rail).
     // OK opens the native list, which takes the keys itself while open, and
     // the Filters panel has Sort chips too. Desktop/phone keep the exemption.
-    const tvSelect = active?.tagName === 'SELECT' && isTv();
+    const tvSelect = active?.tagName === 'SELECT' && tvMode();
     const fieldOwnsKey = lineField ? (dir === 'left' || dir === 'right')
       : (active && !tvSelect
         && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable));
@@ -196,7 +196,10 @@ export function initDpad() {
      * are far more useful as seek. Up/down still navigate everywhere, so
      * nothing becomes unreachable.
      */
-    if ((dir === 'left' || dir === 'right') && !isTv()
+    // TV mode is the sniff/override OR data-tv on <html>: Dpad.jsx sets data-tv
+    // from isTv(), and a surface that sets data-tv itself (the player preview's
+    // TV frame) got no Left/Right in the player bar while isTv() was false.
+    if ((dir === 'left' || dir === 'right') && !tvMode()
         && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
 
     /**
@@ -367,6 +370,11 @@ export function initDpad() {
  */
 // How long a manual ?tv= / ?native= override is remembered.
 const OVERRIDE_MS = 24 * 60 * 60 * 1000;
+
+/** isTv(), or <html data-tv="true"> set by the page. */
+function tvMode() {
+  return isTv() || (typeof document !== 'undefined' && document.documentElement.dataset.tv === 'true');
+}
 
 export function isTv() {
   return readOverride('chitram.tv', 'tv', isTvDevice);

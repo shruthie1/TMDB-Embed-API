@@ -96,6 +96,22 @@ class FocusSpecTest {
         assertEquals(px(block("[data-tv=\"true\"]"), "--sel-mark-h") * TvWeb.CSS_PX_DP, Btn.selMarkHeight(true).value, 0.001f)
     }
 
+    /**
+     * The one exception to the one button style: the hero Play (BtnPrimary,
+     * web .btn-play, 2026-12-20). PrimaryPlayTest checks its values; here the
+     * guard is that nothing else uses it and Btn itself stays translucent/white.
+     */
+    @Test fun primaryIsTheOnlyException() {
+        assertTrue(common.contains("object BtnPrimary"))
+        assertFalse(player.contains("BtnPrimary") || player.contains("primaryPlay("))
+        val ui = listOf("src/main/java/com/chitram/app/ui", "app/src/main/java/com/chitram/app/ui").map(::File).first { it.exists() }
+        val users = ui.walkTopDown().filter { it.extension == "kt" && it.name != "Common.kt" }
+            .filter { f -> f.readText().contains("primaryPlay(") }.map { it.name }.sorted().toList()
+        assertEquals(listOf("PhoneApp.kt", "TvApp.kt"), users)
+        assertEquals(Btn.bg, Btn.container(focused = false))
+        assertEquals(Color.White, Btn.container(focused = true))
+    }
+
     /** Expanded TV rail: a row pill (--nav-focus-bg), an accent bar (--nav-active-bar), dim rows (--nav-dim). */
     @Test fun navTokensMatchWeb() {
         val root = block(":root")

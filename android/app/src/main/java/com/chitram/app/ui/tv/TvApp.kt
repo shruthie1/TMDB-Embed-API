@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,6 +162,8 @@ import com.chitram.app.ui.common.BrowseVm
 import com.chitram.app.ui.common.DetailVm
 import com.chitram.app.ui.common.Focus
 import com.chitram.app.ui.common.Btn
+import com.chitram.app.ui.common.BtnPrimary
+import com.chitram.app.ui.common.primaryPlay
 import androidx.compose.ui.draw.drawWithContent
 import com.chitram.app.ui.common.selectedMark
 import com.chitram.app.ui.common.focusWhenAttached
@@ -435,7 +438,7 @@ private fun TvHome(nav: Nav, restore: MutableState<String?>, listState: LazyList
         return true
     }
     fun enter(kind: String) { slots.indexOf(kind).takeIf { it >= 0 }?.let { goTo(it) } }
-    // Watch now / My List gained focus: the page belongs at the very top (web
+    // Watch now gained focus: the page belongs at the very top (web
     // scrollTo(0)). Focus can land there without goTo's scroll finishing: the hero
     // re-composes mid-scroll and its restore effect requests Watch now, whose
     // bringIntoView (MinimalScroll, "nearest") cancels animateScrollToItem(0) and
@@ -558,8 +561,8 @@ private fun reducedMotion(): Boolean {
 
 /**
  * Web Hero.jsx on TV: a six-title spotlight that auto-advances every 8s and
- * pauses while it holds focus. Watch now opens the title; My List toggles.
- * Right from the last button shows the next title; Left leaves for the rail.
+ * pauses while it holds focus. Watch now opens the title (no My List here,
+ * 2026-12-20). Right from Watch now shows the next title; Left leaves for the rail.
  * Under reduced motion it does not auto-advance; Left/Right still change slides.
  */
 @Composable
@@ -579,8 +582,6 @@ private fun TvHero(pool: List<Title>, at: Int, onIndex: (Int) -> Unit, nav: Nav,
         fill.animateTo(1f, tween(TvWeb.HERO_ROTATE_MS.toInt(), easing = LinearEasing))
         onIndex((i + 1) % pool.size)
     }
-    val myList = App.instance.myList
-    var saved by remember(t.key) { mutableStateOf(myList.contains(t)) }
     val density = LocalDensity.current
     var actionsH by remember { mutableStateOf(0.dp) }
     Box(Modifier.fillMaxWidth().height(TvWeb.HERO_H.px).onFocusChanged { paused = it.hasFocus }) {
@@ -625,15 +626,16 @@ private fun TvHero(pool: List<Title>, at: Int, onIndex: (Int) -> Unit, nav: Nav,
             // could throw (not attached yet, swallowed) and nothing retried, so the
             // next focus search took the rail. Retry each frame until Watch now holds it.
             if (restore.value == "$HERO|watch") LaunchedEffect(Unit) { watch.focusWhenAttached(landed = { geo.at == "$HERO|watch" }) }
-            TvButton("Watch now", primary = true, modifier = Modifier.navSlot(geo, HERO, "watch").onFocusChanged { if (it.isFocused) onFocusTop() }, icon = Icons.Filled.PlayArrow) {
+            // The only action since My List left the home hero (2026-12-20): Right
+            // from it shows the next title, Left leaves for the rail.
+            TvButton("Watch now", primary = true, accent = true,
+                modifier = Modifier.navSlot(geo, HERO, "watch").onFocusChanged { if (it.isFocused) onFocusTop() }.onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && pool.size > 1) { onIndex((i + 1) % pool.size); true } else false
+                },
+                icon = Icons.Filled.PlayArrow) {
                 restore.value = "$HERO|watch"
                 nav.push(Screen.Detail(t.mediaType, t.tmdbId))
             }
-            TvButton(if (saved) "In My List" else "+ My List", primary = false,
-                modifier = Modifier.navSlot(geo, HERO, "list").onFocusChanged { if (it.isFocused) onFocusTop() }.onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && pool.size > 1) { onIndex((i + 1) % pool.size); true } else false
-                },
-                icon = if (saved) Icons.Filled.Check else null) { saved = myList.toggle(t) }
         }
         // Carousel indicator: centred bars, the active one fills over one interval.
         if (pool.size > 1) Row(
@@ -897,18 +899,30 @@ private fun TvChip(text: String, selected: Boolean = false, modifier: Modifier =
 }
 
 @Composable
-private fun TvButton(text: String, primary: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, busy: Boolean = false, onClick: () -> Unit) {
+private fun TvButton(text: String, primary: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, busy: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
     val iconOnly = text.isEmpty()
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
+    val pressed by src.collectIsPressedAsState()
+    // `accent`: the hero Play / Resume / Watch now only (BtnPrimary, web .btn-play).
+    // The gradient, glow and fg are painted here; the container stays clear.
+    val accentFill = if (accent) Modifier.primaryPlay(focused, pressed, Tok.pill, isTv = true, glowElevation = TvWeb.GLOW.px, lift = false) else Modifier
     Button(
         onClick = onClick,
-        modifier = modifier.returnTarget().controlLift(focused).heightIn(min = TvWeb.BTN_H.px),
+        modifier = modifier.returnTarget().controlLift(focused).then(accentFill).heightIn(min = TvWeb.BTN_H.px),
+        shape = ButtonDefaults.shape(shape = Tok.pill),
         // The one button style (Btn). Focus: white fill, dark ink, lift and
         // shadow. `primary` (Play, Done) only orders and labels: no white fill
         // at rest and no ring (2026-12-20).
         scale = ButtonDefaults.scale(focusedScale = 1f),
-        colors = ButtonDefaults.colors(
+        colors = if (accent) ButtonDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = BtnPrimary.fg,
+            focusedContainerColor = Color.Transparent,
+            focusedContentColor = BtnPrimary.fg,
+            pressedContainerColor = Color.Transparent,
+            pressedContentColor = BtnPrimary.fg,
+        ) else ButtonDefaults.colors(
             containerColor = Btn.bg,
             contentColor = Btn.fg,
             focusedContainerColor = Btn.bgFocus,
@@ -916,7 +930,7 @@ private fun TvButton(text: String, primary: Boolean, modifier: Modifier = Modifi
             pressedContainerColor = Btn.bgFocusPressed,
         ),
         border = ButtonDefaults.border(border = Border.None, focusedBorder = Border.None),
-        glow = ButtonDefaults.glow(focusedGlow = controlGlow),
+        glow = if (accent) ButtonDefaults.glow() else ButtonDefaults.glow(focusedGlow = controlGlow),
         contentPadding = if (iconOnly) PaddingValues(0.dp) else PaddingValues(horizontal = TvWeb.BTN_PAD_X.px),
         interactionSource = src,
     ) {
@@ -1070,7 +1084,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                             } else false
                         },
                         horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
-                        TvButton(DetailFocus.label(t != null, failed, vm.playLabel()), primary = true, modifier = Modifier.focusRequester(playFocus)
+                        TvButton(DetailFocus.label(t != null, failed, vm.playLabel()), primary = true, accent = true, modifier = Modifier.focusRequester(playFocus)
                         .onPreviewKeyEvent { e ->
                             // Left of Play is the rail. Explicitly route
                             // horizontal exit to it.

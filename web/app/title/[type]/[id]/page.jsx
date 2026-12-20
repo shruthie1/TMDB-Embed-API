@@ -368,7 +368,7 @@ export default function TitlePage() {
               element could not do. */}
           <div className="hero-actions">
             <div className="actions" data-focus-group="">
-              <Button ref={playRef} {...{ [PLAY_ATTR]: '' }} variant="primary" icon="play" onClick={() => setPlay(playTarget)}
+              <Button ref={playRef} {...{ [PLAY_ATTR]: '' }} variant="primary" className="btn-play" icon="play" onClick={() => setPlay(playTarget)}
                       onPointerEnter={() => dwellRef.current?.now()}
                       onFocus={() => dwellRef.current?.now()}>
                 {playLabel}

@@ -1,10 +1,12 @@
 'use client';
+import { PLAYER_UI } from './playerUi';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Idle time before the bar fades while playing: mouse/keyboard, then TV.
  *  A remote is slower to reach for, so the TV bar waits longer. */
 export const HIDE_MS = 4000;
-export const HIDE_TV_MS = 7000;
+// v2: about 5 s, as TV players do (docs/diagnostics/2026-12-20-player-redesign.md).
+export const HIDE_TV_MS = PLAYER_UI === 'v2' ? 5000 : 7000;
 
 /**
  * Owns whether the control bar is showing. Nothing else may write it.
