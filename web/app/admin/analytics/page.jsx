@@ -7,7 +7,7 @@ import { asPct, fmtInt, fmtMs, fmtPct, normaliseShare, rateTone } from '../../..
 const RANGES = ['24h', '7d', '30d'];
 
 const Bar = ({ pct, tone = 'mid' }) => (
-  <span className="ad-hbar" aria-hidden="true"><span className={`ad-hbar-fill ad-fill-${tone}`} style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%` }} /></span>
+  <span className="ops-hbar" aria-hidden="true"><span className={`ops-hbar-fill ops-fill-${tone}`} style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%` }} /></span>
 );
 
 export default function AdminAnalyticsPage() {
@@ -21,7 +21,7 @@ export default function AdminAnalyticsPage() {
 
   return (
     <>
-      <div className="ad-controls">
+      <div className="ops-controls">
         <div className="st-sorts" role="group" aria-label="Range">
           {RANGES.map(r => (
             <button key={r} type="button" className={`st-sortbtn ${range === r ? 'on' : ''}`}
@@ -36,37 +36,37 @@ export default function AdminAnalyticsPage() {
 
       {data && (
         <>
-          <section className="ad-hero" aria-label="Telugu hit rate">
-            <span className={`ad-hero-v st-${rateTone(telugu)}`} data-testid="telugu-hit-rate">{fmtPct(telugu) ?? '-'}</span>
-            <span className="ad-hero-k">Telugu hit rate, last {range}</span>
+          <section className="ops-hero" aria-label="Telugu hit rate">
+            <span className={`ops-hero-v st-${rateTone(telugu)}`} data-testid="telugu-hit-rate">{fmtPct(telugu) ?? '-'}</span>
+            <span className="ops-hero-k">Telugu hit rate, last {range}</span>
             <span className="st-sub">Share of stream answers with at least one Telugu row.</span>
           </section>
 
           <section className="st-summary" aria-label="Volume">
             {[['Requests', fmtInt(data.requests ?? 0)], ['Stream requests', fmtInt(data.streamRequests ?? 0)],
               ['Titles', fmtInt(data.titles ?? 0)], ['Cache hit rate', cache == null ? 'not measured' : fmtPct(cache)]].map(([k, v]) => (
-              <div key={k} className="st-stat"><span className="st-stat-v ad-stat-sm">{v}</span><span className="st-stat-k">{k}</span>
+              <div key={k} className="st-stat"><span className="st-stat-v ops-stat-sm">{v}</span><span className="st-stat-k">{k}</span>
                 {k === 'Cache hit rate' && cache == null && data.cacheHitRateReason && <span className="st-sub">{data.cacheHitRateReason}</span>}
               </div>
             ))}
           </section>
 
-          <div className="ad-grid2">
-            <section className="ad-panel">
-              <h3 className="ad-h3">Provider share</h3>
+          <div className="ops-grid2">
+            <section className="ops-panel">
+              <h3 className="ops-h3">Provider share</h3>
               <table className="st-table">
                 <tbody>
                   {share.map(r => (
                     <tr key={r.provider}><td className="st-name">{r.provider}</td>
-                      <td className="st-num ad-w-num">{fmtPct(r.pct)}<span className="st-sub"> {fmtInt(r.rows)} rows</span></td><td className="ad-w-bar"><Bar pct={r.pct} /></td></tr>
+                      <td className="st-num ops-w-num">{fmtPct(r.pct)}<span className="st-sub"> {fmtInt(r.rows)} rows</span></td><td className="ops-w-bar"><Bar pct={r.pct} /></td></tr>
                   ))}
                   {!share.length && <tr><td className="st-none">No stream rows in this range.</td></tr>}
                 </tbody>
               </table>
             </section>
-            <section className="ad-panel">
-              <h3 className="ad-h3">Playback</h3>
-              <dl className="ad-kv">
+            <section className="ops-panel">
+              <h3 className="ops-h3">Playback</h3>
+              <dl className="ops-kv">
                 <div><dt>Reports</dt><dd>{fmtInt(pb.reports ?? 0)}</dd></div>
                 <div><dt>Startup p50 / p95</dt><dd>{fmtMs(pb.startupP50Ms) ?? '-'} / {fmtMs(pb.startupP95Ms) ?? '-'}</dd></div>
                 <div><dt>Fail rate</dt><dd className={fail == null ? '' : `st-${fail <= 5 ? 'ok' : fail <= 20 ? 'warn' : 'bad'}`}>{fmtPct(fail) ?? '-'}</dd></div>
@@ -75,8 +75,8 @@ export default function AdminAnalyticsPage() {
             </section>
           </div>
 
-          <section className="ad-panel">
-            <h3 className="ad-h3">Device vs server success</h3>
+          <section className="ops-panel">
+            <h3 className="ops-h3">Device vs server success</h3>
             <div className="st-wrap">
               <table className="st-table">
                 <thead><tr><th>Provider</th><th className="st-num">Device ok</th><th className="st-num">Server ok</th><th className="st-num">Gap</th></tr></thead>
@@ -101,9 +101,9 @@ export default function AdminAnalyticsPage() {
           </section>
 
           {(data.history?.persistent === false || (data.notes || []).length > 0) && (
-            <section className="ad-panel" aria-label="Notes">
-              <h3 className="ad-h3">How to read these numbers</h3>
-              <ul className="ad-notes">
+            <section className="ops-panel" aria-label="Notes">
+              <h3 className="ops-h3">How to read these numbers</h3>
+              <ul className="ops-notes">
                 {data.history?.persistent === false && <li className="st-warn">{data.history.note || 'Metrics history is not persistent.'}</li>}
                 {(data.notes || []).map(n => <li key={n}>{n}</li>)}
               </ul>

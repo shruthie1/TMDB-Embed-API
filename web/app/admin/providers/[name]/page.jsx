@@ -14,7 +14,7 @@ const pointsOf = (ts) => (Array.isArray(ts) ? ts : ts?.points || []);
 
 function KV({ rows }) {
   return (
-    <dl className="ad-kv">
+    <dl className="ops-kv">
       {rows.map(([k, v]) => (
         <div key={k}><dt>{k}</dt><dd>{v ?? <span className="st-none">-</span>}</dd></div>
       ))}
@@ -60,9 +60,9 @@ export default function AdminProviderPage({ params }) {
 
   return (
     <>
-      <p className="ad-crumb"><a className="ad-link" href="/admin">Overview</a> / {name}</p>
-      <header className="ad-detail-head">
-        <h2 className="ad-h2 ad-h2-lg">{name}</h2>
+      <p className="ops-crumb"><a className="ops-link" href="/admin">Overview</a> / {name}</p>
+      <header className="ops-detail-head">
+        <h2 className="ops-h2 ops-h2-lg">{name}</h2>
         <StatusBadge provider={p} />
         {s.reasons.length > 0 && <span className="st-sub">{s.reasons.join(', ')}</span>}
       </header>
@@ -74,11 +74,11 @@ export default function AdminProviderPage({ params }) {
           ['Telugu rows 24h', fmtInt(w.teluguRows ?? 0)],
           ['Streams 24h', fmtInt(w.streams ?? 0)],
           ['Empty / error / timeout', `${w.empty ?? 0} / ${w.error ?? 0} / ${w.timeout ?? 0}`]].map(([k, v]) => (
-          <div key={k} className="st-stat"><span className="st-stat-v ad-stat-sm">{v}</span><span className="st-stat-k">{k}</span></div>
+          <div key={k} className="st-stat"><span className="st-stat-v ops-stat-sm">{v}</span><span className="st-stat-k">{k}</span></div>
         ))}
       </section>
 
-      <div className="ad-controls">
+      <div className="ops-controls">
         <div className="st-sorts" role="group" aria-label="Range">
           {RANGES.map(r => (
             <button key={r} type="button" className={`st-sortbtn ${range === r ? 'on' : ''}`}
@@ -88,7 +88,7 @@ export default function AdminProviderPage({ params }) {
         {series.loading && range !== '24h' && <span className="st-hint">loading…</span>}
         {series.error && range !== '24h' && <span className="st-bad">{series.error}</span>}
       </div>
-      <div className="ad-charts">
+      <div className="ops-charts">
         <LineChart title="Calls" points={points}
                    series={[{ key: 'calls', label: 'calls', color: C.calls }, { key: 'ok', label: 'ok', color: C.ok },
                             { key: 'error', label: 'error', color: C.error }, { key: 'timeout', label: 'timeout', color: C.timeout }]} />
@@ -96,35 +96,35 @@ export default function AdminProviderPage({ params }) {
                    series={[{ key: 'p50Ms', label: 'p50', color: C.p50 }, { key: 'p95Ms', label: 'p95', color: C.p95 }]} />
       </div>
 
-      <div className="ad-grid2">
-        <section className="ad-panel">
-          <h3 className="ad-h3">Canary</h3>
+      <div className="ops-grid2">
+        <section className="ops-panel">
+          <h3 className="ops-h3">Canary</h3>
           <KV rows={[['State', c.state], ['Telugu found', c.teluguOk == null ? null : c.teluguOk ? 'yes' : 'no'],
                      ['Last run', when(c.lastRun)], ['Last ok', when(c.lastOk)],
                      ['Runs / fails', c.runs == null ? null : `${c.runs} / ${c.fails ?? 0}`], ['Last error', c.lastError]]} />
         </section>
-        <section className="ad-panel">
-          <h3 className="ad-h3">Heal and breaker</h3>
+        <section className="ops-panel">
+          <h3 className="ops-h3">Heal and breaker</h3>
           <KV rows={[['Heal state', h.state], ['Attempts / failed', h.attempts == null ? null : `${h.attempts} / ${h.failed ?? 0}`],
                      ['Next attempt', when(h.nextAllowedAt)], ['Quarantined at', when(h.quarantinedAt)],
                      ['Breaker', b.open ? 'open' : 'closed'],
                      ['Misses / trips / throttles', `${b.misses ?? 0} / ${b.trips ?? 0} / ${b.throttles ?? 0}`]]} />
         </section>
-        <section className="ad-panel">
-          <h3 className="ad-h3">Route</h3>
+        <section className="ops-panel">
+          <h3 className="ops-h3">Route</h3>
           <KV rows={[['Web / APK', r.web ? `${r.web} / ${r.apk}` : null],
                      ['Hosts', Object.entries(r.hosts || {}).map(([k, v]) => `${k}: ${v.web} / ${v.apk}`).join(', ') || null],
                      ['Proxy reason', r.proxyReason],
                      ['Checked', r.checkedAt ? <span className={r.stale ? 'st-bad' : undefined}>{r.checkedAt}{r.stale ? ` (over ${r.staleAfterDays} days, recheck)` : ''}</span> : <span className="st-bad">never</span>]]} />
         </section>
-        <section className="ad-panel">
-          <h3 className="ad-h3">Device reports</h3>
+        <section className="ops-panel">
+          <h3 className="ops-h3">Device reports</h3>
           <KV rows={[['ok / empty', `${d.ok ?? 0} / ${d.empty ?? 0}`], ['error / timeout', `${d.error ?? 0} / ${d.timeout ?? 0}`],
                      ['Last report', when(d.lastAt)]]} />
         </section>
         {showSelfheal && (
-          <section className="ad-panel">
-            <h3 className="ad-h3">Self-heal</h3>
+          <section className="ops-panel">
+            <h3 className="ops-h3">Self-heal</h3>
             <KV rows={[['Server drops', acct('server') ? dropLine(acct('server')) : null],
                        ['Server title', acct('server') ? `${acct('server').tmdbId || '-'}, ${when(acct('server').at) || '-'}` : null],
                        ['APK drops', acct('apk') ? dropLine(acct('apk')) : null],
@@ -134,13 +134,13 @@ export default function AdminProviderPage({ params }) {
         )}
       </div>
 
-      <section className="ad-panel">
-        <h3 className="ad-h3">Recent errors</h3>
-        <ol className="ad-feed">
+      <section className="ops-panel">
+        <h3 className="ops-h3">Recent errors</h3>
+        <ol className="ops-feed">
           {(p.recentErrors || []).map((e, i) => (
-            <li key={`${e.ts}-${i}`} className="ad-feed-row">
+            <li key={`${e.ts}-${i}`} className="ops-feed-row">
               <span className="st-sub">{fmtAgo(e.ts) || ''}</span>
-              <span className="ad-err-text ad-err-wide">{e.message}</span>
+              <span className="ops-err-text ops-err-wide">{e.message}</span>
               {e.origin && <span className="st-tag">{e.origin}</span>}
             </li>
           ))}

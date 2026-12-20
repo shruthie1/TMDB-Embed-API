@@ -28,16 +28,16 @@ function SystemStrip({ overview, system }) {
   const h = overview?.history || system?.history;
   return (
     <>
-    <section className="st-summary ad-strip" aria-label="System">
+    <section className="st-summary ops-strip" aria-label="System">
       {items.map(([k, v]) => (
         <div key={k} className="st-stat">
-          <span className="st-stat-v ad-stat-sm">{v ?? '-'}</span>
+          <span className="st-stat-v ops-stat-sm">{v ?? '-'}</span>
           <span className="st-stat-k">{k}</span>
         </div>
       ))}
     </section>
     {h && (h.persistent === false || h.lastFlushError) && (
-      <p className="st-note ad-warn-note" role="status">
+      <p className="st-note ops-warn-note" role="status">
         {h.persistent === false ? (h.note || 'Metrics history is not persistent.') : `History flush failed: ${h.lastFlushError}`}
       </p>
     )}
@@ -48,7 +48,7 @@ function SystemStrip({ overview, system }) {
 function ProviderTable({ providers, now }) {
   return (
     <div className="st-wrap">
-      <table className="st-table ad-providers">
+      <table className="st-table ops-providers">
         <thead>
           <tr>
             <th>Provider</th><th>Status</th>
@@ -64,7 +64,7 @@ function ProviderTable({ providers, now }) {
             const err = lastError(p);
             return (
               <tr key={p.name} data-provider={p.name} className={p.enabled === false ? 'st-off' : ''}>
-                <td><a className="st-name ad-link" href={`/admin/providers/${encodeURIComponent(p.name)}`}>{p.name}</a></td>
+                <td><a className="st-name ops-link" href={`/admin/providers/${encodeURIComponent(p.name)}`}>{p.name}</a></td>
                 <td><StatusBadge provider={p} /></td>
                 <td className="st-num">{fmtInt(w.calls ?? 0)}</td>
                 <td className="st-num">
@@ -78,10 +78,10 @@ function ProviderTable({ providers, now }) {
                 <td className="st-num">{fmtMs(w.p50Ms) ?? <Dash />}</td>
                 <td className="st-num">{fmtMs(w.p95Ms) ?? <Dash />}</td>
                 <td className="st-num">{fmtInt(w.teluguRows ?? 0)}</td>
-                <td className="ad-err-cell">
+                <td className="ops-err-cell">
                   {err ? (
                     <span className="st-rate">
-                      <span className="ad-err-text" title={err}>{err}</span>
+                      <span className="ops-err-text" title={err}>{err}</span>
                       <span className="st-sub">{fmtAgo(p.canary?.lastRun, now) || ''}</span>
                     </span>
                   ) : <Dash />}
@@ -98,22 +98,22 @@ function ProviderTable({ providers, now }) {
 
 function CallFeed({ calls, mode, why }) {
   return (
-    <section className="ad-panel" aria-label="Live calls">
-      <h2 className="ad-h2">
+    <section className="ops-panel" aria-label="Live calls">
+      <h2 className="ops-h2">
         Live calls
-        <span className={`ad-mode ad-mode-${mode}`} data-mode={mode}>
+        <span className={`ops-mode ops-mode-${mode}`} data-mode={mode}>
           {mode === 'live' ? 'live (SSE)' : mode === 'polling' ? 'polling every 5 s' : 'connecting'}
         </span>
       </h2>
       {mode === 'polling' && (
         <p className="st-note">The live stream is not reaching this page ({why}). Totals refresh every 5 s; per-call events need the stream.</p>
       )}
-      <ol className="ad-feed">
+      <ol className="ops-feed">
         {calls.map((c, i) => (
-          <li key={`${c.ts}-${c.provider}-${i}`} className="ad-feed-row">
+          <li key={`${c.ts}-${c.provider}-${i}`} className="ops-feed-row">
             <span className="st-sub">{fmtAgo(c.ts) || ''}</span>
             <span className="st-name">{c.provider}</span>
-            <span className={`ad-badge ad-${c.outcome === 'ok' ? 'ok' : c.outcome === 'empty' ? 'off' : 'bad'}`}>{c.outcome}</span>
+            <span className={`ops-badge ops-${c.outcome === 'ok' ? 'ok' : c.outcome === 'empty' ? 'off' : 'bad'}`}>{c.outcome}</span>
             <span className="st-sub">{fmtMs(c.ms) || ''}</span>
             <span className="st-sub">{c.streams ?? 0} streams{c.telugu > 0 ? ` · ${c.telugu} Telugu` : ''}</span>
             {c.origin === 'canary' && <span className="st-tag">canary</span>}
@@ -171,7 +171,7 @@ export default function AdminOverviewPage() {
       </section>
       {error && <p className="st-err" role="alert">Last refresh failed: {error}</p>}
       <SystemStrip overview={overview} system={system.data} />
-      <h2 className="ad-h2">Providers</h2>
+      <h2 className="ops-h2">Providers</h2>
       <ProviderTable providers={overview.providers || []} now={now} />
       <CallFeed calls={calls} mode={mode} why={why} />
     </>

@@ -28,7 +28,7 @@ describe('admin overview', () => {
     expect(rows).toHaveLength(FX.overview.providers.length);
     for (const row of rows) {
       const name = row.getAttribute('data-provider');
-      expect(row.querySelector('.ad-badge').getAttribute('data-status')).toBe(FX.expectedBadges[name]);
+      expect(row.querySelector('.ops-badge').getAttribute('data-status')).toBe(FX.expectedBadges[name]);
     }
     const mm = within(container.querySelector('tr[data-provider="multimovies"]'));
     expect(mm.getByText('30%')).toBeTruthy();            // 96 / 320

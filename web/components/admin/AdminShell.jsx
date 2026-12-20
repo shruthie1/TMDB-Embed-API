@@ -24,12 +24,12 @@ export default function AdminShell({ children }) {
     return () => { live = false; };
   }, [onLogin]);
 
-  if (onLogin) return <main className="st ad">{children}</main>;
+  if (onLogin) return <main className="st ops">{children}</main>;
 
   const links = [['/admin', 'Overview'], ['/admin/analytics', 'Analytics'], ['/admin/plays', 'Plays']];
   const current = (href) => (href === '/admin' ? pathname === '/admin' || pathname.startsWith('/admin/providers') : pathname.startsWith(href));
   return (
-    <main className="st ad">
+    <main className="st ops">
       <header className="st-head">
         <h1>Admin</h1>
         <nav className="st-tabs" aria-label="Admin sections">
@@ -38,7 +38,7 @@ export default function AdminShell({ children }) {
                aria-current={current(href) ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
-        <span className="ad-user">
+        <span className="ops-user">
           {user && <span className="st-sub">{user}</span>}
           <button type="button" className="st-mini" onClick={() => logout()}>Sign out</button>
         </span>

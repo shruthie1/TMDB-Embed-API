@@ -29,30 +29,30 @@ export default function LineChart({ title, series, points = [], format = (v) => 
   const y = (v) => H - PAD.b - ((Number(v) || 0) / max) * (H - PAD.t - PAD.b);
 
   return (
-    <figure className="ad-chart">
-      <figcaption className="ad-chart-head">
-        <span className="ad-chart-title">{title}</span>
-        <span className="ad-legend">
+    <figure className="ops-chart">
+      <figcaption className="ops-chart-head">
+        <span className="ops-chart-title">{title}</span>
+        <span className="ops-legend">
           {series.map(s => (
-            <span key={s.key} className="ad-legend-item">
+            <span key={s.key} className="ops-legend-item">
               <i style={{ background: s.color }} aria-hidden="true" />{s.label}
             </span>
           ))}
         </span>
       </figcaption>
       {pts.length < 2 ? (
-        <p className="st-none ad-chart-empty">Not enough data in this range.</p>
+        <p className="st-none ops-chart-empty">Not enough data in this range.</p>
       ) : (
-        <svg viewBox={`0 0 ${W} ${H}`} className="ad-svg" role="img"
+        <svg viewBox={`0 0 ${W} ${H}`} className="ops-svg" role="img"
              aria-label={`${title}: ${series.map(s => s.label).join(', ')}`}>
           {[0, 0.5, 1].map(f => (
             <g key={f}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y(max * f)} y2={y(max * f)} className="ad-grid" />
-              <text x={PAD.l - 6} y={y(max * f) + 3} className="ad-axis" textAnchor="end">{format(max * f)}</text>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(max * f)} y2={y(max * f)} className="ops-grid" />
+              <text x={PAD.l - 6} y={y(max * f) + 3} className="ops-axis" textAnchor="end">{format(max * f)}</text>
             </g>
           ))}
-          <text x={PAD.l} y={H - 4} className="ad-axis">{clock(t0, span)}</text>
-          <text x={W - PAD.r} y={H - 4} className="ad-axis" textAnchor="end">{clock(t1, span)}</text>
+          <text x={PAD.l} y={H - 4} className="ops-axis">{clock(t0, span)}</text>
+          <text x={W - PAD.r} y={H - 4} className="ops-axis" textAnchor="end">{clock(t1, span)}</text>
           {series.map(s => (
             <polyline key={s.key} fill="none" stroke={s.color} strokeWidth="1.5"
                       strokeLinejoin="round" vectorEffect="non-scaling-stroke"

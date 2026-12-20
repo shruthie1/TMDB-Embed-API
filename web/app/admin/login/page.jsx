@@ -36,21 +36,21 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <section className="ad-login">
-      <h1 className="ad-login-title">Admin sign-in</h1>
-      <form method="post" action="/admin/login" onSubmit={submit} noValidate aria-describedby={error ? 'ad-login-err' : undefined}>
-        <label className="ad-field">
+    <section className="ops-login">
+      <h1 className="ops-login-title">Admin sign-in</h1>
+      <form method="post" action="/admin/login" onSubmit={submit} noValidate aria-describedby={error ? 'ops-login-err' : undefined}>
+        <label className="ops-field">
           <span>Username</span>
           <input ref={userRef} className="st-search" name="username" autoComplete="username"
                  value={username} onChange={e => setUsername(e.target.value)} disabled={busy} />
         </label>
-        <label className="ad-field">
+        <label className="ops-field">
           <span>Password</span>
           <input ref={pw} className="st-search" name="password" type="password"
                  autoComplete="current-password" disabled={busy} />
         </label>
-        {error && <p id="ad-login-err" className="st-err" role="alert">{error}</p>}
-        <button type="submit" className="ad-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {error && <p id="ops-login-err" className="st-err" role="alert">{error}</p>}
+        <button type="submit" className="ops-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
     </section>
   );
