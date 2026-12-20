@@ -163,7 +163,7 @@ test('P6a2: audio renditions whose playlist answers an HTTP error are dropped; T
     await mm._disguiseSettled();
 });
 
-test('P6b: the disguised-segment check does not hold up the resolve, and is cached per host', async (t) => {
+test('P6b: the disguised-segment check does not hold up the resolve, is cached per host, and sinks the row without dropping it', async (t) => {
     const mm = require('../providers/multimovies');
     mm._clearDisguiseCache();
     // The row's own first-segment check (segmentCheckMs) is capped apart.
@@ -187,7 +187,13 @@ test('P6b: the disguised-segment check does not hold up the resolve, and is cach
     assert.equal(first.length, 1, 'unknown host fails open');
     await mm._disguiseSettled();
     const second = await mm.getMultimoviesStreams('784572', 'movie');
-    assert.equal(second.length, 0, 'cached disguised host drops the row');
+    // CLAUDE.md rule 1: a host verdict from one segment of one master must
+    // not drop rows. Prod 2026-12-20: proxy.vidbolt.xyz flipped to
+    // disguised=true and 26 rows, the dracula Telugu master among them, were
+    // gone for 6 h. The row stays, marked so the ranking sinks it.
+    assert.equal(second.length, 1, 'cached disguised host keeps the row');
+    assert.deepEqual(second[0].byteCheck, { ok: false, reason: 'disguised' });
+    assert.equal(second[0].languages[0], 'tel', 'Telugu audio still listed');
     await mm._disguiseSettled();
     assert.equal(segHits, 3, 'one disguise check per host, plus one capped row check per resolve');
 });

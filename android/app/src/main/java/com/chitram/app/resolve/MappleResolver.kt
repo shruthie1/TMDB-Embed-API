@@ -1,6 +1,7 @@
 package com.chitram.app.resolve
 
 import com.chitram.app.data.KeyValue
+import com.chitram.app.player.PlayPolicy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,11 +99,15 @@ open class MappleResolver(
      * null: no front has this title. Throws when the chain itself failed.
      * `fresh` forces a new session (used to recover a row that failed in playback).
      * `preferred` is the audio language a front must carry to win at once.
+     * `runtimeMin`: the TMDB runtime. A front whose ENDLIST playlist is under 82% of
+     * it (the 15 s bumper, 1384528 front s27, 2026-12-20) is not found and is marked
+     * failed. null: no runtime check (behaviour before).
      */
     open suspend fun resolve(
         cfg: MappleConfig, type: String, tmdbId: Long, season: Int = 0, episode: Int = 0,
         preferred: String = "Telugu", fresh: Boolean = false,
         later: Later? = null,
+        runtimeMin: Int? = null,
     ): Resolved? {
         val mediaType = if (type == "tv" || type == "series") "tv" else "movie"
         val id = tmdbId.toString()
@@ -133,7 +138,7 @@ open class MappleResolver(
                 mediaSession(cfg, http, s, mediaType, id, season, episode, tm)
             }
             tm.media = now() - m0 - retryBoot // a retry's bootstrap is counted under session
-            return sweep(cfg, s, token, mediaType, id, season, episode, preferred, tm, later).also { outcome = if (it == null) "none" else "ok" }
+            return sweep(cfg, s, token, mediaType, id, season, episode, preferred, tm, later, runtimeMin).also { outcome = if (it == null) "none" else "ok" }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) outcome = "cancelled"
             // A failed chain says nothing good about the session: next resolve starts clean.
@@ -219,7 +224,7 @@ open class MappleResolver(
      * [Later] it is returned at once instead and the hold runs in the background:
      * a Telugu front found there arrives as a second row through [Later.deliver].
      */
-    private suspend fun sweep(cfg: MappleConfig, s: Session, token: String, type: String, id: String, season: Int, episode: Int, preferred: String, tm: Timing, later: Later? = null): Resolved? {
+    private suspend fun sweep(cfg: MappleConfig, s: Session, token: String, type: String, id: String, season: Int, episode: Int, preferred: String, tm: Timing, later: Later? = null, runtimeMin: Int? = null): Resolved? {
         val plan = book.plan(cfg.fronts)
         val order = plan.order
         if (plan.last.isNotEmpty()) android.util.Log.i("Chitram", "mapple: failing fronts tried last: ${plan.last}")
@@ -254,7 +259,7 @@ open class MappleResolver(
             ) { front ->
                 val cap = cfg.frontTimeoutMs[front] ?: cfg.defaultFrontTimeoutMs
                 val r = try {
-                    withTimeoutOrNull(cap) { tryFront(cfg, s, token, front, type, id, season, episode) }
+                    withTimeoutOrNull(cap) { tryFront(cfg, s, token, front, type, id, season, episode, runtimeMin) }
                         ?: throw StepException("mapple front $front", 0, "timed out after ${cap}ms")
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
@@ -266,6 +271,11 @@ open class MappleResolver(
                 answered.incrementAndGet()
                 when (r) {
                     is FrontResult.Found -> book.found(front, wanted(r.master))
+                    // A bumper is not the title, and this front must not be credited next time.
+                    is FrontResult.Short -> {
+                        book.failed(front, SHORT, cfg.frontCooldownMs)
+                        android.util.Log.i("Chitram", "mapple: front $front gave a ${r.seconds.toInt()}s ENDLIST playlist, under ${(PlayPolicy.RUNTIME_MIN_RATIO * 100).toInt()}% of ${runtimeMin}m: not found")
+                    }
                     else -> book.notHere(front)
                 }
                 (r as? FrontResult.Found)?.let { Hit(front, it.url, it.master) }
@@ -308,9 +318,11 @@ open class MappleResolver(
     private sealed interface FrontResult {
         data object NotHere : FrontResult
         class Found(val url: String, val master: Master) : FrontResult
+        /** An ENDLIST playlist far shorter than the TMDB runtime (a bumper). */
+        class Short(val seconds: Double) : FrontResult
     }
 
-    private suspend fun tryFront(cfg: MappleConfig, s: Session, token: String, front: String, type: String, id: String, season: Int, episode: Int): FrontResult {
+    private suspend fun tryFront(cfg: MappleConfig, s: Session, token: String, front: String, type: String, id: String, season: Int, episode: Int, runtimeMin: Int? = null): FrontResult {
         val http = base.newBuilder().callTimeout(cfg.frontTimeoutMs[front] ?: cfg.defaultFrontTimeoutMs, TimeUnit.MILLISECONDS).build()
         val data = buildJsonObject {
             put("mediaId", id); put("mediaType", type); put("tv_slug", ""); put("source", front)
@@ -333,12 +345,17 @@ open class MappleResolver(
         }
         if (streamUrl.isEmpty() || streamUrl.contains(cfg.unavailableMarker)) return FrontResult.NotHere
         // The master must answer with the site's headers and must not be empty.
-        val mres = StreamInterceptor.client(streamBase, streamHeaders(cfg, s.base), null)
+        val sc = StreamInterceptor.client(streamBase, streamHeaders(cfg, s.base), null)
             .newBuilder().callTimeout(cfg.stepTimeoutMs, TimeUnit.MILLISECONDS).build()
-            .fetch(Request.Builder().url(streamUrl).build())
+        val mres = sc.fetch(Request.Builder().url(streamUrl).build())
         if (!mres.ok) throw StepException("mapple master $front", mres.code, "master HTTP ${mres.code}")
         val master = Hls.parse(mres.body, streamUrl)
         if (master.empty) return FrontResult.NotHere
+        if (runtimeMin != null && runtimeMin > 0) {
+            // The media playlist: the answer itself, or the first variant (read only when a runtime is known).
+            val media = master.firstVariant?.let { v -> sc.fetch(Request.Builder().url(v).build()).takeIf { it.ok }?.body } ?: mres.body.takeIf { master.firstVariant == null }
+            if (media != null && shortVod(media, runtimeMin)) return FrontResult.Short(com.chitram.app.player.HybridPair.playlistSeconds(media) ?: 0.0)
+        }
         return FrontResult.Found(streamUrl, master)
     }
 
@@ -380,6 +397,20 @@ open class MappleResolver(
             .apply { jar.header()?.let { header("Cookie", it) } }
 
     companion object {
+        /** FrontBook kind for a front that answered a bumper. */
+        const val SHORT = "SHORT_VOD"
+
+        /**
+         * An ENDLIST (VOD) media playlist whose #EXTINF sum is under 82% of [runtimeMin]
+         * (PlayPolicy.RUNTIME_MIN_RATIO, the player's runtime check). No runtime, no
+         * ENDLIST or no segments: false.
+         */
+        fun shortVod(media: String, runtimeMin: Int?): Boolean {
+            if (runtimeMin == null || runtimeMin <= 0 || !media.contains("#EXT-X-ENDLIST")) return false
+            val sec = com.chitram.app.player.HybridPair.playlistSeconds(media) ?: return false
+            return sec / 60.0 < runtimeMin * PlayPolicy.RUNTIME_MIN_RATIO
+        }
+
         const val NAME = "mapple"
         const val KEY_FRONT = "resolve.mapple.front"
         private const val STEP_REJECTED = "mapple session rejected"

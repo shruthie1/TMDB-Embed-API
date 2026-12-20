@@ -226,7 +226,7 @@ class RefreshSourcesTest {
         val kv2 = MemoryKeyValue()
         val mapple = object : MappleResolver(client, HostBook(kv2), kv2) {
             override suspend fun resolve(cfg: com.chitram.app.resolve.MappleConfig, type: String, tmdbId: Long, season: Int, episode: Int,
-                                         preferred: String, fresh: Boolean, later: Later?): com.chitram.app.resolve.Resolved? {
+                                         preferred: String, fresh: Boolean, later: Later?, runtimeMin: Int?): com.chitram.app.resolve.Resolved? {
                 fun row(l: String) = com.chitram.app.resolve.Resolved("mapple", "mapple $l", "https://m.test/$l.m3u8", emptyMap(), null, emptyList(), emptyList(), null, key = "mapple-$l", languages = listOf(l))
                 if (later != null) { later.handedOff = true; later.scope.launch { kotlinx.coroutines.delay(1_500); later.deliver(row("Telugu")) } }
                 return row("Hindi")

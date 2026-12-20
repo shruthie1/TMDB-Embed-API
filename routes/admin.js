@@ -24,6 +24,21 @@ function memory() {
     return { rssMB: mb(m.rss), heapUsedMB: mb(m.heapUsed), externalMB: mb(m.external), arrayBuffersMB: mb(m.arrayBuffers) };
 }
 
+/**
+ * Verdict for an on-device provider from device stats: resolves
+ * (device_provider_stats, lifetime) and plays (source_stats). Same words and
+ * cut-offs as lib/runtime/providerVerdict: every play failing is 'failing',
+ * no resolve hit is 'failing' (errors) or 'dead', under half ok is 'degraded'.
+ */
+function deviceVerdict({ resolve: r, plays }) {
+    const calls = r.ok + r.empty + r.error + r.timeout;
+    if (!calls && !plays.ok && !plays.fail) return 'unknown';
+    if (plays.fail > 0 && !plays.ok) return 'failing';
+    if (calls && !r.ok) return r.error + r.timeout > 0 ? 'failing' : 'dead';
+    if ((calls && r.ok / calls < 0.5) || plays.fail > plays.ok) return 'degraded';
+    return 'healthy';
+}
+
 function createAdmin({ processErrors = () => null, store: storeArg = null, registry: registryArg = null,
     history: historyArg = null, now = Date.now } = {}) {
     const storeOf = () => storeArg || require('../utils/store').getStore();
@@ -248,12 +263,26 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
         const { config } = require('../utils/config');
         const canaryMod = require('../lib/selfheal/canary');
         const { providerVerdict } = require('../lib/runtime/providerVerdict');
+        const onDevice = (name) => safe(() => require('../lib/routing/providerRoutes').surfaceOnDevice(name), false);
+        const deviceRows = safe(() => storeOf().deviceProviderAll(), []) || [];
+        const playRows = safe(() => storeOf().playStatsByProvider(), []) || [];
         const providers = providerNames().map((p) => {
             const cookieRequired = p.name === 'showbox';
             const cookieOk = !cookieRequired || (config.febboxCookies && config.febboxCookies.length > 0);
             const h = metrics.providerHealth[p.name] || null;
             const heal = safe(() => canaryMod.healStatus(storeOf(), p.name));
-            return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict: providerVerdict(h, heal), health: h, heal };
+            // Review 2026-12-20: a provider the APK resolves on the device
+            // (web off, apk device: mapple, vaplayer) is not run by the VM, so
+            // its VM counts are stale (vaplayer 0 of 84, from before the
+            // 2026-11-22 rule). Its verdict comes from what devices saw.
+            if (onDevice(p.name)) {
+                const d = deviceOf(p.name, deviceRows);
+                const pl = playRows.find((r) => String(r.provider || '').toLowerCase() === p.name) || {};
+                const device = { resolve: { ok: d.ok, empty: d.empty, error: d.error, timeout: d.timeout }, lastAt: d.lastAt,
+                    plays: { ok: Number(pl.ok) || 0, fail: Number(pl.fail) || 0 } };
+                return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict: deviceVerdict(device), verdictSource: 'device', device, health: h, heal };
+            }
+            return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict: providerVerdict(h, heal), verdictSource: 'server', health: h, heal };
         });
         return {
             success: true, providerCheckTmdbId: config.providerCheckTmdbId,
@@ -387,4 +416,4 @@ function registerAdminRoutes(app, opts = {}) {
     return { admin, liveClients: () => live.size };
 }
 
-module.exports = { registerAdminRoutes, createAdmin };
+module.exports = { registerAdminRoutes, createAdmin, deviceVerdict };

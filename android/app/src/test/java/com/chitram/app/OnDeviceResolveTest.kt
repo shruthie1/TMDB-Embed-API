@@ -92,7 +92,7 @@ class OnDeviceResolveTest {
         v/1080.m3u8
     """.trimIndent()
 
-    private fun mappleSite(frontDelayMs: Map<String, Long> = emptyMap(), hasOn: Set<String> = setOf("s12"), bare: Set<String> = emptySet(), sessionOk: () -> Boolean = { true }, failKinds: Map<String, String> = emptyMap(), rejectToken: () -> Boolean = { false }, mediaDown: () -> Boolean = { false }, encryptGate: () -> java.util.concurrent.CountDownLatch? = { null }, gateDelayMs: Long = 0) = serve { r ->
+    private fun mappleSite(frontDelayMs: Map<String, Long> = emptyMap(), hasOn: Set<String> = setOf("s12"), bare: Set<String> = emptySet(), sessionOk: () -> Boolean = { true }, failKinds: Map<String, String> = emptyMap(), rejectToken: () -> Boolean = { false }, mediaDown: () -> Boolean = { false }, encryptGate: () -> java.util.concurrent.CountDownLatch? = { null }, gateDelayMs: Long = 0, bumper: Set<String> = emptySet(), variant: String? = null) = serve { r ->
         val path = r.requestUrl!!.encodedPath
         when {
             path.startsWith("/watch/") -> MockResponse().addHeader("Set-Cookie", "_mapple_site=c1; Path=/; HttpOnly").setBody("<html/>").setHeadersDelay(gateDelayMs, TimeUnit.MILLISECONDS)
@@ -136,12 +136,63 @@ class OnDeviceResolveTest {
                 frontDelayMs[src]?.let { resp.setBodyDelay(it, TimeUnit.MILLISECONDS) }
                 resp
             }
+            path.startsWith("/m/") && path.split('/')[2] in bumper -> MockResponse().setBody(mappleBumper)
+            path.startsWith("/m/") && variant != null && path.contains("/v/") -> MockResponse().setBody(variant)
             path.startsWith("/m/") ->
                 if (r.getHeader("Origin").let { it == base || it == "https://mapple.test" } && r.getHeader("Referer") == r.getHeader("Origin") + "/")
                     MockResponse().setBody(if (path.split('/')[2] in bare) masterBare else masterTe)
                 else MockResponse().setResponseCode(404).setBody("""{"error":"Not found"}""")
             else -> MockResponse().setResponseCode(404)
         }
+    }
+
+    /** 1384528 front s27 (2026-12-20): one 15 s segment and ENDLIST. */
+    private val mappleBumper = "#EXTM3U\n#EXT-X-TARGETDURATION:15\n#EXTINF:15.0,\nseg0.ts\n#EXT-X-ENDLIST\n"
+    private fun vod(minutes: Int) = "#EXTM3U\n" + "#EXTINF:6.0,\ns.ts\n".repeat(minutes * 10) + "#EXT-X-ENDLIST\n"
+
+    @Test fun mappleBumperFrontIsNotFoundWithARuntime() = runBlocking {
+        mappleSite(hasOn = setOf("s27", "s12"), bumper = setOf("s27"), variant = vod(176))
+        val kv = MemoryKeyValue()
+        val r = MappleResolver(client, HostBook(kv), kv).resolve(mappleCfg("s27", "s12"), "movie", 1384528, runtimeMin = 178)!!
+        assertEquals("$base/m/s12/master.m3u8", r.url)
+        // s27 is marked failed: the next race does not credit it first.
+        val plan = com.chitram.app.resolve.FrontBook(kv).plan(listOf("s27", "s12"))
+        assertTrue("s27 last or skipped: ${plan.order}", "s27" in plan.last || "s27" in plan.skipped)
+    }
+
+    @Test fun mappleOnlyABumperIsNullNotAnError() = runBlocking {
+        mappleSite(hasOn = setOf("s27"), bumper = setOf("s27"))
+        val kv = MemoryKeyValue()
+        assertNull(MappleResolver(client, HostBook(kv), kv).resolve(mappleCfg("s27"), "movie", 1384528, runtimeMin = 178))
+    }
+
+    @Test fun mappleBumperBehindAMasterIsNotFound() = runBlocking {
+        mappleSite(hasOn = setOf("s12"), variant = mappleBumper)
+        val kv = MemoryKeyValue()
+        assertNull(MappleResolver(client, HostBook(kv), kv).resolve(mappleCfg("s12"), "movie", 1384528, runtimeMin = 178))
+    }
+
+    @Test fun mappleWithoutRuntimeKeepsTheBumper() = runBlocking {
+        mappleSite(hasOn = setOf("s27"), bumper = setOf("s27"))
+        val kv = MemoryKeyValue()
+        val r = MappleResolver(client, HostBook(kv), kv).resolve(mappleCfg("s27"), "movie", 1384528)!!
+        assertEquals("$base/m/s27/master.m3u8", r.url)
+    }
+
+    @Test fun onDeviceHandsTheNotedRuntimeToMapple() = runBlocking {
+        val kv = MemoryKeyValue()
+        val got = java.util.concurrent.CopyOnWriteArrayList<Int?>()
+        val fake = object : MappleResolver(client, HostBook(kv), kv) {
+            override suspend fun resolve(cfg: MappleConfig, type: String, tmdbId: Long, season: Int, episode: Int,
+                                         preferred: String, fresh: Boolean, later: Later?, runtimeMin: Int?): com.chitram.app.resolve.Resolved? { got += runtimeMin; return null }
+        }
+        val store = ResolveConfigStore(client, "https://vm.test" + ResolveConfigStore.PATH, kv)
+        val od = OnDeviceResolver(null, store, fake, VaplayerResolver(client, HostBook(kv)) { null }, { _, _ -> null })
+        od.noteRuntime("movie", 1384528, 0, 0, 178)
+        od.resolveOne(OnDeviceResolver.MAPPLE, "movie", 1384528, 0, 0, noCodecs, fresh = true)
+        od.noteRuntime("movie", 1384528, 0, 0, null)
+        od.resolveOne(OnDeviceResolver.MAPPLE, "movie", 1384528, 0, 0, noCodecs, fresh = true)
+        assertEquals(listOf<Int?>(178, null), got.toList())
     }
 
     private fun mappleCfg(vararg fronts: String) = MappleConfig(bases = listOf(base), fronts = fronts.toList(), frontParallelism = 1)
@@ -542,7 +593,7 @@ class OnDeviceResolveTest {
 
     private var apiTokenUsed = false
 
-    private fun vaSite(segmentCode: Int = 200, status: String = "200") = serve { r ->
+    private fun vaSite(segmentCode: Int = 200, status: String = "200", segment: ByteArray? = null, segmentType: String = "image/jpeg") = serve { r ->
         val u = r.requestUrl!!
         val origin = "https://nextgencloudfabric.com"
         val playerHdrs = r.getHeader("Referer") == "$origin/" && r.getHeader("Origin") == origin
@@ -566,7 +617,8 @@ class OnDeviceResolveTest {
             "/pl/v/720.m3u8" -> if (u.queryParameter("token") == "HT" && playerHdrs)
                 MockResponse().setBody("#EXTM3U\n#EXTINF:6,\nseg0.ts\n") else MockResponse().setResponseCode(403)
             "/pl/v/seg0.ts" -> if (u.queryParameter("token") == "HT" && playerHdrs && segmentCode == 200)
-                MockResponse().setBody("G") else MockResponse().setResponseCode(403)
+                (if (segment == null) MockResponse().setBody("G") else MockResponse().setHeader("Content-Type", segmentType).setBody(okio.Buffer().write(segment)))
+                else MockResponse().setResponseCode(403)
             else -> MockResponse().setResponseCode(404)
         }
     }
@@ -593,6 +645,20 @@ class OnDeviceResolveTest {
             VaplayerResolver(client, HostBook(MemoryKeyValue())) { null }.resolve(vaCfg(), "tt0816692", "movie")
             fail("expected SegmentForbidden")
         } catch (e: SegmentForbidden) { assertTrue(e.message!!.contains("403")) }
+    }
+
+    // 2026-12-20 review: every segment is a JPEG with the TS stream after it (Range ignored).
+    @Test fun vaplayerDisguisedSegmentWithTsResolves() = runBlocking {
+        vaSite(segment = Fixtures1220.jpeg(139_160) + byteArrayOf(0, 0) + Fixtures1220.ts(6))
+        assertNotNull(VaplayerResolver(client, HostBook(MemoryKeyValue())) { null }.resolve(vaCfg(), "tt0816692", "movie"))
+    }
+
+    @Test fun vaplayerDisguisedSegmentWithoutTsFailsTheResolve() = runBlocking {
+        vaSite(segment = Fixtures1220.jpeg(139_160))
+        try {
+            VaplayerResolver(client, HostBook(MemoryKeyValue())) { null }.resolve(vaCfg(), "tt0816692", "movie")
+            fail("expected the resolve to fail")
+        } catch (e: com.chitram.app.resolve.StepException) { assertTrue(e.message, e.message!!.contains("no TS")) }
     }
 
     @Test fun vaplayerNotFoundIsNull() = runBlocking {

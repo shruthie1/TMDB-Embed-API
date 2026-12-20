@@ -27,6 +27,7 @@ stub('providers/registry.js', {
 });
 let verifyOk = true;
 stub('lib/media/segmentVerify.js', {
+    provenDead: require('../lib/media/segmentVerify').provenDead,
     verifyTopStreams: async (s) => s,
     verifyOne: async () => (verifyOk ? { ok: true, container: 'ts' } : { ok: false, reason: 'http 403' }),
     cachedVerify: async () => (verifyOk ? { ok: true, container: 'ts' } : { ok: false, reason: 'http 403' }),

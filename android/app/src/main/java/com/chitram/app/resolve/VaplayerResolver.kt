@@ -173,9 +173,14 @@ class VaplayerResolver(
         ""
     }
 
-    /** Master answers, and its first segment answers with the token: else this source cannot play here. */
+    /**
+     * Master answers, and its first segment answers with the token: else this source cannot play here.
+     * The segment goes through the player's JPEG unwrap (StreamInterceptor, provider VaPlayer). A full
+     * body (200: the host ignores Range) that still starts with a JPEG has no TS the player can read,
+     * so the resolve fails (2026-12-20 review: the status alone passed a segment media3 cannot parse).
+     */
     private suspend fun check(cfg: VaplayerConfig, master: String, token: String): Master {
-        val c = StreamInterceptor.client(follow, streamHeaders(cfg), token).newBuilder()
+        val c = StreamInterceptor.client(follow, streamHeaders(cfg), token, provider = NAME).newBuilder()
             .callTimeout(cfg.stepTimeoutMs, TimeUnit.MILLISECONDS).build()
         val m = c.fetch(Request.Builder().url(master).build())
         if (m.code == 401 || m.code == 403) throw SegmentForbidden("vaplayer master HTTP ${m.code}")
@@ -193,6 +198,9 @@ class VaplayerResolver(
         val s = c.fetch(Request.Builder().url(seg).header("Range", "bytes=0-1023").build(), asBytes = true)
         if (s.code == 401 || s.code == 403) throw SegmentForbidden("vaplayer segment HTTP ${s.code} (token bound to another IP?)")
         if (!s.ok) throw StepException("vaplayer segment", s.code, "segment HTTP ${s.code}")
+        val bytes = s.bytes ?: ByteArray(0)
+        if (s.code == 200 && DisguisedTs.jpegPrefixed(bytes))
+            throw StepException("vaplayer segment", s.code, "image segment with no TS stream (${bytes.size} bytes)")
         return parsed
     }
 

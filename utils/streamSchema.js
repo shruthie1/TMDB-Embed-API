@@ -61,6 +61,9 @@ const LANG_CANON = {
     // would collide with words in all-caps labels.
     vie: 'Vietnamese', vietnamese: 'Vietnamese', nld: 'Dutch', dut: 'Dutch', dutch: 'Dutch',
     fas: 'Persian', per: 'Persian', persian: 'Persian',
+    // insertunit 27205 (review 2026-12-20) tags Ukrainian audio "uk". `uk`
+    // itself is TAG_ONLY_CODES: "[UK]" in a label is a region, not a language.
+    ukr: 'Ukrainian', ukrainian: 'Ukrainian',
     // Every value above also needs its lower-case name as a key: a track
     // named "Russian" was unlabelled while only rus/ru were keys
     // (trackNameLanguage reads names through this map).
@@ -76,7 +79,7 @@ const NOT_A_LANGUAGE = new Set(['und', 'unknown', 'original', 'mul', 'zxx']);
 // language tag (knownLanguage: TMDB original_language, LANGUAGE="or"), never
 // from label brackets or ALL-CAPS track words, where "[as]" or "OR" is far
 // more often English than Odia/Assamese. Kept out of LANG_CANON for that.
-const TAG_ONLY_CODES = { or: 'Odia', as: 'Assamese' };
+const TAG_ONLY_CODES = { or: 'Odia', as: 'Assamese', uk: 'Ukrainian' };
 
 // The known language a value names, or null. No title-case fallback.
 function knownLanguage(value) {
@@ -158,7 +161,10 @@ function audioLanguageAndName(t) {
     const tag = t && (t.language || t.lang);
     const name = (t && t.name) || null;
     const known = knownLanguage(tag);
-    if (t?.tagged) return { language: knownLanguage(t.languageCode || tag), name };
+    // Tag only, never the name. An unknown tag is kept title-cased, as a
+    // structured `languages` value is: dropping it hid insertunit's "uk"
+    // track (27205, review 2026-12-20). und/mul/zxx stay null.
+    if (t?.tagged) return { language: knownLanguage(t.languageCode || tag) || canonicalLanguage(t.languageCode || tag), name };
     if (known) return { language: known, name };
     const canon = canonicalLanguage(tag);
     const parsed = (canon && trackNameLanguage(tag)) || trackNameLanguage(name);

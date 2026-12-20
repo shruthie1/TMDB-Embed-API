@@ -132,3 +132,19 @@ test('a host change cannot restore another host last-good row',async()=>{
  episodeReply=()=>ok(EPISODE);await getOnetouchtvStreams(1,'movie');episodeReply=()=>fail(404);
  await assert.rejects(up.withBase('onetouchtv','https://new-host.test',()=>getOnetouchtvStreams(1,'movie')),/HTTP 404/);
 });
+
+// Review 2026-12-20: 656908 matched one title whose episode URL gave 404 on
+// the try and the retry; it was logged `drift rule=unexpected`. That is a
+// title miss: still an error (never cached as empty), marked titleEmpty.
+test('episode 404 after the retry is a title miss (titleEmpty); a detail 404 is not', async () => {
+    episodeReply = () => fail(404);
+    await assert.rejects(getOnetouchtvStreams(5, 'movie'), (e) => /HTTP 404/.test(e.message) && e.titleEmpty === true);
+    assert.equal(calls.episode, 2);
+    _internal.cache.clear();
+    global.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes('/vod/search')) return ok(SEARCH_HIT);
+        return fail(404);
+    };
+    await assert.rejects(getOnetouchtvStreams(6, 'movie'), (e) => /HTTP 404/.test(e.message) && e.titleEmpty !== true);
+});

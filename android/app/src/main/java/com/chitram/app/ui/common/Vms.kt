@@ -438,6 +438,8 @@ class DetailVm : ViewModel() {
         dwell.arm {
             // The title's last provider (LastProviderStore) is started first.
             val first = g.lastProvider.get(t.mediaType, t.tmdbId, season, episode)?.provider
+            // A film's runtime for mapple's bumper check; an episode's runtime is noted at Play (PlayRequest.runtimeMin).
+            if (t.mediaType == "movie") g.onDevice.noteRuntime(t.mediaType, t.tmdbId, season, episode, t.runtimeMin)
             runCatching { g.onDevice.prewarm(t.mediaType, t.tmdbId, season, episode, g.codecs, g.prefs.preferredAudio(), t.title, t.originalLang, first = first) }
                 .onFailure { android.util.Log.i("Chitram", "prewarm: skipped: ${it.javaClass.simpleName}") }
             warmVm(t.mediaType, t.tmdbId, season, episode)

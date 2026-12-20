@@ -171,7 +171,9 @@ test('a partial answer (rows, some upstream failed) is served rows: no failed he
     const s = setup([provider('gdmirror', Object.assign([...EN], { upstreamError: 'one server timed out' }))]);
     await s.canary.tick();
     assert.equal(s.ledger.get('gdmirror').failed, 0);
-    assert.equal(s.store.canaryGet('gdmirror').state, 'down');
+    // Review 2026-12-20: 'partial', not 'down', and not counted in fails.
+    assert.equal(s.store.canaryGet('gdmirror').state, 'partial');
+    assert.equal(s.store.canaryGet('gdmirror').fails, 0);
 });
 
 test('Telugu still checked: TE rows keep telugu_ok', async () => {

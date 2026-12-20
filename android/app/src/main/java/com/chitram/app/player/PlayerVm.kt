@@ -267,6 +267,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private val reresolved = HashSet<String>()
     /** Rows (DirectRoute.key) whose direct play failed before a frame: proxy from now on. */
     private val directFailed = HashSet<String>()
+    /** Rows (id) whose first-segment 404 already had its one retry in this title (FailPolicy.segmentRetryOnce). */
+    private val segmentRetried = HashSet<String>()
+    /** The pending vidout segment retry; 404s of the same play are ignored while it waits. */
+    private var segmentRetryJob: Job? = null
     /**
      * A first frame was rendered since the last play() (direct fallback gate). A per-play
      * flag, not `framed` (once per title start, so a later switch would never fall back)
@@ -588,6 +592,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         muxedIds.clear()
         tagTried.clear()
         tried.clear()
+        segmentRetried.clear()
         reresolved.clear()
         twinTried.clear()
         twins = emptyMap()
@@ -647,6 +652,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             delay((playAt + LoadingModel.NO_SOURCE_CAP_MS - System.currentTimeMillis()).coerceAtLeast(0))
             if (request == r && phase == Phase.Resolving && sources.isEmpty() && !offline) endNoSources(r, null)
         }
+        // mapple drops a bumper front (ENDLIST under 82% of this runtime); null keeps the old behaviour.
+        g.onDevice.noteRuntime(r.type, r.id, r.season, r.episode, r.runtimeMin)
         resolveJob = viewModelScope.launch {
             // A remembered provider leads only inside the viewer's language unless it was picked by hand (A8).
             val saved = g.lastProvider.get(r.type, r.id, r.season, r.episode)
@@ -951,6 +958,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         badSegs.reset()
         traced = 0
         directJob?.cancel()
+        segmentRetryJob?.cancel(); segmentRetryJob = null
         // Another picture replaces the run's: no late donor answer may land on it.
         if (pairAudio == null) runEffects(journey.otherPicture(s.id))
         selectedAudioLanguage = audioLanguage?.takeIf { it.isNotBlank() }
@@ -1065,7 +1073,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (PlayPolicy.usesBaseClient(s, swap != null)) return DefaultMediaSourceFactory(OkHttpDataSource.Factory(playerHttp).setTransferListener(loadMarks.bytes)).createMediaSource(item)
         // A DASH row (MultiMovies sacdn MPD): its signature on every sacdn segment, its language in the MPD.
         val streamClient = StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s),
-            signedFrom = StreamInterceptor.signedFrom(s), audioLang = StreamInterceptor.audioLangOf(s), readMs = PlayPolicy.segmentTimeoutMs(s))
+            signedFrom = StreamInterceptor.signedFrom(s), audioLang = StreamInterceptor.audioLangOf(s), readMs = PlayPolicy.segmentTimeoutMs(s), provider = s.provider)
             .let { c -> if (swap == null) c else c.newBuilder().addInterceptor(swap).build() }
             // Innermost: kept playlists from memory, a master's first playlists in parallel (PlaylistCache).
             .let { c -> com.chitram.app.resolve.PlaylistInterceptor.attach(c, g.playlists) { audioIso() } }
@@ -1405,7 +1413,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun probeClient(s: Source): okhttp3.OkHttpClient =
         if (s.onDevice == null && s.headers.isEmpty() && s.segmentToken == null) playerHttp
         else com.chitram.app.resolve.PlaylistInterceptor.attach(
-            com.chitram.app.resolve.StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s), readMs = PlayPolicy.segmentTimeoutMs(s)), g.playlists) { audioIso() }
+            com.chitram.app.resolve.StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s), readMs = PlayPolicy.segmentTimeoutMs(s), provider = s.provider), g.playlists) { audioIso() }
 
     /** A row whose bytes were refused: kept, marked, ranked lower inside its language. */
     private fun markRefused(id: String) {
@@ -1471,6 +1479,22 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // B: a refused segment is an answer, so it is checked before the offline guard.
         val code = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
         if (!framedThisPlay && pairedAudio == null && PlayPolicy.segmentRefused(dataType, trackType, code)) {
+            // vidout: a cold segment answered 404, then 200 a minute later (one measurement,
+            // 1654581). One replay of the same row after SEGMENT_RETRY_MS before failing over.
+            if (segmentRetryJob?.isActive == true) return
+            if (FailPolicy.segmentRetryOnce(s.provider, code, retried = s.id in segmentRetried)) {
+                segmentRetried += s.id
+                val pos = player.currentPosition.coerceAtLeast(0)
+                android.util.Log.i("Chitram", "[bytes] ${s.provider}: first segment http $code (${DirectRoute.host(uri)}) before a frame -> retry once in ${FailPolicy.SEGMENT_RETRY_MS}ms")
+                segmentRetryJob = viewModelScope.launch {
+                    delay(FailPolicy.SEGMENT_RETRY_MS)
+                    val now = current
+                    if (now?.id != s.id || framedThisPlay || judged || phase != Phase.Playing) return@launch
+                    android.util.Log.i("Chitram", "[bytes] ${s.provider}: segment retry, same row")
+                    play(now, pos, pairAudio = pairedAudio, fused = pairFused)
+                }
+                return
+            }
             // Direct-first (2026-12-19): a direct 403 tries the SAME row once via the proxy.
             if (!isOffline() && DirectRoute.refusedFallsBack(s, framed = framedThisPlay, vmUp = g.api.vmUp, code = code)) {
                 judged = true

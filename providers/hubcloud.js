@@ -149,7 +149,13 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
                     url = new URL(response.location, url).href;
                     continue;
                 }
-                if (response.status !== 200) throw Object.assign(new Error(`HubCloud upstream HTTP ${response.status}`), { status: response.status });
+                // Review 2026-12-20: a 404 on the player page (sameOrigin: the
+                // configured origin, reached from a catalogue that lists the
+                // title) means the host answered and this title's page is gone.
+                // A title miss, not a provider fail (registry noteUpstream,
+                // apiServer breaker). A master or relay 404 is not this path.
+                if (response.status !== 200) throw Object.assign(new Error(`HubCloud upstream HTTP ${response.status}`),
+                    { status: response.status, ...(sameOrigin && response.status === 404 ? { titleEmpty: true } : {}) });
                 return { ...response, url };
             }
             throw new Error('HubCloud redirect limit');

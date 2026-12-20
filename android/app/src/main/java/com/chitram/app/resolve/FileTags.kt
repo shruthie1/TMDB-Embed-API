@@ -98,7 +98,7 @@ object FileTags {
      */
     suspend fun read(client: OkHttpClient, s: Source, budgetMs: Long = BUDGET_MS, headBytes: Int = HEAD_BYTES): Tags? {
         cached(s.url)?.let { return it }
-        val http = StreamInterceptor.playerClient(client, s.headers, s.segmentToken, null)
+        val http = StreamInterceptor.playerClient(client, s.headers, s.segmentToken, null, provider = s.provider)
             .newBuilder().callTimeout(budgetMs, TimeUnit.MILLISECONDS).build()
         val tags = withTimeoutOrNull(budgetMs) {
             runCatching { if (s.progressive) readMp4(http, s.url, headBytes) else readHls(http, s.url) }

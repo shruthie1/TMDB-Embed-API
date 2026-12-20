@@ -29,7 +29,7 @@ stub('providers/registry.js', {
 });
 // Byte verification is another layer (lib/media/segmentVerify.js); keep it
 // out of this test so the order seen is the learning layer's alone.
-stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s });
+stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s, provenDead: require('../lib/media/segmentVerify').provenDead });
 process.env.PRIMARY_PROVIDERS = 'castletv,netmirror';
 process.env.PREFERRED_AUDIO_LANGUAGE = 'Telugu';
 const realTmdb = require('../utils/tmdb');

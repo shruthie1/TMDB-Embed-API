@@ -56,7 +56,7 @@ test('partial primary answers do not pass the canary or clear Telugu memory; the
  const p=fakeProvider('vidrift',{default:()=>partial?Object.assign([...EN],{upstreamError:'quota'}):TE});
  const s=setup([p]);s.store.canaryPut('vidrift',{telugu_ok:1});
  await s.canary.tick();
- assert.equal(s.store.canaryGet('vidrift').state,'down');assert.equal(s.store.canaryGet('vidrift').telugu_ok,1);
+ assert.equal(s.store.canaryGet('vidrift').state,'partial');assert.equal(s.store.canaryGet('vidrift').telugu_ok,1);
  assert.equal(s.heals.length,0);assert.equal(s.outcomes.length,0);
  partial=false;s.advance(7*HOUR);await s.canary.tick();
  assert.equal(s.store.canaryGet('vidrift').state,'ok');assert.equal(s.outcomes.length,1);
@@ -214,37 +214,16 @@ test('(h) vidrift runs 579974 only, never 27205; telugu_ok from RRR', async () =
     assert.equal(s.store.canaryGet('vidrift').telugu_ok, 1);
 });
 
-test('vaplayer (APK-only on the VM): a token miss (empty apiToken = VM IP gate, spec section 6) is blocked, no heal, due +6 h', async () => {
+// Review 2026-12-20: the VM canary no longer runs vaplayer (111 of 111 VM
+// runs failed "no apiToken"; it resolves on the device only). The two old
+// tests here (token -> blocked, I2 classes) covered its VM runs.
+test('vaplayer is excluded from the VM canary: never resolved, no state written', async () => {
     const p = fakeProvider('vaplayer', { default: new Error('no apiToken on the player page') });
     const s = setup([p]);
-    await s.canary.tick();
-    assert.equal(s.heals.length, 0);
-    const row = s.store.canaryGet('vaplayer');
-    assert.equal(row.state, 'blocked');
-    assert.equal(row.kind, 'blocked');
-    assert.equal(row.next_due_at, s.now() + HEALTHY_MS);
-    assert.ok(s.lines.some((l) => l.startsWith('[canary] fail vaplayer kind=token') && l.includes('(apk-only, no heal)')));
-});
-
-// Review I2: `blocked` (which turns the server path off for APK callers) only
-// on Cloudflare or rateLimited; drift, timeout and down keep their own class.
-test('I2 vaplayer: blocked only on Cloudflare or rateLimited; drift, timeout, down keep their class; never healed, due +6 h', async () => {
-    const cases = [
-        [new Error('HTTP 503 Just a moment...'), 'blocked'],
-        [new Error('vaplayer: player page says rateLimited:true (IP gate)'), 'blocked'],
-        [[], 'drift'],
-        [new Error('The operation was aborted due to timeout'), 'down'],
-        [Object.assign(new Error('api HTTP 502 for x'), { status: 502 }), 'down'],
-    ];
-    for (const [answer, want] of cases) {
-        const p = fakeProvider('vaplayer', { default: answer });
-        const s = setup([p]);
-        await s.canary.tick();
-        const row = s.store.canaryGet('vaplayer');
-        assert.equal(row.state, want, String(answer && answer.message));
-        assert.equal(row.next_due_at, s.now() + HEALTHY_MS);
-        assert.equal(s.heals.length, 0);
-    }
+    assert.equal(await s.canary.tick(), null);
+    assert.equal(p.calls.length, 0);
+    assert.equal(s.store.canaryGet('vaplayer'), null);
+    assert.ok(s.lines.includes('[canary] skip vaplayer (excluded)'), s.lines.join('\n'));
 });
 
 // Review M1: the registry answers [] with timedOut on its deadline. That is a

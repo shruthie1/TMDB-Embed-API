@@ -80,6 +80,8 @@ class FrontBook(private val kv: KeyValue, private val now: () -> Long = System::
         when {
             kind == "SOURCE_COOLDOWN" -> e.skipUntil = t + cool
             kind == "SOURCE_BUSY" -> e.lastUntil = t + cool
+            // A bumper (MappleResolver.shortVod) goes last even on a front that once gave Telugu.
+            kind == MappleResolver.SHORT -> e.lastUntil = t + cool
             e.wantedAt > 0 -> Unit
             else -> e.lastUntil = t + cool
         }

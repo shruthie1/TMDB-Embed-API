@@ -34,6 +34,15 @@ function quota(response){
  // the fan-out skips Nexus for retryAfter instead of counting a miss.
  if(error){blockedUntil=_deps.now()+error.retryAfter*1000;error.throttleScope='provider';throw error;}
 }
+// A media playlist (no variants): the 4K server's fallbackUrl decoded to a
+// 1080p index playlist on 2026-12-20. It names no audio language and no
+// tier, so the row says so (Unknown, Auto) rather than guessing.
+function mediaRow(text,url,headers){
+ const t=String(text||'').replace(/^\uFEFF/,'').trimStart();
+ if(!t.startsWith('#EXTM3U')||!/#EXTINF:/.test(t)||/#EXT-X-STREAM-INF/.test(t))return null;
+ return {name:'Nexus | Auto',title:'Nexus · Unknown',url,provider:'nexus',quality:'Auto',container:'hls',audioTagsOnly:true,
+  languages:[],audio:[],selectableAudio:false,subtitles:[],headers:{...headers}};
+}
 async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null){
  if(blockedUntil>_deps.now())throw Object.assign(new Error('Nexus quota cooldown active'),{status:429,kind:'down',rule:'quota',throttleScope:'provider',retryAfter:Math.ceil((blockedUntil-_deps.now())/1000)});
  const type=mediaType==='movie'?'movie':'tv';if(type==='tv'&&!(season&&episode))return Object.assign([],{notListed:true});
@@ -64,24 +73,43 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  const result=await read(`${root}/api/extract?${query}`,{headers});
  if(result.status!==200)throw new Error(`Nexus extract HTTP ${result.status}`);
  let body;try{body=JSON.parse(result.text);}catch{throw new Error('Nexus extraction schema changed');}
+ // Each server also sends `fallbackUrl` (same encoding). Review 2026-12-20:
+ // the decoded `url` answers 200 "OK" (2 bytes) or a Cloudflare 500, so a
+ // server whose url gives no playlist is asked once on its fallbackUrl.
  const candidates=[];
- for(const server of (body.servers||[]).slice(0,4))for(const item of server.audioTracks?.length?server.audioTracks:[{url:server.url}]){
-  const url=decodeUrl(item.url,formatKey);if(url&&!candidates.some(x=>x.url===url))candidates.push({url,headers:{'User-Agent':UA,...server.headers}});
+ for(const server of (body.servers||[]).slice(0,4)){
+  const fallback=decodeUrl(server.fallbackUrl,formatKey);
+  for(const item of server.audioTracks?.length?server.audioTracks:[{url:server.url}]){
+   const url=decodeUrl(item.url,formatKey);if(url&&!candidates.some(x=>x.url===url))candidates.push({url,fallback,headers:{'User-Agent':UA,...server.headers}});
+  }
  }
  const rows=[];
+ const reasons=[];
+ const fail=(reason)=>{rows.upstreamError=reason;if(!reasons.includes(reason))reasons.push(reason);};
+ const triedFallback=new Set();
+ // One manifest read: a row, or null with the reason recorded.
+ async function readOne(url,headers){
+  const master=await read(url,{headers});
+  if(master.status!==200){fail(`Nexus manifest HTTP ${master.status}`);return null;}
+  const row=tagged.rowFromMaster(master.text,url,{provider:'nexus',display:'Nexus',headers})||mediaRow(master.text,url,headers);
+  if(!row)fail('Nexus manifest format unavailable');
+  return row;
+ }
  for(const candidate of candidates.slice(0,6)){
   try {
-   const master=await read(candidate.url,{headers:candidate.headers});
-   if(master.status!==200){rows.upstreamError=`Nexus manifest HTTP ${master.status}`;continue;}
-   const row=tagged.rowFromMaster(master.text,candidate.url,{provider:'nexus',display:'Nexus',headers:candidate.headers});
+   let row=await readOne(candidate.url,candidate.headers);
+   if(!row&&candidate.fallback&&candidate.fallback!==candidate.url&&!triedFallback.has(candidate.fallback)){
+    triedFallback.add(candidate.fallback);
+    row=await readOne(candidate.fallback,candidate.headers);
+   }
    if(row)rows.push({...row,providerGroup:'MultiMovies',serverLabel:'Nexus'});
-   else rows.upstreamError='Nexus manifest format unavailable';
   }catch(error){
-   rows.upstreamError='Nexus manifest discovery incomplete';
+   fail('Nexus manifest discovery incomplete');
    if(error.status===429||signal.aborted||_deps.now()>=deadline){if(!rows.length)throw error;break;}
   }
  }
- if(!rows.length)throw new Error('Nexus returned no supported media manifests');
+ // The manifest reasons go into the error: the bare message hid them.
+ if(!rows.length)throw new Error(`Nexus returned no supported media manifests${reasons.length?` (${reasons.join(', ')})`:''}`.slice(0,300));
  return rows;
 }
 module.exports={getNexusStreams,decodeUrl,tokenData,solve,_deps,_reset(){blockedUntil=0;},CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};

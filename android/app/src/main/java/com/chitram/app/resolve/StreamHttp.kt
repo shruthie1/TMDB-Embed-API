@@ -3,6 +3,8 @@ package com.chitram.app.resolve
 import com.chitram.app.data.Level
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -57,13 +59,19 @@ data class Resolved(
  * Policy/Signature/Key-Pair-Id go on every sacdn request that lacks them. One
  * interceptor per row, so a query never reaches another row. `audioLang`: the
  * row's language code, written into the MPD's audio `lang` when it disagrees.
+ *
+ * `provider` (2026-12-20): a VaPlayer row's image-typed segment that starts with a
+ * JPEG is served from its TS sync ([DisguisedTs]). No other provider is touched.
  */
 class StreamInterceptor(
     private val headers: Map<String, String>,
     private val token: String?,
     private val signedFrom: String? = null,
     private val audioLang: String? = null,
+    provider: String? = null,
 ) : Interceptor {
+    private val unwrapsJpeg = provider.equals(VaplayerResolver.NAME, ignoreCase = true)
+
     /** The playing row's signed MPD url, parsed once; null for every other row. */
     private val signer = signedFrom?.toHttpUrlOrNull()?.takeIf { it.host == SACDN && SIGNED.all { k -> it.queryParameter(k) != null } }
 
@@ -76,6 +84,7 @@ class StreamInterceptor(
         if (signer != null) url = withSignature(url, signer)
         b.url(url)
         val res = chain.proceed(b.build())
+        if (unwrapsJpeg && res.isSuccessful) return unwrapJpeg(res)
         if (audioLang == null || signer == null || !res.isSuccessful || !url.encodedPath.endsWith(".mpd")) return res
         val body = res.body ?: return res
         val type = body.contentType()
@@ -85,7 +94,35 @@ class StreamInterceptor(
         return res.newBuilder().removeHeader("Content-Length").removeHeader("Content-Encoding").body(fixed.toResponseBody(type)).build()
     }
 
+    /**
+     * A JPEG-prefixed image-typed body read from its first TS packet. A body with no
+     * JPEG prefix, or no TS in the first [DisguisedTs.SCAN_MAX] bytes, goes back
+     * unread (peeked only).
+     */
+    private fun unwrapJpeg(res: Response): Response {
+        val body = res.body ?: return res
+        if (body.contentType()?.type != "image") return res
+        val src = body.source()
+        if (!src.request(2) || src.buffer[0] != 0xFF.toByte() || src.buffer[1] != 0xD8.toByte()) return res
+        src.request(DisguisedTs.SCAN_MAX)
+        val n = minOf(src.buffer.size, DisguisedTs.SCAN_MAX).toInt()
+        val head = src.peek().readByteArray(n.toLong())
+        val at = DisguisedTs.skip(head, n)
+        if (at <= 0) {
+            android.util.Log.i("Chitram", "[vaplayer] image segment with no TS in $n bytes: left as is")
+            return res
+        }
+        src.skip(at.toLong())
+        val len = body.contentLength().let { if (it >= 0) it - at else -1L }
+        android.util.Log.i("Chitram", "[vaplayer] image segment: skipped a $at-byte JPEG before the TS")
+        return res.newBuilder().removeHeader("Content-Length").removeHeader("Content-Type").header("Content-Type", TS_TYPE)
+            .apply { if (len >= 0) header("Content-Length", len.toString()) }
+            .body(src.asResponseBody(TS_TYPE.toMediaType(), len)).build()
+    }
+
     companion object {
+        private const val TS_TYPE = "video/mp2t"
+
         /** Leaves a url that already has a token (the master) alone. */
         fun withToken(url: HttpUrl, token: String): HttpUrl =
             if (url.queryParameter("token") != null) url else url.newBuilder().addQueryParameter("token", token).build()
@@ -144,15 +181,15 @@ class StreamInterceptor(
             return text.replaceRange(set.range, tag)
         }
 
-        fun client(base: OkHttpClient, headers: Map<String, String>, token: String?, signedFrom: String? = null): OkHttpClient =
-            base.newBuilder().addInterceptor(StreamInterceptor(headers, token, signedFrom)).build()
+        fun client(base: OkHttpClient, headers: Map<String, String>, token: String?, signedFrom: String? = null, provider: String? = null): OkHttpClient =
+            base.newBuilder().addInterceptor(StreamInterceptor(headers, token, signedFrom, provider = provider)).build()
 
-        /** A row's own client: its headers, token and (DASH) signature. */
-        fun forRow(base: OkHttpClient, s: com.chitram.app.data.Source): OkHttpClient = client(base, s.headers, s.segmentToken, signedFrom(s))
+        /** A row's own client: its headers, token, (DASH) signature and provider. */
+        fun forRow(base: OkHttpClient, s: com.chitram.app.data.Source): OkHttpClient = client(base, s.headers, s.segmentToken, signedFrom(s), provider = s.provider)
 
         /** The player's client for a row with its own headers; `connectMs` null keeps [base]'s (PlayPolicy.connectTimeoutMs). */
-        fun playerClient(base: OkHttpClient, headers: Map<String, String>, token: String?, connectMs: Long?, signedFrom: String? = null, audioLang: String? = null, readMs: Long? = null): OkHttpClient =
-            base.newBuilder().addInterceptor(StreamInterceptor(headers, token, signedFrom, audioLang))
+        fun playerClient(base: OkHttpClient, headers: Map<String, String>, token: String?, connectMs: Long?, signedFrom: String? = null, audioLang: String? = null, readMs: Long? = null, provider: String? = null): OkHttpClient =
+            base.newBuilder().addInterceptor(StreamInterceptor(headers, token, signedFrom, audioLang, provider))
                 .apply { if (connectMs != null) connectTimeout(connectMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 // Selfheal E: a provider known slow (OneTouchTV 35 s) reads longer than the base 30 s.
                 .apply { if (readMs != null && readMs > base.readTimeoutMillis) readTimeout(readMs, java.util.concurrent.TimeUnit.MILLISECONDS) }

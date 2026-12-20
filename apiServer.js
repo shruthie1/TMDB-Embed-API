@@ -17,7 +17,7 @@ const { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS } = req
 const { QUALITIES: STREAM_QUALITIES, normaliseStream, normaliseStreams } = require('./utils/streamSchema');
 const { resolveMany } = require('./lib/media/capabilities');
 const streamHeaders = require('./lib/media/streamHeaders');
-const { verifyTopStreams, prewarmTopStreams, verifiable: verifiableRow } = require('./lib/media/segmentVerify');
+const { verifyTopStreams, prewarmTopStreams, verifiable: verifiableRow, provenDead } = require('./lib/media/segmentVerify');
 const { registerCapabilityRoutes } = require('./routes/capabilities');
 const { createProxyRoutes, processStreamsForProxy, warmPlaylists } = require('./proxy/proxyServer');
 const { routeStreams, routeFor, surfaceAllows, surfaceOf, surfaceOnDevice } = require('./lib/routing/providerRoutes');
@@ -383,7 +383,7 @@ function countPlayReport(req, r) {
   try {
     const counter = require('./lib/plays/counter');
     const b = req.body || {};
-    counter.plays().recordReport(r, { client: counter.clientOfReport(b), ip: req.ip || 'unknown',
+    counter.plays().recordReport(r, { client: counter.clientOfReport(b, req.headers), ip: req.ip || 'unknown',
       playId: typeof b.playId === 'string' ? b.playId : null,
       prefOk: typeof b.prefOk === 'boolean' ? b.prefOk : null,
       shared: Boolean(req.headers['x-vercel-id']) });
@@ -904,6 +904,36 @@ function learnedFacts(s, idx, ewmaCache) {
   };
 }
 
+// vidrock serves Castle CDN files (hscow/fcxmb). A single-variant one with no
+// PMT tag read yet carries languages: [] while Castle's row for the SAME file
+// knows them (27205 Solara/Altair, review 2026-12-20). Same file = same
+// registrable domain + path; subdomain and query (signature) differ. Only a
+// vidrock row with no languages takes them; nothing else changes.
+function fileKeyOf(url) {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.split('.').slice(-2).join('.')}${u.pathname}`;
+  } catch { return null; }
+}
+function vidrockLanguagesFromCastle(streams, tmdbId) {
+  const castle = new Map();
+  for (const s of streams) {
+    if (!s || String(s.provider || '').toLowerCase() !== 'castletv') continue;
+    if (!Array.isArray(s.languages) || !s.languages.length) continue;
+    const k = fileKeyOf(s.url);
+    if (k && !castle.has(k)) castle.set(k, s);
+  }
+  if (!castle.size) return streams;
+  return streams.map((s) => {
+    if (!s || String(s.provider || '').toLowerCase() !== 'vidrock') return s;
+    if (Array.isArray(s.languages) && s.languages.length) return s;
+    const c = castle.get(fileKeyOf(s.url));
+    if (!c) return s;
+    console.log(`[api] vidrock languages from castletv tmdbId=${tmdbId} file=${fileKeyOf(s.url)} langs=${c.languages.join('/')}`);
+    return { ...s, languages: [...c.languages], ...(c.languageSource ? { languageSource: c.languageSource } : {}) };
+  });
+}
+
 function sortStreamsCanonically(streams, learn = null) {
   const idx = learnedIndex(learn);
   const ewmaCache = new Map();
@@ -913,10 +943,11 @@ function sortStreamsCanonically(streams, learn = null) {
       const pa = hasPreferredLanguage(a.s) ? 0 : 1;
       const pb = hasPreferredLanguage(b.s) ? 0 : 1;
       if (pa !== pb) return pa - pb;
-      // Proven dead bytes (lib/media/segmentVerify.js) sink inside their
-      // language group. Never across it, and never out of the list.
-      const da = a.s && a.s.byteCheck && a.s.byteCheck.ok === false ? 1 : 0;
-      const db = b.s && b.s.byteCheck && b.s.byteCheck.ok === false ? 1 : 0;
+      // Proven dead bytes (lib/media/segmentVerify.js provenDead) sink inside
+      // their language group. Never across it, and never out of the list.
+      // A timeout or 5xx is slow, not dead: it keeps its place.
+      const da = a.s && provenDead(a.s.byteCheck) ? 1 : 0;
+      const db = b.s && provenDead(b.s.byteCheck) ? 1 : 0;
       if (da !== db) return da - db;
       if (a.l.sink !== b.l.sink) return a.l.sink - b.l.sink;
       // A MultiMovies server the hub canary marks degraded (lib/mmhub).
@@ -1466,7 +1497,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       console.log(`[api] provider-unknown ${name} tmdbId=${tmdbId} reason=breaker-open`);
       erroredProviders.push(name);
     }
-    let streams = [...castleStreams, ...results.flat()];
+    let streams = vidrockLanguagesFromCastle([...castleStreams, ...results.flat()], tmdbId);
     // A provider can hand back a URL already past its stated expiry; it would
     // only 403 on play.
     const liveCount = urlExpiry.dropExpiredStreams(streams).length;

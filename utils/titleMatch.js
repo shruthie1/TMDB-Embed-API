@@ -77,6 +77,18 @@ function stripLanguageTag(value) {
     return out;
 }
 
+// A trailing bracket some catalogues use for an alternate title:
+// "O.M Operation Mole (Udhiram: The Blood Wood)" for TMDB "O.M: Operation
+// Mole" (castletv 1384528, review 2026-12-20). Removed for comparison only,
+// and only in exact passes. A bracket that holds a year is kept: it dates the
+// film. Nothing left outside the bracket: unchanged.
+function stripTrailingAltTitle(value) {
+    const v = String(value || '');
+    const m = v.match(/^(.*?)\s*[\(\[]([^\(\)\[\]]*)[\)\]]\s*$/);
+    if (!m || !m[1].trim() || /\b(?:19|20)\d{2}\b/.test(m[2])) return v;
+    return m[1].trim();
+}
+
 // Leading articles differ between catalogues far more often than they mean
 // anything ("The Beginning" vs "Beginning").
 const LEADING_ARTICLE = /^(?:the|a|an)\s+/;
@@ -303,6 +315,11 @@ function findTitleMatch(rows, title, { getTitle, year = null, getYear = null } =
         (r) => !conflictingParts(rowNorm(r), want) && isPrefixWithSuffixNoise(rowNorm(r), want),
         (r) => !conflictingParts(rowLoose(r), wantLoose)
             && isPrefixWithSuffixNoise(rowLoose(r), wantLoose),
+        // Last: the row title without a trailing alternate title in brackets.
+        // Exact forms only, so the bracket can never widen a fuzzy match.
+        (r) => normalizeTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r)))) === want,
+        (r) => looseTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r)))) === wantLoose,
+        (r) => withoutArticle(normalizeTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r))))) === wantBare,
     ];
     for (const pass of passes) {
         const hit = pool.find(pass);
@@ -339,7 +356,7 @@ async function findBestMatchWithRetry(query, variants, search) {
 module.exports = {
     findBestMatch, findBestMatchWithRetry,
     SUFFIX_NOISE,
-    deaccent, normalizeTitle, looseTitle, withoutArticle, stripLanguageTag,
+    deaccent, normalizeTitle, looseTitle, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
     partNumber, conflictingParts, samePart, splitPart,
     isPrefixWithSuffixNoise, searchSpellings, findTitleMatch,
 };

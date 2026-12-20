@@ -141,9 +141,11 @@ test('langOfEvent: a confirmed or unchecked play keeps the asked language; a ref
     assert.strictEqual(langOfEvent({ wantLang: 'Telugu', langOk: false, heardLangs: [] }), '');
 });
 
-test('clientOfReport: web bodies carry client or the mediaUrl key; the APK legacy body has neither', () => {
+test('clientOfReport: web bodies carry client web; an APK legacy body (with or without mediaUrl) is apk', () => {
     assert.strictEqual(clientOfReport({ client: 'web' }), 'web');
-    assert.strictEqual(clientOfReport({ tmdbId: 1, mediaUrl: null }), 'web');
+    // Review 2026-12-20: APK builds before 1.2.78 send mediaUrl (okhttp UA).
+    assert.strictEqual(clientOfReport({ tmdbId: 1, mediaUrl: null }), 'apk');
+    assert.strictEqual(clientOfReport({ tmdbId: 1, mediaUrl: null }, { 'user-agent': 'Mozilla/5.0' }), 'web');
     assert.strictEqual(clientOfReport({ tmdbId: 1, mediaIdentity: 'a/b', device: 'tv' }), 'apk');
 });
 

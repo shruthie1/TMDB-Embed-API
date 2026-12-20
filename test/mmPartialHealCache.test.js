@@ -34,6 +34,7 @@ stub('providers/registry.js', {
     PROVIDER_DEADLINE_MS: 20000,
 });
 stub('lib/media/segmentVerify.js', {
+    provenDead: require('../lib/media/segmentVerify').provenDead,
     verifyTopStreams: async (s) => s,
     verifyOne: async () => ({ ok: true, container: 'ts' }),
     cachedVerify: async () => ({ ok: true, container: 'ts' }),

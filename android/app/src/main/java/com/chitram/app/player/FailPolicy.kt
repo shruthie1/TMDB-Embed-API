@@ -78,6 +78,18 @@ object FailPolicy {
         else -> Action.FAILOVER
     }
 
+    /** Wait before the one vidout segment retry ([segmentRetryOnce]). */
+    const val SEGMENT_RETRY_MS = 2_000L
+
+    /**
+     * vidout only (2026-12-20 review, 1654581): a cold first segment answered 404
+     * twice, then 200 about a minute later (one measurement). Its first 404 before a
+     * frame replays the same row once after [SEGMENT_RETRY_MS]; a second 404 goes to
+     * [onSegmentRefused]. Every other provider, and vidout 403/410, fail over at once.
+     */
+    fun segmentRetryOnce(provider: String?, httpCode: Int?, retried: Boolean): Boolean =
+        provider.equals("vidout", ignoreCase = true) && httpCode == 404 && !retried
+
     /**
      * 1.2.83: a row picked by hand that fails before its first frame goes back to
      * the row that was playing, at its position. No REFRESH of every provider, no

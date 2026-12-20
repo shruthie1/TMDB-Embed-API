@@ -29,7 +29,7 @@ stub('providers/registry.js', {
     getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
-stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s });
+stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s, provenDead: require('../lib/media/segmentVerify').provenDead });
 const realTmdb = require('../utils/tmdb');
 stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001' });
 const app = require('../apiServer');

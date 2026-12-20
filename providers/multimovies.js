@@ -29,7 +29,8 @@
 // The check timed out at 5s on Krack and held every resolve for it, so it now
 // runs in the background, once per segment host, and its answer is cached:
 // the first resolve on an unknown host fails open (as a timeout already did),
-// later ones drop the row when the host is known to disguise.
+// later ones keep the row and mark it byteCheck {ok:false, reason:'disguised'}
+// so the ranking sinks it inside its language group.
 //
 // DEAD AUDIO RENDITIONS. Krack's kan/mal/tam playlists never answered (30s
 // timeouts, 2026-11-20; Telugu answered in 593ms), and picking one gave a
@@ -983,10 +984,13 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         const row = streamFromMaster(src, text, src.url, dead,
             d ? { language: d.language, dropLabel: d.drop, reason: d.reason } : null);
         const top = hls.parseLevels(text, src.url)[0];
+        // Kept, never dropped (CLAUDE.md rule 1): the verdict is per host,
+        // from one segment of one master. 2026-12-20 proxy.vidbolt.xyz
+        // flipped to disguised and 26 rows, the dracula Telugu master among
+        // them, were dropped for 6 h. byteCheck sinks it in its language group.
         if (top && top.url && disguisedHost(top.url) === true) {
-            dropWhy.set(dk, 'disguised');
-            console.log(`[multimovies] segments disguised as images for ${tmdbId}, dropped`);
-            return null;
+            row.byteCheck = { ok: false, reason: 'disguised' };
+            console.log(`[multimovies] segments disguised as images for ${tmdbId} (${hostOf(top.url) || '?'}), row sinks`);
         }
         const refused = await segCheck;
         if (healed) {

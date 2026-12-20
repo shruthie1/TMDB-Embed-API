@@ -33,7 +33,7 @@ stub('providers/registry.js', {
     getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
-stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s });
+stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s, provenDead: require('../lib/media/segmentVerify').provenDead });
 process.env.PRIMARY_PROVIDERS = 'castletv,netmirror';
 process.env.PREFERRED_AUDIO_LANGUAGE = 'Telugu';
 const realTmdb = require('../utils/tmdb');

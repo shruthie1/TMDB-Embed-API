@@ -77,7 +77,8 @@ test('(d) blocked vaplayer (apk on-device) is not run for a default caller; the 
 
 // Owner 2026-11-22: the aggregate never runs an APK-on-device provider, so a
 // canary pass changes the canary state only; the device keeps resolving it.
-test('(e) a canary pass sets the state back to ok; the aggregate still leaves vaplayer to the device', async () => {
+// Review 2026-12-20: the VM canary no longer runs vaplayer at all.
+test('(e) the canary never runs vaplayer; the aggregate still leaves vaplayer to the device', async () => {
     let t = Date.now();
     const canary = createCanary({
         providers: () => [{ name: 'vaplayer', enabled: true, resolve: (id) => fake.vaplayer.fetch({ tmdbId: id }) }],
@@ -88,9 +89,8 @@ test('(e) a canary pass sets the state back to ok; the aggregate still leaves va
         now: () => t,
         log: () => {},
     });
-    getStore().canaryPut('vaplayer', { next_due_at: t - 1 });
-    assert.equal(await canary.tick(), 'vaplayer');
-    assert.equal(getStore().canaryGet('vaplayer').state, 'ok');
+    getStore().canaryPut('vaplayer', { state: 'ok', next_due_at: t - 1 });
+    assert.equal(await canary.tick(), null);
     const a = await get('/api/streams/movie/5003');
     assert.deepEqual(providers(a.d), ['castletv']);
     assert.equal(calls['vaplayer:5003'], undefined);

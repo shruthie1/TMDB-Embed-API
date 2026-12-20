@@ -398,6 +398,22 @@ class OnDeviceResolver(
         }.orEmpty()
     }
 
+    /** TMDB runtimes (minutes) by title key, noted by the player and the details page. */
+    private val runtimes = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * The title's TMDB runtime for mapple's bumper check (MappleResolver.shortVod).
+     * null or 0 forgets it: mapple then accepts any non-empty playlist, as before.
+     */
+    fun noteRuntime(type: String, id: Long, season: Int, episode: Int, runtimeMin: Int?) {
+        val k = "$type:$id:$season:$episode"
+        if (runtimeMin == null || runtimeMin <= 0) { runtimes.remove(k); return }
+        if (runtimes.size >= RUNTIMES_MAX) runtimes.clear()
+        runtimes[k] = runtimeMin
+    }
+
+    private fun runtimeOf(type: String, id: Long, season: Int, episode: Int): Int? = runtimes["$type:$id:$season:$episode"]
+
     /**
      * One provider, bounded by its budget, never throws. `fresh` = recovery after a
      * playback error: a new mapple session, a new vaplayer token for the current IP.
@@ -420,7 +436,7 @@ class OnDeviceResolver(
                     if (!cfg.enabled) return@guarded null
                     var timedOut = true
                     val r = withTimeoutOrNull(cfg.budgetMs) {
-                        mapple.resolve(cfg, type, id, season, episode, preferred, fresh, later).also { timedOut = false }
+                        mapple.resolve(cfg, type, id, season, episode, preferred, fresh, later, runtimeOf(type, id, season, episode)).also { timedOut = false }
                     }
                     if (timedOut) throw StepException(name, 0, "budget ${cfg.budgetMs}ms spent")
                     r
@@ -895,6 +911,7 @@ class OnDeviceResolver(
     companion object {
         const val MAPPLE = "mapple"
         const val VAPLAYER = "vaplayer"
+        private const val RUNTIMES_MAX = 256
         const val CASTLE = "castletv"
         const val MULTIMOVIES = "multimovies"
         const val NETMIRROR = "netmirror"

@@ -270,8 +270,14 @@ async function getDetail(id) {
 }
 
 async function getEpisodeStreams(id, playId) {
-    const result = await fetchEncrypted(`/vod/${id}/episode/${playId}`, 0);
-    return result ?? null;
+    try {
+        const result = await fetchEncrypted(`/vod/${id}/episode/${playId}`, 0);
+        return result ?? null;
+    } catch (err) {
+        // Marks where the 404 came from: getOnetouchtvStreams reads it after its retry.
+        if (err && err.status === 404) err.episode404 = true;
+        throw err;
+    }
 }
 
 function resolveQuality(quality) {
@@ -324,7 +330,21 @@ async function getOnetouchtvStreams(tmdbId, mediaType = 'movie', seasonNum = nul
         }
         console.log(`[OneTouchTV] HTTP 404 for ${key}, no last-good; retrying once in ${timing.notFoundRetryMs}ms`);
         await sleep(timing.notFoundRetryMs);
-        const streams = await resolveStreams(tmdbId, mediaType, seasonNum, episodeNum);
+        let streams;
+        try {
+            streams = await resolveStreams(tmdbId, mediaType, seasonNum, episodeNum);
+        } catch (again) {
+            // Review 2026-12-20: the episode URL of one matched title gave
+            // 404 on the try and the retry (656908, logged drift
+            // rule=unexpected four times). A title miss: still an error, so
+            // it is never cached as empty, but titleEmpty keeps it out of the
+            // host streak and the breaker (registry noteUpstream).
+            if (again && again.status === 404 && again.episode404) {
+                again.titleEmpty = true;
+                console.log(`[OneTouchTV] episode HTTP 404 for ${key} after retry: title miss`);
+            }
+            throw again;
+        }
         if (!upstream.pinned('onetouchtv')) setLastGood(key, streams);
         return streams;
     }

@@ -116,13 +116,22 @@ test('segmentVerify: a short init that is not ftyp + moov still fails', async ()
 // null on 2 host(s)"). The error said only "no supported playable sources",
 // hiding which child said what. The child outcome must be in the message,
 // and in the partial reason when rows exist.
-test('linked: the no-rows error names each child service and its outcome', async () => {
+// Review 2026-12-20: when the only child said not-listed and nothing errored,
+// the answer is an empty notListed list (the child outcome kept in
+// emptyReason); a child that errored still throws with its outcome.
+test('linked: the no-rows answer names each child service and its outcome', async () => {
     const { resolveLinked } = require('../lib/mmhub/linkedResolver');
     const seed = '<iframe id="playerFrame" src="https://embed.vidrift.net/embed/movie/579974" data-platform="vidrift"></iframe>';
+    const opts = (resolveService) => ({ provider: 'cineverse', display: 'Cineverse', seedText: seed, read: async () => ({ status: 404, text: '' }),
+        resolveService, runtimeMinutes: async () => 0 });
+    const rows = await resolveLinked('https://rozgarlelo.modiplay.xyz/embed/tmdb/movie?id=579974', { tmdbId: '579974', type: 'movie' },
+        opts(async () => Object.assign([], { notListed: true })));
+    assert.equal(rows.length, 0);
+    assert.equal(rows.notListed, true);
+    assert.equal(rows.emptyReason, 'vidrift: not listed');
     await assert.rejects(resolveLinked('https://rozgarlelo.modiplay.xyz/embed/tmdb/movie?id=579974', { tmdbId: '579974', type: 'movie' },
-        { provider: 'cineverse', display: 'Cineverse', seedText: seed, read: async () => ({ status: 404, text: '' }),
-            resolveService: async () => Object.assign([], { notListed: true }), runtimeMinutes: async () => 0 }),
-    /^Error: Cineverse: no supported playable sources in published embed \(vidrift: not listed\)$/);
+        opts(async () => { throw new Error('Vidrift: boom'); })),
+    /^Error: Cineverse: no supported playable sources in published embed \(vidrift: Vidrift: boom\)$/);
 });
 
 test('linked: a partial answer names the failed child in upstreamError', async () => {
