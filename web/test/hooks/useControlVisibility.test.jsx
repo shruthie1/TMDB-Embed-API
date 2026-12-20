@@ -68,6 +68,19 @@ describe('useControlVisibility', () => {
     expect(api.visible).toBe(true);
   });
 
+  it('Back never wakes them: the TV Back that hid the bar must not bring it straight back', () => {
+    // Live repro 2026-12-21, TV 1920x1080, O.M: Player's capture-phase Back
+    // handler hid the bar, then this keydown listener revealed it in the same
+    // event, so Back never hid the bar and never left the player.
+    const { api } = harness();
+    for (const init of [{ key: 'Backspace' }, { key: 'Escape' }, { key: 'BrowserBack' }, { key: 'GoBack' },
+      { keyCode: 461 }, { keyCode: 10009 }, { keyCode: 8 }]) {
+      act(() => api.hide());
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', init)); });
+      expect(api.visible, JSON.stringify(init)).toBe(false);
+    }
+  });
+
   it('does NOT wake on mousemove', () => {
     // Touch devices synthesise a mousemove alongside every tap; listening for
     // it is what raced the tap handler in three separate regressions.

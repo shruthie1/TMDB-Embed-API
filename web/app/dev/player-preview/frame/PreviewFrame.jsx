@@ -1,7 +1,7 @@
 'use client';
 // One player surface for the dev preview. Real components, fixture rows saved
 // from the prod API (web/test/fixtures/player-preview), a public test HLS.
-// No resolve, no stream API call. variant=proposed sets data-player-ui="v2".
+// No resolve, no stream API call. One player: v1 was removed on 2026-12-20.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import PlayerControls from '../../../../components/PlayerControls';
@@ -81,7 +81,6 @@ export default function PreviewFrame() {
   }, [q]);
 
   const tvKeys = q?.surface === 'tv';
-  const v2on = q?.variant === 'proposed';
   useEffect(() => {
     if (!tvKeys) return undefined;
     const flash = (t) => { setNote(t); clearTimeout(flash.t); flash.t = setTimeout(() => setNote(null), 1200); };
@@ -125,19 +124,18 @@ export default function PreviewFrame() {
     // Capture, like Player.jsx, so the D-pad mover sees defaultPrevented.
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [tvKeys, v2on, shown, menu]);
-  // Auto-hide while playing with no panel open: HIDE_TV_MS (5 s in v2, 7 s now).
+  }, [tvKeys, shown, menu]);
+  // Auto-hide while playing with no panel open: HIDE_TV_MS (5 s).
   useEffect(() => {
     if (!tvKeys || !shown || menu) return undefined;
     const v = videoRef.current;
     const t = setInterval(() => {
       if (v && !v.paused) { setShown(false); document.activeElement?.blur?.(); }
-    }, v2on ? 5000 : HIDE_TV_MS);
+    }, HIDE_TV_MS);
     return () => clearInterval(t);
-  }, [tvKeys, v2on, shown, menu]);
+  }, [tvKeys, shown, menu]);
 
   if (!q) return null;
-  const v2 = q.variant === 'proposed';
   const tv = q.surface === 'tv';
   const now = Date.now();
   const attempts = [{ id: current?.id, state: RowState.FAILED, reason: 'timeout' }];
@@ -146,7 +144,7 @@ export default function PreviewFrame() {
   const controls = ['controls', 'paused', 'settings', 'audio', 'subtitles', 'quality', 'server', 'servers'].includes(s);
 
   return createPortal(
-    <div className="player" role="dialog" aria-modal="true" data-preview="" {...(v2 ? { 'data-player-ui': 'v2' } : {})}>
+    <div className="player" role="dialog" aria-modal="true" data-preview="">
       <video ref={videoRef} className="video" playsInline muted crossOrigin="anonymous" />
       {controls && (
         <PlayerControls videoRef={videoRef} title={fx.title} subtitle={fx.subtitle} visible={tv ? shown : true} tv={tv}
@@ -156,7 +154,7 @@ export default function PreviewFrame() {
           levels={levels} currentLevel={-1} autoLevel={levels[0]?.label || 'Auto'} onPickLevel={noop}
           audioTracks={audioTracks} currentAudio={0} onPickAudio={noop} onPickPair={noop}
           subs={subs} subStatus="ready" currentSub={null} onPickSub={noop}
-          onSubPrefs={noop} onCycleFit={noop} onSetFit={noop} ui={v2 ? 'v2' : null} />
+          onSubPrefs={noop} onCycleFit={noop} onSetFit={noop} />
       )}
       {s === 'tvbar' && (
         <TvBar sources={sources} currentSource={current?.provider} currentSourceId={current?.id} onPickSource={noop}

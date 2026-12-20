@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
 import { HIDE_TV_MS, HIDE_MS } from '../lib/player/useControlVisibility';
-import { PLAYER_UI } from '../lib/player/playerUi';
 
 // The TV remote model in docs/diagnostics/2026-12-20-player-redesign.md.
 describe('TV remote, controls hidden', () => {
@@ -44,8 +43,8 @@ describe('TV remote, Back', () => {
 });
 
 describe('auto-hide', () => {
-  it('is about 5 s on TV in v2, unchanged otherwise', () => {
-    expect(HIDE_TV_MS).toBe(PLAYER_UI === 'v2' ? 5000 : 7000);
+  it('is about 5 s on TV and 4 s otherwise', () => {
+    expect(HIDE_TV_MS).toBe(5000);
     expect(HIDE_MS).toBe(4000);
   });
 });

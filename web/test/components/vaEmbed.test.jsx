@@ -21,7 +21,12 @@ const SOURCES = [
 ];
 const DEVARA = { imdbId: 'tt11821912', mediaType: 'movie' };
 
-const serverBtn = (c) => c.querySelector('[aria-label^="Server:"]');
+// In our player, Server lives in the Settings sheet: open it when needed.
+const serverBtn = (c) => {
+  const gear = c.querySelector('.pctl-row [aria-label="Settings"]');
+  if (!c.querySelector('[aria-label^="Server:"]') && gear) fireEvent.click(gear);
+  return c.querySelector('[aria-label^="Server:"]');
+};
 const rowTexts = (c) => [...c.querySelectorAll('.pmenu-pick .pmenu-item .pmenu-text')]
   .map((n) => n.textContent);
 

@@ -1,36 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fireEvent, render, cleanup } from '@testing-library/react';
-import { popoverPlacement, popoverInset } from '../../components/player/popover';
 import VideoMenu, { streamCount, netmirrorNote } from '../../components/player/VideoMenu';
 
 vi.mock('../../components/Icon', () => ({ default: () => null }));
 window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
 const { default: PlayerControls } = await import('../../components/PlayerControls');
 afterEach(cleanup);
-
-// APK 1.2.15 MenuPanel geometry: bottom 8px above the button, centred on it,
-// clamped to min(16, height/16) from every edge.
-describe('popover placement (APK MenuPanel)', () => {
-  const vp = { width: 844, height: 390 };
-  const m = popoverInset(390);
-  it('sits 8px above the button, centred on it', () => {
-    const p = popoverPlacement({ left: 400, top: 340, width: 40 }, { width: 240, height: 200 }, vp);
-    expect(p.left).toBe(420 - 120);
-    expect(p.top + 200).toBe(332);
-  });
-  it('clamps at the right and left edges', () => {
-    expect(popoverPlacement({ left: 800, top: 340, width: 40 }, { width: 240, height: 100 }, vp).left).toBe(844 - 240 - m);
-    expect(popoverPlacement({ left: 0, top: 340, width: 40 }, { width: 240, height: 100 }, vp).left).toBe(m);
-  });
-  it('caps the height between the top margin and the button', () => {
-    const p = popoverPlacement({ left: 400, top: 340, width: 40 }, { width: 240, height: 900 }, vp);
-    expect(p.maxHeight).toBe(332 - m);
-    expect(p.top).toBe(m);
-  });
-  it('caps at 480 on a tall screen', () => {
-    expect(popoverPlacement({ left: 400, top: 1000, width: 40 }, { width: 240, height: 900 }, { width: 1920, height: 1080 }).maxHeight).toBe(480);
-  });
-});
 
 describe('APK sheet wording', () => {
   it('pluralises streams', () => {
@@ -74,6 +49,8 @@ describe('player Back on a drilled Server sheet (APK back())', () => {
   }
   it('goes up to the server list first, then closes', () => {
     const { view, onMenuChange, rerender } = setup(true);
+    // Server lives in Settings (the bar has Audio, Subtitles, Settings).
+    fireEvent.click(view.getByRole('button', { name: 'Settings' }));
     fireEvent.click(view.container.querySelector('[aria-label^="Server"]'));
     fireEvent.click(view.getByRole('menuitemradio', { name: /CastleTV/ }));
     expect(view.getByRole('menu', { name: 'CastleTV' })).toBeTruthy();

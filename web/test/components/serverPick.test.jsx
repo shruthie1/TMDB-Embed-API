@@ -26,7 +26,11 @@ const SOURCES = [
   src(5, 'OneTouchTV', 'Auto', []),
 ];
 
-const serverBtn = (c) => c.querySelector('[aria-label^="Server:"]');
+// Server lives in the Settings sheet: open the sheet when it is not on screen.
+const serverBtn = (c) => {
+  if (!c.querySelector('[aria-label^="Server:"]')) fireEvent.click(c.querySelector('.pctl-row [aria-label="Settings"]'));
+  return c.querySelector('[aria-label^="Server:"]');
+};
 const badge = (c) => serverBtn(c).querySelector('.pctl-pick-badge').textContent;
 const rows = (c) => [...c.querySelectorAll('.pmenu-pick .pmenu-item')];
 const row = (c, label) => rows(c).find((r) => r.querySelector('.pmenu-text').textContent === label);

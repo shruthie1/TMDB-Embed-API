@@ -43,18 +43,31 @@ describe('prefs', () => {
 });
 
 describe('homeRows', () => {
-  it('puts genres first and language rows last, languages in preference order', () => {
+  it('leads with Top 10, has three genres and no per-language rows (2026-12-20 home slim)', () => {
     const kinds = homeRows(['hi', 'te']).map(r => r.kind);
     expect(kinds).toEqual([
-      'continue', 'recent', 'series', 'top10',
-      'genre-28', 'genre-53', 'genre-35', 'genre-10749', 'genre-10751',
-      'list', 'upcoming',
-      'hi', 'series-hi', 'te', 'series-te',
+      'top10', 'continue', 'recent', 'series',
+      'genre-28', 'genre-53', 'genre-35',
+      'upcoming', 'list',
     ]);
-    // top10 is a chart: ranked, so home dedupe never trims it (2026-12-20).
-    expect(homeRows(['hi']).find(r => r.kind === 'top10').ranked).toBe(true);
+    // The languages still scope every remote row.
+    expect(homeRows(['hi', 'te']).find(r => r.kind === 'genre-28').href).toContain('lang=hi%2Cte');
+    // top10 is a chart: ranked, capped at 10, and has no See all.
+    const top10 = homeRows(['hi']).find(r => r.kind === 'top10');
+    expect(top10.ranked).toBe(true);
+    expect(top10.limit).toBe(10);
+    expect(top10.href).toBeUndefined();
     expect(homeRows(['hi']).filter(r => r.ranked).map(r => r.kind)).toEqual(['top10']);
     expect(homeRows(['te']).find(r => r.kind === 'recent').href).toBe('/browse?row=recent&lang=te&sort=primary_release_date.desc');
+  });
+
+  it('shows and claims only the first 10 of the Top 10 pool, so the rest fill later rows', () => {
+    const t = id => ({ mediaType: 'movie', tmdbId: id });
+    const rows = [{ kind: 'top10', thin: 4, ranked: true, limit: 10 }, { kind: 'recent', thin: 4 }];
+    const pool = Array.from({ length: 30 }, (_, i) => t(i + 1));
+    const out = dedupeRows(rows, { top10: pool, recent: pool.slice(5, 25) });
+    expect(out.top10).toEqual(pool.slice(0, 10));
+    expect(out.recent).toEqual(pool.slice(10, 25));
   });
 
   it('gives a title to the earlier plan row even when that row arrives late', () => {

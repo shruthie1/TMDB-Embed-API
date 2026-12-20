@@ -15,19 +15,17 @@ const STATES = {
   resume: 'Resume prompt', error: 'Error card', toast: 'Notice toast', buffering: 'Stuck buffering card',
   tvbar: 'Fire TV bar (TvBar)',
 };
-const LAYOUTS = { both: 'Side by side', current: 'Current only', proposed: 'Proposed only' };
-
-function Frame({ surface, title, state, variant, width }) {
+function Frame({ surface, title, state, width }) {
   const s = SURFACES[surface];
   const scale = Math.min(1, width / s.w);
-  const src = `/dev/player-preview/frame?surface=${surface}&title=${title}&state=${state}&variant=${variant}`;
+  const src = `/dev/player-preview/frame?surface=${surface}&title=${title}&state=${state}`;
   return (
     <figure style={{ margin: 0, width: s.w * scale }}>
       <figcaption style={{ font: '500 13px system-ui', color: '#aab', margin: '0 0 6px' }}>
-        {variant === 'current' ? 'Current (HEAD)' : 'Proposed (v2)'} · {s.w}x{s.h} · {Math.round(scale * 100)}%
+        {s.w}x{s.h} · {Math.round(scale * 100)}%
       </figcaption>
       <div style={{ width: s.w * scale, height: s.h * scale, overflow: 'hidden', borderRadius: 8, background: '#000' }}>
-        <iframe key={src} src={src} title={variant} width={s.w} height={s.h}
+        <iframe key={src} src={src} title="Player" width={s.w} height={s.h}
                 style={{ border: 0, transform: `scale(${scale})`, transformOrigin: '0 0', display: 'block' }} />
       </div>
     </figure>
@@ -35,7 +33,7 @@ function Frame({ surface, title, state, variant, width }) {
 }
 
 export default function PreviewShell() {
-  const [o, setO] = useState({ surface: 'desktop', title: 'om', state: 'quality', layout: 'both' });
+  const [o, setO] = useState({ surface: 'desktop', title: 'om', state: 'quality' });
   const box = useRef(null);
   const [w, setW] = useState(1200);
   useEffect(() => {
@@ -57,26 +55,23 @@ export default function PreviewShell() {
       </select>
     </label>
   );
-  const both = o.layout === 'both';
-  const each = both ? (w - 24) / 2 : w;
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, overflow: 'auto', background: '#0b0c12', color: '#eef', padding: 16 }}>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'end', marginBottom: 16 }}>
         <strong style={{ font: '600 15px system-ui', marginRight: 8 }}>Player preview (dev only)</strong>
-        {sel('surface', SURFACES)}{sel('title', TITLES)}{sel('state', STATES)}{sel('layout', LAYOUTS)}
+        {sel('surface', SURFACES)}{sel('title', TITLES)}{sel('state', STATES)}
         <span style={{ font: '12px system-ui', color: '#889', maxWidth: 360 }}>
           Click inside a frame, then use Tab or the arrow keys to move focus (TV frames use D-pad focus). Fixtures: prod answers, 2026-12-20. Video: public test HLS.
         </span>
       </div>
       <div ref={box} style={{ display: 'flex', gap: 24, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        {(both || o.layout === 'current') && <Frame {...o} variant="current" width={each} />}
-        {(both || o.layout === 'proposed') && <Frame {...o} variant="proposed" width={each} />}
+        <Frame {...o} width={w} />
       </div>
       {o.surface === 'tv' && (
         <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 16px', font: '13px system-ui', color: '#bbc', marginTop: 16, maxWidth: 760 }}>
           <dt>Click a TV frame first</dt><dd style={{ margin: 0 }}>Keys then go to that frame. Enter is OK, Escape or Backspace is Back.</dd>
           <dt>Controls hidden</dt><dd style={{ margin: 0 }}>OK: play or pause, focus on Play. Left / Right: seek 10 s, focus on the timeline. Up / Down: show controls on Play.</dd>
-          <dt>Controls visible</dt><dd style={{ margin: 0 }}>Arrows move focus in the bar. On the timeline Left / Right scrub, Down goes to the icons. Hides after 5 s (v2) or 7 s (current) while playing.</dd>
+          <dt>Controls visible</dt><dd style={{ margin: 0 }}>Arrows move focus in the bar. On the timeline Left / Right scrub, Down goes to the icons. Hides after 5 s while playing.</dd>
           <dt>Panel open</dt><dd style={{ margin: 0 }}>Opens on the checked row. Up / Down move, OK selects, Right on a › row opens it, Left or Back goes up.</dd>
           <dt>Back</dt><dd style={{ margin: 0 }}>Closes the panel, then hides the controls, then leaves the player.</dd>
         </dl>

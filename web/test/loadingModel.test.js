@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { toSource } from '../lib/backend';
+import om from './fixtures/player-preview/om.json';
 import {
-  loadingView, labelRows, advanceNotice, reasonFor, reasonFromText, retryPlan, langOf,
+  loadingView, labelRows, displayName, advanceNotice, reasonFor, reasonFromText, retryPlan, langOf,
   Phase, RowState, Reason, CHECK_SERVER, Copy, LOADING_SLOW_HINT_MS,
   ADD_AUDIO_MAX_TRIES, ADD_AUDIO_TRY_MS, ADD_AUDIO_TOTAL_MS,
 } from '../lib/player/loadingModel';
@@ -161,6 +163,23 @@ describe('loadingModel labels and notices', () => {
     const less = labelRows(more, [src('c', 'showsst')]);
     expect(less.a).toBe('showsst');
     expect(less.a).not.toBe(less.c);
+  });
+  // 2026-12-20: the card names the server as the Server sheet does, never the
+  // provider id ("Starting multimovies 7"). Real prod rows (O.M fixture).
+  it('labels use server names, not provider ids (O.M prod rows)', () => {
+    const rows = om.rows.map(toSource).filter(Boolean);
+    const l = labelRows({}, rows);
+    const mm = rows.filter((r) => r.provider === 'multimovies');
+    expect(mm.length).toBeGreaterThan(1);
+    expect(mm.map((r) => l[r.id])).toEqual(mm.map((_, i) => `VidBolt ${i + 1}`));
+    const v = loadingView({ now: 3000, playAt: 0, title: 'O.M', preferred: 'Telugu', sources: rows, labels: l,
+      firstListSize: rows.length, attempts: [A(mm[6].id, 1000)], checks: [] });
+    expect(v.headline).toBe('Starting VidBolt 7');
+    expect(v.rows.filter((r) => /multimovies|gdmirror|cineverse/.test(r.title))).toEqual([]);
+    // No label map: the fallback still uses the server name.
+    expect(loadingView({ now: 3000, playAt: 0, title: 'O.M', sources: rows, labels: {}, firstListSize: rows.length,
+      attempts: [A(mm[0].id, 1000)], checks: [] }).headline).toBe('Starting VidBolt');
+    expect(displayName({ provider: 'vidrock' })).toBe('vidrock');
   });
   it('advanceNotice names two different servers (regression: "showsst 1 … playing showsst 1")', () => {
     expect(advanceNotice('CastleTV 1', 'CastleTV 2')).toBe("CastleTV 1 didn't start. Trying CastleTV 2.");

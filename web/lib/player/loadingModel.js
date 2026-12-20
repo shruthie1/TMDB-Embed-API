@@ -153,9 +153,16 @@ export function reasonFromText(text) {
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * The name a viewer sees for a row: the server's own name ("VidBolt"), as the
+ * Server sheet shows it, else the provider. Never the provider id
+ * ("multimovies") when the row has a server name. APK: LoadingModel.displayName.
+ */
+export const displayName = (s) => s?.serverLabel || s?.provider || 'Server';
+
+/**
  * One stable label per row id over the full list, dead rows included: a label
- * never changes during a start. New rows of a provider that already has a
- * label are numbered after it ("showsst" then "showsst 2"). Returns a new
+ * never changes during a start. New rows with a name that already has a
+ * label are numbered after it ("VidBolt" then "VidBolt 2"). Returns a new
  * object; `prev` is not changed.
  */
 export function labelRows(prev = {}, all = []) {
@@ -163,7 +170,7 @@ export function labelRows(prev = {}, all = []) {
   const groups = new Map();
   for (const s of all) {
     if (!s || s.id == null || out[s.id] != null) continue;
-    const p = s.provider || 'Server';
+    const p = displayName(s);
     if (!groups.has(p)) groups.set(p, []);
     if (!groups.get(p).some((x) => x.id === s.id)) groups.get(p).push(s);
   }
@@ -220,7 +227,7 @@ export function loadingView(i) {
   const attempts = i.attempts || [];
   // A row the viewer left by picking another server was not tried.
   const triedAttempts = attempts.filter((a) => a.state !== RowState.LEFT);
-  const label = (id) => labels[id] ?? list?.find((s) => s.id === id)?.provider ?? String(id);
+  const label = (id) => labels[id] ?? (list?.find((s) => s.id === id) ? displayName(list.find((s) => s.id === id)) : String(id));
   const n = i.firstListSize > 0 ? i.firstListSize : (list?.length || 0);
   const more = (list?.length || 0) - n;
   const k = triedAttempts.length;

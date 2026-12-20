@@ -67,17 +67,21 @@ class StoreTest {
     }
 
     @Test fun homeRowOrder() {
-        // Same order as web/lib/homeRows.js: no choice means all five languages.
-        val all = HomeRows.plan(emptyList()).map { it.kind }
-        // Genre rows at the top, language rows at the bottom, Telugu first.
-        assertEquals(listOf("continue", "recent", "series", "top10", "genre-28", "genre-53", "genre-35", "genre-10749", "genre-10751", "list", "upcoming"), all.take(11))
-        assertEquals(listOf("te", "series-te", "ta", "series-ta"), all.drop(11).take(4))
-        assertEquals(21, all.size) // 4 fixed + 5 genres + 2 + 5 languages x 2
-        assertEquals(listOf("continue", "recent", "series", "top10", "genre-28", "genre-53", "genre-35", "genre-10749", "genre-10751", "list", "upcoming", "hi", "series-hi"),
-            HomeRows.plan(listOf("hi")).map { it.kind })
+        // Same order as web/lib/homeRows.js (2026-12-20 home slim): Top 10 first,
+        // three genres, no per-language rows. No choice means all five languages.
+        val order = listOf("top10", "continue", "recent", "series", "genre-28", "genre-53", "genre-35", "upcoming", "list")
+        val all = HomeRows.plan(emptyList())
+        assertEquals(order, all.map { it.kind })
+        assertEquals(LanguagePrefs.LANGS.map { it.code }, all.first { it.kind == "recent" }.seeAll!!.langs)
+        assertEquals(order, HomeRows.plan(listOf("hi")).map { it.kind })
         val rows = HomeRows.plan(listOf("ta", "te"))
-        assertEquals("Popular Tamil movies", rows.first { it.kind == "ta" }.label)
+        assertFalse(rows.any { it.label.startsWith("Popular ") })
         assertEquals(listOf("ta", "te"), rows.first { it.kind == "recent" }.seeAll!!.langs)
+        assertEquals(listOf("ta", "te"), rows.first { it.kind == "genre-28" }.seeAll!!.langs)
+        // Top 10: exactly 10, and no See all (a longer list is not a top 10).
+        val top10 = rows.first { it.kind == "top10" }
+        assertEquals(10, top10.limit)
+        assertNull(top10.seeAll)
     }
 
     @Test fun resumeAndFinished() {

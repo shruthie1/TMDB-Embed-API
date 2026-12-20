@@ -11,7 +11,6 @@ import Icon from './Icon';
 import { listSources, poster, reportPlayback } from '../lib/api';
 import { isTv as isTvMode, readOverride } from '../lib/dpad';
 import { isVidaa, mediaKeyAction, MEDIA_SEEK_SECS, tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
-import { PLAYER_UI } from '../lib/player/playerUi';
 import { forgetProvider, rememberProvider, playedTimer } from '../lib/lastProvider';
 import { lateTeluguTarget, preferredState } from '../lib/player/lateTelugu';
 import { abortReason } from '../lib/abortReason';
@@ -2224,7 +2223,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   return (
     <div className="player" ref={playerRef} role="dialog" aria-modal="true"
-         data-player-ui={PLAYER_UI || undefined}
          aria-label={`Playing ${title.title}`}
          data-switching={sourceLocked ? 'true' : undefined}>
       {!framedOnce && !error && title.backdrop && (
@@ -2310,7 +2308,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
       {stream && !useNative && !embedOn && (
         <PlayerControls
-          ui={PLAYER_UI}
           cast={cast}
           embed={vaEmbed}
           onPickEmbed={pickEmbed}

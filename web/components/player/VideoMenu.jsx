@@ -37,7 +37,7 @@ export function netmirrorNote(before, after) {
   return after > before ? `${after - before} added` : 'No new streams';
 }
 
-export default function VideoMenu({ serverNames = false,
+export default function VideoMenu({
   choices = [], currentId, currentSource = null, onPick,
   open, onToggle, onTouch, onCheckSources, checkingSources = false,
   provider: providerProp, onProvider,
@@ -88,9 +88,9 @@ export default function VideoMenu({ serverNames = false,
   // The button names the exact row ("CastleTV 2"), the same text as the
   // ticked row. With no row matched it says what useResolve says is playing,
   // never the first row's name, which claimed a server that was not on.
-  // v2 (serverNames): the server's own name ("VidBolt"), not the provider id ("multimovies 7").
+  // The server's own name ("VidBolt"), not the provider id ("multimovies 7").
   const badge = selectedIndex >= 0
-    ? ((serverNames && choices[selectedIndex]?.source?.serverLabel) || labels[selectedIndex])
+    ? (choices[selectedIndex]?.source?.serverLabel || labels[selectedIndex])
     : (currentSource || labels[0]);
   const incomplete = choices.some(c => c.source?.incomplete);
   const only = false;
@@ -125,7 +125,7 @@ export default function VideoMenu({ serverNames = false,
       </button>
 
       {open && !only && (
-        <PlayerMenu prioritizeFirst title={provider || 'Server'} icon="server" onClose={onToggle} onBack={provider ? goBack : null} focusLabel={focusLabel} onTouch={onTouch}>
+        <PlayerMenu title={provider || 'Server'} icon="server" onClose={onToggle} onBack={provider ? goBack : null} focusLabel={focusLabel} onTouch={onTouch}>
           {!provider && refresh && (
             // Stays focusable through refreshing and cooldown; a press in the cooldown says when.
             <button role="menuitem" className="pmenu-item focusable" data-focus="" data-action="refresh-sources"

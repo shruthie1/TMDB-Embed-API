@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Player v2 style (docs/diagnostics/2026-12-20-player-redesign.md): no
+ * Player style (docs/diagnostics/2026-12-20-player-redesign.md): no
  * background at rest, no outline, no border, its own tokens, and none of the
  * generic button tokens. The APK mirror is PlayerUi, checked by PlayerUiTest.
  */
 const read = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, '');
-const v2 = read('../app/player-v2.css');
+const css = read('../app/player.css');
 const tokens = read('../app/tokens.css');
 const layout = read('../app/layout.jsx');
 
@@ -29,10 +29,10 @@ const tok = (name, scope = tokens) => {
   return m ? m[1].trim() : null;
 };
 const tvBlock = tokens.slice(tokens.indexOf('[data-tv="true"]{'));
-const all = rules(v2);
+const all = rules(css);
 const CONTROLS = ['.icon-btn', '.pctl-pick-btn', '.pbtn'];
 
-describe('player v2 tokens', () => {
+describe('player tokens', () => {
   it('exist in :root with the agreed sizes', () => {
     expect(tok('--player-icon')).toBe('24px');
     expect(tok('--player-hit')).toBe('44px');
@@ -54,17 +54,17 @@ describe('player v2 tokens', () => {
       expect(tok(`--player-${k}`, tvBlock)).toBe(`var(--player-tv-${k})`);
     }
   });
-  it('player-v2.css loads after buttons.css', () => {
-    expect(layout.indexOf("'./player-v2.css'")).toBeGreaterThan(layout.indexOf("'./buttons.css'"));
+  it('player.css loads after buttons.css', () => {
+    expect(layout.indexOf("'./player.css'")).toBeGreaterThan(layout.indexOf("'./buttons.css'"));
   });
 });
 
-describe('player v2 style', () => {
-  it('every rule is scoped to the v2 player', () => {
+describe('player style', () => {
+  it('every rule is scoped to the player', () => {
     for (const r of all) {
       for (const part of r.sel.split(/,(?![^(]*\))/)) {
         if (/^(@|from|to|\d)/.test(part.trim())) continue;
-        expect(part, part).toContain('.player[data-player-ui="v2"]');
+        expect(part, part).toMatch(/(^|\s)\.player(\s|$)/);
       }
     }
   });
@@ -92,7 +92,7 @@ describe('player v2 style', () => {
     }
   });
   it('no player rule uses the generic button tokens', () => {
-    expect(v2).not.toMatch(/var\(--btn-/);
+    expect(css).not.toMatch(/var\(--btn-/);
   });
   it('rows: no fill when selected, no transform on focus', () => {
     const sel = all.find((r) => r.sel.includes('.pmenu-item') && r.sel.includes('[aria-checked="true"]'));

@@ -7,7 +7,7 @@ import { getContinueWatching, getSeeds, getFinishedMovieKeys, PROGRESS_EVENT } f
 import { getList, LIST_EVENT } from '../lib/list';
 import { warmContinueWatching } from '../lib/prefetch';
 import { getPrefs, prefsQuery, effectiveLangs, PREFS_EVENT } from '../lib/prefs';
-import { homeRows, dedupeRows } from '../lib/homeRows';
+import { homeRows, dedupeRows, PERSONALIZED_AFTER } from '../lib/homeRows';
 import { readHome, patchHome, clearHome, cacheHomeRow } from '../lib/homeCache';
 import { rankRecommendations } from '../lib/recommendations';
 import { abortReason } from '../lib/abortReason';
@@ -22,8 +22,8 @@ import { EARLY_ROWS_SCRIPT } from '../lib/earlyRows';
 // first paint.
 let mountedOnce = false;
 
-// Remote rows requested before the rest (top 10, new, trending and the first
-// language pair): what a phone, desktop or TV shows above the fold.
+// Remote rows requested before the rest (top 10, new, series and the first
+// genres): what a phone, desktop or TV shows above the fold.
 const FIRST_ROWS = 5;
 
 export default function Home() {
@@ -218,16 +218,14 @@ export default function Home() {
     }
   }, [data.continue, data.top10, heroTitles]);
 
-  // "Because you watched" rows: the first after Trending now, the second and
-  // third after the first and second language blocks. Built into ONE ordered
-  // list with the fixed rows so dedupe and render walk the same order.
+  // One "Because you watched" row, after Series to start (contract
+  // personalizedAfter). Built into ONE ordered list with the fixed rows so
+  // dedupe and render walk the same order.
   const display = useMemo(() => {
-    const anchors = ['series', 'trending', ...rows.filter(r => r.kind.startsWith('series-')).map(r => r.kind)];
     const out = [];
     for (const row of rows) {
       out.push(row);
-      const at = anchors.indexOf(row.kind);
-      if (at >= 0 && recs[at]) out.push({ kind: recs[at].key, label: recs[at].label, thin: 4, rec: true });
+      if (row.kind === PERSONALIZED_AFTER && recs[0]) out.push({ kind: recs[0].key, label: recs[0].label, thin: 4, rec: true });
     }
     return out;
   }, [rows, recs]);

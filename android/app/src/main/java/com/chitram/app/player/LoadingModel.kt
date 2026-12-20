@@ -224,18 +224,25 @@ object LoadingModel {
     }
 
     /**
+     * The name a viewer sees for a row: the server's own name ("VidBolt"), as the
+     * Server sheet shows it (ProviderFamilies.label), else the provider. Never a
+     * provider id like "multimovies" when the row has a server name.
+     */
+    fun displayName(s: Source): String = com.chitram.app.data.ProviderFamilies.label(s) ?: s.provider
+
+    /**
      * One stable label per row id over the full list, dead rows included: a
-     * label never changes during a start. New rows of a provider that already
-     * has a label are numbered after it ("showsst" then "showsst 2").
+     * label never changes during a start. New rows with a name that already
+     * has a label are numbered after it ("VidBolt" then "VidBolt 2").
      */
     fun labelRows(prev: Map<String, String>, all: List<Source>): Map<String, String> {
         val out = LinkedHashMap(prev)
         val fresh = all.filter { it.id !in out }
-        for ((provider, rows) in fresh.groupBy { it.provider }) {
-            val numbered = Regex("^" + Regex.escape(provider) + "( \\d+)?$")
+        for ((name, rows) in fresh.groupBy { displayName(it) }) {
+            val numbered = Regex("^" + Regex.escape(name) + "( \\d+)?$")
             val existing = out.values.count { numbered.matches(it) }
-            if (existing == 0 && rows.size == 1) { out[rows[0].id] = provider; continue }
-            rows.forEachIndexed { i, s -> out[s.id] = "$provider ${existing + i + 1}" }
+            if (existing == 0 && rows.size == 1) { out[rows[0].id] = name; continue }
+            rows.forEachIndexed { i, s -> out[s.id] = "$name ${existing + i + 1}" }
         }
         return out
     }
@@ -253,7 +260,7 @@ object LoadingModel {
         val t = i.now - i.playAt
         val list = i.sources
         val labels = i.labels
-        fun label(id: String) = labels[id] ?: list?.firstOrNull { it.id == id }?.provider ?: id
+        fun label(id: String) = labels[id] ?: list?.firstOrNull { it.id == id }?.let(::displayName) ?: id
         val n = if (i.firstListSize > 0) i.firstListSize else list?.size ?: 0
         val more = (list?.size ?: 0) - n
         // A row the viewer left by picking another server was not tried.

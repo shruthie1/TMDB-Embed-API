@@ -2,6 +2,14 @@
   "version": 1,
   "leadingRows": [
     {
+      "kind": "top10",
+      "label": "Top 10 in your languages",
+      "thin": 4,
+      "ranked": true,
+      "limit": 10,
+      "seeAll": false
+    },
+    {
       "kind": "continue",
       "label": "Continue watching"
     },
@@ -14,26 +22,6 @@
     {
       "kind": "series",
       "label": "Series to start",
-      "thin": 4,
-      "type": "tv"
-    },
-    {
-      "kind": "top10",
-      "label": "Popular picks in your languages",
-      "thin": 4,
-      "ranked": true
-    }
-  ],
-  "languageRows": [
-    {
-      "kind": "{code}",
-      "label": "Popular {language} movies",
-      "thin": 4,
-      "type": "movie"
-    },
-    {
-      "kind": "series-{code}",
-      "label": "Popular {language} shows",
       "thin": 4,
       "type": "tv"
     }
@@ -50,25 +38,17 @@
     {
       "id": 35,
       "label": "Comedy"
-    },
-    {
-      "id": 10749,
-      "label": "Romance"
-    },
-    {
-      "id": 10751,
-      "label": "Family"
     }
   ],
   "tailRows": [
     {
-      "kind": "list",
-      "label": "My list"
-    },
-    {
       "kind": "upcoming",
       "label": "Coming soon",
       "thin": 4
+    },
+    {
+      "kind": "list",
+      "label": "My list"
     }
   ],
   "personalizedAfter": "series"

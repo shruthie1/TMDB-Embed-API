@@ -183,6 +183,22 @@ class LoadingModelTest {
         assertNotEquals(less["a"], less["c"])
     }
 
+    // 2026-12-20: the loading card names the server as the Server sheet does
+    // ("VidBolt", "GD mirror / VidBolt"), never the provider id ("multimovies 7").
+    @Test fun labelsUseServerNamesNotProviderIds() {
+        val mm = listOf(src("m1", "multimovies"), src("m2", "multimovies"),
+            src("g1", "gdmirror").copy(serverLabel = "GD mirror / VidBolt"), src("c1", "CastleTV"))
+        val l = LoadingModel.labelRows(emptyMap(), mm)
+        assertEquals(listOf("VidBolt 1", "VidBolt 2", "GD mirror / VidBolt", "CastleTV"), mm.map { l[it.id] })
+        val v = LoadingModel.view(Input(now = 3_000, playAt = 0, title = "O.M", preferred = "Telugu", sources = mm, labels = l,
+            firstListSize = mm.size, attempts = listOf(Attempt("m2", 1_000)), checks = emptyList(), framed = false, failed = false))
+        assertEquals("Starting VidBolt 2", v.headline)
+        assertFalse(v.rows.any { it.title.contains("multimovies") })
+        // No label map at all: the fallback still uses the server name.
+        assertEquals("Starting VidBolt", LoadingModel.view(Input(now = 3_000, playAt = 0, title = "O.M", preferred = "Telugu",
+            sources = mm, labels = emptyMap(), firstListSize = mm.size, attempts = listOf(Attempt("m1", 1_000)), checks = emptyList(), framed = false, failed = false)).headline)
+    }
+
     @Test fun advanceNoticeNamesTwoServers() {
         assertEquals("CastleTV 1 didn't start. Trying CastleTV 2.", LoadingModel.advanceNotice("CastleTV 1", "CastleTV 2", skip = false))
         assertEquals("showsst won't play on this device. Trying NetMirror.", LoadingModel.advanceNotice("showsst", "NetMirror", skip = true))

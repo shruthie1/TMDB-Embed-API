@@ -164,7 +164,7 @@
      The player is NOT a button surface: controls are plain icons and labels on a
      gradient scrim, never a fill at rest, never an outline. Focus is a soft round
      highlight plus a small lift, shown only while focused. Panels are one dark
-     translucent sheet with plain rows. player-v2.css uses these; the APK mirror
+     translucent sheet with plain rows. player.css uses these; the APK mirror
      is PlayerUi in ui/common/PlayerUi.kt (PlayerUiTest keeps them equal). */
   --player-fg:rgb(var(--rgb-white));                    /* icon and label, focused or active */
   --player-fg-rest:rgb(var(--rgb-white) / .88);         /* icon and label at rest */

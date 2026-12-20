@@ -154,21 +154,25 @@ describe('the whole home page, deduped as both clients do', () => {
   const where = (shown, id) => Object.entries(shown)
     .filter(([, t]) => t && ids(t).includes(id)).map(([k, t]) => [k, ids(t).indexOf(id) + 1]);
 
-  // top10 is a chart (contract "ranked": 2026-12-20): it is never deduped, so
-  // its rank badges are the real order. A title in recent can also be in it,
-  // and no row BELOW top10 repeats it.
-  it('Ramayana shows in recent, and at its real chart place in top10, for te,ta,hi,ml,kn', async () => {
+  // top10 is the first row and a chart (contract "ranked", "limit": 10;
+  // 2026-12-20 home slim): it shows exactly 10 titles in their real order,
+  // and no row below it repeats one of them.
+  it('Ramayana shows once, at its real chart place in top10, for te,ta,hi,ml,kn', async () => {
     stub(tmdbFixture);
     const { shown } = await page$(['te', 'ta', 'hi', 'ml', 'kn']);
-    const at = where(shown, 656908);
-    expect(at.map(([k]) => k)).toEqual(['recent', 'top10']);
-    expect(at[0][1]).toBeLessThanOrEqual(5);
-    expect(at[1][1]).toBe(3);
+    expect(where(shown, 656908)).toEqual([['top10', 3]]);
+    expect(shown.top10).toHaveLength(10);
+    const t10 = new Set(ids(shown.top10));
+    expect(ids(shown.recent).filter(id => t10.has(id))).toEqual([]);
+    expect(shown.recent.length).toBeGreaterThanOrEqual(20);
   });
 
-  it('Ramayana shows first in recent and first in top10 for langs=hi', async () => {
+  // The hi stub answers only 3 top10 titles: under its thin limit (4), so the
+  // page hides that row and it claims nothing. Ramayana then leads recent.
+  it('a hidden thin top10 claims nothing: Ramayana leads recent for langs=hi', async () => {
     stub(tmdbFixture);
     const { shown } = await page$(['hi']);
-    expect(where(shown, 656908)).toEqual([['recent', 1], ['top10', 1]]);
+    expect(shown.top10).toHaveLength(3);
+    expect(where(shown, 656908)).toEqual([['top10', 1], ['recent', 1]]);
   });
 });

@@ -231,7 +231,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     val loading = vm.phase is PlayerVm.Phase.Resolving || (vm.phase is PlayerVm.Phase.Playing && !vm.framed)
     fun poke() { lastInput = System.currentTimeMillis() }
 
-    // Auto-hide the controls after 4s of no input while playing (5s on TV in v2).
+    // Auto-hide the controls after 4s of no input while playing (5s on TV).
     LaunchedEffect(controls, menu, vm.isPlaying, lastInput) {
         if (controls && menu == null && vm.isPlaying) {
             delay(PlayerUi.hideMs(isTv))
@@ -254,9 +254,9 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
 
     val back: () -> Unit = {
         android.util.Log.i("Chitram", "[back] menu=$menu provider=$serverProvider details=$details")
+        // The first Back hides visible controls, playing or paused (user 2026-12-20).
         when (PlayerRemote.back(details, menu == Menu.Server && serverProvider != null, menu != null,
-                // TV: the first Back hides visible controls, playing or paused (user 2026-12-20).
-                vm.nextUp != null, controls, vm.isPlaying, isTv || PlayerUi.ENABLED)) {
+                vm.nextUp != null, controls)) {
             PlayerRemote.Back.CLOSE_DETAILS -> details = false
             PlayerRemote.Back.SERVER_UP -> serverProvider = null
             PlayerRemote.Back.CLOSE_MENU -> menu = null
@@ -586,7 +586,7 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
     Column(
         Modifier.fillMaxWidth()
             .then(if (isTv) Modifier.fillMaxHeight() else Modifier.padding(vertical = layout.inset.dp).heightIn(max = layout.height.dp).clip(Tok.radiusLg))
-            .background(Tok.surface.copy(alpha = 0.94f))
+            .background(PlayerUi.panelBg)
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
             .onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { onClose(); true } else false
@@ -612,7 +612,7 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
                         .then(if (row.id == target) Modifier.focusRequester(first) else Modifier)
                         .then(
                             if (row.clickable) Modifier.controlFocus(focused, Tok.radiusMd, lift = false).clip(Tok.radiusMd)
-                                .background(Btn.container(focused))
+                                .background(PlayerUi.rowContainer(focused))
                                 .clickable(interactionSource = src, indication = null) { onPick(row.id) }
                             else Modifier,
                         )
@@ -623,12 +623,13 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
                         .then(if (isTv) Modifier.padding(horizontal = 10.dp, vertical = 7.dp) else Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 4.dp)),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    val ink = if (focused) Focus.ink else Tok.text
-                    BasicText("$mark ${row.title}", style = if (isTv) TextStyle(color = ink, fontSize = 17.sp) else TextStyle(color = ink, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val ink = PlayerUi.controlContent(focused)
+                    // Wraps, never cut: the title carries the language (Rule 1).
+                    BasicText("$mark ${row.title}", style = if (isTv) TextStyle(color = ink, fontSize = 17.sp) else TextStyle(color = ink, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines))
                     BasicText(
                         row.status + if (focused && isTv) " · OK to play" else "",
-                        style = if (isTv) TextStyle(color = if (focused) Focus.ink.copy(alpha = 0.75f) else Tok.textSecondary, fontSize = 14.sp)
-                            else TextStyle(color = if (focused) Focus.ink.copy(alpha = 0.75f) else Tok.textSecondary, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines),
+                        style = if (isTv) TextStyle(color = PlayerUi.fgMuted, fontSize = 14.sp)
+                            else TextStyle(color = PlayerUi.fgMuted, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines),
                         modifier = Modifier.padding(start = 16.dp, top = if (isTv) 1.dp else 0.dp),
                     )
                 }
@@ -697,8 +698,9 @@ private fun Controls(
             vm.current?.let { s ->
                 // The language actually playing, not the source's first listed one.
                 val lang = vm.audioItems().firstOrNull { it.selected }?.label?.takeUnless { it == "Default" } ?: LoadingModel.langOf(s, App.instance.prefs.preferredAudio())
-                BasicText(listOfNotNull(s.provider, lang).joinToString(" · "), style = TextStyle(color = Tok.textSecondary, fontSize = m.small),
-                    maxLines = 1, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), Tok.pill).border(1.dp, Tok.border, Tok.pill).padding(horizontal = 12.dp, vertical = 5.dp))
+                // The server's own name ("VidBolt"), as the Server sheet shows it, never the provider id.
+                BasicText(listOfNotNull(com.chitram.app.data.ProviderFamilies.label(s) ?: s.provider, lang).joinToString(" · "), style = TextStyle(color = PlayerUi.fgRest, fontSize = m.small),
+                    maxLines = 1, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), Tok.pill).padding(horizontal = 12.dp, vertical = 5.dp))
             }
             // Cast to TV through Web Video Caster. Phone only: the TV layout has no use for it.
             if (!isTv && vm.current != null) {
@@ -895,10 +897,10 @@ private fun CtlButton(
 ) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    // The one button style (Btn): translucent at rest, white with dark ink on
-    // focus. The play disc stands out by size, not by a brighter fill.
-    val bg = if (PlayerUi.ENABLED) PlayerUi.controlContainer(focused) else Btn.container(focused)
-    val fg = if (PlayerUi.ENABLED) PlayerUi.controlContent(focused) else Btn.content(focused)
+    // The player style (PlayerUi): nothing at rest, a soft highlight on focus.
+    // The play disc stands out by size, not by a brighter fill.
+    val bg = PlayerUi.controlContainer(focused)
+    val fg = PlayerUi.controlContent(focused)
     val h = if (primary) m.primary else m.target
     val shape = Tok.pill
     Row(
@@ -929,7 +931,7 @@ private fun NextUpCard(next: PlayRequest, isTv: Boolean, onPlay: () -> Unit, onD
         delay(1000); left--
     }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(if (isTv) 48.dp else 24.dp), contentAlignment = Alignment.BottomEnd) {
-        Column(Modifier.background(Tok.surface, Tok.radiusLg).padding(20.dp)) {
+        Column(Modifier.background(PlayerUi.panelBg, Tok.radiusLg).padding(20.dp)) {
             BasicText("Next episode", style = TextStyle(color = Tok.textMuted, fontSize = 13.sp))
             BasicText(subtitleFor(next) ?: next.title, style = TextStyle(color = Tok.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -940,13 +942,13 @@ private fun NextUpCard(next: PlayRequest, isTv: Boolean, onPlay: () -> Unit, onD
     }
 }
 
-/** The one button style (Btn): translucent at rest; focus is a white fill, dark ink, shadow and lift. No ring, no white primary. */
+/** Player card and screen buttons (PlayerUi): nothing at rest, a soft highlight on focus. No ring. */
 @Composable
 fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null, busy: Boolean = false, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val bg = if (PlayerUi.ENABLED) PlayerUi.controlContainer(focused) else Btn.container(focused)
-    val fg = if (PlayerUi.ENABLED) PlayerUi.controlContent(focused) else Btn.content(focused)
+    val bg = PlayerUi.controlContainer(focused)
+    val fg = PlayerUi.controlContent(focused)
     Row(
         modifier
             .controlFocus(focused, Tok.pill)
@@ -1024,7 +1026,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                     else if (isTv || layout.bottomSheet) Modifier.width(layout.width.dp)
                     else Modifier.widthIn(min = 200.dp, max = minOf(360f, screenW - layout.inset * 2).dp).width(IntrinsicSize.Max))
                 .heightIn(max = (tvMenu?.maxHeight ?: layout.height).dp)
-                .clip(shape).then(if (PlayerUi.ENABLED) Modifier.background(PlayerUi.panelBg) else Modifier.background(Tok.surfaceSolid).border(1.dp, Tok.border, shape))
+                .clip(shape).background(PlayerUi.panelBg)
                 .focusProperties { canFocus = false }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 // TV: D-pad focus stays inside the open sheet; the controls behind the scrim are unreachable.
@@ -1037,8 +1039,8 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
             }
             val headIcon = if (isTv) 20.dp else 16.dp
             Row(Modifier.fillMaxWidth().heightIn(min = if (isTv) 44.dp else 40.dp).padding(horizontal = if (isTv) 8.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onUp != null && PlayerUi.ENABLED) {
-                    // v2 back arrow: no box at rest, a round hit target shown only by the
+                if (onUp != null) {
+                    // Back arrow: no box at rest, a round hit target shown only by the
                     // soft highlight on focus, the chevron on the rows' check column.
                     val pui = PlayerUi.sizes(isTv)
                     val upSource = remember { MutableInteractionSource() }
@@ -1049,22 +1051,20 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                         .semantics { contentDescription = "Back to servers" }, contentAlignment = Alignment.Center) {
                         Icon(Glyphs.back, contentDescription = null, tint = PlayerUi.fg, modifier = Modifier.size(pui.chevron))
                     }
-                } else if (onUp != null) Box(Modifier.size(if (isTv) 44.dp else 40.dp).clickable(onClick = onUp).semantics { contentDescription = "Back to servers" }, contentAlignment = Alignment.Center) {
-                    Icon(Glyphs.back, contentDescription = null, tint = Tok.text, modifier = Modifier.size(headIcon))
                 }
                 Icon(icon, contentDescription = null, tint = Tok.textSecondary, modifier = Modifier.padding(start = 4.dp).size(if (isTv) 18.dp else 16.dp))
                 BasicText(title, style = TextStyle(color = Tok.text, fontSize = if (isTv) 20.sp else 14.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f).padding(horizontal = if (isTv) 10.dp else 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val closeSource = remember { MutableInteractionSource() }
                 val closeFocused by closeSource.collectIsFocusedAsState()
-                // v2: a plain icon, no fill; none on TV, where Back is the remote key.
-                if (!(PlayerUi.ENABLED && isTv && items.isNotEmpty())) Box(Modifier.size(if (isTv) 48.dp else 40.dp).focusRequester(closeFocus).controlFocus(closeFocused, Tok.radiusMd)
-                    .clip(Tok.radiusMd).background(if (PlayerUi.ENABLED) PlayerUi.controlContainer(closeFocused) else Btn.container(closeFocused))
+                // A plain icon, no fill; none on TV, where Back is the remote key
+                // (kept for an empty level, so focus has somewhere to land).
+                if (!(isTv && items.isNotEmpty())) Box(Modifier.size(if (isTv) 48.dp else 40.dp).focusRequester(closeFocus).controlFocus(closeFocused, Tok.radiusMd)
+                    .clip(Tok.radiusMd).background(PlayerUi.controlContainer(closeFocused))
                     .clickable(interactionSource = closeSource, indication = null, onClick = onClose)
                     .semantics { contentDescription = "Close $title" }, contentAlignment = Alignment.Center) {
-                    Icon(Glyphs.close, contentDescription = null, tint = if (PlayerUi.ENABLED) PlayerUi.controlContent(closeFocused) else if (closeFocused) Focus.ink else Tok.text, modifier = Modifier.size(headIcon))
+                    Icon(Glyphs.close, contentDescription = null, tint = PlayerUi.controlContent(closeFocused), modifier = Modifier.size(headIcon))
                 }
             }
-            if (!PlayerUi.ENABLED) Box(Modifier.fillMaxWidth().height(1.dp).background(Tok.fill2))
             if (items.isEmpty()) BasicText("Nothing to choose here.", style = TextStyle(color = Tok.textMuted, fontSize = 14.sp), modifier = Modifier.padding(24.dp))
             // A plain scrolling Column: the phone panel's IntrinsicSize.Max width needs intrinsic measurement, which LazyColumn lacks.
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = if (isTv) 6.dp else 4.dp, vertical = if (isTv) 4.dp else 2.dp)) {
@@ -1084,9 +1084,9 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             } else Modifier)
                             .controlFocus(focused, Tok.radiusMd, lift = false)
                             .clip(Tok.radiusMd)
-                            // The one button style; the selected row (active server, audio,
-                            // subtitle) takes the selected tint and keeps its check mark.
-                            .background(if (PlayerUi.ENABLED) PlayerUi.rowContainer(focused) else Btn.container(focused, selected = item.selected))
+                            // No fill for the selected row (active server, audio, subtitle):
+                            // its check mark and white text mark it.
+                            .background(PlayerUi.rowContainer(focused))
                             // Press feedback on touch only; TV keeps the white focus fill.
                             .clickable(interactionSource = src, indication = if (isTv) null else ripple(color = Color.White)) { picks++; onPick(item.key) }
                             .semantics {
@@ -1100,17 +1100,17 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                         Box(Modifier.size(if (isTv) 20.dp else 16.dp), contentAlignment = Alignment.Center) {
                             // "Refresh sources": a small spinner while it runs, the refresh glyph otherwise.
                             if (item.key == com.chitram.app.player.REFRESH_KEY) {
-                                if (item.label == com.chitram.app.player.RefreshModel.Copy.RUNNING) CircularProgressIndicator(color = if (focused) Focus.ink else Tok.accent, strokeWidth = 2.dp, modifier = Modifier.size(if (isTv) 16.dp else 13.dp).clearAndSetSemantics { })
-                                else Icon(Glyphs.restart, contentDescription = null, tint = if (focused) Focus.ink else Tok.text, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
-                            } else if (item.selected) Icon(Glyphs.check, contentDescription = "Selected", tint = if (PlayerUi.ENABLED) PlayerUi.fg else if (focused) Focus.ink else Tok.text, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
+                                if (item.label == com.chitram.app.player.RefreshModel.Copy.RUNNING) CircularProgressIndicator(color = if (focused) PlayerUi.fg else Tok.accent, strokeWidth = 2.dp, modifier = Modifier.size(if (isTv) 16.dp else 13.dp).clearAndSetSemantics { })
+                                else Icon(Glyphs.restart, contentDescription = null, tint = PlayerUi.controlContent(focused), modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
+                            } else if (item.selected) Icon(Glyphs.check, contentDescription = "Selected", tint = PlayerUi.fg, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
                         }
                         Spacer(Modifier.width(if (isTv) 12.dp else 8.dp))
                         Column(Modifier.weight(1f)) {
-                            val labelColor = if (PlayerUi.ENABLED) PlayerUi.rowContent(item.selected, focused) else if (focused) Focus.ink else if (item.dim) Tok.textDim else Tok.text
+                            val labelColor = PlayerUi.rowContent(item.selected, focused, item.dim)
                             val weight = if (item.selected) FontWeight.Medium else FontWeight.Normal
                             BasicText(item.label, style = if (isTv) TextStyle(color = labelColor, fontSize = 18.sp, fontWeight = weight)
                                 else TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines, fontWeight = weight), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val detailColor = if (PlayerUi.ENABLED) PlayerUi.fgMuted else if (focused) Focus.ink.copy(alpha = 0.7f) else Tok.textMuted
+                            val detailColor = PlayerUi.fgMuted
                             if (item.detail.isNotEmpty()) BasicText(item.detail, style = if (isTv) TextStyle(color = detailColor, fontSize = 14.sp)
                                 else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines))  // Rule 1: wraps, never cut
                         }

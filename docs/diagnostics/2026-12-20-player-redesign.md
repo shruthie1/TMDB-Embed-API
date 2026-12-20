@@ -1,10 +1,38 @@
 # Player redesign (v2), 2026-12-20
 
-Status: built and gated. Web `PLAYER_UI = null` (`web/lib/player/playerUi.js`) and APK
-`PlayerUi.ENABLED = false` keep production on the current player until the user approves
-the preview at `http://localhost:3200/dev/player-preview` (dev only, 404 in production).
-Two changes ship ungated on both platforms, at the user's request: the TV remote rules
-(D-pad, Back, hold-to-seek) and Rule 1 (every audio language shown).
+Status (2026-12-21): v2 is the only player on web and on the APK (phone and Fire TV).
+Gone: `web/lib/player/playerUi.js`, `PLAYER_UI`, `data-player-ui`, `PlayerUi.ENABLED`, the v1
+branches and 139 dead v1 player rules in `globals.css` and `tv-compact.css`. `player-v2.css` is now
+`player.css`; its selectors start at `:root .player`, one class above the legacy player rules that
+v2 still builds on. TV bar hides after 5 s. Loading rows use server names ("VidBolt 7", not
+"multimovies 7"); a provider with no server label (vidrock, CastleTV) still shows its id.
+The Fire TV native-controls bar (`TvBar`, `useNative`) is a separate mode, kept, styled by `player.css`.
+
+## 0. v1 to v2 parity
+
+| Feature | v1 | v2 | Test |
+|---|---|---|---|
+| Play, pause, back/forward 10 s, mute | bar | bar (phone: centre cluster) | `tvBarDpad.test.jsx` |
+| Audio language | bar picker | bar picker, every language, no cap | `pickControls.test.jsx` "all five demux languages are listed" |
+| Subtitles | inside Settings | bar button opens Settings at Subtitles, plus Settings entry | `settingsSheet.test.jsx`, `sheetRows.test.jsx` |
+| Quality | bar (desktop), sheet (phone) | Settings > Quality | `pickControls.test.jsx`, `controlRow.test.jsx` |
+| Server | bar picker | Settings > Server, drill into a provider | `serverPick.test.jsx`, `sheetPopover.test.jsx` |
+| Refresh sources, check more streams | Server menu | Server menu | `sheetRows.test.jsx` "offers explicit continuation" |
+| Speed | Settings | Settings > Speed | `settingsSheet.test.jsx` |
+| Picture fit | desktop bar icon, phone sheet | same | `sheetRows.test.jsx` "picture fit" |
+| Fullscreen, cast | bar | bar | `controlRow.test.jsx` |
+| Telugu-first ordering | server and audio menus | same; panels open on the checked row | `teluguMenuOrder.test.jsx` |
+| D-pad order through the bar (TV) | bar order | same, ends on Settings | `tvBarDpad.test.jsx` |
+| Back closes the innermost layer | menu, controls, exit | sub-list, Settings, controls, exit | `PlayerRemoteTest.backWalkFromADrilledServerSheetTakesOneLayerPerPress`, `useControlVisibility.test.jsx` "Back never wakes them" |
+| Hold to seek | yes | yes | `tvScrub.test.jsx`, `PlayerRemoteTest.heldKeyAccelerates...` |
+| Loading card rows | provider id | server name | `loadingModel.test.js`, `LoadingModelTest.labelsUseServerNamesNotProviderIds` |
+| Next up, error, toast, buffering, embed | yes | yes | preview states, `vaEmbed.test.jsx` |
+
+Live check, real player on :3200, O.M (1384528), 2026-12-21. Screenshots `/tmp/player-v2-default/live-*.png`.
+Desktop 1440, phone 390 and TV 1920x1080 (`?tv=1`): play, Settings by key and click, Server and
+Quality sub-lists, Back up one level, audio change, subtitle change, hold seek (+260 to +315 s in 2 s),
+server switch to CastleTV 1 (0.8 to 2.0 s to play). TV D-pad walk: Pause, Back 10, Forward 10, Mute,
+Audio, Subtitles, Settings. TV Back: Server list > Settings > closed > controls hidden > player closed.
 
 ## 1. Data analysis (prod API, 4 read-only requests)
 

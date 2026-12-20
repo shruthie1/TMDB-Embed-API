@@ -33,21 +33,18 @@ describe('Home', () => {
     const labels = [...view.container.querySelectorAll('.row-label')].map(e => e.textContent);
     expect(labels.length, labels.join(' / ')).toBeGreaterThan(4);
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels).toContain('Popular picks in your languages');
-    // Each title once, except that the top10 chart is never deduped
-    // (2026-12-20): it may repeat a title from a row ABOVE it, never below.
+    expect(labels).toContain('Top 10 in your languages');
+    // 2026-12-20 home slim: Top 10 is the first row, holds exactly 10 titles,
+    // and every title on the page shows once. No per-language rows.
+    expect(labels[0]).toBe('Top 10 in your languages');
+    expect(labels.filter(l => /^Popular /.test(l))).toEqual([]);
     const sections = [...view.container.querySelectorAll('section')].filter(s => s.querySelector('a.card'));
     const hrefsOf = s => [...s.querySelectorAll('a.card')].map(a => a.getAttribute('href'));
-    const at = sections.findIndex(s => s.querySelector('.row-label')?.textContent === 'Popular picks in your languages');
-    expect(at).toBeGreaterThan(0);
-    const rest = sections.filter((_, i) => i !== at).flatMap(hrefsOf);
-    expect(rest.length).toBeGreaterThan(0);
-    expect(new Set(rest).size).toBe(rest.length);
-    const top10 = hrefsOf(sections[at]);
-    expect(top10).toHaveLength(30);
-    expect(new Set(top10).size).toBe(30);
-    const below = new Set(sections.slice(at + 1).flatMap(hrefsOf));
-    expect(top10.filter(h => below.has(h))).toEqual([]);
-    expect(top10.some(h => sections.slice(0, at).flatMap(hrefsOf).includes(h))).toBe(true);
+    expect(sections[0].querySelector('.row-label').textContent).toBe('Top 10 in your languages');
+    expect(sections[0].querySelector('.see-all')).toBeNull();
+    const top10 = hrefsOf(sections[0]);
+    expect(top10).toHaveLength(10);
+    const all = sections.flatMap(hrefsOf);
+    expect(new Set(all).size).toBe(all.length);
   });
 });

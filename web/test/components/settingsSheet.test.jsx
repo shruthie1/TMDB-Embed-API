@@ -22,7 +22,9 @@ const vidout = {
   languages: ['Telugu'], url: 'https://example.invalid/master.m3u8',
 };
 
-function openSettings(props = {}) {
+// The sheet is a drill-down: the top level lists entries (Quality, Speed,
+// Subtitles), and each entry opens its own list.
+function openSettings(props = {}, level = null) {
   const video = document.createElement('video');
   Object.defineProperty(video, 'duration', { value: 6000, configurable: true });
   const videoRef = { current: video };
@@ -35,6 +37,7 @@ function openSettings(props = {}) {
                     subs={[]} {...props} />,
   );
   fireEvent.click(utils.getByLabelText('Settings'));
+  if (level) fireEvent.click(utils.container.querySelector(`.pmenu-sheet [aria-label^="${level}:"]`));
   const body = utils.container.querySelector('.pmenu-sheet-body');
   return { ...utils, body, video };
 }
@@ -51,8 +54,8 @@ describe('Settings sheet is never empty', () => {
   });
 
   it('always offers playback speed, with Normal ticked, and a pick sets the rate', () => {
-    const { body, getByText, video } = openSettings();
-    expect(body.textContent).toContain('Playback speed');
+    const { body, getByText, video } = openSettings({}, 'Speed');
+    expect(body.textContent).toContain('Normal');
     const normal = getByText('Normal').closest('button');
     expect(normal.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(getByText('1.5x').closest('button'));
@@ -60,23 +63,23 @@ describe('Settings sheet is never empty', () => {
   });
 
   it('shows the Subtitles group with a reason when there is nothing to pick', () => {
-    const { body } = openSettings({ subStatus: 'empty' });
-    expect(body.textContent).toContain('Subtitles');
+    const { body, container } = openSettings({ subStatus: 'empty' }, 'Subtitles');
+    expect(container.querySelector('.pmenu-heading').textContent).toBe('Subtitles');
     expect(body.textContent).toContain('No English subtitles found for this title');
   });
 
   it('says subtitles are loading while the list is still on its way', () => {
-    const { body } = openSettings({ subStatus: 'loading' });
+    const { body } = openSettings({ subStatus: 'loading' }, 'Subtitles');
     expect(body.textContent).toContain('Looking for subtitles');
   });
 
   it('says the list failed when the fetch failed', () => {
-    const { body } = openSettings({ subStatus: 'error' });
+    const { body } = openSettings({ subStatus: 'error' }, 'Subtitles');
     expect(body.textContent).toContain('Subtitles could not be loaded');
   });
 
   it('still lists real subtitles with Off when they exist', () => {
-    const { body } = openSettings({ subs: [{ id: 's1', name: 'English' }], subStatus: 'ok' });
+    const { body } = openSettings({ subs: [{ id: 's1', name: 'English' }], subStatus: 'ok' }, 'Subtitles');
     expect(body.textContent).toContain('Off');
     expect(body.textContent).toContain('English');
     expect(body.textContent).not.toContain('No English subtitles');

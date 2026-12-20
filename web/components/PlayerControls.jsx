@@ -7,7 +7,7 @@ import MenuRow from './player/MenuRow';
 import QualityMenu from './player/QualityMenu';
 import AudioMenu from './player/AudioMenu';
 import VideoMenu from './player/VideoMenu';
-import { SheetScrim, useAnchoredSheet } from './player/popover';
+import { SheetScrim } from './player/popover';
 import { audioOptions } from '../lib/player/audioOptions';
 import { videoChoices, audioChoices, pairingFor, videoIdOf } from '../lib/player/trackChoices';
 import { SIZES } from '../lib/subtitles';
@@ -106,14 +106,14 @@ export function subsReason(status) {
 }
 
 /**
- * Player v2 settings (2026-12-20, user feedback "no empty spaces"): a short
+ * Settings (2026-12-20, user feedback "no empty spaces"): a short
  * top menu, one row per setting showing its value, each opening a sub-list in
  * the same panel with a back arrow. Right on a row opens it; Left or Escape in
  * a sub-list goes up a level. Quality and Server reuse their own menus
  * (`subOpen`), shown in place of the top menu.
  */
 const SUB_KEYS = new Set(['ArrowLeft', 'Escape', 'Backspace']);
-function SettingsMenuV2({ subs, subStatus, currentSub, onPickSub, subLoading, subPrefs, onSubPrefs,
+function SettingsMenu({ subs, subStatus, currentSub, onPickSub, subLoading, subPrefs, onSubPrefs,
                           onClose, picks, subOpen, fit, onSetFit, speed, onSetSpeed, level, onLevel }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -229,115 +229,7 @@ function SettingsMenuV2({ subs, subStatus, currentSub, onPickSub, subLoading, su
       </div>
     </div></>);
   }
-  return <div className="pmenu-v2" ref={ref} onKeyDownCapture={up}>{body}</div>;
-}
-
-function SettingsSheet({ subs, subStatus, currentSub, onPickSub, subLoading, subPrefs, onSubPrefs,
-                          onClose, picks, fit, onSetFit, speed, onSetSpeed }) {
-  return (
-    <>
-      <div className="pmenu-sheet-head">
-        <span className="pmenu-heading"><Icon name="settings" size={18} />Settings</span>
-        <button className="icon-btn focusable" data-focus="" aria-label="Close settings" onClick={onClose}>
-          <Icon name="close" size={18} />
-        </button>
-      </div>
-
-      <div className="pmenu-sheet-body">
-      {/* The provider list used to live here. It moved out to its own
-          "Servers" control in the row on 2026-09-22: with a dedicated button
-          showing the provider and the best quality it supports, repeating the
-          same list behind Settings was two places to change one thing, and
-          the sheet is now just subtitles. */}
-
-      {/* Phones: quality, server and audio live here, as rows that open their
-          list in place, so the control row keeps one settings button. */}
-      {picks && <div className="pmenu-group sheet-picks">{picks}</div>}
-
-      {/* Phones: picture fit. The row drops the fit icon in compact mode to keep
-          five buttons, so the choice lives here, named, with the current one
-          ticked. Same labels as the TV bar. */}
-      {onSetFit && (
-        <div className="pmenu-group">
-          <p className="pmenu-label">Picture</p>
-          {FITS.map(([mode, label]) => (
-            <Row key={mode} label={label} selected={fit === mode}
-                 onClick={() => onSetFit(mode)} />
-          ))}
-        </div>
-      )}
-
-      {onSetSpeed && (
-        <div className="pmenu-group">
-          <p className="pmenu-label">Playback speed</p>
-          {SPEEDS.map(([rate, label]) => (
-            <Row key={rate} label={label} selected={speed === rate}
-                 onClick={() => onSetSpeed(rate)} />
-          ))}
-        </div>
-      )}
-
-      {/* Always shown. With nothing to pick it says why (loading, none found,
-          failed) instead of vanishing and leaving the sheet blank. */}
-      {subs.length === 0 && (
-        <div className="pmenu-group">
-          <p className="pmenu-label">Subtitles</p>
-          <p className="pmenu-note" role="status">{subsReason(subStatus)}</p>
-        </div>
-      )}
-
-      {subs.length > 0 && (
-        <div className="pmenu-group">
-          <p className="pmenu-label">Subtitles</p>
-          <Row label="Off" selected={!currentSub} onClick={() => onPickSub?.(null)} />
-          {subs.map(t => (
-            <Row key={t.id} label={t.name} selected={t.id === currentSub}
-                 loading={t.id === currentSub && subLoading}
-                 onClick={() => onPickSub?.(t.id)} />
-          ))}
-          {currentSub && (
-            <div className="sub-settings">
-              <div className="sub-set-row">
-                <span className="sub-set-k">Text size</span>
-                <div className="sub-seg" role="group" aria-label="Subtitle size">
-                  {SIZES.map(sz => (
-                    <button key={sz.key} aria-pressed={subPrefs.scale === sz.key}
-                            className={`sub-seg-btn focusable ${subPrefs.scale === sz.key ? 'on' : ''}`} data-focus=""
-                            onClick={() => onSubPrefs?.({ scale: sz.key })}>{sz.label}</button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sub-set-row sub-sync">
-                <span className="sub-set-k">Timing</span>
-                <div className="sub-sync-ctl">
-                  {/* Named for what they DO. A bare -/+ says nothing about
-                      which direction the subtitles move. */}
-                  <button className="sub-step focusable" data-focus="" aria-label="Subtitles 0.5s earlier"
-                          onClick={() => onSubPrefs?.({ offsetMs: subPrefs.offsetMs - 500 })}>
-                    −0.5s
-                  </button>
-                  <span className="sub-sync-val" aria-live="polite">
-                    {subPrefs.offsetMs === 0 ? 'In sync'
-                      : `${subPrefs.offsetMs > 0 ? 'Later ' : 'Earlier '}${Math.abs(subPrefs.offsetMs / 1000).toFixed(1)}s`}
-                  </span>
-                  <button className="sub-step focusable" data-focus="" aria-label="Subtitles 0.5s later"
-                          onClick={() => onSubPrefs?.({ offsetMs: subPrefs.offsetMs + 500 })}>
-                    +0.5s
-                  </button>
-                </div>
-              </div>
-              {subPrefs.offsetMs !== 0 && (
-                <button className="sub-reset focusable" data-focus=""
-                        onClick={() => onSubPrefs?.({ offsetMs: 0 })}>Reset timing</button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      </div>
-    </>
-  );
+  return <div className="pmenu-settings" ref={ref} onKeyDownCapture={up}>{body}</div>;
 }
 
 /**
@@ -414,10 +306,6 @@ export default function PlayerControls({
   onAddAudio, playingLanguages = null,
   embed = null, onPickEmbed,
   cast = null,
-  // 'v2': the 2026-12-20 player redesign (docs/diagnostics/2026-12-20-player-redesign.md).
-  // Quality and Server move into Settings, Audio and Subtitles stay in the bar,
-  // and phones get a centre -10 / play / +10 cluster. null keeps the old layout.
-  ui = null,
   // True while the loading screen covers the bar (before the first frame):
   // nothing behind it can take focus or a tap.
   covered = false,
@@ -815,19 +703,14 @@ export default function PlayerControls({
     setTimeout(() => setTapHint(null), 520);
   };
 
-  // Quality, server and audio. In the row on wider screens. On phones Server
-  // and Audio stay in the row too (glyph only), so Telugu audio is one tap
-  // away as on desktop, TV and the APK (audit U9); Quality moves into the
-  // settings sheet. `back` is where closing Quality returns to.
-  const v2 = ui === 'v2';
-  // v2 settings level: null (top menu), 'speed', 'subtitles', 'picture'.
+  // The bar (2026-12-20 redesign, docs/diagnostics/2026-12-20-player-redesign.md):
+  // Audio and Subtitles in the row, so Telugu audio is one press away on every
+  // surface (audit U9); Quality and Server live in Settings, and closing either
+  // goes back up to Settings. Phones get a centre -10 / play / +10 cluster.
+  // Settings level: null (top menu), 'speed', 'subtitles', 'picture'.
   const [sheetLevel, setSheetLevel] = useState(null);
-  // v2 folds Quality and Server into Settings on every surface, as phones already did for Quality.
-  const fold = compact || v2;
-  const back = fold ? 'all' : null;
-  const sheetOpen = menu === 'all' || (fold && menu === 'quality') || (v2 && menu === 'video');
-  // Settings sheet: above the gear in landscape, like the other sheets.
-  useAnchoredSheet(sheetRef, [sheetOpen]);
+  const back = 'all';
+  const sheetOpen = menu === 'all' || menu === 'quality' || menu === 'video';
   const qualityPick = (
     <>
           {/* Quality and audio, each its own control showing its current value.
@@ -846,7 +729,7 @@ export default function PlayerControls({
   );
   const videoPick = (
     <>
-          <VideoMenu choices={serverList} currentId={currentSourceId} serverNames={v2}
+          <VideoMenu choices={serverList} currentId={currentSourceId}
                      currentSource={currentSource}
                      onCheckSources={onCheckSources} checkingSources={checkingSources}
                      refresh={refreshSources}
@@ -857,7 +740,7 @@ export default function PlayerControls({
                      }}
                      open={menu === 'video'} onTouch={touchSheet}
                      provider={videoProvider} onProvider={setVideoProvider}
-                     onToggle={() => openMenu(menu === 'video' ? (v2 ? 'all' : null) : 'video')} />
+                     onToggle={() => openMenu(menu === 'video' ? back : 'video')} />
 
           {/* One Audio button regardless of how the provider ships languages.
               A multi-track file switches in place; a provider that ships one
@@ -916,7 +799,6 @@ export default function PlayerControls({
 
     </>
   );
-  const serverAudioPicks = <>{videoPick}{audioPick}</>;
 
   const pct = state.dur ? (state.t / state.dur) * 100 : 0;
   const bufPct = state.dur ? (state.buffered / state.dur) * 100 : 0;
@@ -966,10 +848,10 @@ export default function PlayerControls({
             <Icon name={tapHint === 'back' ? 'seek-back' : 'seek-fwd'} size={30} />
           </span>
         )}
-        {/* v2 phones: a centre -10 / play / +10 cluster, as Netflix, YouTube and
+        {/* Phones: a centre -10 / play / +10 cluster, as Netflix, YouTube and
             Prime mobile do. It sits in the neutral middle third, so the
             double-tap seek zones either side still work. */}
-        {v2 && compact && !tv && (
+        {compact && !tv && (
           <div className="pctl-center" onClick={e => e.stopPropagation()}>
             <button className="pbtn focusable" data-focus="" aria-label="Back 10 seconds" onClick={() => nudge(-10)}>
               <Icon name="seek-back" size={32} />
@@ -982,9 +864,6 @@ export default function PlayerControls({
             </button>
           </div>
         )}
-        {/* Old layout: no centre play/pause: the bottom-left button is the single place
-            playback is toggled, and a second control in the middle of the
-            picture competes with the double-tap seek zones. */}
       </div>
 
       <div className="pctl-bottom" onClick={e => e.stopPropagation()}>
@@ -1022,7 +901,7 @@ export default function PlayerControls({
         </div>
 
         <div className="pctl-row">
-          {!(v2 && compact && !tv) && (
+          {!(compact && !tv) && (
           <button className="icon-btn focusable" data-focus="" data-primary="" aria-label={state.playing ? 'Pause' : 'Play'} onClick={toggle}>
             <Icon name={state.playing ? 'pause' : 'play'} size={17} />
           </button>
@@ -1052,15 +931,12 @@ export default function PlayerControls({
 
           <span className="pctl-spacer" />
 
-          {!fold && qualityPick}
-          {v2 ? audioPick : serverAudioPicks}
-          {v2 && (
-            <button className="icon-btn focusable" data-focus="" aria-label="Subtitles"
-                    aria-haspopup="menu" aria-expanded={sheetOpen}
-                    onClick={e => { e.stopPropagation(); setSheetLevel('subtitles'); openMenu(sheetOpen ? null : 'all'); }}>
-              <Icon name="subtitles" size={18} />
-            </button>
-          )}
+          {audioPick}
+          <button className="icon-btn focusable" data-focus="" aria-label="Subtitles"
+                  aria-haspopup="menu" aria-expanded={sheetOpen}
+                  onClick={e => { e.stopPropagation(); setSheetLevel('subtitles'); openMenu(sheetOpen ? null : 'all'); }}>
+            <Icon name="subtitles" size={18} />
+          </button>
 
           <div className="pmenu-wrap pctl-picks">
             <button className="icon-btn focusable" data-focus="" aria-label="Settings"
@@ -1077,8 +953,7 @@ export default function PlayerControls({
                    onKeyDown={touchSheet}
                    onScroll={touchSheet}
                    onWheel={touchSheet}>
-                {v2 ? (
-                <SettingsMenuV2
+                <SettingsMenu
                   subs={subs} subStatus={subStatus} currentSub={currentSub} onPickSub={onPickSub}
                   speed={speed} onSetSpeed={pickSpeed} subLoading={subLoading}
                   subPrefs={subPrefs} onSubPrefs={onSubPrefs}
@@ -1089,17 +964,6 @@ export default function PlayerControls({
                   // Up one level keeps the sheet open, the same as a drilled Server
                   // list: the player's Back handler closed it in this same event.
                   onLevel={(next) => { if (sheetLevel && !next) onMenuChange?.(true); setSheetLevel(next); }} />
-                ) : (
-                <SettingsSheet
-                  subs={subs} subStatus={subStatus} currentSub={currentSub} onPickSub={onPickSub}
-                  speed={speed} onSetSpeed={pickSpeed}
-                  subLoading={subLoading}
-                  subPrefs={subPrefs} onSubPrefs={onSubPrefs}
-                  onClose={() => openMenu(null)}
-                  picks={compact ? qualityPick : null}
-                  fit={fit} onSetFit={compact ? onSetFit : null}
-                />
-                )}
               </div>
             )}
           </div>

@@ -38,22 +38,25 @@ class HomeDedupeRaceTest {
     private fun keys(rows: List<Row>) = rows.filter { !it.personal }.associate { r -> r.kind to r.titles.map { it.key } }
     private val planned = keys(HomeRows.dedupe(plan, raw))
 
-    private val top10Raw = raw.getValue("top10").map { it.key }
+    /** The pool holds 30; the row shows its first 10 (contract "limit": 10, 2026-12-20 home slim). */
+    private val top10Raw = raw.getValue("top10").map { it.key }.take(10)
 
-    /** top10 is a chart (contract "ranked", 2026-12-20): never deduped, so the rank badges are the real order. */
+    /** top10 is the first row and a chart (contract "ranked"): never deduped, so the rank badges are the real order. */
     @Test fun planOrderKeepsRamayanaInTop10() {
-        assertEquals(top10Raw, planned["top10"]) // all 30, in order; 3 of them also show in recent/series above
-        val above = (raw["recent"].orEmpty() + raw["series"].orEmpty()).map { it.key }.toSet()
-        assertEquals(3, top10Raw.count { it in above })
+        assertEquals("top10", plan.first().kind)
+        assertEquals(30, raw.getValue("top10").size)
+        assertEquals(top10Raw, planned["top10"])
         assertEquals(listOf("top10"), planned.filterValues { ramayana in it }.keys.toList())
     }
 
-    /** Rows below the chart never repeat its titles; rows above it are untouched. */
+    /** Every row below the chart skips its 10 titles; its unshown 20 stay free for them. */
     @Test fun rowsBelowTop10SkipItsTitles() {
         val t10 = top10Raw.toSet()
         val below = plan.map { it.kind }.let { it.subList(it.indexOf("top10") + 1, it.size) }
         for (k in below) assertEquals(k, emptyList<String>(), planned[k].orEmpty().filter { it in t10 })
-        assertEquals(raw.getValue("recent").map { it.key }, planned["recent"])
+        val recent = raw.getValue("recent").map { it.key }
+        assertEquals(2, recent.count { it in t10 })
+        assertEquals(recent.filter { it !in t10 }, planned["recent"])
     }
 
     @Test fun reverseArrivalEqualsPlanOrder() {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { initDpad } from '../../lib/dpad';
 import { tvPlayerKey } from '../../lib/tvKeys';
 
@@ -241,7 +241,7 @@ describe('PlayerControls on a remote', () => {
     return { ...r, onMenuChange, video, subs };
   };
 
-  it('OK on Settings moves focus into the sheet', () => {
+  it('OK on Settings moves focus into the sheet', async () => {
     const { container } = setup({});
     const gear = container.querySelector('[aria-label="Settings"]');
     gear.focus();
@@ -249,7 +249,8 @@ describe('PlayerControls on a remote', () => {
     const sheet = container.querySelector('.pmenu-sheet');
     expect(sheet).toBeTruthy();
     expect(sheet.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement.classList.contains('icon-btn')).toBe(false);
+    // Focus lands on the first entry (one frame later), not on the close button.
+    await waitFor(() => expect(document.activeElement.classList.contains('pctl-pick-btn')).toBe(true));
   });
 
   it("the player's Back closes the sheet and focus returns to Settings", () => {

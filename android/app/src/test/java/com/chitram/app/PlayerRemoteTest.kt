@@ -56,18 +56,35 @@ class PlayerRemoteTest {
     }
 
     // Back, innermost first (user 2026-12-20): panel, then controls, then the screen.
-    @Test fun backClosesTheInnermostLayerFirstAndTvHidesControlsEvenWhenPaused() {
+    // One model on phone and TV, playing or paused (v1's "paused Back leaves" is gone).
+    @Test fun backClosesTheInnermostLayerFirstAndHidesControlsEvenWhenPaused() {
         fun b(details: Boolean = false, drilled: Boolean = false, menu: Boolean = false, next: Boolean = false,
-              controls: Boolean = false, playing: Boolean = false, tv: Boolean = true) =
-            PlayerRemote.back(details, drilled, menu, next, controls, playing, tv)
+              controls: Boolean = false) =
+            PlayerRemote.back(details, drilled, menu, next, controls)
         assertEquals(Back.CLOSE_DETAILS, b(details = true, menu = true, controls = true))
         assertEquals(Back.SERVER_UP, b(drilled = true, menu = true, controls = true))
         assertEquals(Back.CLOSE_MENU, b(menu = true, controls = true))
         assertEquals(Back.DISMISS_NEXT, b(next = true, controls = true))
-        assertEquals(Back.HIDE_CONTROLS, b(controls = true, playing = true))
-        assertEquals("TV: paused with controls open must not leave", Back.HIDE_CONTROLS, b(controls = true, playing = false))
+        assertEquals("controls open must not leave", Back.HIDE_CONTROLS, b(controls = true))
         assertEquals(Back.EXIT, b(controls = false))
-        assertEquals("phone keeps today's rule: paused Back leaves", Back.EXIT, b(controls = true, playing = false, tv = false))
+    }
+
+    // The full Back walk a viewer makes from a drilled Server sheet: one layer per press.
+    @Test fun backWalkFromADrilledServerSheetTakesOneLayerPerPress() {
+        var drilled = true; var menu = true; var controls = true; var exited = false
+        val seen = mutableListOf<Back>()
+        while (!exited) {
+            val b = PlayerRemote.back(false, drilled, menu, false, controls)
+            seen += b
+            when (b) {
+                Back.SERVER_UP -> drilled = false
+                Back.CLOSE_MENU -> menu = false
+                Back.HIDE_CONTROLS -> controls = false
+                Back.EXIT -> exited = true
+                else -> error("unexpected $b")
+            }
+        }
+        assertEquals(listOf(Back.SERVER_UP, Back.CLOSE_MENU, Back.HIDE_CONTROLS, Back.EXIT), seen)
     }
 
     @Test fun holdSeekStepGrowsWithHoldTimeNotRepeatCount() {

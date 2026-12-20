@@ -23,13 +23,13 @@ const name = () => {
   return a === document.body ? 'BODY' : (a.getAttribute('aria-label') || a.textContent.trim());
 };
 
-function setup(ui) {
+function setup() {
   const video = document.createElement('video');
   Object.defineProperty(video, 'duration', { value: 6000, configurable: true });
   Object.defineProperty(video, 'currentTime', { value: 100, writable: true, configurable: true });
   const utils = render(
-    <div role="dialog" aria-modal="true" className="player" data-player-ui={ui || undefined}>
-      <PlayerControls videoRef={{ current: video }} title="O.M" visible tv ui={ui}
+    <div role="dialog" aria-modal="true" className="player">
+      <PlayerControls videoRef={{ current: video }} title="O.M" visible tv
         audioTracks={[{ id: 0, name: 'Telugu', lang: 'te' }, { id: 1, name: 'Hindi', lang: 'hi' }]} currentAudio={0}
         levels={[{ index: 0, label: '1080p', height: 1080 }, { index: 1, label: '720p', height: 720 }]} currentLevel={-1}
         onPickAudio={() => {}} onPickLevel={() => {}} onClose={() => {}} />
@@ -45,7 +45,7 @@ function setup(ui) {
   return { ...utils, row, slider };
 }
 
-describe.each([['current', null], ['v2', 'v2']])('TV bar D-pad, %s player', (_, ui) => {
+describe('TV bar D-pad (the one player)', () => {
   let teardown;
   beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return this.parentNode; } });
@@ -60,7 +60,7 @@ describe.each([['current', null], ['v2', 'v2']])('TV bar D-pad, %s player', (_, 
   afterEach(() => { cleanup(); teardown(); delete document.documentElement.dataset.tv; vi.restoreAllMocks(); });
 
   it('Play, then Right walks every bar button in order and stops at the end', () => {
-    const { row } = setup(ui);
+    const { row } = setup();
     const play = document.querySelector('.pctl-row [data-primary]');
     play.focus();
     const start = row.indexOf(play);
@@ -70,17 +70,19 @@ describe.each([['current', null], ['v2', 'v2']])('TV bar D-pad, %s player', (_, 
     expect(seen.slice(0, want.length)).toEqual(want);
     expect(seen.slice(want.length).every((n) => n === want.at(-1))).toBe(true);   // no wrap
     expect(want.length).toBeGreaterThanOrEqual(5);
+    // The redesign's bar, in visual order (docs/diagnostics/2026-12-20-player-redesign.md §4).
+    expect(want.map((n) => n.split(/[:.]/)[0])).toEqual(['Play', 'Back 10 seconds', 'Forward 10 seconds', 'Mute', 'Audio language', 'Subtitles', 'Settings']);
   });
 
   it('Left walks back to Play; nothing is ever lost to body', () => {
-    const { row } = setup(ui);
+    const { row } = setup();
     row.at(-1).focus();
     for (let i = 0; i < row.length + 2; i++) { press('ArrowLeft'); expect(name()).not.toBe('BODY'); }
     expect(document.activeElement).toBe(row[0]);
   });
 
   it('Up from a button goes to the timeline; Down from the timeline returns to Play', () => {
-    const { row, slider } = setup(ui);
+    const { row, slider } = setup();
     row[2].focus();
     press('ArrowUp');
     expect(document.activeElement).toBe(slider);
@@ -89,7 +91,7 @@ describe.each([['current', null], ['v2', 'v2']])('TV bar D-pad, %s player', (_, 
   });
 
   it('Down from the button row does nothing', () => {
-    const { row } = setup(ui);
+    const { row } = setup();
     row[1].focus();
     press('ArrowDown');
     expect(document.activeElement).toBe(row[1]);

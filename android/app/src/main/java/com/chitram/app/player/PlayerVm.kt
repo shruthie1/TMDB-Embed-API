@@ -1253,7 +1253,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         reresolved += name
         endAttempt(LoadingModel.RowState.FAILED, why)
         android.util.Log.i("Chitram", "recover: $reason -> re-resolving ${s.provider} on device")
-        notice = "Reconnecting to ${s.provider}…"
+        notice = "Reconnecting to ${label(s)}…"
         player.stop()
         resolveJob?.cancel()
         // 1.2.54: the viewer picked this row: its re-resolve tries now, past NetMirror's own cooldown.
@@ -1310,7 +1310,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         val name = OnDeviceResolver.nameFor(s.provider) ?: return failover(reason, pos, why)
         android.util.Log.i("Chitram", "recover: $reason -> resolving ${s.provider} on device")
-        notice = "Reconnecting to ${s.provider}…"
+        notice = "Reconnecting to ${label(s)}…"
         player.stop()
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch {
@@ -2015,7 +2015,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun label(s: Source): String = labels[s.id] ?: s.provider
+    private fun label(s: Source): String = labels[s.id] ?: LoadingModel.displayName(s)
 
     /** Close the open attempt, if any. A frame or a failure ends a viewer-asked switch. */
     private fun endAttempt(state: LoadingModel.RowState, reason: String?) {

@@ -53,23 +53,28 @@ class PlayerUiTest {
         assertEquals(0.88f, PlayerUi.panelBg.alpha, 0.01f)
     }
 
-    @Test fun hideIsFiveSecondsOnTvOnlyWhenEnabled() {
-        assertEquals(5000L, PlayerUi.hideMs(isTv = true, enabled = true))
-        assertEquals(4000L, PlayerUi.hideMs(isTv = true, enabled = false))
-        assertEquals(4000L, PlayerUi.hideMs(isTv = false, enabled = true))
+    @Test fun dimRowsStayMutedUnlessFocused() {
+        assertEquals(PlayerUi.fgMuted, PlayerUi.rowContent(selected = false, focused = false, dim = true))
+        assertEquals(PlayerUi.fgMuted, PlayerUi.rowContent(selected = true, focused = false, dim = true))
+        assertEquals(Color.White, PlayerUi.rowContent(selected = false, focused = true, dim = true))
     }
 
-    @Test fun gatedUntilTheUserApproves() {
-        assertFalse("v2 ships only after the preview is approved", PlayerUi.ENABLED)
+    @Test fun hideIsFiveSecondsOnTvAndFourOnAPhone() {
+        assertEquals(5000L, PlayerUi.hideMs(isTv = true))
+        assertEquals(4000L, PlayerUi.hideMs(isTv = false))
     }
 
-    @Test fun playerScreenUsesPlayerUiWhenEnabledAndNoUngatedButtonStyle() {
+    // 2026-12-20, user: "Player V2 as default ... We can remove player V1". One player style, no gate.
+    @Test fun playerScreenHasOnePlayerStyleAndNoGate() {
         val src = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt"),
             File("app/src/main/java/com/chitram/app/ui/common/PlayerScreen.kt")).first { it.exists() }.readText()
-        // Every Btn.container use in the player chrome sits behind PlayerUi.ENABLED (LoadingDetails excepted, listed).
-        val ungated = src.lines().filter { "Btn.container" in it && "PlayerUi.ENABLED" !in it }
-        assertTrue("ungated Btn.container in PlayerScreen.kt: $ungated", ungated.size <= 1)
+        assertFalse("no v1/v2 gate left", src.contains("PlayerUi.ENABLED"))
+        val generic = src.lines().filter { "Btn.container" in it || "Btn.content" in it || "Focus.ink" in it }
+        assertTrue("generic button style inside the player: $generic", generic.isEmpty())
         assertTrue(src.contains("PlayerRemote.back("))
         assertTrue(src.contains("PlayerUi.hideMs(isTv)"))
+        val ui = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerUi.kt"),
+            File("app/src/main/java/com/chitram/app/ui/common/PlayerUi.kt")).first { it.exists() }.readText()
+        assertFalse(ui.contains("ENABLED"))
     }
 }

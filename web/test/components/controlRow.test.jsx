@@ -34,21 +34,21 @@ const count = (c, sel) => c.querySelectorAll(sel).length;
 afterEach(() => { cleanup(); isCompact = false; });
 
 describe('player control row', () => {
-  it('phone: Server and Audio sit in the row; Quality stays in the settings sheet (U9)', () => {
+  it('phone: Audio, Subtitles and Settings sit in the row; Quality and Server live in Settings', () => {
     isCompact = true;
     const { container } = mount();
     expect(count(container, '.pctl-row')).toBe(1);
-    // play, mute, Server, Audio, Settings, fullscreen
     expect(rowButtons(container).length).toBeLessThanOrEqual(6);
-    expect(container.querySelector('.pctl-row > .pmenu-wrap > [aria-label^="Server"]')).not.toBeNull();
     expect(container.querySelector('.pctl-row > .pmenu-wrap > [aria-label^="Audio"]')).not.toBeNull();
-    expect(count(container, '[title="Video quality"]')).toBe(0);   // folded away
+    expect(container.querySelector('.pctl-row > [aria-label="Subtitles"]')).not.toBeNull();
+    expect(container.querySelector('.pctl-row [aria-label^="Server"]')).toBeNull();
+    expect(count(container, '[title="Video quality"]')).toBe(0);
     expect(container.querySelector('[aria-label^="Picture fit"]')).toBeNull();
     fireEvent.click(container.querySelector('.pctl-row [aria-label="Settings"]'));
     const sheet = container.querySelector('.pmenu-sheet');
     expect(sheet).not.toBeNull();
     expect(sheet.querySelectorAll('[title="Video quality"]').length).toBe(1);
-    expect(sheet.querySelectorAll('[aria-label^="Server"]').length).toBe(0);
+    expect(sheet.querySelectorAll('[aria-label^="Server"]').length).toBe(1);
     expect(sheet.querySelectorAll('[aria-label^="Audio"]').length).toBe(0);
   });
 
@@ -63,10 +63,11 @@ describe('player control row', () => {
     expect(container.querySelector('.pmenu-sheet')).toBeNull();
   });
 
-  it('phone: Server opens its own list in one tap, labelled Server', () => {
+  it('phone: Server opens its own list from Settings, labelled Server', () => {
     isCompact = true;
     const { container } = mount();
-    fireEvent.click(container.querySelector('.pctl-row > .pmenu-wrap > [aria-label^="Server"]'));
+    fireEvent.click(container.querySelector('.pctl-row [aria-label="Settings"]'));
+    fireEvent.click(container.querySelector('.pmenu-sheet [aria-label^="Server"]'));
     expect(container.querySelector('.pmenu-pick').getAttribute('aria-label')).toBe('Server');
   });
 
@@ -81,13 +82,12 @@ describe('player control row', () => {
     expect(container.querySelector('.pmenu-sheet .pmenu-pick')).toBeNull();
   });
 
-  it('phone: row buttons get a 44px hit area without changing the 38px look', async () => {
+  it('phone: row buttons get a 44px hit area (player.css, --player-hit)', async () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
-    const css = readFileSync(resolve(process.cwd(), 'app/globals.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const phone = css.slice(css.indexOf('@media (max-width:559px){', css.indexOf('.pctl-pick-btn{')));
-    expect(phone).toMatch(/\.pctl-row \.icon-btn\{ min-width:38px;min-height:38px \}/);
-    expect(phone).toMatch(/\.pctl-row \.icon-btn::after\{[^}]*inset:-3px/);
+    const strip = (f) => readFileSync(resolve(process.cwd(), f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(strip('app/tokens.css')).toMatch(/--player-hit:44px/);
+    expect(strip('app/player.css')).toMatch(/\.player :is\(\.icon-btn,[^)]*\)\{[^}]*min-width:var\(--player-hit\);min-height:var\(--player-hit\)/);
   });
 
   it('phone under 400px: Mute steps aside so the row with Server and Audio fits 360px', async () => {
@@ -103,13 +103,14 @@ describe('player control row', () => {
   it('desktop: one row, every picker rendered once, quality and server use different glyphs', () => {
     const { container } = mount();
     expect(count(container, '.pctl-row')).toBe(1);
-    expect(count(container, '[title="Video quality"]')).toBe(1);
-    expect(count(container, '[aria-label^="Server"]')).toBe(1);
     expect(count(container, '[aria-label^="Audio"]')).toBe(1);
-    // All of them are children of the one row, not a second line.
+    // All bar buttons are children of the one row, not a second line.
     for (const b of container.querySelectorAll('.pctl-bottom button:not(.pctl-scrub)')) {
       expect(b.closest('.pctl-row')).not.toBeNull();
     }
+    fireEvent.click(container.querySelector('.pctl-row [aria-label="Settings"]'));
+    expect(count(container, '[title="Video quality"]')).toBe(1);
+    expect(count(container, '[aria-label^="Server"]')).toBe(1);
     const glyph = (sel) => container.querySelector(`${sel} svg`)?.innerHTML;
     expect(glyph('[title="Video quality"]')).toBeTruthy();
     expect(glyph('[title="Video quality"]')).not.toBe(glyph('[aria-label^="Server"]'));
@@ -120,6 +121,7 @@ describe('picker buttons lay out as one line', () => {
   it('puts the value label inside the same button as the icon', () => {
     isCompact = false;
     const { container } = mount();
+    fireEvent.click(container.querySelector('.pctl-row [aria-label="Settings"]'));
     for (const sel of ['[title="Video quality"]', '[aria-label^="Server"]', '[aria-label^="Audio"]']) {
       const b = container.querySelector(sel);
       expect(b.querySelector('svg')).not.toBeNull();

@@ -7,17 +7,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Player v2 style, the mirror of the web --player-* and --player-tv-* tokens
+ * The player style, the mirror of the web --player-* and --player-tv-* tokens
  * (web/app/tokens.css, docs/diagnostics/2026-12-20-player-redesign.md):
  * no background at rest, a soft white highlight on focus, no border, no ring,
- * hugging panels. Checked by PlayerUiTest.
- *
- * ENABLED stays false until the user approves the design in the web preview
- * (/dev/player-preview); the web switch is PLAYER_UI in lib/player/playerUi.js.
+ * hugging panels. Checked by PlayerUiTest. The only player style since
+ * 2026-12-20 (user: "Player V2 as default").
  */
 object PlayerUi {
-    const val ENABLED = false
-
     /** --player-fg / -rest / -dim / -muted. */
     val fg = Color.White
     val fgRest = Color.White.copy(alpha = 0.88f)
@@ -49,10 +45,13 @@ object PlayerUi {
     fun controlContainer(focused: Boolean): Color = if (focused) focusBg else Color.Transparent
     fun controlContent(focused: Boolean): Color = if (focused) fg else fgRest
 
-    /** Rows: no fill for the selected row (its check and white text mark it). */
+    /** Rows: no fill for the selected row (its check and white text mark it).
+     *  A dim row (unsupported, or the list refreshing) stays muted unless focused,
+     *  the same as web `.pmenu-item.dim`. */
     fun rowContainer(focused: Boolean): Color = if (focused) focusBg else Color.Transparent
-    fun rowContent(selected: Boolean, focused: Boolean): Color = if (selected || focused) fg else fgDim
+    fun rowContent(selected: Boolean, focused: Boolean, dim: Boolean = false): Color =
+        if (focused) fg else if (dim) fgMuted else if (selected) fg else fgDim
 
-    /** Auto-hide while playing: 5 s on TV in v2, as TV players do; 4 s otherwise (today's value). */
-    fun hideMs(isTv: Boolean, enabled: Boolean = ENABLED): Long = if (enabled && isTv) tv.hideMs else phone.hideMs
+    /** Auto-hide while playing: 5 s on TV, as TV players do; 4 s on a phone. */
+    fun hideMs(isTv: Boolean): Long = if (isTv) tv.hideMs else phone.hideMs
 }

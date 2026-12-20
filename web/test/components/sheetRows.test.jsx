@@ -39,7 +39,8 @@ const playable = (list) => list.map((s, i) => ({
   id: s.id ?? `f${i}`, masterUrl: `http://x/${i}.m3u8`, ...s,
 }));
 
-function openSheet(props = {}) {
+// The sheet is a drill-down: pass a level ('Subtitles', 'Picture') to open it.
+function openSheet(props = {}, level = null) {
   const video = document.createElement('video');
   Object.defineProperty(video, 'duration', { value: 6000, configurable: true });
   const utils = render(
@@ -53,6 +54,7 @@ function openSheet(props = {}) {
   // The settings control opens the sheet.
   const gear = utils.container.querySelector('[aria-label="Settings"]');
   if (gear) fireEvent.click(gear);
+  if (level) fireEvent.click(utils.container.querySelector(`.pmenu-sheet [aria-label^="${level}:"]`));
   return utils;
 }
 
@@ -175,7 +177,7 @@ describe('settings sheet rows are clickable across their whole width', () => {
     // re-renders constantly while open (3s idle timer, subLoading and
     // sourcesPending arriving from the network) - so a remount landed
     // mid-press and the click was swallowed.
-    const { container, rerender } = openSheet();
+    const { container, rerender } = openSheet({}, 'Subtitles');
     const before = container.querySelector('.pmenu-item');
     expect(before).toBeTruthy();
 
@@ -197,7 +199,7 @@ describe('settings sheet rows are clickable across their whole width', () => {
   it('clicking the LABEL of a row fires it, not just the right-hand side', () => {
     // The reported symptom: the right of a row worked, the left did nothing.
     const onPickSub = vi.fn();
-    const { container } = openSheet({ onPickSub });
+    const { container } = openSheet({ onPickSub }, 'Subtitles');
     const rows = [...container.querySelectorAll('.pmenu-item')];
     const target = rows.find(r => /Blu-ray/.test(r.textContent));
     expect(target).toBeTruthy();
@@ -242,7 +244,7 @@ describe('picture fit in the settings sheet', () => {
   it('lists Fit width, Fit whole, Fill screen and Stretch on a phone, current one ticked', () => {
     isCompact = true;
     const onSetFit = vi.fn();
-    const { container, unmount } = openSheet({ fit: 'cover', onSetFit });
+    const { container, unmount } = openSheet({ fit: 'cover', onSetFit }, 'Picture');
     const r = rows(container);
     const fits = ['Fit width', 'Fit whole', 'Fill screen', 'Stretch'];
     expect(r.filter(t => fits.includes(t))).toEqual(fits);
@@ -257,7 +259,7 @@ describe('picture fit in the settings sheet', () => {
 
   it('ticks Fit width when no fit is passed (the default)', () => {
     isCompact = true;
-    const { container, unmount } = openSheet({ onSetFit: () => {} });
+    const { container, unmount } = openSheet({ onSetFit: () => {} }, 'Picture');
     const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
     expect(on).toContain('Fit width');
     unmount(); isCompact = false;
@@ -266,6 +268,7 @@ describe('picture fit in the settings sheet', () => {
   it('stays out of the desktop sheet, where the row has the fit icon', () => {
     const { container, unmount } = openSheet({ fit: 'contain', onSetFit: () => {} });
     expect(rows(container)).not.toContain('Stretch');
+    expect(container.querySelector('.pmenu-sheet [aria-label^="Picture:"]')).toBeNull();
     expect(container.querySelector('[aria-label^="Picture fit"]')).not.toBeNull();
     unmount();
   });

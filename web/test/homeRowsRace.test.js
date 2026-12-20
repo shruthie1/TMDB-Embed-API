@@ -24,22 +24,25 @@ describe('home dedupe follows plan order, not load order', () => {
   const planned = dedupeRows(rows, all);
   const kinds = rows.map(r => r.kind).filter(k => all[k] && k !== 'continue' && k !== 'list');
 
-  // top10 is a chart (contract "ranked", 2026-12-20): never deduped, so the
-  // rank badges are the real order. Its titles still claim every row below it.
-  const top10Keys = fixture.rows.top10;
-  const above = new Set([...(fixture.rows.recent || []), ...(fixture.rows.series || [])]);
+  // top10 is the first row and a chart (contract "ranked", "limit": 10;
+  // 2026-12-20 home slim): it shows its first 10 titles in their real order,
+  // claims only those, and every row below skips them.
+  const top10Keys = fixture.rows.top10.slice(0, 10);
   const below = rows.slice(rows.findIndex(r => r.kind === 'top10') + 1).map(r => r.kind);
 
-  it('plan-order result keeps all of top10, in its own order', () => {
+  it('top10 is the first row and shows exactly its first 10 titles', () => {
+    expect(rows[0].kind).toBe('top10');
+    expect(fixture.rows.top10.length).toBe(30);
     expect(keys(planned).top10).toEqual(top10Keys);
-    expect(top10Keys.filter(k => above.has(k)).length).toBe(3); // shown above AND in the chart
     expect(holders(planned, RAMAYANA)).toEqual(['top10']);
   });
 
-  it('rows below top10 never repeat a top10 title; rows above are untouched by it', () => {
+  it('rows below top10 never repeat a top10 title, and its unshown titles fill them', () => {
     const t10 = new Set(top10Keys);
     for (const kind of below) expect((keys(planned)[kind] || []).filter(k => t10.has(k))).toEqual([]);
-    expect(keys(planned).recent).toEqual(fixture.rows.recent);
+    // 2 of the 10 were also in recent: recent drops them and keeps the rest.
+    expect(fixture.rows.recent.filter(k => t10.has(k)).length).toBe(2);
+    expect(keys(planned).recent).toEqual(fixture.rows.recent.filter(k => !t10.has(k)));
   });
 
   it('top10 answering last takes its titles back from later rows', () => {

@@ -88,7 +88,7 @@ export default function AudioMenu({
       </button>
 
       {open && !only && (
-        <PlayerMenu prioritizeFirst title="Audio" icon="audio" onClose={onToggle} onTouch={onTouch}>
+        <PlayerMenu title="Audio" icon="audio" onClose={onToggle} onTouch={onTouch}>
           {/* Same grouping as the APK: tracks this stream carries, then
               languages that need another server. */}
           {grouped(audioTracks, currentAudio).map(({ t, head }) => (

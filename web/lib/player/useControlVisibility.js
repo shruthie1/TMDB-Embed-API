@@ -1,12 +1,11 @@
 'use client';
-import { PLAYER_UI } from './playerUi';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Idle time before the bar fades while playing: mouse/keyboard, then TV.
  *  A remote is slower to reach for, so the TV bar waits longer. */
 export const HIDE_MS = 4000;
-// v2: about 5 s, as TV players do (docs/diagnostics/2026-12-20-player-redesign.md).
-export const HIDE_TV_MS = PLAYER_UI === 'v2' ? 5000 : 7000;
+// About 5 s, as TV players do (docs/diagnostics/2026-12-20-player-redesign.md).
+export const HIDE_TV_MS = 5000;
 
 /**
  * Owns whether the control bar is showing. Nothing else may write it.
@@ -23,6 +22,10 @@ export const HIDE_TV_MS = PLAYER_UI === 'v2' ? 5000 : 7000;
  * @param {HTMLElement|null} opts.surface  element whose interactions wake them
  * @param {number}  opts.hideMs    idle time before hiding while playing
  */
+/** A remote or keyboard Back. Same set as Player.jsx's Back handler. */
+const isBackKey = (e) => e.key === 'Escape' || e.key === 'Backspace' || e.key === 'BrowserBack'
+  || e.key === 'GoBack' || e.keyCode === 461 || e.keyCode === 10009 || e.keyCode === 8;
+
 export function useControlVisibility({ holdOpen = false, surface = null, hideMs = HIDE_MS } = {}) {
   const [visible, setVisible] = useState(true);
   const timer = useRef(null);
@@ -62,12 +65,15 @@ export function useControlVisibility({ holdOpen = false, surface = null, hideMs 
     el?.addEventListener('pointermove', onPointer, { passive: true });
     // Keys go to the document, so a shortcut or a D-pad press on a TV brings
     // the controls back even though they never reach the player element.
-    window.addEventListener('keydown', reveal);
+    // Back never wakes them: Player.jsx's Back hides the bar (TV) or leaves,
+    // and waking here in the same event undid the hide, so Back looped.
+    const onKey = (e) => { if (!isBackKey(e)) reveal(); };
+    window.addEventListener('keydown', onKey);
     return () => {
       clear();
       evts.forEach(n => el?.removeEventListener(n, reveal));
       el?.removeEventListener('pointermove', onPointer);
-      window.removeEventListener('keydown', reveal);
+      window.removeEventListener('keydown', onKey);
     };
   }, [surface, reveal, clear]);
 

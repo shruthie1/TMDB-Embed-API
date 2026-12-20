@@ -8,7 +8,6 @@ import kotlinx.serialization.Serializable
 data class DiscoveryContract(
     val version: Int,
     val leadingRows: List<Descriptor>,
-    val languageRows: List<Descriptor>,
     val genreRows: List<Genre>,
     val tailRows: List<Descriptor>,
     val personalizedAfter: String,
@@ -16,7 +15,11 @@ data class DiscoveryContract(
     @Serializable data class Descriptor(val kind: String, val label: String, val thin: Int = 1,
         val type: String = "movie", val sort: String = "popularity.desc",
         /** A chart (top10): never deduped, so its rank badges are the real order. Its titles still claim later rows. */
-        val ranked: Boolean = false)
+        val ranked: Boolean = false,
+        /** Show and claim only the first [limit] titles (Top 10); 0 = no cap. */
+        val limit: Int = 0,
+        /** false: no "See all" (a longer list would not be a top 10). */
+        val seeAll: Boolean = true)
     @Serializable data class Genre(val id: Int, val label: String)
     companion object {
         val bundled: DiscoveryContract by lazy {

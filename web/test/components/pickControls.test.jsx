@@ -42,6 +42,11 @@ function mount(props = {}) {
 }
 
 const qualityBtn = (c) => c.querySelector('[title="Video quality"]');
+// Quality lives in the Settings sheet: open it when the button is not on screen.
+const quality = (c) => {
+  if (!qualityBtn(c)) fireEvent.click(c.querySelector('.pctl-row [aria-label="Settings"]'));
+  return qualityBtn(c);
+};
 // The trigger badge repeats the active row's text, so queries must be scoped
 // to the open popup or they match twice.
 const rows = (c) => [...c.querySelectorAll('.pmenu-pick .pmenu-item')];
@@ -49,17 +54,18 @@ const row = (c, label) => rows(c).find(r => r.textContent.includes(label));
 const audioBtn = (c) => c.querySelector('[aria-label^="Audio language"],[aria-label^="Audio:"]');
 
 describe('quality and audio are their own controls', () => {
-  it('both sit in the control row, outside the settings sheet', () => {
+  it('audio sits in the control row; quality sits in the settings sheet', () => {
     const { container } = mount();
-    expect(qualityBtn(container)).toBeTruthy();
     expect(audioBtn(container)).toBeTruthy();
-    // Nothing is open yet: they must not require the gear.
+    expect(qualityBtn(container)).toBeNull();
+    // Nothing is open yet: Audio must not require the gear.
     expect(container.querySelector('.pmenu')).toBeNull();
+    expect(quality(container).closest('.pmenu-sheet')).toBeTruthy();
   });
 
   it('each button draws a real icon, not an empty box', () => {
     const { container } = mount();
-    for (const btn of [qualityBtn(container), audioBtn(container)]) {
+    for (const btn of [audioBtn(container), quality(container)]) {
       const svg = btn.querySelector('svg.ico');
       expect(svg).toBeTruthy();
       // A glyph with no geometry is an invisible button.
@@ -77,19 +83,19 @@ describe('quality and audio are their own controls', () => {
   it('each button shows its current value without being opened', () => {
     const { container } = mount();
     // Auto reports the rung hls.js settled on, not the word "Auto".
-    expect(qualityBtn(container).textContent).toContain('1080p');
+    expect(quality(container).textContent).toContain('1080p');
     expect(audioBtn(container).textContent).toContain('Telugu');
   });
 
   it('a pinned level shows that level instead of the auto rung', () => {
     const { container } = mount({ currentLevel: 1 });
-    expect(qualityBtn(container).textContent).toContain('720p');
+    expect(quality(container).textContent).toContain('720p');
   });
 
   it('picking a quality reports the level index', () => {
     const onPickLevel = vi.fn();
     const { container } = mount({ onPickLevel });
-    fireEvent.click(qualityBtn(container));
+    fireEvent.click(quality(container));
     fireEvent.click(row(container, '720p'));
     expect(onPickLevel).toHaveBeenCalledWith(1);
   });
@@ -112,31 +118,29 @@ describe('quality and audio are their own controls', () => {
 
   it('opening one menu closes the other', () => {
     const { container } = mount();
-    fireEvent.click(qualityBtn(container));
+    fireEvent.click(quality(container));
     expect(qualityBtn(container).getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(audioBtn(container));
-    expect(qualityBtn(container).getAttribute('aria-expanded')).toBe('false');
+    // Audio replaces the whole Settings sheet, Quality list included.
+    expect(container.querySelector('.pmenu-sheet')).toBeNull();
     expect(audioBtn(container).getAttribute('aria-expanded')).toBe('true');
-    // Exactly one popup on screen - two overlapping in a 390px row is what the
-    // single-sheet design existed to avoid.
+    // Exactly one popup on screen.
     expect(container.querySelectorAll('.pmenu-pick').length).toBe(1);
   });
 
   // Anything promoted to its own button in the row must LEAVE the sheet, or
   // the same setting lives in two places and they drift. Source joined quality
   // and audio on 2026-09-22, when the provider list became the Servers button.
-  it('the settings sheet no longer carries quality, audio or source', () => {
-    // Subtitles are the sheet's remaining content, so the fixture must supply
-    // some - otherwise the sheet is empty and the assertion proves nothing.
+  it('the settings sheet carries Quality and Subtitles, and never Audio', () => {
     const { container } = mount({ subs: [{ id: 'eng:0', name: 'English' }] });
-    fireEvent.click(container.querySelector('[aria-label="Settings"]'));
-    const labels = [...container.querySelectorAll('.pmenu-sheet .pmenu-label')]
-      .map(n => n.textContent);
-    expect(labels).not.toContain('Quality');
-    expect(labels).not.toContain('Audio');
-    expect(labels).not.toContain('Source');
+    fireEvent.click(container.querySelector('.pctl-row [aria-label="Settings"]'));
+    const sheet = container.querySelector('.pmenu-sheet');
+    const labels = [...sheet.querySelectorAll('.pctl-pick-label')].map(n => n.textContent);
+    expect(labels).toContain('Quality');
     expect(labels).toContain('Subtitles');
-  });
+    expect(labels).not.toContain('Audio');
+    expect(sheet.querySelector('[aria-label^="Audio"]')).toBeNull();
+  });;
 
   it('an unknown ladder renders no quality button rather than a dead one', () => {
     const { container } = mount({ levels: [] });

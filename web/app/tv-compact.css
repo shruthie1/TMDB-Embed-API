@@ -30,11 +30,7 @@ html[data-tv="true"] .nav-link,
 html[data-tv="true"] .chip,
 html[data-tv="true"] .lang-opt,
 html[data-tv="true"] .see-all,
-html[data-tv="true"] .pmenu-item,
-html[data-tv="true"] .sub-seg-btn,
-html[data-tv="true"] .sub-step,
-html[data-tv="true"] .sub-reset,
-html[data-tv="true"] .tvbar-btn{min-height:56px}
+html[data-tv="true"] .tvbar-btn {min-height:56px}
 html[data-tv="true"] .btn{font-size:20px;padding-inline:var(--space-7)}
 html[data-tv="true"] .nav-link{font-size:20px;display:inline-flex;align-items:center;padding-inline:var(--space-4)}
 html[data-tv="true"] .chip{font-size:18px;display:inline-flex;align-items:center}
@@ -47,31 +43,18 @@ html[data-tv="true"] .icon-btn{min-width:56px;min-height:56px}
    reports 1920x1080. Values in comments are at 1920 wide. */
 html[data-tv="true"] .pctl .icon-btn{min-width:clamp(64px,4.4vw,96px);min-height:clamp(64px,4.4vw,96px);border-radius:14px}  /* 84px */
 html[data-tv="true"] .pctl .icon-btn svg{width:clamp(30px,2vw,44px);height:clamp(30px,2vw,44px)}                          /* 38px */
-html[data-tv="true"] .pctl-row{gap:clamp(6px,.5vw,12px)}
 html[data-tv="true"] .pctl-time{font-size:clamp(24px,1.6vw,34px);margin-inline:clamp(8px,.8vw,20px)}  /* 31px */
-html[data-tv="true"] .pctl-title b{font-size:clamp(30px,2.1vw,44px)}                                                      /* 40px */
-html[data-tv="true"] .pctl-title span{font-size:clamp(20px,1.3vw,28px)}
 html[data-tv="true"] .pctl-bottom{padding:var(--space-4) var(--space-12) var(--space-8)}
 html[data-tv="true"] .pctl-top{padding-inline:var(--space-12)}
 /* Seek bar: a thick line you can see from the sofa. Focus = thicker line and
    bigger dot, no ring (matches the Android app player). */
 html[data-tv="true"] .pctl-scrub{height:clamp(44px,3vw,64px)}                                                             /* 58px */
 html[data-tv="true"] .pctl-track{height:clamp(8px,.55vw,12px)}                                                             /* 10.5px */
-html[data-tv="true"] .pctl-scrub:focus .pctl-track{height:clamp(14px,1vw,22px);box-shadow:none;outline:none}
 html[data-tv="true"] .pctl-knob{width:clamp(20px,1.4vw,30px);height:clamp(20px,1.4vw,30px)}
-html[data-tv="true"] .pctl-scrub:focus .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1.6)}
 html[data-tv="true"] .pctl-vol{display:none}
 /* Server, quality, audio: the value is the point, so it is big. */
-html[data-tv="true"] .pctl-pick-btn{min-height:clamp(64px,4.4vw,96px);padding-inline:clamp(12px,.9vw,20px)}
 html[data-tv="true"] .pctl-row .pctl-pick-btn .pctl-pick-badge{font-size:clamp(20px,1.3vw,28px);max-width:12ch}            /* 25px */
-html[data-tv="true"] .pctl-row .pctl-pick-btn svg{width:clamp(26px,1.7vw,36px);height:clamp(26px,1.7vw,36px)}
 /* Menus and the settings sheet. */
-html[data-tv="true"] .pmenu{min-width:clamp(380px,26vw,560px)}                                                           /* 500px */
-html[data-tv="true"] .pmenu-pick{max-height:min(66vh,720px)}
-html[data-tv="true"] .pmenu-sheet{min-width:clamp(480px,32vw,700px);max-height:78vh}                                    /* 614px */
-html[data-tv="true"] .pmenu-item{font-size:clamp(22px,1.4vw,30px);min-height:clamp(60px,3.8vw,80px);padding:var(--space-3) var(--space-5)}  /* 27px / 73px */
-html[data-tv="true"] .pmenu-item svg{width:clamp(22px,1.4vw,30px);height:clamp(22px,1.4vw,30px)}
-html[data-tv="true"] .pmenu-label,html[data-tv="true"] .sub-set-k,html[data-tv="true"] .pmenu-sheet-head{font-size:clamp(18px,1.15vw,24px)}
 html[data-tv="true"] .sub-seg-btn,html[data-tv="true"] .sub-step,html[data-tv="true"] .sub-reset{font-size:clamp(20px,1.25vw,26px);min-height:clamp(56px,3.4vw,72px);padding-inline:var(--space-4)}
 html[data-tv="true"] .sub-sync-val{font-size:clamp(20px,1.25vw,26px)}
 /* Cards over the film: next episode, errors. */
@@ -87,7 +70,6 @@ html[data-tv="true"],html[data-tv="true"] *{scrollbar-width:none}
 html[data-tv="true"] ::-webkit-scrollbar{display:none;width:0;height:0}
 /* A list row must not scale on focus: it grew past the list edge and the ring
    was cut at the sides. The fill and ring mark it. */
-html[data-tv="true"] .pmenu-item:focus,html[data-tv="true"] .sub-seg-btn:focus{transform:none}
 html[data-tv="true"] .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
 /* ── Browse type at ten feet. 2026-12-20 user feedback: "less bolded, not
@@ -125,11 +107,8 @@ html[data-tv="true"] .focusable .rule{background:rgb(var(--rgb-white) / .9)}
 html[data-tv="true"] .home-hero .actions .btn{padding-inline:var(--space-7)}
 html[data-tv="true"] .nav-link .ico{width:22px;height:22px}
 html[data-tv="true"] .badge{font-size:16px;padding:2px 8px}
-html[data-tv="true"] .pmenu-meta{font-size:19px}
 html[data-tv="true"] .pmenu-label{font-size:19px}
-html[data-tv="true"] .pmenu-check{width:26px;height:26px}
 /* The settings sheet rows had their own 13-16px size (globals.css). */
-html[data-tv="true"] .pmenu-sheet .pmenu-item{font-size:clamp(22px,1.4vw,30px);min-height:clamp(60px,3.8vw,80px);padding:0 var(--space-5)}
 html[data-tv="true"] .search-ico{width:28px;height:28px}
 /* Search on TV: one ring around the whole field. The generic [data-focus]
    ring also landed on the input itself, so the icon sat in its own box. */

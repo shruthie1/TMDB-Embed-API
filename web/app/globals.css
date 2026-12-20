@@ -1153,9 +1153,6 @@ kbd{
      itself before you commit. */
   transition:height .14s var(--ease);
 }
-.pctl-scrub:hover .pctl-track,
-.pctl-scrub:focus-visible .pctl-track,
-.pctl-scrub[data-scrubbing] .pctl-track{height:5px}
 .pctl-buf{position:absolute;inset:0 auto 0 0;background:rgb(var(--rgb-text) / .34);border-radius:var(--radius-sm)}
 .pctl-played{position:absolute;inset:0 auto 0 0;background:var(--paper);border-radius:var(--radius-sm)}
 .pctl-knob{
@@ -1164,10 +1161,7 @@ kbd{
   box-shadow:0 1px 4px rgb(var(--rgb-black) / .6);
   opacity:0;transition:opacity .14s var(--ease), transform .14s var(--ease);
 }
-.pctl-scrub:hover .pctl-knob,
-.pctl-scrub:focus-visible .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1)}
 /* Pressed: the knob grows a little so the grab registers physically. */
-.pctl-scrub:active .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1.25)}
 /* Seek preview (PlayerControls seekPreview, lib/player/seekThumbs.js): the
    sprite tile for the time under the pointer, finger or remote marker, with the
    time under it. `left` is the centre, kept inside the bar. No thumbnails: the
@@ -1214,16 +1208,6 @@ kbd{
 
 /* Quality / audio menu */
 .pmenu-wrap{position:relative}
-.pmenu{
-  position:absolute;bottom:calc(100% + 10px);right:0;min-width:186px;z-index:6;
-  background:rgb(var(--rgb-surface) / .97);border:1px solid var(--line);
-  backdrop-filter:blur(12px);padding:var(--space-2) 0;
-  animation:fade-in .16s var(--ease) both;
-  /* A subtitle list can run to 30 languages; without a ceiling it ran off the
-     top of the screen and the first entries were unreachable. */
-  max-height:min(58vh,420px);overflow-y:auto;overscroll-behavior:contain;
-  scrollbar-width:thin;
-}
 .pmenu::-webkit-scrollbar{width:6px}
 .pmenu::-webkit-scrollbar-thumb{background:var(--line)}
 .pmenu-group + .pmenu-group{border-top:1px solid var(--raised);margin-top:var(--space-1-5);padding-top:var(--space-1-5)}
@@ -1231,12 +1215,6 @@ kbd{
   font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);
   margin:0;padding:var(--space-1-5) var(--space-3-5) var(--space-1-5);
 }
-.pmenu-item{
-  display:flex;align-items:center;gap:var(--space-2-5);width:100%;
-  padding:var(--space-2) var(--space-3-5);font-size:12.5px;color:var(--paper-2);text-align:left;
-}
-.pmenu-item:hover,.pmenu-item:focus-visible{background:rgb(var(--rgb-text) / .07);color:var(--paper)}
-.pmenu-item.on{color:var(--paper)}
 /* A row this device cannot decode (lib/player/codecSupport.js). Still tappable. */
 .pmenu-item.dim{opacity:.55}
 /* The label takes the slack, so the gap between it and the meta is part of
@@ -1259,7 +1237,6 @@ kbd{
    because it now ellipsises. */
 .pmenu-meta{margin-left:auto;flex:0 0 auto;white-space:nowrap;
   font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
-.pmenu-item.on .pmenu-meta{color:var(--mid)}
 /* A caption row's own spinner, in place of the tick while its file downloads.
    Reliability costs sequential attempts - measured 12s across 18 candidates on
    Baahubali 2 - and without this the row looked the same whether it was
@@ -1291,12 +1268,7 @@ kbd{
 .pnetwork-retry{border:0;border-radius:var(--radius-pill);padding:var(--space-1) var(--space-2);background:var(--paper);color:var(--ink);font:inherit;cursor:pointer}
 
 /* TV: bigger targets, controls stay visible longer */
-[data-tv="true"] .pctl-title b{font-size:26px}
-[data-tv="true"] .pctl-row{gap:var(--space-2)}
 [data-tv="true"] .pctl-quality{font-size:16px;padding:var(--space-2) var(--space-4-5)}
-[data-tv="true"] .pctl-time{font-size:16px}
-[data-tv="true"] .pmenu{min-width:250px}
-[data-tv="true"] .pmenu-item{font-size:16px;padding:var(--space-3) var(--space-4-5)}
 [data-tv="true"] .pctl-big{width:88px;height:88px}
 
 /* Buffering overlay sits above the controls and owns the centre, so the
@@ -1438,10 +1410,6 @@ kbd{
    .icon-btn defaults to var(--mid) — correct on the page, far too dark
    against the player's scrim, where the seek glyphs disappeared entirely.
    --------------------------------------------------------------- */
-.pctl .icon-btn{color:var(--paper)}
-.pctl .icon-btn:hover{color:var(--color-white);border-color:rgb(var(--rgb-text) / .5)}
-.pctl .icon-btn:focus-visible{color:var(--color-white)}
-.pctl .icon-btn svg{filter:drop-shadow(0 1px 2px rgb(var(--rgb-black) / .65))}
 
 /* Buffering is a LOADER, not a sentence: a spinner says "working" without
    asking to be read. Named states (reconnecting, switching source) keep their
@@ -1732,43 +1700,22 @@ kbd{
    actually changed mid-playback (resolution on a weak line, language on a
    multi-audio release), so each now has a button that also SHOWS its current
    value - no opening a menu just to read what is playing. */
-.pctl-pick-btn{
-  display:inline-flex;align-items:center;gap:var(--space-1-5);
-  width:auto;min-width:0;padding:0 var(--space-2);
-}
-.pctl-pick-badge{
-  font-size:11px;font-weight:600;letter-spacing:.02em;
-  color:var(--mid);max-width:9ch;overflow:hidden;
-  text-overflow:ellipsis;white-space:nowrap;
-}
-.pctl-pick-btn:hover .pctl-pick-badge,
-.pctl-pick-btn[aria-expanded="true"] .pctl-pick-badge{ color:var(--paper) }
 /* A single audio track is information, not a choice: no hover lift, no menu. */
 .pctl-pick-btn[aria-disabled="true"]{ cursor:default;opacity:.75 }
 
 /* These popups are short - one list, no sub-settings - so they hug the button
    instead of using the tall .pmenu-sheet frame. */
-.pmenu-pick{ right:0;min-width:168px;max-height:min(52vh,340px) }
 
-[data-tv="true"] .pctl-pick-badge{ font-size:15px;max-width:12ch }
-[data-tv="true"] .pmenu-pick{ min-width:250px }
 
 
 @media (max-width:559px){
   /* Everything fits on ONE row now that the three pickers collapsed into a
      single settings button. The old rule gave .pctl-picks a full-width row of
      its own, which left a tall empty band under the transport controls. */
-  .pctl-row{ flex-wrap:nowrap;gap:var(--space-1) }
   /* The volume slider is redundant on a phone - hardware buttons do this,
      and it was the single widest element in the row. */
-  .pctl-vol{ display:none }
-  .pctl-spacer{ display:none }
-  .pctl-time{ margin-left:auto;font-size:11.5px;white-space:nowrap }
-  .pctl-picks{ flex:0 0 auto }
-  .pctl-row .icon-btn{ min-width:38px;min-height:38px }
   /* 44px hit area, same 38px look: the target reaches 3px past each edge
      (into the 4px row gap; a neighbour overlaps by 2px at most). */
-  .pctl-row .icon-btn{ position:relative }
   .pctl-row .icon-btn::after{ content:"";position:absolute;inset:-3px }
 }
 /* Server and Audio in the row cost 84px. Measured at 360px the row needed
@@ -1779,11 +1726,7 @@ kbd{
   /* Two extra buttons do not fit WITH their labels at 350px. The glyph stays
      (quality and audio are still one tap) and the value moves inside the menu,
      where the selected row already carries a check. */
-  .pctl-pick-badge{ display:none }
-  .pctl-pick-btn{ padding:0;min-width:38px }
-  .pmenu-pick{ max-height:min(56vh,360px) }
   /* The settings sheet is tall; anchor it to the button and cap it. */
-  .pmenu-sheet{ right:0;max-height:min(64vh,440px) }
 }
 
 /* ── Mobile chrome: search top-right, everything else in the bottom tabs ────
@@ -1821,14 +1764,6 @@ kbd{
    than the single-purpose menus it replaced. It needs its own bounds: pinned
    to the button, capped in height, and scrolling inside rather than growing
    off the top of the screen. */
-.pmenu-sheet{
-  right:0;left:auto;
-  width:min(268px,calc(100vw - 32px));
-  max-height:min(56vh,400px);
-  overflow-y:auto;overscroll-behavior:contain;
-  padding:0 0 var(--space-1-5);
-  box-shadow:0 18px 44px rgb(var(--rgb-black) / .6);
-}
 /* The heading stays put while the list scrolls under it, so you always know
    what you are looking at and can close without scrolling back. */
 .pmenu-sheet-head{
@@ -1839,23 +1774,13 @@ kbd{
   border-bottom:1px solid var(--line);
   font-size:11px;color:var(--paper-2);
 }
-.pmenu-sheet-head .icon-btn{ min-width:30px;min-height:30px;color:var(--mid) }
-.pmenu-sheet-head .icon-btn:hover{ color:var(--paper) }
 
 /* Tighter rows than the old single-purpose menus - four groups in one sheet
    is a lot of vertical space to spend. */
 .pmenu-sheet .pmenu-label{ padding:var(--space-2-5) var(--space-3-5) var(--space-1);font-size:9px }
-.pmenu-sheet .pmenu-item{ padding:var(--space-2) var(--space-3-5);font-size:12.5px;gap:var(--space-2) }
-.pmenu-sheet .pmenu-meta{ font-size:11px }
 .pmenu-sheet .pmenu-group + .pmenu-group{ margin-top:var(--space-0-5);padding-top:var(--space-0-5) }
 .pmenu-sheet .sub-settings{ padding:var(--space-2) var(--space-3-5) var(--space-1) }
 
-@media (max-width:559px){
-  .pmenu-sheet{ width:min(252px,calc(100vw - 28px));max-height:min(58vh,380px) }
-  .pmenu-sheet .pmenu-item{ padding:var(--space-2) var(--space-3-5) }
-}
-[data-tv="true"] .pmenu-sheet{ width:340px;max-height:64vh }
-[data-tv="true"] .pmenu-sheet .pmenu-item{ font-size:16px;padding:var(--space-2-5) var(--space-4-5) }
 
 /* ── Subtitle settings inside the sheet ────────────────────────────────────
    Cramped one-letter chips and a bare -/+ said nothing about what they did.
@@ -1900,19 +1825,7 @@ kbd{
    Android paints rgba(51,181,229,.4) over anything tappable, and long-press
    raises a selection callout. Both are wrong over video: the controls already
    show their own focus and press states, and there is no text to select. */
-.player, .player *{
-  -webkit-tap-highlight-color:transparent;
-  -webkit-touch-callout:none;
-}
-.player .pctl-mid,
-.player .video,
-.player .pctl,
-.player .icon-btn,
-.player .pctl-big{
-  user-select:none;-webkit-user-select:none;
-}
 /* The picture itself is a gesture surface, not selectable content. */
-.player .pctl-mid{ touch-action:manipulation }
 
 /* ── Card alignment ────────────────────────────────────────────────────────
    A two-line title pushed its progress bar below the one-line cards beside it,
@@ -2928,34 +2841,22 @@ html[data-tv="true"] .ov-resolving .ov-card{overflow:visible;max-height:none}
    No border or outline at rest. Hover and focus fill a soft rounded square;
    only keyboard and D-pad focus adds the cyan ring. Menus are glass panels
    with list rows and a check on the selected row. No pills. */
-.pctl .icon-btn,.tvbar-btn,.sub-chip,.sub-seg-btn,.pmenu-chip{
+.tvbar-btn,.sub-chip {
   border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;
   transition:background var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard);
 }
-.pctl .icon-btn:hover,.tvbar-btn:hover,.sub-chip:hover,.sub-seg-btn:hover,.pmenu-chip:hover,
-.pctl .icon-btn[aria-expanded="true"]{background:rgb(var(--rgb-white) / .1);color:var(--color-text-primary)}
-.pctl .icon-btn:focus,.tvbar-btn:focus,.sub-chip:focus,.sub-seg-btn:focus,.pmenu-chip:focus{border-color:transparent;transform:none}
+.tvbar-btn:hover,.sub-chip:hover {background:rgb(var(--rgb-white) / .1);color:var(--color-text-primary)}
+.tvbar-btn:focus,.sub-chip:focus {border-color:transparent;transform:none}
 /* Focus ring: keyboard / D-pad only (:focus-visible), neutral, 2px with a
    2px gap, and it follows the control's own radius. No glow, no pill. */
-.pctl .icon-btn:focus-visible,.tvbar-btn:focus-visible,.sub-chip:focus-visible,.sub-seg-btn:focus-visible,
-.pmenu-chip:focus-visible,.pmenu-item:focus-visible,.sub-step:focus-visible,
-[data-tv="true"] .pctl .icon-btn:focus,[data-tv="true"] .tvbar-btn:focus{
+.tvbar-btn:focus-visible,.sub-chip:focus-visible,[data-tv="true"] .tvbar-btn:focus {
   background:rgb(var(--rgb-white) / .1);color:var(--color-text-primary);transform:none}
 /* Selected option in a row of choices: a light tint and bright text, no fill. */
-.tvbar-btn.on,.sub-chip.on,.sub-seg-btn.on,.pmenu-chip.on{
+.tvbar-btn.on,.sub-chip.on {
   background:rgb(var(--rgb-white) / .14);color:var(--color-text-primary);font-weight:var(--weight-medium)}
 .sub-seg{border:0;gap:var(--space-1)}
-.pmenu,.pmenu-sheet{
-  background:var(--color-surface-3);border:1px solid var(--color-border);border-radius:var(--radius-md);
-  -webkit-backdrop-filter:var(--blur-glass);backdrop-filter:var(--blur-glass);box-shadow:var(--shadow-lg);
-  padding:var(--space-1-5);
-}
 .pmenu-sheet-head{background:var(--color-surface-3)}
 .pmenu-group + .pmenu-group{border-top-color:var(--color-border)}
-.pmenu-item{border-radius:var(--radius-sm)}
-.pmenu-item:hover,.pmenu-item:focus-visible{background:rgb(var(--rgb-white) / .08)}
-.pmenu-item:focus,.pmenu-item:focus-visible{transform:none}
-.pmenu-item.on{color:var(--color-text-primary);font-weight:var(--weight-medium)}
 .pmenu-item.on>svg{color:var(--color-accent-to)}
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -2978,7 +2879,7 @@ html .search-field:has(.search-input:focus-visible){background-color:var(--btn-b
 /* TV: plain :focus, because a remote's focus is not always "focus-visible". */
 html[data-tv="true"] [data-focus]:focus{outline:none;box-shadow:none}
 html[data-tv="true"] .card.focusable:focus,html[data-tv="true"] .ep.focusable:focus,
-html[data-tv="true"] .person.focusable:focus,html[data-tv="true"] .pctl-scrub:focus{outline:none;box-shadow:none}
+html[data-tv="true"] .person.focusable:focus {outline:none;box-shadow:none}
 html[data-tv="true"] .card.focusable:focus .poster,html[data-tv="true"] .ep.focusable:focus .ep-still,
 html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--card-shadow-focus)}
 
@@ -3053,26 +2954,11 @@ html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--card-sh
 .pctl-time{white-space:nowrap}
 .pctl-pick-label{display:none}
 .sheet-picks{display:flex;flex-direction:column;gap:0}
-.sheet-picks .pmenu-wrap{display:block}
 .sheet-picks .pctl-pick-btn{
   width:100%;height:var(--space-11);display:flex;align-items:center;justify-content:flex-start;
   gap:var(--space-2-5);padding:0 var(--space-2);border-radius:var(--radius-sm);
 }
 .sheet-picks .pctl-pick-label{display:inline;color:var(--color-text-primary);font-size:var(--text-sm)}
-.sheet-picks .pctl-pick-btn .pctl-pick-badge{display:inline;margin-left:auto;max-width:none;color:var(--color-text-muted)}
-.sheet-picks .pmenu-pick{
-  position:static;min-width:0;max-height:none;margin:0 0 var(--space-2);padding:0 0 0 var(--space-7);
-  background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
-}
-@media (max-width:639px){
-  .pmenu-sheet{
-    position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:70vh;
-    border-radius:var(--radius-lg) var(--radius-lg) 0 0;
-    padding-bottom:calc(var(--space-3) + var(--safe-b));
-    background:var(--glass-bg);border:1px solid var(--color-border);border-bottom:0;
-    -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  }
-}
 @media (max-width:639px){
   .pctl-spacer{display:block;flex:1 1 auto}
   .pctl-time{margin-left:var(--space-1)}
@@ -3117,7 +3003,7 @@ body:has(.home-hero) .topbar::before{opacity:0}
 
 /* The seek bars show focus by their knob and a thicker track, not a ring
    around the whole width over the film. */
-html .pctl-scrub:focus-visible,html .sync-bar:focus-visible{outline:none}
+html .sync-bar:focus-visible {outline:none}
 
 /* Picker buttons (quality, server, audio) in the control row: icon and value
    side by side on the row's centre line, the same height as the icon-only
@@ -3140,18 +3026,11 @@ html .pctl-scrub:focus-visible,html .sync-bar:focus-visible{outline:none}
      buttons; the open highlight sat with ~20px empty on the icon's right. */
   .pctl-row > .pmenu-wrap > .pctl-pick-btn{justify-content:center;min-width:38px;padding:0}
 }
-.pctl-pick-chev{display:none}
 
 /* ── Player menus: dark glass, not a solid slab ─────────────────────────────
    The settings sheet and the picker menus were near-opaque surface-3, which
    read as a black panel over the picture. Same glass as the header and tabs. */
-.pmenu,.pmenu-sheet{
-  background:var(--glass-bg);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-  border:1px solid var(--color-border);border-radius:var(--radius-lg);
-}
 .pmenu-label{color:var(--color-text-muted)}
-.pmenu-item{color:var(--color-text-secondary)}
-.pmenu-item.on,.pmenu-item:hover,.pmenu-item:focus-visible{color:var(--color-text-primary)}
 .pmenu-meta{color:var(--color-text-muted)}
 /* Selection marks are white, like the active indicator. No accent. */
 .pmenu-item.on>svg{color:var(--color-text-primary)}
@@ -3160,15 +3039,12 @@ html .pctl-scrub:focus-visible,html .sync-bar:focus-visible{outline:none}
    The head had its own lighter fill and sat inside the sheet padding, so a
    dark frame showed round it. Now the sheet has no padding, the head is
    flush and transparent with a hairline under it, and only the body scrolls. */
-.pmenu-sheet{padding:0;display:flex;flex-direction:column;overflow:hidden}
 .pmenu-sheet-head{
   position:static;flex:none;background:transparent;border-bottom:1px solid var(--color-border);
   min-height:48px;padding:0 var(--space-2) 0 var(--space-4);color:var(--color-text-secondary);
 }
-.pmenu-sheet-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-block:var(--space-1-5)}
 /* Every row 48px with 16px sides; section labels share the row inset. */
 .pmenu-sheet .pmenu-label{padding:var(--space-3) var(--space-4) var(--space-1)}
-.pmenu-sheet .pmenu-item{min-height:48px;padding:0 var(--space-4);border-radius:0;font-size:var(--text-sm)}
 .pmenu-sheet .pmenu-group + .pmenu-group{margin:0;padding:0;border-top:1px solid var(--color-border)}
 .pmenu-sheet .sub-settings{padding:var(--space-2) var(--space-4) var(--space-3)}
 /* Quality / Server / Audio rows: [icon][label] ...... value > */
@@ -3176,32 +3052,18 @@ html .pctl-scrub:focus-visible,html .sync-bar:focus-visible{outline:none}
   width:100%;height:48px;min-height:48px;padding:0 var(--space-4);border-radius:0;
   display:flex;align-items:center;gap:var(--space-3);
 }
-.sheet-picks .pctl-pick-btn .pctl-pick-badge{display:inline;margin-left:auto;max-width:50%;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--color-text-muted);font-size:var(--text-sm)}
-.sheet-picks .pctl-pick-chev{display:block;flex:none;color:var(--color-text-muted)}
 /* Drill-in, not expand-in-place: opening a row shows only that list under a
    back row, so the sheet does not grow into a long mixed scroll. Tapping the
    back row returns to the settings list (its onToggle goes back to 'all'). */
 .pmenu-sheet:has(.sheet-picks .pctl-pick-btn[aria-expanded="true"]) .pmenu-sheet-body > :not(.sheet-picks),
 .pmenu-sheet:has(.sheet-picks .pctl-pick-btn[aria-expanded="true"]) .sheet-picks > .pmenu-wrap:not(:has(> .pctl-pick-btn[aria-expanded="true"])){display:none}
-.sheet-picks .pctl-pick-btn[aria-expanded="true"]{border-bottom:1px solid var(--color-border);color:var(--color-text-primary)}
-.sheet-picks .pctl-pick-btn[aria-expanded="true"] .pctl-pick-chev{order:-1;transform:rotate(180deg)}
 .sheet-picks .pctl-pick-btn[aria-expanded="true"] .ico:not(.pctl-pick-chev),
 .sheet-picks .pctl-pick-btn[aria-expanded="true"] .pctl-pick-badge,
 .sheet-picks .pmenu-pick .pmenu-label{display:none}
-.sheet-picks .pmenu-pick{position:static;min-width:0;max-height:none;margin:0;padding:var(--space-1) 0;
-  background:none;border:0;border-radius:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 /* Text size: all four segments sit in one track. */
 .pmenu-sheet .sub-seg{background:var(--color-surface-3);border:0;border-radius:var(--radius-md);padding:2px;gap:2px}
 .pmenu-sheet .sub-seg-btn{border:0;border-radius:var(--radius-sm)}
 /* Phone: the settings menu is a bottom sheet, rounded on top only. */
-@media (max-width:639px){
-  .pctl .pmenu-sheet{
-    position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:70svh;
-    border-radius:var(--radius-lg) var(--radius-lg) 0 0;border-bottom:0;
-  }
-  .pctl .pmenu-sheet-body{padding-bottom:calc(var(--space-3) + var(--safe-b))}
-}
 
 /* VaPlayer embed on the stage (components/player/EmbedStage.jsx): their
    player fills it, our Close and Servers float top-left and top-right. */
@@ -3272,7 +3134,6 @@ body:has(.hero-art) .topbar::before{opacity:0}
   padding:var(--space-2) var(--space-1);background:none;border:0;border-bottom:1px solid var(--color-border);
   color:var(--paper-2);font:inherit;font-size:12.5px;text-align:left;cursor:default}
 .ov-load-row.focusable{cursor:pointer}
-.ov-load-row.focusable:hover{background:rgb(255 255 255 / .06)}
 /* Focus: the one button style (buttons.css). A list row does not scale. */
 .ov-load-mark{flex:none;width:1.2em;color:var(--mid)}
 .ov-load-title{flex:1;min-width:0;color:var(--paper)}
@@ -3282,7 +3143,6 @@ body:has(.hero-art) .topbar::before{opacity:0}
 .ov-load-row.is-failed .ov-load-title,.ov-load-row.is-skipped .ov-load-title{color:var(--paper-2)}
 .ov-load-footer{margin:var(--space-2) 0 0;color:rgb(255 255 255 / .72);font-size:12px;font-variant-numeric:tabular-nums}
 @media (max-width:479px){
-  .ov-load-row{flex-wrap:wrap}
   .ov-load-state{flex-basis:100%;padding-left:calc(1.2em + var(--space-2))}
 }
 [data-tv="true"] .ov-load-row{font-size:16px;padding:var(--space-2-5) var(--space-1)}
@@ -3291,40 +3151,21 @@ body:has(.hero-art) .topbar::before{opacity:0}
 /* Shared player menu surfaces. These rules never size the player or controls. */
 /* Sized to content: the longest row sets the width, up to the cap (row meta is
    nowrap + ellipsis). Rows 38px, normal-case headers. */
-.pmenu-unified{width:max-content;min-width:200px;max-width:min(300px,calc(100vw - 24px));padding:0;display:flex;flex-direction:column;overflow:hidden}
-.pmenu-picker-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:38px}
-.pmenu-picker-head,.pmenu-sheet-head{min-height:38px;text-transform:none;letter-spacing:0;padding:0 var(--space-1) 0 var(--space-3)}
-.pmenu-heading{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-sm);font-weight:var(--weight-medium)}
-.pmenu-picker-head .icon-btn,.pmenu-sheet-head .icon-btn{min-width:36px;min-height:36px}
-.pmenu-picker-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--space-1)}
-.pmenu .pmenu-item{min-height:38px;padding:var(--space-1) var(--space-2-5);gap:var(--space-2)}
 .sheet-picks .pctl-pick-btn{height:38px;min-height:38px;padding:0 var(--space-2-5)}
-.pmenu .pmenu-item:active{background:rgb(var(--rgb-white) / .12)}
 .pmenu-group{margin:var(--space-2) var(--space-3) var(--space-1);font-size:var(--text-xs);font-weight:var(--weight-medium);color:var(--color-text-muted)}
 .pmenu-group:first-child{margin-top:var(--space-1)}
 /* "Add audio from another server" (Step 2): set apart from the plain picks. */
 .pmenu-group.pmenu-group-add{border-top:1px solid var(--color-border);padding-top:var(--space-2)}
 .pmenu-marker{width:18px;flex:0 0 18px;display:flex;align-items:center;justify-content:center;color:var(--color-text-primary)}
-.pmenu-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:0;align-items:stretch}
 .pmenu-copy .pmenu-text{flex:none;display:block;font-size:var(--text-sm);line-height:1.25}
 .pmenu-copy .pmenu-meta{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-xs);line-height:1.25}
-.pmenu-item.on{background:var(--color-fill-2)}
-.sheet-picks .pmenu-unified{width:auto;max-width:none;overflow:visible}
-.sheet-picks .pmenu-picker-head{display:none}
-.sheet-picks .pmenu-picker-body{overflow:visible;padding:0}
 @media (max-width:639px){
-  .pctl .pmenu-unified,.embed-stage .pmenu-unified{
-    position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:min(60svh,420px);
-    border-radius:var(--radius-lg) var(--radius-lg) 0 0;border-bottom:0;
-  }
   /* Drag handle: says "bottom sheet" at a glance. */
   .pctl .pmenu-unified::before,.embed-stage .pmenu-unified::before{
     content:"";flex:none;align-self:center;width:36px;height:4px;margin-top:var(--space-1-5);
     border-radius:var(--radius-full,999px);background:rgb(var(--rgb-white) / .24);
   }
-  .pctl .sheet-picks .pmenu-unified{position:static;max-height:none;border:0;border-radius:0}
   .pctl .sheet-picks .pmenu-unified::before{content:none}
-  .pmenu-unified .pmenu-picker-body{padding-bottom:calc(var(--space-3) + var(--safe-b))}
 }
 /* Landscape (APK 1.2.15): the sheet opens just above the button that opened
    it, centred on it and clamped inside the screen. components/player/popover.jsx
@@ -3337,18 +3178,9 @@ body:has(.hero-art) .topbar::before{opacity:0}
 .pctl .pmenu[data-anchored]::before{content:none}
 .pctl .pmenu[data-anchored] .pmenu-picker-body,.pctl .pmenu[data-anchored] .pmenu-sheet-body{padding-bottom:var(--space-1)}
 /* Dim behind an open sheet: 0.2 over a popover, 0.4 over a docked sheet (APK). */
-.pmenu-scrim{display:none}
 .pctl .pmenu-scrim{display:block;position:fixed;inset:0;z-index:5;background:rgb(var(--rgb-black) / .4);animation:fade-in .16s var(--ease) both}
 .pctl .pmenu-scrim[data-anchored]{background:rgb(var(--rgb-black) / .2)}
 .pctl .sheet-picks .pmenu-scrim,html[data-tv="true"] .pmenu-scrim{display:none}
-html[data-tv="true"] .pctl .pmenu-unified,html[data-tv="true"] .pctl .pmenu-sheet,
-html[data-tv="true"] .embed-stage .pmenu-unified{
-  position:fixed;left:auto;right:0;top:0;bottom:0;width:min(400px,50vw);max-width:none;max-height:none;
-  border-radius:var(--radius-lg) 0 0 var(--radius-lg);
-}
-html[data-tv="true"] .pmenu .pmenu-item{min-height:56px}
-html[data-tv="true"] .pmenu-copy .pmenu-text{font-size:var(--text-md)}
-html[data-tv="true"] .pmenu-item:focus .pmenu-marker{color:var(--ink)}
 
 /* The loading chooser uses the same picker, without adding another player control. */
 .player-loading-menu{position:absolute;inset:0;z-index:8;background:rgb(0 0 0 / .4)}

@@ -92,6 +92,8 @@ class HomeV110Test {
         assertEquals(kinds.indexOf("series") + 1, kinds.indexOf("rec-a"))
         assertFalse(kinds.contains("rec-b"))
         assertFalse(kinds.contains("rec-c"))
+        // 2026-12-20 home slim: the whole page, in order, with the one personalized row.
+        assertEquals(listOf("top10", "continue", "recent", "series", "rec-a", "genre-28", "genre-53", "genre-35", "upcoming", "list"), kinds)
 
         fun t(id: Long) = Title(id, "movie", "T$id")
         val raw = mapOf("top10" to listOf(t(1), t(2)), "recent" to listOf(t(2), t(3)), "trending" to listOf(t(3), t(4)))
@@ -105,6 +107,13 @@ class HomeV110Test {
         assertFalse(Row("continue", "", loading = false).shown)
         assertTrue(Row("te", "", error = true).shown)
         assertFalse(Row("rec-x", "", error = true, rec = true).shown)
+
+        // A limited ranked row (Top 10) shows and claims only its first `limit` titles.
+        val pool = (1L..30L).map { t(it) }
+        val capped = HomeRows.dedupe(listOf(Row("top10", "Top 10", ranked = true, limit = 10, thin = 4),
+            Row("recent", "New", thin = 4)), mapOf("top10" to pool, "recent" to pool.subList(5, 25)))
+        assertEquals((1L..10L).toList(), capped[0].titles.map { it.tmdbId })
+        assertEquals((11L..25L).toList(), capped[1].titles.map { it.tmdbId })
     }
 
     @Test fun heroPoolAndSeeds() {

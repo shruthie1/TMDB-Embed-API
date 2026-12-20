@@ -79,7 +79,7 @@ describe('Home: badges on the top10 row only', () => {
   });
   afterEach(() => { delete globalThis.fetch; });
 
-  it('only the "Popular picks" (top10) section has badges, 1 to 10', async () => {
+  it('only the Top 10 section has badges, 1 to 10, and it is the first row with 10 cards', async () => {
     let view;
     await act(async () => { view = render(<Home />); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -88,8 +88,11 @@ describe('Home: badges on the top10 row only', () => {
     expect(sections.length).toBeGreaterThan(3);
     const withBadges = sections.filter((s) => s.querySelector('.card-rank'));
     expect(withBadges.map((s) => s.querySelector('.row-label').textContent))
-      .toEqual(['Popular picks in your languages']);
+      .toEqual(['Top 10 in your languages']);
     const nums = [...withBadges[0].querySelectorAll('.card-rank-num')].map((e) => e.textContent);
     expect(nums).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    // 2026-12-20 home slim: first row, no 11th card (the pool holds 30).
+    expect(sections[0]).toBe(withBadges[0]);
+    expect(withBadges[0].querySelectorAll('a.card')).toHaveLength(10);
   });
 });

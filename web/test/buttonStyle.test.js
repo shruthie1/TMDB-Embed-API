@@ -81,8 +81,8 @@ describe('one button style', () => {
 
 describe('the player is excluded from the generic button style', () => {
   // The user rejected the translucent and white-fill look on player controls
-  // (2026-12-20). The v2 player has its own style in player-v2.css.
-  const EXCLUDE = ':where(:not([data-player-ui="v2"] *))';
+  // (2026-12-20). The player has its own style in player.css.
+  const EXCLUDE = ':where(:not(.player *))';
   it('every generic button rule that names .ov-load-row carries the exclusion', () => {
     const generic = rules(buttons).filter((r) => r.sel.includes('.ov-load-row.focusable)'));
     expect(generic.length).toBeGreaterThan(0);
@@ -92,7 +92,7 @@ describe('the player is excluded from the generic button style', () => {
     }
   });
   it('the exclusion adds no specificity outside the player (zero-specificity :where)', () => {
-    expect(buttons).not.toMatch(/:not\(\[data-player-ui="v2"\] \*\)(?!\))/);
+    expect(buttons).not.toMatch(/:not\(\.player \*\)(?!\))/);
   });
 });
 

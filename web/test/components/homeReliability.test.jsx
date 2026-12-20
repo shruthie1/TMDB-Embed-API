@@ -26,7 +26,7 @@ it('a delayed initial rail cannot overwrite a newer successful retry', async () 
  mocks.row.mockImplementation(kind => kind !== 'top10' ? Promise.resolve(ok([])) : ++calls === 1
    ? new Promise(resolve => {resolveOld=resolve;}) : Promise.resolve(ok(titles('New',100))));
  render(<Home/>); await flush();
- fireEvent.click(screen.getByRole('button',{name:'Retry Popular picks in your languages'})); await flush();
+ fireEvent.click(screen.getByRole('button',{name:'Retry Top 10 in your languages'})); await flush();
  expect(screen.getByText('New 0')).toBeTruthy();
  await act(async () => resolveOld(ok(titles('Old',200))));
  expect(screen.queryByText('Old 0')).toBeNull(); expect(screen.getByText('New 0')).toBeTruthy();
@@ -75,4 +75,11 @@ it('a retry fills a queued rail before its worker starts, without an obsolete se
  await act(async()=>{pending.forEach(r=>r(ok([])));});await flush();
  expect(mocks.row.mock.calls.filter(([k])=>k==='genre-35')).toHaveLength(1);
  expect(screen.getByText('Repaired comedy 0')).toBeTruthy();
+});
+
+it('requests Top 10 first and no per-language rails (2026-12-20 home slim)', async () => {
+ render(<Home/>); await flush();
+ const kinds = mocks.row.mock.calls.map(([k]) => k);
+ expect(kinds[0]).toBe('top10');
+ expect([...new Set(kinds)].sort()).toEqual(['genre-28','genre-35','genre-53','recent','series','top10','upcoming']);
 });

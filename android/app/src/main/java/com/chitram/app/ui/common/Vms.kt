@@ -36,6 +36,8 @@ data class Row(
     val progress: Map<String, Progress> = emptyMap(),
     val loading: Boolean = true,
     val ranked: Boolean = false,
+    /** Show and claim only the first `limit` titles (Top 10); 0 = no cap. */
+    val limit: Int = 0,
     val thin: Int = 1,
     val error: Boolean = false,
     val rec: Boolean = false,
@@ -61,21 +63,22 @@ object HomeRows {
     private val contract get() = DiscoveryContract.bundled
     val GENRES get() = contract.genreRows.map { it.id to it.label }
 
-    /** Both surfaces consume the same build-time versioned row/query descriptors. */
+    /**
+     * Both surfaces consume the same build-time versioned row/query descriptors.
+     * Languages drive every row's ranking; there are no per-language rows.
+     */
     fun plan(chosen: List<String>): List<Row> {
         val langs = chosen.ifEmpty { LanguagePrefs.LANGS.map { it.code } }
-        fun row(d: DiscoveryContract.Descriptor, codes: List<String> = langs): Row {
+        fun row(d: DiscoveryContract.Descriptor): Row {
             val personal = d.kind == "continue" || d.kind == "list"
-            return Row(d.kind, d.label, loading = !personal, thin = d.thin, ranked = d.ranked,
-                seeAll = if (personal) null else BrowseFilters(type = d.type, langs = codes, sort = d.sort, row = d.kind))
+            return Row(d.kind, d.label, loading = !personal, thin = d.thin, ranked = d.ranked, limit = d.limit,
+                seeAll = if (personal || !d.seeAll) null else BrowseFilters(type = d.type, langs = langs, sort = d.sort, row = d.kind))
         }
         return buildList {
             addAll(contract.leadingRows.map { row(it) })
             for (g in contract.genreRows) add(Row("genre-${g.id}", g.label, thin = 6,
                 seeAll = BrowseFilters(langs = langs, genres = listOf(g.id), row = "genre-${g.id}")))
             addAll(contract.tailRows.map { row(it) })
-            for (c in langs) for (d in contract.languageRows) add(row(d.copy(
-                kind = d.kind.replace("{code}", c), label = d.label.replace("{language}", LanguagePrefs.label(c))), listOf(c)))
         }
     }
 
@@ -92,12 +95,14 @@ object HomeRows {
      * Load order does not matter: the VM recomputes from every loaded row on each
      * arrival, so a row that answers late takes its titles back from rows below it.
      * Personal rows and the ranked Top 10 keep every title but still claim them.
+     * A row with a `limit` (Top 10) shows and claims only its first `limit` titles.
      * A row under its thin limit is hidden and claims nothing.
      */
     fun dedupe(rows: List<Row>, raw: Map<String, List<Title>>): List<Row> {
         val seen = HashSet<String>()
         return rows.map { r ->
-            val src = (if (r.personal) r.titles else raw[r.kind]) ?: return@map r
+            val src = ((if (r.personal) r.titles else raw[r.kind]) ?: return@map r)
+                .let { if (r.limit > 0) it.take(r.limit) else it }
             val out = if (r.personal || r.ranked) src else src.filter { it.key !in seen }
             if (r.personal || r.keep || out.size >= maxOf(1, r.thin)) out.forEach { seen += it.key }
             r.copy(titles = out)
