@@ -253,13 +253,13 @@ export default function Home() {
       {!prefs && (
         <div className="home-boot-rows">
           {homeRows([]).filter(r => r.kind !== 'continue' && r.kind !== 'list').slice(0, 2)
-            .map(({ kind, label, ranked }) => (
-              <Row key={kind} label={label} titles={[]} loading ranked={ranked} homeSection />
+            .map(({ kind, label }) => (
+              <Row key={kind} kind={kind} label={label} titles={[]} loading homeSection />
             ))}
         </div>
       )}
 
-      {display.map(({ kind, label, href, thin, ranked, rec }) => {
+      {display.map(({ kind, label, href, thin, rec }) => {
         const titles = shown[kind];
         // Hide a row that is empty, or thin once earlier rows have claimed
         // their titles, rather than showing a near-empty rail.
@@ -276,7 +276,7 @@ export default function Home() {
             loading={titles === undefined}
             error={rec ? null : rowErrors[kind]}
             onRetry={rec ? undefined : () => retryRow(kind)}
-            ranked={ranked}
+            kind={kind}
             homeSection
           />
         );

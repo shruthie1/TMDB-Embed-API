@@ -66,7 +66,7 @@ object HomeRows {
         val langs = chosen.ifEmpty { LanguagePrefs.LANGS.map { it.code } }
         fun row(d: DiscoveryContract.Descriptor, codes: List<String> = langs): Row {
             val personal = d.kind == "continue" || d.kind == "list"
-            return Row(d.kind, d.label, loading = !personal, thin = d.thin,
+            return Row(d.kind, d.label, loading = !personal, thin = d.thin, ranked = d.ranked,
                 seeAll = if (personal) null else BrowseFilters(type = d.type, langs = codes, sort = d.sort, row = d.kind))
         }
         return buildList {
@@ -685,8 +685,19 @@ class SearchVm(
     private val prefs: () -> List<String> = { App.instance.prefs.effective() },
     private val recents: com.chitram.app.data.RecentSearchStore = App.instance.recent,
     private val scope: kotlinx.coroutines.CoroutineScope? = null,
+    /** Trending titles for the idle screen (web useTrending: /api/rows/trending). */
+    private val trendingApi: suspend (List<String>) -> List<Title> =
+        { langs -> App.instance.api.rowResult("trending", "langs=" + langs.joinToString(",")).titles },
 ) : ViewModel() {
     var query by mutableStateOf(""); private set
+    var trending by mutableStateOf<List<Title>>(emptyList()); private set
+    var trendingLoading by mutableStateOf(false); private set
+    private var trendingFor: List<String>? = null
+    private var trendingJob: Job? = null
+    /** The languages search ranks first; Telugu leads when none is chosen. */
+    val languages: List<String> get() = prefs()
+    val phase: SearchPhase get() = SearchModel.phase(query, resultsFor, loading, results.size, error != null)
+    val sections: SearchSections get() = SearchModel.sections(results)
     var results by mutableStateOf<List<Title>>(emptyList()); private set
     /** The trimmed query results belong to; old results are removed as soon as input changes. */
     var resultsFor by mutableStateOf(""); private set
@@ -696,7 +707,7 @@ class SearchVm(
     var recent by mutableStateOf(recents.all()); private set
     private var job: Job? = null
     private val generation = CatalogGeneration()
-    private var languages = prefs()
+    private var searchedLangs = prefs()
     private var inFlight: String? = null
 
     fun onQuery(q: String) {
@@ -708,7 +719,25 @@ class SearchVm(
     fun refreshPreferences() {
         recent = recents.all()
         val next = prefs()
-        if (next != languages) { languages = next; search(debounceMs = 0) }
+        if (next != searchedLangs) { searchedLangs = next; search(debounceMs = 0) }
+        loadTrending()
+    }
+
+    /** Once per language set; a failure leaves the list empty (the browse chips show instead). */
+    fun loadTrending() {
+        val langs = prefs()
+        if (trendingFor == langs && (trending.isNotEmpty() || trendingJob?.isActive == true)) return
+        trendingFor = langs
+        trendingJob?.cancel()
+        trendingLoading = true
+        trendingJob = (scope ?: viewModelScope).launch {
+            try {
+                val found = trendingApi(langs)
+                if (trendingFor == langs) trending = found
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (trendingFor == langs) trending = emptyList() }
+            finally { if (trendingFor == langs) trendingLoading = false }
+        }
     }
 
     fun submit() {
@@ -726,7 +755,7 @@ class SearchVm(
     private fun search(debounceMs: Long, refresh: Boolean = false) {
         val q = query.trim()
         val langs = prefs()
-        languages = langs
+        searchedLangs = langs
         val id = generation.next()
         job?.cancel()
         inFlight = null

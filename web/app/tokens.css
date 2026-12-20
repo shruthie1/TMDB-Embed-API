@@ -98,6 +98,22 @@
      shadow, full brightness, white title. No frame. APK: Focus.Phone/Tv. */
   --card-scale-focus:var(--focus-scale-picture);   /* 1.05 desktop, 1.08 TV */
   --card-shadow-focus:0 18px 36px -10px rgb(var(--rgb-black) / .75),0 6px 14px -6px rgb(var(--rgb-black) / .5);
+  /* Top 10 rank badge (cards.css .card-rank): a small "#" beside a large
+     numeral, bottom-left of the poster, ranks 1 to 10 only. Sizes are
+     fractions of the POSTER width, so one rule fits phone, desktop and TV and
+     the badge stays inside the bottom fifth, clear of the key art centre.
+     APK mirror: Rank in ui/common/Common.kt (RankSpecTest, rankBadge.test.js). */
+  --rank-num-ratio:.3;                               /* numeral font-size / poster width */
+  --rank-hash-ratio:.42;                             /* "#" font-size / numeral font-size */
+  --rank-inset-ratio:.06;                            /* left and bottom inset / poster width */
+  --rank-num-weight:var(--weight-bold);
+  --rank-hash-weight:var(--weight-medium);
+  --rank-tracking:-.04em;                            /* tight, so "10" sits like "1" */
+  --rank-hash-gap:.06em;                             /* of the numeral */
+  --rank-hash-alpha:.72;
+  --rank-shadow:0 1px 6px rgb(var(--rgb-black) / .55);
+  --rank-scrim:radial-gradient(farthest-corner at 0% 100%,rgb(var(--rgb-bg) / .7) 0%,rgb(var(--rgb-bg) / .3) 45%,rgb(var(--rgb-bg) / 0) 80%);
+  --rank-scrim-h-ratio:.5;                           /* scrim height / poster width (a third of the poster) */
   --nav-focus-bg:rgb(var(--rgb-white) / .14);       /* TV open rail: the focused row's pill */
   --nav-active-bar:var(--color-accent);              /* TV open rail: active page bar at the left edge */
   --nav-active-bar-w:3px;

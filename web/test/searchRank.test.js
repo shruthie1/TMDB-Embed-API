@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchTier, prepName, prepQuery, rankScore, TIER } from '../lib/searchRank';
+import { matchTier, prepName, prepQuery, rankScore, heat, TIER } from '../lib/searchRank';
 import { lookupIndex, indexSize } from '../lib/searchIndex';
 
 const tier = (q, name) => matchTier(prepQuery(q), prepName(name));
@@ -35,6 +35,21 @@ describe('matchTier', () => {
     expect(tier('హను', 'హనుమాన్')).toBe(TIER.PREFIX);
   });
 
+  it('ignores punctuation, diacritics and a final schwa', () => {
+    expect(tier('hanuman', 'Hanu-Man')).toBe(TIER.COMPACT_EXACT);
+    expect(tier('హనుమాన్', 'హను-మాన్')).toBe(TIER.COMPACT_EXACT);
+    expect(tier('rāmāyaṇa', 'Ramayana')).toBe(TIER.EXACT);
+    expect(tier('ramayana', 'Ramayan')).toBe(TIER.SKEL_EXACT);
+    expect(tier('baahu', 'Bāhubali: The Beginning')).toBe(TIER.SKEL_PREFIX);
+  });
+
+  it('does not match on short or loose skeletons', () => {
+    // "rrr" is the skeleton "r"; "dhootha" is "duta", one edit from Duty.
+    expect(tier('rrr', 'Ranabaali')).toBe(0);
+    expect(tier('dhootha', 'Officer on Duty')).toBe(0);
+    expect(tier('dhootha', 'Butta Bomma')).toBe(0);
+  });
+
   it('rejects unrelated titles', () => {
     expect(tier('pushpa', 'Interstellar')).toBe(0);
     expect(tier('kan', '')).toBe(0);
@@ -48,8 +63,37 @@ describe('rankScore', () => {
     expect(score('te')).toBeGreaterThan(score('ta'));
     expect(score('ta')).toBeGreaterThan(score('hi'));
     expect(score('kn')).toBeGreaterThan(score('en'));
-    expect(rankScore({ tier: TIER.EXACT, lang: 'en' }, langs)).toBeGreaterThan(
-      rankScore({ tier: TIER.PREFIX, lang: 'te', votes: 1e20, popularity: 1e20 }, langs));
+  });
+
+  const now = Date.UTC(2026, 11, 20);
+  it('lets a hot prefix overtake an obscure exact title', () => {
+    // Live TMDB 2026-12-20: Ramayana (1942, 2 votes) vs Ramayana: Rise of a Legend.
+    const obscure = rankScore({ tier: TIER.EXACT, lang: 'ja', votes: 2, popularity: 0.65, year: 1942 }, [], now);
+    const hot = rankScore({ tier: TIER.PREFIX, lang: 'hi', votes: 103, popularity: 104, year: 2026 }, [], now);
+    expect(hot).toBeGreaterThan(obscure);
+  });
+  it('keeps an exact title with a real audience ahead of a prefix', () => {
+    const exact = rankScore({ tier: TIER.EXACT, lang: 'en', votes: 2500, popularity: 6, year: 2009 }, ['te'], now);
+    const prefix = rankScore({ tier: TIER.PREFIX, lang: 'te', votes: 215, popularity: 2, year: 2021 }, ['te'], now);
+    expect(exact).toBeGreaterThan(prefix);
+  });
+  it('never lets a typo hit beat an exact title, however popular', () => {
+    const exact = rankScore({ tier: TIER.EXACT, lang: 'en', votes: 0, year: 1990 }, ['te'], now);
+    const typo = rankScore({ tier: TIER.TYPO, lang: 'te', votes: 1e9, popularity: 1e9, year: 2026 }, ['te'], now);
+    expect(exact).toBeGreaterThan(typo);
+  });
+  it('does not trust a popularity spike without votes, except for new titles', () => {
+    // Pushpa Impossible: popularity 45 on 1 vote.
+    expect(heat({ votes: 1, popularity: 45, year: 2022 }, now))
+      .toBeLessThan(heat({ votes: 178, popularity: 3.1, year: 2024 }, now));
+    expect(heat({ votes: 0, popularity: 45, year: 2027 }, now)).toBeGreaterThan(0.3);
+  });
+  it('demotes unrated old titles and adult titles', () => {
+    const rated = rankScore({ tier: TIER.EXACT, votes: 1, year: 1976 }, [], now);
+    expect(rankScore({ tier: TIER.EXACT, votes: 0, year: 1976 }, [], now)).toBeLessThan(rated);
+    expect(rankScore({ tier: TIER.EXACT, votes: 0, year: 2027 }, [], now))
+      .toBeGreaterThan(rankScore({ tier: TIER.EXACT, votes: 0, year: 1976 }, [], now));
+    expect(rankScore({ tier: TIER.EXACT, votes: 1, year: 1976, adult: true }, [], now)).toBeLessThan(rated - 50);
   });
 
   const base = { votes: 500, popularity: 10, year: 2024 };

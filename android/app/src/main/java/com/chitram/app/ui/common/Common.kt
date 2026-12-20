@@ -34,6 +34,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.chitram.app.data.Api
 import com.chitram.app.player.PlayRequest
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 
 /** Dark tokens from web/app/tokens.css. */
 object Tok {
@@ -447,4 +451,94 @@ fun rememberRefreshTick(m: com.chitram.app.player.RefreshModel): Long {
 fun RefreshGlyph(running: Boolean, tint: Color, size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     if (running) androidx.compose.material3.CircularProgressIndicator(color = tint, strokeWidth = 2.dp, modifier = modifier.size(size))
     else androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Refresh, contentDescription = null, tint = tint, modifier = modifier.size(size))
+}
+
+/**
+ * Top 10 rank badge: a small "#" beside a large numeral, bottom-left of the
+ * poster, over a bottom-left radial scrim. Mirrors web tokens.css --rank-*
+ * and cards.css .card-rank (RankSpecTest and web rankBadge.test.js keep them
+ * equal). Sizes are fractions of the poster width, so phone and TV share one
+ * rule and the badge stays in the bottom fifth, clear of the key art centre.
+ */
+object Rank {
+    /** Only the home row of this kind gets badges (web Card.jsx RANK_KIND). */
+    const val KIND = "top10"
+    /** Ranks 1 to MAX (web RANK_MAX). */
+    const val MAX = 10
+    /** --rank-num-ratio: numeral font size / poster width. */
+    const val NUM_RATIO = 0.3f
+    /** --rank-hash-ratio: "#" font size / numeral font size. */
+    const val HASH_RATIO = 0.42f
+    /** --rank-inset-ratio: left and bottom inset / poster width. */
+    const val INSET_RATIO = 0.06f
+    /** --rank-num-weight var(--weight-bold) 700, --rank-hash-weight var(--weight-medium) 500. */
+    const val NUM_WEIGHT = 700
+    const val HASH_WEIGHT = 500
+    /** --rank-tracking -.04em on the numeral. */
+    const val TRACKING_EM = -0.04f
+    /** --rank-hash-gap .06em of the numeral. */
+    const val HASH_GAP_EM = 0.06f
+    /** --rank-hash-alpha: the "#" is white at this alpha. */
+    const val HASH_ALPHA = 0.72f
+    /** --rank-shadow 0 1px 6px black .55. */
+    const val SHADOW_Y = 1f
+    const val SHADOW_BLUR = 6f
+    const val SHADOW_ALPHA = 0.55f
+    /** --rank-scrim: bg at .7 / .3 / 0, stops 0 / 45% / 80%, from the bottom-left corner. */
+    val SCRIM_ALPHAS = listOf(0.7f, 0.3f, 0f)
+    val SCRIM_STOPS = listOf(0f, 0.45f, 0.8f)
+    /** --rank-scrim-h-ratio: scrim height / poster width. */
+    const val SCRIM_H_RATIO = 0.5f
+
+    /** The rank for position [index] (0-based) in row [kind], or null for no badge. */
+    fun of(kind: String, index: Int): Int? = if (kind == KIND && index in 0 until MAX) index + 1 else null
+
+    /** Screen-reader text, the same words as the web aria-label. */
+    fun label(rank: Int) = "Rank $rank"
+}
+
+/** Draws inside the poster Box; [Rank] holds every size. No outline: it scales with the card. */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.RankBadge(rank: Int) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.matchParentSize().clearAndSetSemantics { contentDescription = Rank.label(rank) },
+    ) {
+        val w = maxWidth
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val numSp = with(density) { (w * Rank.NUM_RATIO).toSp() }
+        val shadow = androidx.compose.ui.graphics.Shadow(
+            color = Color.Black.copy(alpha = Rank.SHADOW_ALPHA),
+            offset = androidx.compose.ui.geometry.Offset(0f, with(density) { Rank.SHADOW_Y.dp.toPx() }),
+            blurRadius = with(density) { Rank.SHADOW_BLUR.dp.toPx() },
+        )
+        val scrimH = w * Rank.SCRIM_H_RATIO
+        val scrimPx = with(density) { w.toPx() to scrimH.toPx() }
+        // Radial from the bottom-left corner out to the far corner (CSS farthest-corner).
+        val radius = kotlin.math.sqrt(scrimPx.first * scrimPx.first + scrimPx.second * scrimPx.second)
+        val scrim = Brush.radialGradient(
+            colorStops = Rank.SCRIM_STOPS.zip(Rank.SCRIM_ALPHAS) { s, a -> s to Tok.bg.copy(alpha = a) }.toTypedArray(),
+            center = androidx.compose.ui.geometry.Offset(0f, scrimPx.second),
+            radius = radius,
+        )
+        Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth().height(scrimH).background(scrim))
+        androidx.compose.foundation.layout.Row(
+            Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = w * Rank.INSET_RATIO, bottom = w * Rank.INSET_RATIO),
+            verticalAlignment = androidx.compose.ui.Alignment.Bottom,
+        ) {
+            val base = androidx.compose.ui.text.TextStyle(
+                color = Color.White, shadow = shadow,
+                fontFeatureSettings = "tnum, lnum",
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Bottom,
+                    trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both),
+            )
+            androidx.compose.foundation.text.BasicText("#", Modifier.alignByBaseline().padding(end = with(density) { (numSp * Rank.HASH_GAP_EM).toDp() }),
+                style = base.copy(color = Color.White.copy(alpha = Rank.HASH_ALPHA), fontSize = numSp * Rank.HASH_RATIO,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight(Rank.HASH_WEIGHT)))
+            androidx.compose.foundation.text.BasicText("$rank", Modifier.alignByBaseline(),
+                style = base.copy(fontSize = numSp, lineHeight = numSp, fontWeight = androidx.compose.ui.text.font.FontWeight(Rank.NUM_WEIGHT),
+                    letterSpacing = androidx.compose.ui.unit.TextUnit(Rank.TRACKING_EM, androidx.compose.ui.unit.TextUnitType.Em)))
+        }
+    }
 }

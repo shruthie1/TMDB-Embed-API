@@ -226,3 +226,22 @@ test('ingest: a write failure unmarks the id so the device retry lands', () => {
     s.recordPlayback = real;
     assert.strictEqual(ingest(b, { ip: '1.1.1.1' }).accepted, 1);
 });
+
+// 2026-12-20 (hubcloud incident): APK 1.2.84 TV batches showed only "rejected=1", and failed
+// plays left no log line, so the user's failing switches could not be read from the VM log.
+test('ingest: failed plays, failed device resolvers and rejection reasons each get a log line', () => {
+    const lines = [];
+    const { ingest } = rig({ log: (l) => lines.push(l) });
+    ingest(parseBatch(batch([
+        play({ provider: 'hubcloud', ok: false, reason: 'hubcloud: ERROR_CODE_IO_BAD_HTTP_STATUS at https://neopulse.vip/range/SECRET.html', resolvePath: 'device' }),
+        { id: uid(2), at: NOW - 1000, kind: 'provider', provider: 'hubcloud', outcome: 'error', ms: 900, note: 'Player v2 proof of work not found', t: 'movie', tmdb: 656908 },
+        play({ id: uid(3), at: NOW - 8 * 86400000 }),
+    ]), { now: NOW }), { ip: '1.1.1.9' });
+    const fail = lines.find((l) => l.includes('[events] play-fail'));
+    assert.ok(fail, lines.join('\n'));
+    assert.match(fail, /movie\/579974 hubcloud reason="hubcloud: ERROR_CODE_IO_BAD_HTTP_STATUS/);
+    assert.doesNotMatch(fail, /SECRET/);
+    assert.match(fail, /dev=tv/);
+    assert.ok(lines.some((l) => /\[events\] provider-fail hubcloud outcome=error tmdb=656908 note="Player v2 proof of work not found"/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /\[events\] batch .*rejected=1 why=stale:1/.test(l)), lines.join('\n'));
+});

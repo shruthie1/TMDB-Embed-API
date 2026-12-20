@@ -154,18 +154,21 @@ describe('the whole home page, deduped as both clients do', () => {
   const where = (shown, id) => Object.entries(shown)
     .filter(([, t]) => t && ids(t).includes(id)).map(([k, t]) => [k, ids(t).indexOf(id) + 1]);
 
-  it('Ramayana shows once, in recent, for te,ta,hi,ml,kn', async () => {
+  // top10 is a chart (contract "ranked": 2026-12-20): it is never deduped, so
+  // its rank badges are the real order. A title in recent can also be in it,
+  // and no row BELOW top10 repeats it.
+  it('Ramayana shows in recent, and at its real chart place in top10, for te,ta,hi,ml,kn', async () => {
     stub(tmdbFixture);
     const { shown } = await page$(['te', 'ta', 'hi', 'ml', 'kn']);
     const at = where(shown, 656908);
-    expect(at).toHaveLength(1);
-    expect(at[0][0]).toBe('recent');
+    expect(at.map(([k]) => k)).toEqual(['recent', 'top10']);
     expect(at[0][1]).toBeLessThanOrEqual(5);
+    expect(at[1][1]).toBe(3);
   });
 
-  it('Ramayana shows first in recent for langs=hi', async () => {
+  it('Ramayana shows first in recent and first in top10 for langs=hi', async () => {
     stub(tmdbFixture);
     const { shown } = await page$(['hi']);
-    expect(where(shown, 656908)).toEqual([['recent', 1]]);
+    expect(where(shown, 656908)).toEqual([['recent', 1], ['top10', 1]]);
   });
 });

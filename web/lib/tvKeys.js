@@ -109,3 +109,19 @@ export function tvPlayerBack({ menuOpen, controlsVisible }) {
   if (controlsVisible) return 'hide-controls';
   return 'exit';
 }
+
+/**
+ * Hold-to-seek on a remote (user, 2026-12-20: "the longer it is pressed, the
+ * faster it goes"). The step depends on how long the key has been HELD, not
+ * on how many repeats arrived: a tap is always 10 s. Repeats apply at most
+ * once per SEEK_REPEAT_MS, so a fast repeat rate cannot overshoot.
+ * Held: under 1 s 10 s a step, then 30 s, 60 s from 2 s, 120 s from 4 s.
+ * The APK mirror is PlayerRemote.seekStepMs (PlayerRemoteTest).
+ */
+export const SEEK_REPEAT_MS = 200;
+export function seekStepSecs(heldMs) {
+  if (heldMs < 1000) return 10;
+  if (heldMs < 2000) return 30;
+  if (heldMs < 4000) return 60;
+  return 120;
+}

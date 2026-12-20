@@ -15,6 +15,7 @@ import { toggleFullscreen } from '../lib/player/useRotateFullscreen';
 import { addAudioLanguages } from './player/addAudioJourney';
 import { cueAt, tileStyle, previewBox } from '../lib/player/seekThumbs';
 import { useSeekThumbnails } from '../lib/player/useSeekThumbnails';
+import { seekStepSecs, SEEK_REPEAT_MS } from '../lib/tvKeys';
 
 // How long the settings sheet stays open with no interaction; any action
 // inside it restarts the clock. 3s was too short everywhere: a remote needs
@@ -51,12 +52,6 @@ export const SCRUB_SETTLE_MS = 700;
  * Seconds one remote scrub step moves, by how many steps this scrub has
  * taken. A tap moves 10s; holding the key speeds up to 2 minutes a step.
  */
-export function scrubStep(n) {
-  if (n <= 3) return 10;
-  if (n <= 8) return 30;
-  if (n <= 16) return 60;
-  return 120;
-}
 
 export function sourceMeta(source) {
   const bits = [source.best];
@@ -695,13 +690,13 @@ export default function PlayerControls({
   /**
    * Remote scrub on a TV, the model every TV player uses:
    * - Left/Right move a preview marker, not the video. A held key repeats and
-   *   the step grows the longer it is held (scrubStep).
+   *   the step grows the longer it is held (seekStepSecs in lib/tvKeys.js).
    * - The seek happens once, on release: 700ms after the last key, on OK, or
    *   when focus leaves the bar. Playback then resumes.
    * - Down goes to Play. The first Up hides the bar; an Up after the bar was
    *   brought back goes on up to Close.
    */
-  const preview = useRef(null);          // { t, n } while a remote scrub is open
+  const preview = useRef(null);          // { t, start, last } while a remote scrub is open
   const commitTimer = useRef(null);
   const upHid = useRef(false);
   useEffect(() => () => clearTimeout(commitTimer.current), []);
@@ -737,9 +732,13 @@ export default function PlayerControls({
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         clearTimeout(commitTimer.current);
         upHid.current = false;
-        const p = preview.current ?? { t: el.currentTime, n: 0 };
-        p.n += 1;
-        const d = scrubStep(p.n) * (e.key === 'ArrowRight' ? 1 : -1);
+        // The step grows with how long the key is held (seekStepSecs).
+        const now = Date.now();
+        const p = preview.current ?? { t: el.currentTime, start: now, last: 0 };
+        if (!e.repeat) p.start = now;
+        else if (now - p.last < SEEK_REPEAT_MS) { e.preventDefault(); e.stopPropagation(); return; }
+        p.last = now;
+        const d = seekStepSecs(now - p.start) * (e.key === 'ArrowRight' ? 1 : -1);
         p.t = Math.max(0, Math.min(el.duration - 1, p.t + d));
         preview.current = p;
         setScrubbing(true);

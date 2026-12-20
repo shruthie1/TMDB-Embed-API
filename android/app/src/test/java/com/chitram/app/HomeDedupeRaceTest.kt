@@ -38,9 +38,22 @@ class HomeDedupeRaceTest {
     private fun keys(rows: List<Row>) = rows.filter { !it.personal }.associate { r -> r.kind to r.titles.map { it.key } }
     private val planned = keys(HomeRows.dedupe(plan, raw))
 
+    private val top10Raw = raw.getValue("top10").map { it.key }
+
+    /** top10 is a chart (contract "ranked", 2026-12-20): never deduped, so the rank badges are the real order. */
     @Test fun planOrderKeepsRamayanaInTop10() {
-        assertEquals(27, planned["top10"]!!.size) // 3 of its 30 are in recent/series above it
+        assertEquals(top10Raw, planned["top10"]) // all 30, in order; 3 of them also show in recent/series above
+        val above = (raw["recent"].orEmpty() + raw["series"].orEmpty()).map { it.key }.toSet()
+        assertEquals(3, top10Raw.count { it in above })
         assertEquals(listOf("top10"), planned.filterValues { ramayana in it }.keys.toList())
+    }
+
+    /** Rows below the chart never repeat its titles; rows above it are untouched. */
+    @Test fun rowsBelowTop10SkipItsTitles() {
+        val t10 = top10Raw.toSet()
+        val below = plan.map { it.kind }.let { it.subList(it.indexOf("top10") + 1, it.size) }
+        for (k in below) assertEquals(k, emptyList<String>(), planned[k].orEmpty().filter { it in t10 })
+        assertEquals(raw.getValue("recent").map { it.key }, planned["recent"])
     }
 
     @Test fun reverseArrivalEqualsPlanOrder() {
@@ -73,7 +86,7 @@ class HomeDedupeRaceTest {
             vm.load()
             withTimeout(15_000) { while (vm.rows.isEmpty() || vm.rows.filter { !it.personal }.any { it.loading }) delay(20) }
             val got = keys(vm.rows).filterKeys { it in planned }
-            assertEquals(27, got["top10"]!!.size)
+            assertEquals(top10Raw, got["top10"])
             assertEquals(listOf("top10"), got.filterValues { ramayana in it }.keys.toList())
             assertEquals(planned.filterKeys { it in got }, got)
         } finally { scope.cancel(); server.shutdown() }

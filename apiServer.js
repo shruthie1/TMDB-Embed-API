@@ -418,6 +418,8 @@ app.post('/api/playback-report', eventsRateLimit, (req, res) => {
     console.log(`[learn] playback-report ${r.ok ? 'ok' : 'fail'} ${r.type}/${r.tmdbId} s${r.season}e${r.episode} `
       + `provider=${r.provider} identity=${r.mediaIdentity ? 'yes' : 'no'} startupMs=${r.startupMs === null ? `outlier(${String(req.body && req.body.startupMs).slice(0, 12)})` : r.startupMs}`
       + `${r.langOk === null ? '' : ` langOk=${r.langOk}`}${r.noPreferred ? ' noPreferred=1 (not confirmed)' : ''}`
+      // The client's failure reason (web Player.jsx), URLs cut to their host: readable from the log.
+      + (r.ok ? '' : ` reason="${String(r.reason || 'unknown').replace(/https?:\/\/([^/\s"]+)\S*/g, '$1').replace(/["\r\n]/g, ' ')}"`)
       + require('./lib/plays/jank').jankLine(r.jank));
     res.json({ ok: true });
   } catch (e) {

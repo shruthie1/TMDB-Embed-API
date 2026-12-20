@@ -113,3 +113,34 @@ html[data-tv="true"] .rail > *{flex-basis:calc((100cqi + var(--rail-over) - var(
 @container rail (min-width:2800px){ html[data-tv="true"] .rail{--rail-n:11} }
 @container rail (min-width:3100px){ html[data-tv="true"] .rail{--rail-n:12} }
 @container rail (min-width:3400px){ html[data-tv="true"] .rail{--rail-n:13} }
+
+/* ── Top 10 rank badge (2026-12-20) ─────────────────────────────────────────
+   "#" small, numeral large, bottom-left of the poster, ranks 1 to 10 on the
+   home Top 10 row only (Card rankFor). The layer spans the poster width and is
+   its own size container, so every size is a fraction of the poster width
+   (--rank-* in tokens.css): the same proportions on phone, desktop and TV,
+   never larger than the poster allows. A bottom-left radial scrim plus a soft
+   shadow keeps it readable on a white poster; the scrim stops a third of the
+   way up, so the key art centre is never covered. No outline: it scales with
+   the card on focus like everything else in the poster. */
+html .card .card-rank{
+  position:absolute;left:0;right:0;bottom:0;top:auto;z-index:var(--z-raised);
+  container-type:inline-size;pointer-events:none;
+  display:flex;align-items:flex-end;
+  aspect-ratio:1 / var(--rank-scrim-h-ratio);height:auto;
+  background:var(--rank-scrim);
+  font-size:inherit;text-shadow:none;
+}
+html .card .card-rank-in{
+  display:flex;align-items:baseline;gap:var(--rank-hash-gap);
+  margin:0 0 calc(var(--rank-inset-ratio) * 100cqi) calc(var(--rank-inset-ratio) * 100cqi);
+  font-family:var(--font-display);line-height:.78;color:var(--color-white);
+  font-variant-numeric:tabular-nums lining-nums;font-feature-settings:"tnum" 1,"lnum" 1;
+  text-shadow:var(--rank-shadow);white-space:nowrap;
+  font-size:calc(var(--rank-num-ratio) * 100cqi);
+}
+html .card .card-rank-hash{
+  font-size:calc(var(--rank-hash-ratio) * 1em);font-weight:var(--rank-hash-weight);
+  color:rgb(var(--rgb-white) / var(--rank-hash-alpha));letter-spacing:0;
+}
+html .card .card-rank-num{font-weight:var(--rank-num-weight);letter-spacing:var(--rank-tracking)}

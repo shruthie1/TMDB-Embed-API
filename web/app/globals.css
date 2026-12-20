@@ -2715,12 +2715,6 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
   .home-hero .actions .btn.focusable:focus,.home-hero .actions .btn.focusable:hover{transform:none}
 }
 .card-title{font-family:var(--font-sans);font-weight:var(--weight-medium);letter-spacing:-.005em}
-.card-rank{
-  position:absolute;left:var(--space-1-5);bottom:var(--space-0-5);z-index:var(--z-raised);
-  font-family:var(--font-display);font-weight:var(--weight-bold);line-height:1;
-  font-size:clamp(34px,9vw,54px);color:var(--color-text-primary);
-  text-shadow:0 2px 10px var(--color-overlay-5);
-}
 .focusable .rule{background:var(--color-accent);border-radius:var(--radius-pill)}
 .prog,.ep-prog{border-radius:var(--radius-pill);overflow:hidden}
 .prog i,.ep-prog i,.pctl-played,.st-bar-fill,.sync-bar-fill{background:var(--color-accent)}

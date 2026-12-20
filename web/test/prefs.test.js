@@ -51,7 +51,9 @@ describe('homeRows', () => {
       'list', 'upcoming',
       'hi', 'series-hi', 'te', 'series-te',
     ]);
-    expect(homeRows(['hi']).find(r => r.kind === 'top10').ranked).toBeUndefined();
+    // top10 is a chart: ranked, so home dedupe never trims it (2026-12-20).
+    expect(homeRows(['hi']).find(r => r.kind === 'top10').ranked).toBe(true);
+    expect(homeRows(['hi']).filter(r => r.ranked).map(r => r.kind)).toEqual(['top10']);
     expect(homeRows(['te']).find(r => r.kind === 'recent').href).toBe('/browse?row=recent&lang=te&sort=primary_release_date.desc');
   });
 

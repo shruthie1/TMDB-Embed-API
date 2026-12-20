@@ -255,7 +255,8 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     val back: () -> Unit = {
         android.util.Log.i("Chitram", "[back] menu=$menu provider=$serverProvider details=$details")
         when (PlayerRemote.back(details, menu == Menu.Server && serverProvider != null, menu != null,
-                vm.nextUp != null, controls, vm.isPlaying, PlayerUi.ENABLED)) {
+                // TV: the first Back hides visible controls, playing or paused (user 2026-12-20).
+                vm.nextUp != null, controls, vm.isPlaying, isTv || PlayerUi.ENABLED)) {
             PlayerRemote.Back.CLOSE_DETAILS -> details = false
             PlayerRemote.Back.SERVER_UP -> serverProvider = null
             PlayerRemote.Back.CLOSE_MENU -> menu = null
@@ -799,6 +800,7 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke
         tvKeys++
         vm.seekBy(delta)
     }
+    val hold = remember { com.chitram.app.player.PlayerRemote.HoldSeek() }
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val frac = drag ?: if (dur > 0) (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
@@ -810,8 +812,9 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke
                 .onPreviewKeyEvent { e ->
                         if (!focused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
-                            Key.DirectionLeft -> { tvStep(-10_000); poke(); true }
-                            Key.DirectionRight -> { tvStep(10_000); poke(); true }
+                            // Held: the step grows with hold time (PlayerRemote.seekStepMs).
+                            Key.DirectionLeft -> { hold.step(e.nativeKeyEvent.repeatCount).let { if (it > 0) tvStep(-it) }; poke(); true }
+                            Key.DirectionRight -> { hold.step(e.nativeKeyEvent.repeatCount).let { if (it > 0) tvStep(it) }; poke(); true }
                             else -> false
                         }
                     }
@@ -1034,7 +1037,19 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
             }
             val headIcon = if (isTv) 20.dp else 16.dp
             Row(Modifier.fillMaxWidth().heightIn(min = if (isTv) 44.dp else 40.dp).padding(horizontal = if (isTv) 8.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onUp != null) Box(Modifier.size(if (isTv) 44.dp else 40.dp).clickable(onClick = onUp).semantics { contentDescription = "Back to servers" }, contentAlignment = Alignment.Center) {
+                if (onUp != null && PlayerUi.ENABLED) {
+                    // v2 back arrow: no box at rest, a round hit target shown only by the
+                    // soft highlight on focus, the chevron on the rows' check column.
+                    val pui = PlayerUi.sizes(isTv)
+                    val upSource = remember { MutableInteractionSource() }
+                    val upFocused by upSource.collectIsFocusedAsState()
+                    Box(Modifier.size(pui.backHit).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(PlayerUi.controlContainer(upFocused))
+                        .clickable(interactionSource = upSource, indication = null, onClick = onUp)
+                        .semantics { contentDescription = "Back to servers" }, contentAlignment = Alignment.Center) {
+                        Icon(Glyphs.back, contentDescription = null, tint = PlayerUi.fg, modifier = Modifier.size(pui.chevron))
+                    }
+                } else if (onUp != null) Box(Modifier.size(if (isTv) 44.dp else 40.dp).clickable(onClick = onUp).semantics { contentDescription = "Back to servers" }, contentAlignment = Alignment.Center) {
                     Icon(Glyphs.back, contentDescription = null, tint = Tok.text, modifier = Modifier.size(headIcon))
                 }
                 Icon(icon, contentDescription = null, tint = Tok.textSecondary, modifier = Modifier.padding(start = 4.dp).size(if (isTv) 18.dp else 16.dp))

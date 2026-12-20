@@ -35,6 +35,15 @@ export function CardSkeleton({ i = 0 }) {
   );
 }
 
+/**
+ * Top 10 rank badges: only the home row of kind `top10`, positions 1 to 10.
+ * The APK uses the same rule (Rank.of in android ui/common/Common.kt).
+ */
+export const RANK_KIND = 'top10';
+export const RANK_MAX = 10;
+export const rankFor = (kind, i) => (kind === RANK_KIND && i >= 0 && i < RANK_MAX ? i + 1 : null);
+export const rankLabel = (rank) => `Rank ${rank}`;
+
 export function Card({ title, i = 0, progressPct, showType = false, rank = null }) {
   const epTag = title.mediaType === 'tv' && title.episode
     ? `S${title.season}E${title.episode}` : null;
@@ -59,7 +68,7 @@ export function Card({ title, i = 0, progressPct, showType = false, rank = null 
       className="card focusable enter"
       data-focus=""
       style={{ '--i': i }}
-      aria-label={`${rank ? `Number ${rank}, ` : ''}${title.title}${typeTag ? ', series' : ''}${epTag ? `, ${epTag}` : ''}${title.year ? `, ${title.year}` : ''}`}
+      aria-label={`${rank ? `${rankLabel(rank)}, ` : ''}${title.title}${typeTag ? ', series' : ''}${epTag ? `, ${epTag}` : ''}${title.year ? `, ${title.year}` : ''}`}
       // Resolve in the background once intent is sustained, so the click
       // usually lands on a warm cache instead of a 6-37s cold resolve.
       {...intentProps(title.mediaType, title.tmdbId,
@@ -74,9 +83,15 @@ export function Card({ title, i = 0, progressPct, showType = false, rank = null 
               onError={() => setImageFailed(true)} />
           : <span className="poster-fallback">{title.title}</span>}
         {typeTag && <span className="card-type">{typeTag}</span>}
-        {/* Top 10 rank, the large numeral every OTT home uses for its chart. */}
+        {/* Top 10 rank: a small "#" beside a large numeral, bottom-left over
+            its own scrim (cards.css). The link's aria-label says "Rank N". */}
         {rank && (
-          <span aria-hidden="true" className="card-rank">{rank}</span>
+          <span aria-hidden="true" className="card-rank" data-rank={rank}>
+            <span className="card-rank-in">
+              <span className="card-rank-hash">#</span>
+              <span className="card-rank-num">{rank}</span>
+            </span>
+          </span>
         )}
       </div>
       <div className="card-title">{title.title}</div>

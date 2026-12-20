@@ -118,6 +118,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.chitram.app.ui.common.TvScale
+import com.chitram.app.ui.common.Rank
+import com.chitram.app.ui.common.RankBadge
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -176,6 +178,12 @@ import com.chitram.app.ui.common.Row as HomeRow
 import com.chitram.app.ui.common.Screen
 import com.chitram.app.ui.common.SearchFocus
 import com.chitram.app.ui.common.SearchVm
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import com.chitram.app.ui.common.SearchStop
+import com.chitram.app.ui.common.SearchBack
+import com.chitram.app.ui.common.SearchPhase
+import com.chitram.app.ui.common.SearchModel
 import com.chitram.app.ui.common.Tok
 import com.chitram.app.ui.common.langName
 import com.chitram.app.ui.common.metaLine
@@ -753,7 +761,7 @@ private fun TvRow(
                         // Right from the last card reaches the row's head link (See all, or Retry when stale).
                         if (last && headLink && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight) { runCatching { seeAll.requestFocus() }; true } else false
                     }
-                    PosterCard(t, mod, rank = if (row.ranked) i + 1 else null, progress = row.progress[t.key]) {
+                    PosterCard(t, mod, rank = Rank.of(row.kind, i), progress = row.progress[t.key]) {
                         restore.value = rk
                         nav.push(Screen.Detail(t.mediaType, t.tmdbId))
                     }
@@ -824,8 +832,7 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showT
                 if (t.poster == null) Text(t.title, color = Tok.textSecondary, fontSize = TvWeb.CARD_TITLE.pxSp, modifier = Modifier.padding(6.dp))
                 if (showType && t.mediaType == "tv") Text("Series", color = Tok.text, fontSize = 16f.pxSp, fontWeight = FontWeight.Normal,
                     modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Tok.bg.copy(alpha = 0.75f), RADIUS).padding(horizontal = 4.dp, vertical = 1.dp))
-                if (rank != null) Text("$rank", style = TextStyle(color = Color.White, fontSize = TvWeb.CARD_RANK.pxSp, lineHeight = TvWeb.CARD_RANK.pxSp, fontWeight = FontWeight.Bold),
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 6f.px, bottom = 2f.px))
+                if (rank != null) RankBadge(rank)
             }
         }
         Text(t.title, color = if (focused) Color.White else Tok.textSecondary, fontSize = TvWeb.CARD_TITLE.pxSp, lineHeight = (TvWeb.CARD_TITLE * 1.25f).pxSp,
@@ -1374,11 +1381,18 @@ private val TV_SUGGEST = listOf(
 private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     val vm: SearchVm = viewModel()
     CatalogResume { vm.refreshPreferences() }
+    LaunchedEffect(Unit) { vm.loadTrending() }
     val field = remember { FocusRequester() }
+    // Attached to the TOP RESULT (2026-12-20 redesign): the first result the remote reaches.
     val firstCard = remember { FocusRequester() }
+    // The first poster under the top result: where Down from the top result lands.
+    val firstGroupCard = remember { FocusRequester() }
     val retry = remember { FocusRequester() }
     val recentEntry = remember { FocusRequester() }
+    // First chip of the trending (or browse fallback) row.
     val suggestEntry = remember { FocusRequester() }
+    // The Browse action of the no-results message.
+    val browseEntry = remember { FocusRequester() }
     val clearBtn = remember { FocusRequester() }
     val openedCard = remember { FocusRequester() }
     val railEntry = LocalRailEntry.current
@@ -1387,15 +1401,14 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     val scope = rememberCoroutineScope()
     val kb = LocalSoftwareKeyboardController.current
     var fieldFocused by remember { mutableStateOf(false) }
-    // Back on the field (owner, 2026-11-21): hide the keypad and move focus into
-    // the results grid, the same as D-pad Down. With no results yet, pop the
-    // screen. Never the rail.
+    // Back (SearchModel.back): close the keypad (and drop into results), then clear
+    // the query with focus in the field, then leave the screen. Never the rail.
     // Why the field handles Back itself: Compose UI 1.7 maps Back KeyDown to a
     // FocusDirection.Exit focus search at the root (AndroidComposeView.keyInputModifier).
     // That moved focus out of the field onto the rail's Search item and consumed
     // KeyDown, so no BackHandler ever ran. The field's onPreviewKeyEvent sees Back
     // before that root handler, and consuming it stops the Exit search.
-    // Set by the IME action or D-pad Down: focus the first card once results are in.
+    // Set by the IME action or D-pad Down: focus the first result once results are in.
     var toResults by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var firstPlacedFor by remember { mutableStateOf<String?>(null) }
@@ -1408,8 +1421,11 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     // Open the keyboard on the whole old query, cursor at the end, so Backspace clears it.
     fun openKeyboard() { fieldValue = openSearchField(fieldValue); editing = true; kb?.show() }
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val phase = vm.phase
+    val sections = vm.sections
+    val terms = SearchModel.trendingTerms(vm.trending)
     // Back from Detail: the card that was opened, when it is still in the results.
-    val openedAt = vm.results.indexOfFirst { it.key == opened.value }
+    val openedAt = SearchModel.gridIndex(sections, opened.value)
     val entry = when (searchEntry(vm.query, vm.resultsFor, vm.loading, vm.results.size, vm.error != null, vm.recent.size)) {
         SearchEntry.RESULT -> if (openedAt > 0) openedCard else firstCard
         SearchEntry.RECENT -> recentEntry
@@ -1427,14 +1443,14 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     }
     LaunchedEffect(toResults, vm.query, vm.resultsFor, vm.loading, vm.results, firstPlacedFor, windowFocused) {
         if (SearchFocus.ready(toResults, vm.query, vm.resultsFor, vm.loading, vm.results.size) && windowFocused) {
-            // Scroll even when the first card is offscreen; placement then re-runs this effect.
+            // Scroll even when the top result is offscreen; placement then re-runs this effect.
             grid.scrollToItem(0)
             if (SearchFocus.ready(toResults, vm.query, vm.resultsFor, vm.loading, vm.results.size, firstPlacedFor, windowFocused)) {
                 firstCard.focusWhenAttached(landed = { firstFocused })
             }
         }
     }
-    fun hasResults() = vm.query.trim().length >= 2
+    fun hasResults() = vm.query.trim().length >= SearchModel.MIN_QUERY
     fun goToResults() {
         editing = false
         kb?.hide()
@@ -1442,10 +1458,32 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
         toResults = hasResults()
         if (!toResults) contentEntry.value?.requestFocus()
     }
+    // CLEAR: empty the query, focus the field (keyboard closed; OK opens it).
+    fun clearQuery() {
+        vm.onQuery(""); opened.value = null; fieldValue = syncSearchField(null, ""); toResults = false; editing = false
+        scope.launch { field.focusWhenAttached(landed = { fieldFocused }) }
+    }
+    fun onBack() {
+        when (SearchModel.back(editing, vm.query)) {
+            SearchBack.CLOSE_KEYBOARD -> goToResults()
+            SearchBack.CLEAR -> clearQuery()
+            SearchBack.EXIT -> if (nav.stack.size > 1) nav.pop()
+        }
+    }
+    fun downFromField() {
+        when (SearchModel.downFromField(phase, vm.recent.size, terms.size, sections)) {
+            SearchStop.RETRY -> { kb?.hide(); runCatching { retry.requestFocus() } }
+            SearchStop.RECENT -> runCatching { recentEntry.requestFocus() }
+            SearchStop.TRENDING -> runCatching { suggestEntry.requestFocus() }
+            SearchStop.BROWSE -> runCatching { (if (phase == SearchPhase.EMPTY) browseEntry else suggestEntry).requestFocus() }
+            // Results, or still loading: hand off to the top result once it is placed.
+            SearchStop.TOP, SearchStop.FIELD, SearchStop.FIRST_CARD -> if (hasResults()) goToResults() else contentEntry.value?.requestFocus()
+        }
+    }
     Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)
         .onPreviewKeyEvent { e ->
             if (!fieldFocused && e.key == Key.Back) {
-                if (e.type == KeyEventType.KeyUp) nav.pop()
+                if (e.type == KeyEventType.KeyUp) onBack()
                 true
             } else false
         }) {
@@ -1481,19 +1519,11 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                 .onPreviewKeyEvent { e ->
                     when {
                         // Back: consumed here (both edges) so the root Exit focus
-                        // search never runs and never reaches the rail. Act on KeyUp:
-                        // hide the keypad and drop into results; with none, pop.
+                        // search never runs and never reaches the rail. Act on KeyUp.
                         e.key == Key.Back && e.type == KeyEventType.KeyDown -> true
-                        e.key == Key.Back && e.type == KeyEventType.KeyUp -> {
-                            if (editing) goToResults() else if (nav.stack.size > 1) nav.pop()
-                            true
-                        }
-                        // D-pad Down leaves the field for the first result.
-                        e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
-                            if (vm.error != null && vm.results.isEmpty()) { kb?.hide(); runCatching { retry.requestFocus() } }
-                            else if (hasResults()) goToResults() else contentEntry.value?.requestFocus()
-                            true
-                        }
+                        e.key == Key.Back && e.type == KeyEventType.KeyUp -> { onBack(); true }
+                        // D-pad Down leaves the field for the first thing under it.
+                        e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> { downFromField(); true }
                         // Left/Right belong to the field (cursor / on-screen keyboard),
                         // not to focus movement: without this, Left escaped to the rail
                         // and re-opened it every time, which made typing navigation bad.
@@ -1531,7 +1561,7 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                 ) {
                     Icon(Icons.Filled.Search, null, tint = Tok.textMuted, modifier = Modifier.padding(end = 6.dp).size(28f.px))
                     Box(Modifier.weight(1f)) {
-                        if (vm.query.isEmpty()) Text("Search movies and shows", color = Tok.textDim, fontSize = searchSize)
+                        if (vm.query.isEmpty()) Text("Search movies, shows and people", color = Tok.textDim, fontSize = searchSize, maxLines = 1)
                         inner()
                     }
                 }
@@ -1545,8 +1575,9 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
         }
         }
         Spacer(Modifier.height(10.dp))
-        when {
-            vm.error != null -> {
+        val q = vm.query.trim()
+        when (phase) {
+            SearchPhase.ERROR -> {
                 val err = vm.error!!
                 // Focus moves to Try again when the error shows, unless the viewer is still
                 // typing in the field (D-pad Down then reaches it).
@@ -1556,23 +1587,32 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                     TvChip("Try again", modifier = Modifier.focusRequester(retry).onFocusChanged { if (it.isFocused) toResults = false }) { vm.retry() }
                 }
             }
-            vm.loading && vm.results.isEmpty() -> Text("Searching", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
+            SearchPhase.LOADING -> Text("Searching for “$q”", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
             // Only when the empty result is FOR the current query: never flash
-            // "no results" during the debounce of a newer query.
-            vm.query.trim().length >= 2 && vm.resultsFor == vm.query.trim() && vm.results.isEmpty() && !vm.loading ->
-                Text("No results for \"${vm.resultsFor}\"", color = Tok.textMuted, fontSize = 22f.pxSp)
-            vm.results.isNotEmpty() -> Text("${vm.results.size} results for “${vm.resultsFor}”", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
-            vm.query.isBlank() -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            // "no results" during the debounce of a newer query (SearchModel.phase).
+            SearchPhase.EMPTY -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val lang = SearchModel.firstLanguage(vm.languages)
+                Text("No results for “${vm.resultsFor}”", color = Tok.text, fontSize = 22f.pxSp)
+                Text("Check the spelling, try fewer words, or browse ${lang.label} titles.", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(4.dp)) {
+                    item(key = "browse") { TvChip("Browse", modifier = Modifier.focusRequester(browseEntry)) { nav.push(Screen.Browse(BrowseFilters(langs = listOf(lang.code)))) } }
+                    items(SearchModel.trendingTerms(vm.trending, 6), key = { "try-$it" }) { term -> TvChip(term, icon = Icons.Filled.Search) { vm.onQuery(term); vm.submit(); toResults = true } }
+                }
+            }
+            SearchPhase.RESULTS -> Text("${vm.results.size} results for “${vm.resultsFor}”", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
+            SearchPhase.IDLE -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (vm.recent.isNotEmpty()) {
-                    Text("Recent", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
+                    Text("Recent searches", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(4.dp)) {
-                        items(vm.recent, key = { it }) { q -> TvChip(q, icon = Icons.Filled.Search, modifier = if (q == vm.recent.firstOrNull()) Modifier.focusRequester(recentEntry) else Modifier) { vm.onQuery(q); vm.submit(); toResults = true } }
-                        item(key = "clear") { TvChip("Clear") { vm.clearRecent(); scope.launch { suggestEntry.focusWhenAttached() } } }
+                        items(vm.recent, key = { it }) { r -> TvChip(r, icon = Icons.Filled.Search, modifier = if (r == vm.recent.firstOrNull()) Modifier.focusRequester(recentEntry) else Modifier) { vm.onQuery(r); vm.submit(); toResults = true } }
+                        item(key = "clear") { TvChip("Clear all") { vm.clearRecent(); scope.launch { suggestEntry.focusWhenAttached() } } }
                     }
                 }
-                Text("Browse instead", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
+                Text(if (terms.isNotEmpty()) "Trending searches" else "Browse instead", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(4.dp)) {
-                    items(TV_SUGGEST, key = { it.first }) { (label, f) -> TvChip(label, modifier = if (label == TV_SUGGEST.first().first) Modifier.focusRequester(suggestEntry) else Modifier) { nav.push(Screen.Browse(f)) } }
+                    if (terms.isNotEmpty()) items(terms, key = { "term-$it" }) { term ->
+                        TvChip(term, icon = Icons.Filled.Search, modifier = if (term == terms.first()) Modifier.focusRequester(suggestEntry) else Modifier) { vm.onQuery(term); vm.submit(); toResults = true }
+                    } else items(TV_SUGGEST, key = { it.first }) { (label, f) -> TvChip(label, modifier = if (label == TV_SUGGEST.first().first) Modifier.focusRequester(suggestEntry) else Modifier) { nav.push(Screen.Browse(f)) } }
                 }
             }
         }
@@ -1580,16 +1620,119 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
         // ~395px card ~14px up, plus the 3px ring at a 3px offset, ~20px. FOCUS_PAD (24px)
         // keeps the first row's ring off the result count; half of it did not.
         LazyVerticalGrid(GridCells.Adaptive(CARD_W), state = grid, horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = 4.dp)) {
-            gridItemsIndexed(vm.results, key = { _, t -> t.key }) { i, t ->
-                PosterCard(t, if (i == 0) Modifier.focusRequester(firstCard)
-                    .onGloballyPositioned { firstPlacedFor = vm.resultsFor }
-                    .onFocusChanged {
-                        firstFocused = it.isFocused
-                        if (it.isFocused) toResults = false
-                    } else if (i == openedAt) Modifier.focusRequester(openedCard) else Modifier, showType = true) {
-                    opened.value = t.key; vm.remember(); nav.push(Screen.Detail(t.mediaType, t.tmdbId))
+            val full: (LazyGridItemSpanScope) -> GridItemSpan = { GridItemSpan(it.maxLineSpan) }
+            val top = sections.top
+            when {
+                phase == SearchPhase.LOADING -> {
+                    item(key = "top-sk", span = full) { TvTopResultSkeleton() }
+                    items(6, key = { "sk$it" }) { CardSkeleton() }
+                }
+                top != null && (phase == SearchPhase.RESULTS || phase == SearchPhase.ERROR) -> {
+                    // Grid order = SearchModel.gridIndex: top result, then label + posters per group.
+                    item(key = "top-${top.key}", span = full) {
+                        TvTopResult(top, Modifier.focusRequester(firstCard)
+                            .onGloballyPositioned { firstPlacedFor = vm.resultsFor }
+                            .onFocusChanged { firstFocused = it.isFocused; if (it.isFocused) toResults = false }
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) false
+                                else when (e.key) {
+                                    Key.DirectionUp -> { runCatching { field.requestFocus() }; true }
+                                    Key.DirectionDown -> SearchModel.downFromTop(sections)?.let { runCatching { firstGroupCard.requestFocus() }; true } ?: true
+                                    else -> false
+                                }
+                            }) {
+                            opened.value = top.key; vm.remember(); nav.push(Screen.Detail(top.mediaType, top.tmdbId))
+                        }
+                    }
+                    for (g in sections.groups) {
+                        item(key = "label-${g.key}", span = full) {
+                            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 10.dp)) {
+                                Text(g.label, color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
+                                Text("${g.items.size}", color = Tok.textDim, fontSize = TvWeb.SUMMARY.pxSp, modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                        gridItemsIndexed(g.items, key = { _, t -> "${g.key}-${t.key}" }) { _, t ->
+                            val m = Modifier
+                                .then(if (t.key == opened.value) Modifier.focusRequester(openedCard) else Modifier)
+                                .then(if (t.key == sections.firstCard?.key) Modifier.focusRequester(firstGroupCard) else Modifier)
+                            PosterCard(t, m, showType = true) {
+                                opened.value = t.key; vm.remember(); nav.push(Screen.Detail(t.mediaType, t.tmdbId))
+                            }
+                        }
+                    }
+                }
+                phase == SearchPhase.IDLE && (vm.trendingLoading || vm.trending.isNotEmpty()) -> {
+                    item(key = "trending-label", span = full) {
+                        Text(SearchModel.trendingLabel(vm.languages), color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
+                    }
+                    if (vm.trending.isEmpty()) items(6, key = { "tsk$it" }) { CardSkeleton() }
+                    else gridItemsIndexed(vm.trending.take(12), key = { _, t -> "t-${t.key}" }) { _, t ->
+                        PosterCard(t, showType = true) { nav.push(Screen.Detail(t.mediaType, t.tmdbId)) }
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Language chip: a label, never hidden (web .lang-chip, TV --text-xs 13px). */
+@Composable
+private fun TvLangChip(label: String) {
+    Text(label, color = Tok.text, fontSize = 13f.pxSp, modifier = Modifier.background(Tok.fill2, Tok.pill).padding(horizontal = 10f.px, vertical = 2f.px))
+}
+
+/**
+ * The best match as one wide card (web components/search/TopResult.jsx). One focus
+ * stop. Focus: fill, the card shadow and half the control lift (SearchModel.wideCardScale).
+ * The card hugs its content (art + a 62ch text column), as on the web.
+ */
+@Composable
+private fun TvTopResult(t: Title, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val scale = SearchModel.wideCardScale(Focus.Tv)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.returnTarget().semantics { contentDescription = listOfNotNull(t.title, t.year?.toString()).joinToString(", ") },
+        shape = ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.RoundedCornerShape(16f.px)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = scale),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Tok.fill1, contentColor = Tok.text, focusedContainerColor = Tok.fill3, focusedContentColor = Tok.text, pressedContainerColor = Tok.fill2),
+        border = ClickableSurfaceDefaults.border(border = Border.None, focusedBorder = Border.None),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = cardGlow),
+        interactionSource = src,
+    ) {
+        Row(Modifier.padding(12f.px), verticalAlignment = Alignment.CenterVertically) {
+            val wide = t.backdrop != null
+            Box(Modifier.width(if (wide) 576f.px else 192f.px).aspectRatio(if (wide) 16f / 9f else 2f / 3f).clip(RADIUS).background(Tok.surfaceSolid)) {
+                Art(t.backdrop ?: t.poster, if (wide) Api.BACKDROP_PHONE else Api.POSTER_TV, Modifier.fillMaxSize())
+            }
+            Column(Modifier.padding(start = 24f.px, end = 16f.px).widthIn(max = 700f.px), verticalArrangement = Arrangement.spacedBy(8f.px)) {
+                Text("TOP RESULT", color = Tok.textMuted, fontSize = 13f.pxSp, letterSpacing = 1.sp)
+                Text(t.title, color = if (focused) Color.White else Tok.text, fontSize = 34f.pxSp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12f.px)) {
+                    langName(t.originalLang)?.let { TvLangChip(it) }
+                    t.year?.let { Text("$it", color = Tok.textMuted, fontSize = 15f.pxSp) }
+                    Text(if (t.mediaType == "tv") "Series" else "Movie", color = Tok.textMuted, fontSize = 15f.pxSp)
+                    t.rating?.takeIf { it > 0 }?.let { Text(String.format(java.util.Locale.US, "%.1f rating", it), color = Tok.textMuted, fontSize = 15f.pxSp) }
+                }
+                t.overview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Tok.textSecondary, fontSize = 20f.pxSp, lineHeight = 31f.pxSp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvTopResultSkeleton() {
+    Row(Modifier.background(Tok.fill1, androidx.compose.foundation.shape.RoundedCornerShape(16f.px)).padding(12f.px), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(576f.px).aspectRatio(16f / 9f).background(Tok.surfaceSolid, RADIUS))
+        Column(Modifier.padding(start = 24f.px, end = 16f.px).width(600f.px), verticalArrangement = Arrangement.spacedBy(12f.px)) {
+            Box(Modifier.fillMaxWidth(0.22f).height(13f.px).background(Tok.surfaceSolid, RADIUS))
+            Box(Modifier.fillMaxWidth(0.58f).height(34f.px).background(Tok.surfaceSolid, RADIUS))
+            Box(Modifier.fillMaxWidth(0.36f).height(15f.px).background(Tok.surfaceSolid, RADIUS))
+            Box(Modifier.fillMaxWidth(0.88f).height(20f.px).background(Tok.surfaceSolid, RADIUS))
+            Box(Modifier.fillMaxWidth(0.72f).height(20f.px).background(Tok.surfaceSolid, RADIUS))
         }
     }
 }

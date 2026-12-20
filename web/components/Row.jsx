@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Card, CardSkeleton } from './Card';
+import { Card, CardSkeleton, rankFor } from './Card';
 import Icon from './Icon';
 
 /**
@@ -14,7 +14,7 @@ import Icon from './Icon';
  * D-pad focus all use the same rail.
  */
 export function Row({ label, titles, loading, skeletonCount = 10, href, emptyHint,
-  error, onRetry, homeSection = false, ranked = false }) {
+  error, onRetry, homeSection = false, kind = null }) {
   const railRef = useRef(null);
   const [edges, setEdges] = useState({ left: false, right: false });
 
@@ -94,7 +94,7 @@ export function Row({ label, titles, loading, skeletonCount = 10, href, emptyHin
               ? Array.from({ length: skeletonCount }, (_, i) => <CardSkeleton key={i} i={i} />)
               : titles.map((t, i) => (
                   <Card key={`${t.mediaType}-${t.tmdbId}`} title={t} i={i}
-                        progressPct={t.progressPct} rank={ranked ? i + 1 : null} />
+                        progressPct={t.progressPct} rank={rankFor(kind, i)} />
                 ))}
           </div>
           {edges.right && (

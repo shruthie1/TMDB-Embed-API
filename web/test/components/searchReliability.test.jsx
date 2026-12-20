@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { render, fireEvent, screen, act, cleanup } from '@testing-library/react';
-const mocks = vi.hoisted(() => ({ search: vi.fn() }));
-vi.mock('../../lib/api', () => ({ searchTitles: mocks.search }));
+const mocks = vi.hoisted(() => ({ search: vi.fn(), row: vi.fn() }));
+vi.mock('../../lib/api', () => ({ searchTitles: mocks.search, fetchRow: mocks.row, poster: () => null }));
 vi.mock('../../components/Card', () => ({ Card: ({title}) => <a className="card" href={`/title/movie/${title.tmdbId}`}>{title.title}</a>, CardSkeleton: () => <span>Skeleton</span> }));
 vi.mock('../../components/Icon', () => ({ default: () => null }));
 import Search from '../../app/search/page';
@@ -10,6 +10,7 @@ const tick = async () => act(async () => { vi.advanceTimersByTime(270); await Pr
 let view;
 beforeEach(async () => {
  vi.useFakeTimers(); localStorage.clear(); mocks.search.mockReset();
+ mocks.row.mockReset(); mocks.row.mockResolvedValue({ ok: true, body: { titles: [] } });
  mocks.search.mockResolvedValue(ok('Initial'));
  view = render(<Search />);
  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });

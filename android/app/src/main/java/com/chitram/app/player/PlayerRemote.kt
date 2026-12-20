@@ -26,6 +26,38 @@ class PlayerRemote {
             controls && (playing || v2) -> Back.HIDE_CONTROLS
             else -> Back.EXIT
         }
+
+        /** Repeats closer than this are dropped, so a fast remote cannot overshoot (web SEEK_REPEAT_MS). */
+        const val SEEK_REPEAT_MS = 200L
+        /** A gap longer than this ends a hold. */
+        const val HOLD_GAP_MS = 600L
+
+        /**
+         * Hold-to-seek step (user 2026-12-20: the longer it is pressed, the faster
+         * it goes). Depends on how long the key is HELD; a tap is always 10 s.
+         * Mirror of web seekStepSecs in lib/tvKeys.js.
+         */
+        fun seekStepMs(heldMs: Long): Long = when {
+            heldMs < 1_000 -> 10_000L
+            heldMs < 2_000 -> 30_000L
+            heldMs < 4_000 -> 60_000L
+            else -> 120_000L
+        }
+    }
+
+    /** One held Left/Right on the timeline: the step for each key event, 0 for a dropped repeat. */
+    class HoldSeek(private val clock: () -> Long = System::currentTimeMillis) {
+        private var start = 0L
+        private var last = 0L
+        fun step(repeat: Int): Long {
+            val now = clock()
+            // A new press, or a repeat that arrives with no tracked hold (the first
+            // press was the hidden-bar seek that moved focus here): a fresh hold.
+            if (repeat == 0 || now - last > HOLD_GAP_MS) { start = now; last = now; return seekStepMs(0) }
+            if (now - last < SEEK_REPEAT_MS) return 0L
+            last = now
+            return seekStepMs(now - start)
+        }
     }
 
     fun handle(button: Button, down: Boolean, repeat: Int, hidden: Boolean, playable: Boolean, overlay: Boolean): Decision {

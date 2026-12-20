@@ -57,8 +57,6 @@ internal object TvWeb {
     /** .prog height 2px (TV .rule 3px), margin-top --space-2 8px. */
     const val CARD_PROG = 3f
     const val CARD_PROG_TOP = 8f
-    /** .card-rank clamp(34px,9vw,54px) = 54px, left --space-1-5 6px, bottom 2px. */
-    const val CARD_RANK = 54f
     /** --radius-md 10px. */
     const val RADIUS = 10f
     /** .row-label 22px weight 500 (2026-12-20: desktop scaled for distance, not bigger), margin-bottom --space-4 16px; .row-sec margin-bottom --space-7 28px. */

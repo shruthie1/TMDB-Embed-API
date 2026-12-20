@@ -141,10 +141,10 @@ class FocusSpecTest {
         assertTrue("focus borders: $bad", bad.isEmpty())
     }
 
-    /** TV weights equal desktop: no Bold or SemiBold labels on TV pages except the rank numeral (web .card-rank is bold). */
+    /** TV weights equal desktop: no Bold or SemiBold labels on TV pages. The bold rank numeral lives in Common.kt RankBadge (Rank.NUM_WEIGHT, RankSpecTest). */
     @Test fun tvWeightsMatchDesktop() {
         val tvNav = read("src/main/java/com/chitram/app/ui/tv/TvNav.kt", "app/src/main/java/com/chitram/app/ui/tv/TvNav.kt")
-        val heavy = (tvApp.lines() + tvNav.lines()).filter { (it.contains("FontWeight.Bold") || it.contains("FontWeight.SemiBold")) && !it.contains("CARD_RANK") }
+        val heavy = (tvApp.lines() + tvNav.lines()).filter { it.contains("FontWeight.Bold") || it.contains("FontWeight.SemiBold") }
         assertTrue("heavy TV text: $heavy", heavy.isEmpty())
         // Web: the TV block sets no --weight-* token, so weights equal desktop.
         assertFalse(block("[data-tv=\"true\"]").contains("--weight-"))

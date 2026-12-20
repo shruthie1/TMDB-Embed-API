@@ -6,6 +6,7 @@ import './prefs-modal.css';
 import './nav.css';
 import './cards.css';
 import './buttons.css';
+import './search.css';
 import './player-v2.css';
 import Dpad from '../components/Dpad';
 import HeaderScroll from '../components/HeaderScroll';

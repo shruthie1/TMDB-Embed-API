@@ -54,4 +54,45 @@ class PlayerRemoteTest {
         assertEquals(Focus.PRIMARY, d.focus)
         assertEquals(Action.NONE, PlayerRemote().handle(Button.FORWARD, true, 0, true, false, false).action)
     }
+
+    // Back, innermost first (user 2026-12-20): panel, then controls, then the screen.
+    @Test fun backClosesTheInnermostLayerFirstAndTvHidesControlsEvenWhenPaused() {
+        fun b(details: Boolean = false, drilled: Boolean = false, menu: Boolean = false, next: Boolean = false,
+              controls: Boolean = false, playing: Boolean = false, tv: Boolean = true) =
+            PlayerRemote.back(details, drilled, menu, next, controls, playing, tv)
+        assertEquals(Back.CLOSE_DETAILS, b(details = true, menu = true, controls = true))
+        assertEquals(Back.SERVER_UP, b(drilled = true, menu = true, controls = true))
+        assertEquals(Back.CLOSE_MENU, b(menu = true, controls = true))
+        assertEquals(Back.DISMISS_NEXT, b(next = true, controls = true))
+        assertEquals(Back.HIDE_CONTROLS, b(controls = true, playing = true))
+        assertEquals("TV: paused with controls open must not leave", Back.HIDE_CONTROLS, b(controls = true, playing = false))
+        assertEquals(Back.EXIT, b(controls = false))
+        assertEquals("phone keeps today's rule: paused Back leaves", Back.EXIT, b(controls = true, playing = false, tv = false))
+    }
+
+    @Test fun holdSeekStepGrowsWithHoldTimeNotRepeatCount() {
+        assertEquals(listOf(10_000L, 10_000L, 30_000L, 30_000L, 60_000L, 60_000L, 120_000L, 120_000L),
+            listOf(0L, 999L, 1_000L, 1_999L, 2_000L, 3_999L, 4_000L, 20_000L).map { PlayerRemote.seekStepMs(it) })
+    }
+
+    @Test fun heldKeyAcceleratesAndFastRepeatsAreDropped() {
+        var now = 1_000_000L
+        val h = PlayerRemote.HoldSeek { now }
+        assertEquals("a tap is 10 s", 10_000L, h.step(0))
+        now += 50
+        assertEquals("repeat inside 200 ms is dropped", 0L, h.step(1))
+        val steps = mutableListOf<Long>()
+        for (i in 1..25) { now += PlayerRemote.SEEK_REPEAT_MS; steps += h.step(i) }
+        assertEquals(listOf(10_000L, 10_000L, 10_000L, 10_000L), steps.take(4))
+        assertEquals(30_000L, steps[5])
+        assertEquals(60_000L, steps[10])
+        assertEquals(120_000L, steps.last())
+    }
+
+    @Test fun repeatsAfterTheHiddenBarSeekStartAFreshHold() {
+        var now = 5_000_000L
+        val h = PlayerRemote.HoldSeek { now }
+        h.step(0); now += 10_000          // an old hold, long finished
+        assertEquals("first repeat reaching the seek bar is a 10 s step, not 120 s", 10_000L, h.step(3))
+    }
 }

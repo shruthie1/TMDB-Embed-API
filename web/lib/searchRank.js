@@ -1,19 +1,31 @@
 import { skeleton, editDistance } from './fuzzy';
 
 /**
- * Prefix-first ranking for search, built for how people type Indian titles:
- * a few letters ("pu", "sala"), loose romanisation ("bahubali") or one typo
- * ("kalky"). Pure functions, so ranking is testable without TMDB.
+ * Search ranking, built for how people type Indian titles: a few letters
+ * ("pu", "sala"), loose romanisation ("bahubali"), punctuation they skip
+ * ("hanuman" for Hanu-Man) or one typo ("kalky"). Pure functions, so ranking
+ * is testable without TMDB.
  *
- * Match tier is the primary band. Ordered language preferences, bounded
- * popularity/votes, and freshness break ties without displacing an exact
- * requested title. This deliberately replaces the former additive score
- * that could let a popular preferred-language prefix beat an exact title.
+ * score = 100 * match tier + min(CAP, heat + freshness) + language - penalties
+ *
+ * The tier is text match quality. The capped secondary part lets a popular
+ * title overtake an obscure one up to about two tiers away (a hot prefix
+ * beats a forgotten exact title: "ramayana" puts the 2026 film above a 1942
+ * Japanese one), but never lets a typo hit beat an exact or prefix match.
+ * An exact title that has a real audience still beats a prefix.
  */
 
 export const TIER = {
-  EXACT: 1, PREFIX: 0.9, WORD_PREFIX: 0.8, SKEL_PREFIX: 0.7,
-  SKEL_WORD_PREFIX: 0.65, TYPO: 0.6,
+  EXACT: 1, COMPACT_EXACT: 0.97, SKEL_EXACT: 0.95, PREFIX: 0.9, SKEL_PREFIX: 0.88,
+  WORD_PREFIX: 0.8, SKEL_WORD_PREFIX: 0.78, TYPO: 0.6, PERSON: 0.62,
+};
+
+/**
+ * Weights of the secondary signals, in score points (one tier step is 10).
+ * cap + lang + unrated = 38 stays under the 40-point gap from EXACT to TYPO.
+ */
+export const WEIGHTS = {
+  heat: 35, lang: 8, fresh: 4, cap: 22, unrated: 8, adult: 100,
 };
 
 /** Lowercase, fold diacritics, keep Unicode letters and numbers separated by one space. */
@@ -23,12 +35,19 @@ export function norm(s) {
     .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 }
 
+// Final schwa: Ramayan/Ramayana and Mahabharat/Mahabharata are one title.
+// Only on longer words, so short words keep their exact spelling.
+const unschwa = (w) => (w.length >= 5 && w.endsWith('a') ? w.slice(0, -1) : w);
+
 /** Everything matchTier needs about one name, computed once. */
 export function prepName(name) {
   const n = norm(name);
   const words = n ? n.split(' ') : [];
-  const swords = words.map(w => skeleton(w)).filter(Boolean);
-  return { n, words, sn: swords.join(' '), swords, cn: swords.join('') };
+  const swords = words.map(w => unschwa(skeleton(w))).filter(Boolean);
+  // nc: the name with spaces and punctuation removed, in any script.
+  // sl: skeleton length before the schwa fold, the typo-length guard.
+  const sl = words.reduce((len, w) => len + skeleton(w).length, 0);
+  return { n, words, nc: words.join(''), sn: swords.join(' '), swords, cn: swords.join(''), sl };
 }
 
 export function prepQuery(q) {
@@ -48,16 +67,21 @@ function typoNear(cq, target) {
 export function matchTier(pq, pn) {
   if (!pq.n || !pn.n) return 0;
   if (pn.n === pq.n) return TIER.EXACT;
-  if (pn.n.startsWith(pq.n)) return TIER.PREFIX;
+  if (pn.nc === pq.nc) return TIER.COMPACT_EXACT;
+  // Skeletons collapse doubles and vowels, so a short one says little:
+  // "rrr" is the skeleton "r" and matched every title starting with R.
+  const skel = pq.cn.length >= 3;
+  if (skel && pn.sn === pq.sn) return TIER.SKEL_EXACT;
+  if (pn.n.startsWith(pq.n) || pn.nc.startsWith(pq.nc)) return TIER.PREFIX;
+  if (skel && pn.sn.startsWith(pq.sn)) return TIER.SKEL_PREFIX;
   if (pn.n.includes(` ${pq.n}`)) return TIER.WORD_PREFIX;
-  if (pq.sn) {
-    if (pn.sn.startsWith(pq.sn)) return TIER.SKEL_PREFIX;
-    if (pn.sn.includes(` ${pq.sn}`)) return TIER.SKEL_WORD_PREFIX;
-  }
+  if (skel && pn.sn.includes(` ${pq.sn}`)) return TIER.SKEL_WORD_PREFIX;
   // One typo, only for queries long enough that one edit is not most of it.
   // A one-word query is compared with WHOLE words: as a prefix test, "ramam"
   // is one edit from "ramay" and pulled Ramayana above Sita Ramam.
-  if (pq.cq.length >= 4) {
+  // Skeletons drop vowels and aspiration, so a 4-letter skeleton is too
+  // loose: "dhootha" (duta) matched Duty, Dubai and Butta Bomma.
+  if (pq.sl >= 5) {
     if (pq.swords.length > 1) {
       if (typoNear(pq.cq, pn.cn)) return TIER.TYPO;
     } else if (pn.swords.some(w => editDistance(pq.cq, w, 1) <= 1)) {
@@ -67,15 +91,55 @@ export function matchTier(pq, pn) {
   return 0;
 }
 
-export function rankScore({ tier, lang, votes, popularity, year }, langs = []) {
-  // Relevance bands dominate every secondary signal: an exact requested
-  // title must stay ahead of a popular prefix in a preferred language.
+const pos = (x) => Math.max(0, Number(x) || 0);
+
+/** New or upcoming: released this year or last year, or not out yet. */
+export function isFresh(year, now = Date.now()) {
+  return (year || 0) >= new Date(now).getUTCFullYear() - 1;
+}
+
+/**
+ * 0..1 audience signal. Votes are the stable part. TMDB popularity spikes
+ * on a handful of views (Pushpa Impossible: popularity 45 on 1 vote), so it
+ * counts in proportion to votes, except for new and upcoming titles, which
+ * have no votes yet by nature (Ramayana 2026: popularity 104).
+ */
+export function heat({ votes, popularity, year }, now = Date.now()) {
+  const v = Math.min(1, Math.log10(1 + pos(votes)) / 3.5);
+  let p = Math.min(1, Math.log10(1 + pos(popularity)) / 2);
+  if (!isFresh(year, now)) p *= Math.min(1, (pos(votes) + 1) / 20);
+  return 0.6 * v + 0.4 * p;
+}
+
+/** Language boost: the first preferred language gets the full weight. */
+export function langBoost(lang, langs = []) {
   const index = langs.indexOf(lang);
-  const language = index >= 0 ? 2 * (langs.length - index) / Math.max(1, langs.length) : 0;
-  return 100 * tier + language
-    + 0.25 * Math.min(5, Math.log10(1 + Math.max(0, votes || 0)))
-    + 0.25 * Math.min(4, Math.log10(1 + Math.max(0, popularity || 0)))
-    + ((year || 0) >= 2015 ? 0.1 : 0);
+  return index >= 0 ? WEIGHTS.lang * (langs.length - index) / Math.max(1, langs.length) : 0;
+}
+
+export function rankScore({ tier, lang, votes, popularity, year, adult }, langs = [], now = Date.now()) {
+  const fresh = isFresh(year, now);
+  // Language sits outside the cap: Telugu-first must hold among hot titles.
+  const extra = WEIGHTS.heat * heat({ votes, popularity, year }, now) + (fresh ? WEIGHTS.fresh : 0);
+  return 100 * tier + Math.min(WEIGHTS.cap, extra) + langBoost(lang, langs)
+    - (!fresh && pos(votes) === 0 ? WEIGHTS.unrated : 0)
+    - (adult ? WEIGHTS.adult : 0);
+}
+
+/**
+ * Order merged candidates [{ m, tier }] (m in TMDB /search/multi shape).
+ * Ties keep TMDB's own order (m.__rank). Shared by web and, through
+ * /api/search, by the APK, which shows this order unchanged.
+ */
+export function rankCandidates(entries, { langs = [], now = Date.now() } = {}) {
+  return entries
+    .filter(x => x.tier > 0)
+    .map(x => ({
+      ...x,
+      score: rankScore({ tier: x.tier, lang: x.m.original_language, votes: x.m.vote_count,
+        popularity: x.m.popularity, year: yearOf(x.m), adult: x.m.adult === true }, langs, now),
+    }))
+    .sort((a, b) => (b.score - a.score) || ((a.m.__rank ?? 999) - (b.m.__rank ?? 999)));
 }
 
 /** Best tier over a TMDB-shaped record's display and original titles. */

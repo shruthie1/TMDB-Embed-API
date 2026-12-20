@@ -33,11 +33,13 @@ object PlayerUi {
         val icon: Dp, val hit: Dp, val label: TextUnit, val title: TextUnit, val subtitle: TextUnit,
         val panelW: Dp, val rowH: Dp, val rowFont: TextUnit, val rowMetaFont: TextUnit, val check: Dp,
         val sectionFont: TextUnit, val hideMs: Long,
+        /** Panel back arrow: --player-chevron glyph, --player-back-hit round target. */
+        val chevron: Dp, val backHit: Dp,
     )
     /** :root --player-*. */
-    val phone = Sizes(24.dp, 44.dp, 14.sp, 18.sp, 14.sp, 320.dp, 44.dp, 15.sp, 13.sp, 20.dp, 12.sp, 4000L)
+    val phone = Sizes(24.dp, 44.dp, 14.sp, 18.sp, 14.sp, 320.dp, 44.dp, 15.sp, 13.sp, 20.dp, 12.sp, 4000L, 20.dp, 40.dp)
     /** --player-tv-*. */
-    val tv = Sizes(36.dp, 64.dp, 20.sp, 28.sp, 18.sp, 420.dp, 56.dp, 20.sp, 17.sp, 24.dp, 16.sp, 5000L)
+    val tv = Sizes(36.dp, 64.dp, 20.sp, 28.sp, 18.sp, 420.dp, 56.dp, 20.sp, 17.sp, 24.dp, 16.sp, 5000L, 24.dp, 48.dp)
     /** --player-row-h-touch. */
     val rowHTouch = 48.dp
 

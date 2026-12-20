@@ -124,6 +124,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.selected
 import com.chitram.app.ui.common.Btn
+import com.chitram.app.ui.common.Rank
+import com.chitram.app.ui.common.RankBadge
 import com.chitram.app.ui.common.BtnPrimary
 import com.chitram.app.ui.common.primaryPlay
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -155,6 +157,13 @@ import com.chitram.app.ui.common.PlayerScreen
 import com.chitram.app.ui.common.Row as HomeRow
 import com.chitram.app.ui.common.Screen
 import com.chitram.app.ui.common.SearchVm
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusRequester
+import com.chitram.app.ui.common.SearchGroup
+import com.chitram.app.ui.common.SearchBack
+import com.chitram.app.ui.common.SearchPhase
+import com.chitram.app.ui.common.SearchModel
 import com.chitram.app.ui.common.Tok
 import com.chitram.app.ui.common.Focus
 import com.chitram.app.ui.common.langName
@@ -456,7 +465,7 @@ private fun PhoneRow(row: HomeRow, nav: Nav, cardW: Dp, onRetry: () -> Unit) {
             if (row.loading) items(6) { CardSkeleton(cardW) }
             else if (row.titles.isEmpty()) item(key = "reserve") { CardSkeleton(cardW, Modifier.alpha(0f)) }
             else itemsIndexed(row.titles, key = { _, t -> t.key }) { i, t ->
-                PosterCard(t, Modifier.width(cardW), progress = row.progress[t.key], rank = if (row.ranked) i + 1 else null) { nav.open(t) }
+                PosterCard(t, Modifier.width(cardW), progress = row.progress[t.key], rank = Rank.of(row.kind, i)) { nav.open(t) }
             }
         }
     }
@@ -485,8 +494,7 @@ private fun PosterCard(t: Title, modifier: Modifier = Modifier, progress: Progre
             if (t.poster == null) Text(t.title, color = Tok.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
             if (showType && t.mediaType == "tv") Text("Series", color = Tok.text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(Tok.bg.copy(alpha = 0.75f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
-            if (rank != null) Text("$rank", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black, lineHeight = 40.sp,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp))
+            if (rank != null) RankBadge(rank)
             if (progress != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Tok.fill3)) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(progress.pct).background(Tok.accent))
             }
@@ -1066,59 +1074,224 @@ private fun Group(label: String, content: @Composable () -> Unit) {
     }
 }
 
-/** Web search page "Browse instead" chips. */
+/** Web search page "Browse instead" chips: shown when trending is unavailable. */
 private val SUGGEST = listOf(
     "Telugu" to BrowseFilters(langs = listOf("te")), "Tamil" to BrowseFilters(langs = listOf("ta")),
     "Kannada" to BrowseFilters(langs = listOf("kn")), "Action" to BrowseFilters(genres = listOf(28)),
     "Top rated" to BrowseFilters(sort = "vote_average.desc"),
 )
 
+/**
+ * Search (2026-12-20 redesign, web app/search/page.jsx). Before typing: recent
+ * searches and trending. While typing: skeleton, then the top result as a wide
+ * card and Movies / Shows grids. Rules: ui/common/SearchModel.kt.
+ */
 @Composable
 private fun PhoneSearch(nav: Nav) {
     val vm: SearchVm = viewModel()
     CatalogResume { vm.refreshPreferences() }
     val kb = LocalSoftwareKeyboardController.current
-    val idle = vm.query.trim().isEmpty()
+    val field = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) {
+        vm.loadTrending()
+        // Autofocus an empty field with the keyboard up, as streaming apps do.
+        if (vm.query.isEmpty()) { runCatching { field.requestFocus() }; kb?.show() }
+    }
+    // Back: the IME closes itself first; then Back clears the query; then it leaves.
+    BackHandler(enabled = SearchModel.back(keyboardOpen = false, query = vm.query) == SearchBack.CLEAR) {
+        vm.onQuery(""); runCatching { field.requestFocus() }
+    }
+    val phase = vm.phase
+    val sections = vm.sections
+    val terms = SearchModel.trendingTerms(vm.trending)
+    val langs = vm.languages
+    val q = vm.query.trim()
+    val open: (Title) -> Unit = { vm.remember(); nav.open(it) }
     TitleGrid(header = {
-        full("field") {
-            OutlinedTextField(
-                value = vm.query, onValueChange = vm::onQuery, singleLine = true,
-                placeholder = { Text("Search films and series") },
-                leadingIcon = { Icon(Icons.Filled.Search, null, tint = Tok.textMuted) },
-                trailingIcon = { if (vm.query.isNotEmpty()) IconButton(onClick = { vm.onQuery("") }) { Icon(Icons.Filled.Close, "Clear search", tint = Tok.textMuted) } },
-                shape = RoundedCornerShape(999.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { kb?.hide(); vm.submit() }),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Tok.border, unfocusedBorderColor = Tok.border, focusedContainerColor = Tok.surfaceSolid, unfocusedContainerColor = Tok.surfaceSolid),
-                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp, bottom = 8.dp),
-            )
-        }
-        when {
-            idle -> full("idle") {
-                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    if (vm.recent.isNotEmpty()) Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Recent", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Tok.text, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { vm.clearRecent() }) { Text("Clear", color = Tok.textMuted) }
-                        }
-                        Chips { vm.recent.forEach { q -> Chip(q, onRemove = { vm.forget(q) }) { vm.onQuery(q) } } }
+        full("field") { PhoneSearchField(vm.query, vm::onQuery, field) { kb?.hide(); vm.submit() } }
+        when (phase) {
+            SearchPhase.IDLE -> {
+                if (vm.recent.isNotEmpty()) full("recent") {
+                    Column(Modifier.padding(top = 12.dp)) {
+                        SearchLabel("Recent searches") { Chip("Clear all") { vm.clearRecent() } }
+                        Chips { vm.recent.forEach { r -> Chip(r, onRemove = { vm.forget(r) }) { vm.onQuery(r) } } }
                     }
-                    Column {
-                        Text("Browse instead", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Tok.text, modifier = Modifier.padding(bottom = 10.dp))
-                        Chips { SUGGEST.forEach { (label, f) -> Chip(label) { nav.push(Screen.Browse(f)) } } }
+                }
+                full("trending-terms") {
+                    Column(Modifier.padding(top = 12.dp)) {
+                        SearchLabel(if (terms.isNotEmpty()) "Trending searches" else "Browse instead")
+                        Chips {
+                            when {
+                                terms.isNotEmpty() -> terms.forEach { term -> Chip(term) { vm.onQuery(term) } }
+                                vm.trendingLoading -> repeat(5) { Box(Modifier.size(88.dp, 32.dp).background(Tok.surfaceSolid, Tok.pill)) }
+                                else -> SUGGEST.forEach { (label, f) -> Chip(label) { nav.push(Screen.Browse(f)) } }
+                            }
+                        }
+                    }
+                }
+                if (vm.trendingLoading || vm.trending.isNotEmpty()) {
+                    full("trending-head") { Box(Modifier.padding(top = 12.dp)) { SearchLabel(SearchModel.trendingLabel(langs)) } }
+                    if (vm.trending.isEmpty()) items(6, key = { "tsk$it" }) { CardSkeleton(104.dp) }
+                    else items(vm.trending.take(12), key = { "t-${it.key}" }) { t -> PosterCard(t, showType = true) { nav.open(t) } }
+                }
+            }
+            SearchPhase.LOADING -> {
+                full("sum") { SearchSummary("Searching for “$q”") }
+                full("top-sk") { PhoneTopSkeleton() }
+                full("g-sk") { Box(Modifier.padding(top = 12.dp).size(96.dp, 16.dp).background(Tok.surfaceSolid, Tok.pill)) }
+                items(6, key = { "sk$it" }) { CardSkeleton(104.dp) }
+            }
+            SearchPhase.ERROR -> full("err") {
+                SearchMessage(if (vm.results.isEmpty()) "Search unavailable" else "Partial search results", vm.error.orEmpty(), "Try again") { vm.retry() }
+            }
+            SearchPhase.EMPTY -> full("none") {
+                val lang = SearchModel.firstLanguage(langs)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    SearchMessage("No results for “$q”", "Check the spelling, try fewer words, or browse ${lang.label} titles.", "Browse") {
+                        nav.push(Screen.Browse(BrowseFilters(langs = listOf(lang.code))))
+                    }
+                    val tries = SearchModel.trendingTerms(vm.trending, 6)
+                    if (tries.isNotEmpty()) {
+                        Text("Try one of these", color = Tok.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 8.dp))
+                        Chips { tries.forEach { term -> Chip(term) { vm.onQuery(term) } } }
                     }
                 }
             }
-            vm.error != null -> full("err") { EmptyState(if (vm.results.isEmpty()) "Search unavailable" else "Partial search results", vm.error!!, "Try again") { vm.retry() } }
-            vm.loading && vm.results.isEmpty() -> items(6, key = { "sk$it" }) { CardSkeleton(104.dp) }
-            vm.query.trim().length >= 2 && vm.resultsFor == vm.query.trim() && vm.results.isEmpty() -> full("none") {
-                EmptyState("Nothing found for “${vm.query.trim()}”", "Check the spelling, or browse by language and genre instead.", "Browse") { nav.tab(Screen.Browse()) }
-            }
-            vm.results.isNotEmpty() -> full("sum") {
-                Text("${vm.results.size} result${if (vm.results.size == 1) "" else "s"} for “${vm.resultsFor}”", color = Tok.textMuted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
+            SearchPhase.RESULTS -> full("sum") { SearchSummary("${vm.results.size} result${if (vm.results.size == 1) "" else "s"} for “${vm.resultsFor}”") }
+        }
+        val top = sections.top
+        if (top != null && (phase == SearchPhase.RESULTS || phase == SearchPhase.ERROR)) {
+            full("top") { PhoneTopResult(top) { open(top) } }
+            sections.groups.forEach { g ->
+                full("g-${g.key}") { GroupLabel(g) }
+                items(g.items, key = { "${g.key}-${it.key}" }) { t -> PosterCard(t, showType = true) { open(t) } }
             }
         }
-    }, titles = if (idle) emptyList() else vm.results, nav = nav, onOpen = { vm.remember(); nav.open(it) })
+    }, titles = emptyList(), nav = nav)
+}
+
+/** The field: a pill with no outline. Focus brightens it and draws the white underline (web .search-field). */
+@Composable
+private fun PhoneSearchField(value: String, onValue: (String) -> Unit, focus: androidx.compose.ui.focus.FocusRequester, onSubmit: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onValue, singleLine = true, interactionSource = src,
+        textStyle = androidx.compose.ui.text.TextStyle(color = Tok.text, fontSize = 16.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit() }),
+        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp, bottom = 4.dp)
+            .focusRequester(focus).semantics { contentDescription = "Search films and series" },
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().clip(Tok.pill).background(if (focused) Btn.bgHover else Tok.surfaceSolid)
+                    .drawWithContent {
+                        drawContent()
+                        if (focused) {
+                            val h = Btn.selMarkHeight(false).toPx()
+                            drawRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(size.height / 2f, size.height - h),
+                                size = androidx.compose.ui.geometry.Size(size.width - size.height, h))
+                        }
+                    }
+                    .padding(start = 14.dp, end = 4.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Search, null, tint = Tok.textMuted, modifier = Modifier.size(20.dp))
+                Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    if (value.isEmpty()) Text("Search movies, shows and people", color = Tok.textDim, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    inner()
+                }
+                if (value.isNotEmpty()) IconButton(onClick = { onValue(""); runCatching { focus.requestFocus() } }) {
+                    Icon(Icons.Filled.Close, "Clear search", tint = Tok.textMuted)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun SearchLabel(text: String, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.text, modifier = Modifier.weight(1f))
+        trailing()
+    }
+}
+
+@Composable
+private fun SearchSummary(text: String) {
+    Text(text, color = Tok.textMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+}
+
+@Composable
+private fun GroupLabel(g: SearchGroup) {
+    Row(Modifier.padding(top = 18.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+        Text(g.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.text)
+        Text("${g.items.size}", fontSize = 13.sp, color = Tok.textDim, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** Message with one action in the one button style (Chip), no outline. */
+@Composable
+private fun SearchMessage(title: String, hint: String, action: String, onAction: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Filled.Search, null, tint = Tok.textMuted, modifier = Modifier.size(26.dp))
+        Text(title, color = Tok.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
+        if (hint.isNotEmpty()) Text(hint, color = Tok.textMuted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        Box(Modifier.padding(top = 16.dp)) { Chip(action, onClick = onAction) }
+    }
+}
+
+/** Language chip: a label, never hidden (web .lang-chip). */
+@Composable
+private fun LangChip(label: String) {
+    Text(label, color = Tok.text, fontSize = 11.sp, modifier = Modifier.background(Tok.fill2, Tok.pill).padding(horizontal = 10.dp, vertical = 2.dp))
+}
+
+/** The best match as a wide card (web components/search/TopResult.jsx). */
+@Composable
+private fun PhoneTopResult(t: Title, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val scale = SearchModel.wideCardScale(Focus.Phone)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 4.dp)
+            .graphicsLayer { if (focused) { scaleX = scale; scaleY = scale } }
+            .clip(Tok.radiusLg).background(if (focused) Tok.fill3 else Tok.fill1)
+            .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .semantics { contentDescription = listOfNotNull(t.title, t.year?.toString()).joinToString(", ") }
+            .padding(8.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Tok.radiusMd).background(Tok.surfaceSolid)) {
+            Art(t.backdrop ?: t.poster, if (t.backdrop != null) Api.BACKDROP_PHONE else Api.POSTER_PHONE, Modifier.fillMaxSize())
+        }
+        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("TOP RESULT", color = Tok.textMuted, fontSize = 11.sp, letterSpacing = 0.9.sp)
+            Text(t.title, color = Tok.text, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                langName(t.originalLang)?.let { LangChip(it) }
+                t.year?.let { Text("$it", color = Tok.textMuted, fontSize = 13.sp) }
+                Text(if (t.mediaType == "tv") "Series" else "Movie", color = Tok.textMuted, fontSize = 13.sp)
+                t.rating?.takeIf { it > 0 }?.let { Text(String.format(java.util.Locale.US, "%.1f rating", it), color = Tok.textMuted, fontSize = 13.sp) }
+            }
+            t.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = Tok.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneTopSkeleton() {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(Tok.radiusLg).background(Tok.fill1).padding(8.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tok.surfaceSolid, Tok.radiusMd))
+        Column(Modifier.padding(4.dp, 12.dp, 4.dp, 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.fillMaxWidth(0.22f).height(11.dp).background(Tok.surfaceSolid, Tok.pill))
+            Box(Modifier.fillMaxWidth(0.6f).height(20.dp).background(Tok.surfaceSolid, Tok.pill))
+            Box(Modifier.fillMaxWidth(0.4f).height(13.dp).background(Tok.surfaceSolid, Tok.pill))
+            Box(Modifier.fillMaxWidth(0.9f).height(13.dp).background(Tok.surfaceSolid, Tok.pill))
+        }
+    }
 }
 
 @Composable

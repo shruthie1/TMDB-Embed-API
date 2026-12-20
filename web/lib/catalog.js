@@ -1,7 +1,7 @@
 import { searchKey, searchScore, similarity, variants, typoFixes } from './fuzzy';
 import { abortReason } from './abortReason';
 import { lookupIndex } from './searchIndex';
-import { prepQuery, tierOf, rankScore, yearOf, TIER } from './searchRank';
+import { prepQuery, prepName, matchTier, tierOf, rankCandidates, TIER } from './searchRank';
 import { DEFAULT_PREFS, INDIA_PROVIDERS } from './prefs';
 import { catalogJson, catalogFetchOptions, mapCatalogDetails, noteCatalogRequest } from './catalogResult';
 
@@ -533,16 +533,26 @@ export async function searchAll(q, { limit = 24, langs = DEFAULT_PREFS.langs } =
   const local = lookupIndex(scoreQuery);
   // A prefix (or romanisation-prefix) hit in the index means the slow
   // spelling variants and Cinemeta would only add latency.
-  const strong = local.some(x => x.tier >= TIER.SKEL_WORD_PREFIX);
+  const strong = local.some(x => x.tier > TIER.TYPO);
 
   // Interactive path: a slow speculative lookup must never hold the response.
   // The exact query gets a normal budget; variants and typo repair get a short
   // one and drop out silently if they miss it. Measured before this: a typo
   // query took 6.4s because one variant sat on the 9s default.
+  // Person hits are kept aside: a well-known person matched by name adds
+  // their known_for titles below every title match (searching an actor).
+  const people = [];
   const ask = (term, ms = 2500) =>
     j(tmdbUrl('/search/multi', { query: term, include_adult: 'false' }), ms)
-      .then(d => (d?.results || []).filter(isTitle))
+      .then(d => {
+        const rows = d?.results || [];
+        people.push(...rows.filter(r => r.media_type === 'person'));
+        return rows.filter(isTitle);
+      })
       .catch(() => []);
+  // TMDB matches "Rāmāyaṇa" poorly; send the folded Latin form. Only
+  // combining marks are removed, so Telugu and other scripts are unchanged.
+  const tmdbQuery = query.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
 
   // `__rank` keeps the position TMDB returned each result in. It breaks ties
   // and lifts TMDB's top few, which can match on an alternative title that
@@ -552,7 +562,7 @@ export async function searchAll(q, { limit = 24, langs = DEFAULT_PREFS.langs } =
   // The exact query ALWAYS runs, so English and other titles stay findable.
   // Spelling variants run alongside it only when the index found nothing.
   const [exact, ...alts] = await Promise.all([
-    ask(query, strong ? 2500 : 6000).then(rows => withRank(rows)),
+    ask(tmdbQuery, strong ? 2500 : 6000).then(rows => withRank(rows)),
     ...(strong ? [] : variants(query).map((v, i) =>
       ask(v, 2500).then(rows => withRank(rows, 100 + i * 100)))),
   ]);
@@ -590,16 +600,30 @@ export async function searchAll(q, { limit = 24, langs = DEFAULT_PREFS.langs } =
     byKey.set(k, { m: { ...m, __rank: rank }, tier: Math.max(tier, prev?.tier || 0) });
   }
 
-  return [...byKey.values()]
-    .filter(x => x.tier > 0)
-    .map(x => ({
-      ...x,
-      score: rankScore({ tier: x.tier, lang: x.m.original_language, votes: x.m.vote_count,
-                         popularity: x.m.popularity, year: yearOf(x.m) }, langs),
-    }))
-    .sort((a, b) => (b.score - a.score) || ((a.m.__rank ?? 999) - (b.m.__rank ?? 999)))
+  for (const m of personTitles(people, pq)) {
+    const k = `${m.media_type}-${m.id}`;
+    if (!byKey.has(k)) byKey.set(k, { m, tier: TIER.PERSON });
+  }
+
+  return rankCandidates([...byKey.values()], { langs })
     .slice(0, limit)
     .map(({ m }) => fromTmdb(m));
+}
+
+/**
+ * known_for titles of people whose name IS the query ("prabhas"), not a
+ * partial match ("kalki" must not pull in Kalki Koechlin's films). Only
+ * people with some audience, so a namesake with no profile adds nothing.
+ */
+export function personTitles(people, pq) {
+  const out = [];
+  for (const p of people) {
+    if ((p.popularity || 0) < 2) continue;
+    const tier = Math.max(...[p.name, p.original_name].filter(Boolean).map(n => matchTier(pq, prepName(n))), 0);
+    if (tier < TIER.COMPACT_EXACT) continue;
+    for (const t of p.known_for || []) if (isTitle(t)) out.push({ ...t, __rank: 900 });
+  }
+  return out;
 }
 
 /** Fast single title — Cinemeta when we can, TMDB otherwise. */

@@ -1,0 +1,1097 @@
+{
+ "capturedAt": "2026-12-20",
+ "langs": [
+  "te",
+  "ta",
+  "hi",
+  "ml",
+  "kn"
+ ],
+ "queries": {
+  "ramayana": {
+   "titles": [
+    {
+     "tmdbId": 656908,
+     "mediaType": "movie",
+     "title": "Ramayana: Rise of a Legend",
+     "poster": "/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 7.3,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 1990,
+     "mediaType": "tv",
+     "title": "Ramayan",
+     "poster": "/gIOtRVKHHyPtyGPsLLhzhSYG1QF.jpg",
+     "backdrop": null,
+     "year": 1987,
+     "rating": 8.3,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 84092,
+     "mediaType": "movie",
+     "title": "Ramayana: The Legend of Prince Rama",
+     "poster": "/yqcdzIgsYdaIY2CNtDyWshuLdq0.jpg",
+     "backdrop": null,
+     "year": 1997,
+     "rating": 8.3,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 54892,
+     "mediaType": "movie",
+     "title": "Ramayana: The Epic",
+     "poster": "/925qJjlQYgRUbE4lwnLwZuXSeBX.jpg",
+     "backdrop": null,
+     "year": 2010,
+     "rating": 5.958,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 777478,
+     "mediaType": "movie",
+     "title": "Ramayana",
+     "poster": "/yJLZlDg9DB8ljTChVbThbuDw75w.jpg",
+     "backdrop": null,
+     "year": 1942,
+     "rating": 7,
+     "originalLang": "ja",
+     "overview": null
+    },
+    {
+     "tmdbId": 1383500,
+     "mediaType": "movie",
+     "title": "Ramayana: Part Two",
+     "poster": "/3TzWp9sYDmLoVYMsHPuufdTNuAn.jpg",
+     "backdrop": null,
+     "year": 2028,
+     "rating": 0,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 80940,
+     "mediaType": "movie",
+     "title": "Ramayanam",
+     "poster": "/2HEnNet9yTj7HaPRTZhigClSBVw.jpg",
+     "backdrop": null,
+     "year": 1996,
+     "rating": 6,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 242722,
+     "mediaType": "tv",
+     "title": "Shrimad Ramayan",
+     "poster": "/m07WTClRMy05nW76KE07rcPcVYJ.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 6.9,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 1252019,
+     "mediaType": "movie",
+     "title": "Ramayana",
+     "poster": "/bk7Y6vlm7eKb051iWUWuiCmDBMd.jpg",
+     "backdrop": null,
+     "year": 1976,
+     "rating": 0,
+     "originalLang": "ru",
+     "overview": null
+    },
+    {
+     "tmdbId": 342604,
+     "mediaType": "tv",
+     "title": "Itihasa: Ramayana Beyond Borders with Shashi Tharoor",
+     "poster": "/rgWKoPcJLdw8v0Hj2Fr5UlFVgHA.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 0,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 1276585,
+     "mediaType": "movie",
+     "title": "Sampoorna Ramayanam",
+     "poster": "/5iZMlFriv3F00ig2v7xj03rUWck.jpg",
+     "backdrop": null,
+     "year": 1972,
+     "rating": 7,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 467510,
+     "mediaType": "movie",
+     "title": "Sampoorna Ramayanam",
+     "poster": "/y6o2f3fAd95WkMW2XVonLJI7VkB.jpg",
+     "backdrop": null,
+     "year": 1958,
+     "rating": 8,
+     "originalLang": "ta",
+     "overview": null
+    },
+    {
+     "tmdbId": 197333,
+     "mediaType": "tv",
+     "title": "Legends of the Ramayana with Amish",
+     "poster": "/jO4BNtJKIqob5GbHAmrEUBALWBL.jpg",
+     "backdrop": null,
+     "year": 2022,
+     "rating": 10,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 344206,
+     "mediaType": "tv",
+     "title": "Bihar Ki Ramayana Yatra",
+     "poster": "/9a1rqwSNt0gyJMiatQWV3UOP9Wu.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 420488,
+     "mediaType": "movie",
+     "title": "Idolle Ramayana",
+     "poster": "/wsBfEb1hBEuVfiQd3jpFY8ZxcZU.jpg",
+     "backdrop": null,
+     "year": 2016,
+     "rating": 6.5,
+     "originalLang": "kn",
+     "overview": null
+    },
+    {
+     "tmdbId": 622144,
+     "mediaType": "movie",
+     "title": "The Spirit of Ramayana",
+     "poster": "/eIkbPjfSZXCmfCnICrK85ki2gmd.jpg",
+     "backdrop": null,
+     "year": 2019,
+     "rating": 4.5,
+     "originalLang": "th",
+     "overview": null
+    },
+    {
+     "tmdbId": 1449061,
+     "mediaType": "movie",
+     "title": "Ramayana/Legong",
+     "poster": "/60C3ZHQyqDWI2zV2DAuIz0HNdn9.jpg",
+     "backdrop": null,
+     "year": 1995,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1658406,
+     "mediaType": "movie",
+     "title": "Valmiki Ramayana",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 1228328,
+     "mediaType": "movie",
+     "title": "The Ramayana",
+     "poster": "/1HHfV8S8CIdmsKmf6u4iieSYaq8.jpg",
+     "backdrop": null,
+     "year": 1965,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1809572,
+     "mediaType": "movie",
+     "title": "The Vision of Ramayana",
+     "poster": "/cRUfVIKpe2eEFpzI61RGVufm5b2.jpg",
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1174248,
+     "mediaType": "movie",
+     "title": "Kaliyuga Ramayana",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    }
+   ]
+  },
+  "rrr": {
+   "titles": [
+    {
+     "tmdbId": 579974,
+     "mediaType": "movie",
+     "title": "RRR",
+     "poster": "/wE0I6efAW4cDDmZQWtwZMOW44EJ.jpg",
+     "backdrop": null,
+     "year": 2022,
+     "rating": 7.726,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 21778,
+     "mediaType": "movie",
+     "title": "RRRrrrr!!!",
+     "poster": "/qsGU6myn85MfqpNAxzJtxJ3VgrM.jpg",
+     "backdrop": null,
+     "year": 2004,
+     "rating": 6.271,
+     "originalLang": "fr",
+     "overview": null
+    },
+    {
+     "tmdbId": 1400515,
+     "mediaType": "movie",
+     "title": "RRR: Behind & Beyond",
+     "poster": "/sMrwjt2ahAKm0prKg8OvsIDpyHU.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 7.8,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 1416034,
+     "mediaType": "movie",
+     "title": "RRR: Roaring Rhythmic Remix",
+     "poster": "/5HqhoXxm6uHOc9r9e9VR2wjRfvp.jpg",
+     "backdrop": null,
+     "year": 2025,
+     "rating": 0,
+     "originalLang": "id",
+     "overview": null
+    },
+    {
+     "tmdbId": 1322547,
+     "mediaType": "movie",
+     "title": "RRR × TAKARAZUKA ~√Bheem~ / Violetopia",
+     "poster": "/cqldczjeU1tDw9F7DRdCT7B7bmQ.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 5,
+     "originalLang": "ja",
+     "overview": null
+    },
+    {
+     "tmdbId": 954574,
+     "mediaType": "movie",
+     "title": "Rrringg!",
+     "poster": null,
+     "backdrop": null,
+     "year": 1991,
+     "rating": 7.2,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 818586,
+     "mediaType": "movie",
+     "title": "Rrring...Rrring",
+     "poster": null,
+     "backdrop": null,
+     "year": 1998,
+     "rating": 5,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 131492,
+     "mediaType": "movie",
+     "title": "Two R-R-Ringos from Texas",
+     "poster": "/jWHmHJ96PormM9vMDQvgSxl3wrm.jpg",
+     "backdrop": null,
+     "year": 1967,
+     "rating": 4.6,
+     "originalLang": "it",
+     "overview": null
+    },
+    {
+     "tmdbId": 1811951,
+     "mediaType": "movie",
+     "title": "More Than Art: RRR.RAID",
+     "poster": "/xq3jbQwAjRIrkNDtPDucDOcUuoa.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1547773,
+     "mediaType": "movie",
+     "title": "rrrso plasumozak",
+     "poster": "/iTIgai82wHLIcTNnAIIHjkQ8zAr.jpg",
+     "backdrop": null,
+     "year": 2011,
+     "rating": 0,
+     "originalLang": "uk",
+     "overview": null
+    },
+    {
+     "tmdbId": 1815167,
+     "mediaType": "movie",
+     "title": "Rrrrrrenyo",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "zh",
+     "overview": null
+    },
+    {
+     "tmdbId": 1118722,
+     "mediaType": "movie",
+     "title": "RRRWGHHRW (Carabao Noises)",
+     "poster": "/dzUFB4gIGsGvxuSHhNPyPk0JmAC.jpg",
+     "backdrop": null,
+     "year": 2023,
+     "rating": 0,
+     "originalLang": "tl",
+     "overview": null
+    },
+    {
+     "tmdbId": 1815213,
+     "mediaType": "movie",
+     "title": "Rrrrrrenyo",
+     "poster": "/hw5wKw43CexU8wKrE14QAkjZydC.jpg",
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "zh",
+     "overview": null
+    },
+    {
+     "tmdbId": 1048714,
+     "mediaType": "movie",
+     "title": "Untitled RRR Sequel",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "te",
+     "overview": null
+    }
+   ]
+  },
+  "pushpa": {
+   "titles": [
+    {
+     "tmdbId": 690957,
+     "mediaType": "movie",
+     "title": "Pushpa: The Rise",
+     "poster": "/4DpNRjV7ITZ1GzCvrvCk86th0w.jpg",
+     "backdrop": null,
+     "year": 2021,
+     "rating": 6.809,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 857598,
+     "mediaType": "movie",
+     "title": "Pushpa 2 - The Rule",
+     "poster": "/1T21FblunT0y8fz7YaW8JMYgUKm.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 6.154,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 878470,
+     "mediaType": "movie",
+     "title": "Pushpaka Vimanam",
+     "poster": "/jd5vrm1WnNJ1ifTqajKGEJexzzI.jpg",
+     "backdrop": null,
+     "year": 2021,
+     "rating": 5.5,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 36810,
+     "mediaType": "movie",
+     "title": "Pushpaka Vimana",
+     "poster": "/azTpDHh87L89TtEsj77bWnV08Ew.jpg",
+     "backdrop": null,
+     "year": 1987,
+     "rating": 7.3,
+     "originalLang": "kn",
+     "overview": null
+    },
+    {
+     "tmdbId": 203769,
+     "mediaType": "tv",
+     "title": "Pushpa Impossible",
+     "poster": "/jInpgPiN2KnTFAu2mtIbFJtFp7A.jpg",
+     "backdrop": null,
+     "year": 2022,
+     "rating": 7,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 463677,
+     "mediaType": "movie",
+     "title": "Pushpaka Vimana",
+     "poster": "/taMRVzDyXoS2IVjhLs2Vk6JKbRm.jpg",
+     "backdrop": null,
+     "year": 2017,
+     "rating": 8.7,
+     "originalLang": "kn",
+     "overview": null
+    },
+    {
+     "tmdbId": 682838,
+     "mediaType": "movie",
+     "title": "O Pushpa I Hate Tears",
+     "poster": "/vJq1AqtuZXJTh0qjzH93R6y8wao.jpg",
+     "backdrop": null,
+     "year": 2020,
+     "rating": 10,
+     "originalLang": "hi",
+     "overview": null
+    }
+   ]
+  },
+  "dhootha": {
+   "titles": [
+    {
+     "tmdbId": 200946,
+     "mediaType": "tv",
+     "title": "Dhootha",
+     "poster": "/jMegWqCj8z58na8RG8ytlPJ7gGm.jpg",
+     "backdrop": null,
+     "year": 2023,
+     "rating": 7.261,
+     "originalLang": "te",
+     "overview": null
+    }
+   ]
+  },
+  "inception": {
+   "titles": [
+    {
+     "tmdbId": 27205,
+     "mediaType": "movie",
+     "title": "Inception",
+     "poster": "/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg",
+     "backdrop": null,
+     "year": 2010,
+     "rating": 8.373,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 64956,
+     "mediaType": "movie",
+     "title": "Inception: The Cobol Job",
+     "poster": "/sNxqwtyHMNQwKWoFYDqcYTui5Ok.jpg",
+     "backdrop": null,
+     "year": 2010,
+     "rating": 7.2,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 973484,
+     "mediaType": "movie",
+     "title": "Inception: Music from the Motion Picture",
+     "poster": "/7uM4DyRVAcgagvhZoWrkrqMPbqV.jpg",
+     "backdrop": null,
+     "year": 2010,
+     "rating": 7,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1359046,
+     "mediaType": "movie",
+     "title": "Inception",
+     "poster": null,
+     "backdrop": null,
+     "year": 1980,
+     "rating": 0,
+     "originalLang": "mn",
+     "overview": null
+    },
+    {
+     "tmdbId": 613092,
+     "mediaType": "movie",
+     "title": "The Crack: Inception",
+     "poster": "/kzgPu2CMxBr4YZZxC1Off4cUfR9.jpg",
+     "backdrop": null,
+     "year": 2019,
+     "rating": 6.7,
+     "originalLang": "es",
+     "overview": null
+    },
+    {
+     "tmdbId": 250845,
+     "mediaType": "movie",
+     "title": "WWA The Inception",
+     "poster": null,
+     "backdrop": null,
+     "year": 2001,
+     "rating": 3.8,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 542438,
+     "mediaType": "movie",
+     "title": "Bikini Inception",
+     "poster": "/mNASlEOFX2c9upxaSbgeKFvIr1L.jpg",
+     "backdrop": null,
+     "year": 2015,
+     "rating": 5,
+     "originalLang": "xx",
+     "overview": null
+    },
+    {
+     "tmdbId": 1524492,
+     "mediaType": "movie",
+     "title": "The Inception of Seeking",
+     "poster": "/bNIQyISwardLN2vtYtnasMRVPQk.jpg",
+     "backdrop": null,
+     "year": 2025,
+     "rating": 0,
+     "originalLang": "zh",
+     "overview": null
+    },
+    {
+     "tmdbId": 350632,
+     "mediaType": "movie",
+     "title": "The Inception of Dramatic Representation",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 5.8,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1866815,
+     "mediaType": "movie",
+     "title": "Outception: A Parody Of Inception",
+     "poster": "/m27JrDMQwKAALEIWXULtjbNgEje.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 10,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1747666,
+     "mediaType": "movie",
+     "title": "Insha Allah: An Inception at Closure",
+     "poster": "/7Wn58hXRfUjMasXTOHcB8Ra7W0Z.jpg",
+     "backdrop": null,
+     "year": 2019,
+     "rating": 0,
+     "originalLang": "ta",
+     "overview": null
+    },
+    {
+     "tmdbId": 1370380,
+     "mediaType": "movie",
+     "title": "Syndrome Halla, the Inception of Croatian Professional Film – Born to Die",
+     "poster": null,
+     "backdrop": null,
+     "year": 2017,
+     "rating": 0,
+     "originalLang": "hr",
+     "overview": null
+    },
+    {
+     "tmdbId": 1644507,
+     "mediaType": "movie",
+     "title": "The Kawayoku Inception",
+     "poster": "/sBFzjkDW8Lusa5wk7XFPo0vHJP3.jpg",
+     "backdrop": null,
+     "year": 2020,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": null
+    }
+   ]
+  },
+  "baahu": {
+   "titles": [
+    {
+     "tmdbId": 256040,
+     "mediaType": "movie",
+     "title": "Bāhubali: The Beginning",
+     "poster": "/9BAjt8nSSms62uOVYn1t3C3dVto.jpg",
+     "backdrop": null,
+     "year": 2015,
+     "rating": 7.573,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 350312,
+     "mediaType": "movie",
+     "title": "Bāhubali 2: The Conclusion",
+     "poster": "/21sC2assImQIYCEDA84Qh9d1RsK.jpg",
+     "backdrop": null,
+     "year": 2017,
+     "rating": 7.508,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 1511417,
+     "mediaType": "movie",
+     "title": "Bāhubali: The Epic",
+     "poster": "/z9YIo2qscyaXYgRqIdRJtND3bw8.jpg",
+     "backdrop": null,
+     "year": 2025,
+     "rating": 6.6,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 326122,
+     "mediaType": "tv",
+     "title": "Bãhubali: The Torchbearer",
+     "poster": "/sry6YMpbi7UTOYAkbTzpiEtwS7R.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 10,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 253371,
+     "mediaType": "tv",
+     "title": "Baahubali: Crown of Blood",
+     "poster": "/8dIUz8qq6jkU6YWcIzO9lMqevhh.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 10,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 6060,
+     "mediaType": "tv",
+     "title": "Kyunki Saas Bhi Kabhi Bahu Thi",
+     "poster": "/rJfoyxt7FOKr7WPB6FPuffarpcn.jpg",
+     "backdrop": null,
+     "year": 2000,
+     "rating": 3.2,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 71819,
+     "mediaType": "tv",
+     "title": "Baahubali: The Lost Legends",
+     "poster": "/rvBvJls25aMyYr2B1wIeCxBL5Wc.jpg",
+     "backdrop": null,
+     "year": 2017,
+     "rating": 6.8,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 224654,
+     "mediaType": "tv",
+     "title": "Saas, Bahu Aur Flamingo",
+     "poster": "/ac5odjlKgnZtrNJfREsUt8CBL6i.jpg",
+     "backdrop": null,
+     "year": 2023,
+     "rating": 7.5,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 205010,
+     "mediaType": "tv",
+     "title": "Saas Bahu Achaar Pvt. Ltd.",
+     "poster": "/qUtaNBPU8qQU0x6jNq4cQ8VgC81.jpg",
+     "backdrop": null,
+     "year": 2022,
+     "rating": 6.6,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 1570976,
+     "mediaType": "movie",
+     "title": "Bāhubali: The Eternal War — Part 1",
+     "poster": "/n1KLxyMDfktpfFxv3X35OiA9IzF.jpg",
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 81379,
+     "mediaType": "tv",
+     "title": "Baahubali: Before the Beginning",
+     "poster": null,
+     "backdrop": null,
+     "year": 2019,
+     "rating": 0,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 693592,
+     "mediaType": "movie",
+     "title": "Sri Bharatha Baahubali",
+     "poster": "/j94lTdIjmEqfwJuQ96pCqNxm2HU.jpg",
+     "backdrop": null,
+     "year": 2020,
+     "rating": 3.7,
+     "originalLang": "kn",
+     "overview": null
+    }
+   ]
+  },
+  "pushpa 2": {
+   "titles": [
+    {
+     "tmdbId": 857598,
+     "mediaType": "movie",
+     "title": "Pushpa 2 - The Rule",
+     "poster": "/1T21FblunT0y8fz7YaW8JMYgUKm.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 6.154,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 690957,
+     "mediaType": "movie",
+     "title": "Pushpa: The Rise",
+     "poster": "/h6Pd89ngvl9quPVsx3KoJlQsvk9.jpg",
+     "backdrop": null,
+     "year": 2021,
+     "rating": 6.8,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 878470,
+     "mediaType": "movie",
+     "title": "Pushpaka Vimanam",
+     "poster": "/jd5vrm1WnNJ1ifTqajKGEJexzzI.jpg",
+     "backdrop": null,
+     "year": 2021,
+     "rating": 5.5,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 36810,
+     "mediaType": "movie",
+     "title": "Pushpaka Vimana",
+     "poster": "/azTpDHh87L89TtEsj77bWnV08Ew.jpg",
+     "backdrop": null,
+     "year": 1987,
+     "rating": 7.3,
+     "originalLang": "kn",
+     "overview": null
+    },
+    {
+     "tmdbId": 463677,
+     "mediaType": "movie",
+     "title": "Pushpaka Vimana",
+     "poster": "/taMRVzDyXoS2IVjhLs2Vk6JKbRm.jpg",
+     "backdrop": null,
+     "year": 2017,
+     "rating": 8.7,
+     "originalLang": "kn",
+     "overview": null
+    }
+   ]
+  },
+  "kalki": {
+   "titles": [
+    {
+     "tmdbId": 801688,
+     "mediaType": "movie",
+     "title": "Kalki 2898-AD",
+     "poster": "/rstcAnBeCkxNQjNp3YXrF6IP1tW.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 6.4,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 610096,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": "/jsinmhbkmRLhu2d6IDkkVuv8RGC.jpg",
+     "backdrop": null,
+     "year": 2019,
+     "rating": 6.5,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 619593,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": "/xnQrD0oIQn5UGWNNAfPZC0yDG6f.jpg",
+     "backdrop": null,
+     "year": 2019,
+     "rating": 4.385,
+     "originalLang": "ml",
+     "overview": null
+    },
+    {
+     "tmdbId": 457871,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": "/ySaE0To11XSHv4aohdaSRMNk9DM.jpg",
+     "backdrop": null,
+     "year": 2018,
+     "rating": 4.7,
+     "originalLang": "ta",
+     "overview": null
+    },
+    {
+     "tmdbId": 324622,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": "/vYS0FITbWgnB3flLwb9einZ2wyF.jpg",
+     "backdrop": null,
+     "year": 1996,
+     "rating": 6.7,
+     "originalLang": "ta",
+     "overview": null
+    },
+    {
+     "tmdbId": 1757526,
+     "mediaType": "movie",
+     "title": "KALKI",
+     "poster": "/vBQJcxrvM6x1Wos3aG8NdT0JxYN.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 0,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 371369,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": "/iOsvKuUV8A9SLY1Kc2Sc6NsKh2C.jpg",
+     "backdrop": null,
+     "year": 2013,
+     "rating": 8,
+     "originalLang": "en",
+     "overview": null
+    },
+    {
+     "tmdbId": 1098189,
+     "mediaType": "movie",
+     "title": "Kalki Avatar",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 5.8,
+     "originalLang": "or",
+     "overview": null
+    },
+    {
+     "tmdbId": 1441816,
+     "mediaType": "movie",
+     "title": "Kalki Abatar",
+     "poster": "/7PpGUzpIYrgnwsjBTl2r4R179KW.jpg",
+     "backdrop": null,
+     "year": 1999,
+     "rating": 6,
+     "originalLang": "or",
+     "overview": null
+    },
+    {
+     "tmdbId": 1093449,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "or",
+     "overview": null
+    },
+    {
+     "tmdbId": 1310969,
+     "mediaType": "movie",
+     "title": "Kalki 2898-AD: Part 2",
+     "poster": "/jFkZXnKCYJYFtx2D5dcspjgoZdD.jpg",
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 282394,
+     "mediaType": "tv",
+     "title": "Khakee: The Bengal Chapter",
+     "poster": "/bkjwVqKmQdXqzXAGsuiWIBEjE88.jpg",
+     "backdrop": null,
+     "year": 2025,
+     "rating": 7.8,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 213635,
+     "mediaType": "tv",
+     "title": "Khakee: The Bihar Chapter",
+     "poster": "/xvr3WrwAQMlcb00OZEos9nLekTE.jpg",
+     "backdrop": null,
+     "year": 2022,
+     "rating": 7.8,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 153950,
+     "mediaType": "tv",
+     "title": "Yeh Kaali Kaali Ankhein",
+     "poster": "/cyHFgiRHBW3DP43x0vw2gpBpBUx.jpg",
+     "backdrop": null,
+     "year": 2022,
+     "rating": 6.7,
+     "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 280168,
+     "mediaType": "movie",
+     "title": "Kaaki Sattai",
+     "poster": "/A8h5JQpCETjUedYiSk4blar2c3.jpg",
+     "backdrop": null,
+     "year": 2015,
+     "rating": 5.5,
+     "originalLang": "ta",
+     "overview": null
+    },
+    {
+     "tmdbId": 391036,
+     "mediaType": "movie",
+     "title": "Kali",
+     "poster": "/92JuEJ0bB6yVjikLj7oiUxmHdtU.jpg",
+     "backdrop": null,
+     "year": 2016,
+     "rating": 6.4,
+     "originalLang": "ml",
+     "overview": null
+    },
+    {
+     "tmdbId": 372345,
+     "mediaType": "movie",
+     "title": "Ozhivudivasathe Kali",
+     "poster": "/fttFT9kYkqvZOiDhv8IEfFnvuq1.jpg",
+     "backdrop": null,
+     "year": 2016,
+     "rating": 7.5,
+     "originalLang": "ml",
+     "overview": null
+    }
+   ]
+  },
+  "inceptoin": {
+   "titles": [
+    {
+     "tmdbId": 27205,
+     "mediaType": "movie",
+     "title": "Inception",
+     "poster": "/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg",
+     "backdrop": null,
+     "year": 2010,
+     "rating": 8.373,
+     "originalLang": "en",
+     "overview": null
+    }
+   ]
+  },
+  "హనుమాన్": {
+   "titles": [
+    {
+     "tmdbId": 869760,
+     "mediaType": "movie",
+     "title": "Hanu-Man",
+     "poster": "/m1zq48rWSXxplzoJR8YtbXWnnHM.jpg",
+     "backdrop": null,
+     "year": 2024,
+     "rating": 6.49,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 66520,
+     "mediaType": "movie",
+     "title": "Hanuman Junction",
+     "poster": "/aZsNA9mXiyM0vTw26gVxP1KSdtU.jpg",
+     "backdrop": null,
+     "year": 2001,
+     "rating": 6.8,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 1230427,
+     "mediaType": "movie",
+     "title": "Jai Hanuman",
+     "poster": "/qk1URinBKSexQSqkZI7vZD1fqqP.jpg",
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "te",
+     "overview": null
+    },
+    {
+     "tmdbId": 1709391,
+     "mediaType": "movie",
+     "title": "Hanuman Ansh",
+     "poster": "/as2Y3zGUa2IUS3uAx2sh6Ano3es.jpg",
+     "backdrop": null,
+     "year": 2026,
+     "rating": 7.759,
+     "originalLang": "hi",
+     "overview": null
+    }
+   ]
+  }
+ }
+}

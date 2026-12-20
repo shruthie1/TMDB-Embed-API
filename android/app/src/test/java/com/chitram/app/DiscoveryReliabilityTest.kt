@@ -50,7 +50,9 @@ class DiscoveryReliabilityTest {
     @Test fun homeHasTruthfulLabelsSeriesAndExactSeeAllPool() {
         val rows = HomeRows.plan(listOf("te", "hi"))
         assertEquals(listOf("continue", "recent", "series", "top10"), rows.take(4).map { it.kind })
-        assertFalse(rows.any { it.ranked || it.label.contains("today") || it.label == "New on OTT" })
+        assertFalse(rows.any { it.label.contains("today") || it.label == "New on OTT" })
+        // top10 is the one chart: ranked, so home dedupe never trims it (2026-12-20).
+        assertEquals(listOf("top10"), rows.filter { it.ranked }.map { it.kind })
         assertTrue(rows.filter { it.seeAll != null }.all { it.seeAll!!.row == it.kind })
         assertEquals("type=tv&row=series&langs=te,hi&page=2", rows.first { it.kind == "series" }.seeAll!!.apiQuery(2))
     }

@@ -20,7 +20,8 @@
     {
       "kind": "top10",
       "label": "Popular picks in your languages",
-      "thin": 4
+      "thin": 4,
+      "ranked": true
     }
   ],
   "languageRows": [

@@ -1,0 +1,2913 @@
+{
+ "capturedAt": "2026-12-20",
+ "source": "GET https://api.tmdb.org/3/search/multi?query=<q>&include_adult=false (page 1), one call per query; Cinemeta catalog search and TMDB /find for the typo query only",
+ "tmdb": {
+  "ramayana": {
+   "total_results": 25,
+   "results": [
+    {
+     "id": 656908,
+     "media_type": "movie",
+     "title": "Ramayana: Rise of a Legend",
+     "original_title": "रामायणम्",
+     "original_language": "hi",
+     "popularity": 104.1353,
+     "vote_count": 103,
+     "vote_average": 7.3,
+     "release_date": "2026-11-05",
+     "adult": false,
+     "poster_path": "/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg",
+     "genre_ids": [
+      28,
+      12,
+      14
+     ]
+    },
+    {
+     "id": 84092,
+     "media_type": "movie",
+     "title": "Ramayana: The Legend of Prince Rama",
+     "original_title": "Ramayana: The Legend of Prince Rama",
+     "original_language": "en",
+     "popularity": 4.2068,
+     "vote_count": 67,
+     "vote_average": 8.3,
+     "release_date": "1997-11-03",
+     "adult": false,
+     "poster_path": "/yqcdzIgsYdaIY2CNtDyWshuLdq0.jpg",
+     "genre_ids": [
+      16,
+      28,
+      12,
+      14
+     ]
+    },
+    {
+     "id": 54892,
+     "media_type": "movie",
+     "title": "Ramayana: The Epic",
+     "original_title": "Ramayana: The Epic",
+     "original_language": "hi",
+     "popularity": 1.9872,
+     "vote_count": 12,
+     "vote_average": 5.958,
+     "release_date": "2010-10-15",
+     "adult": false,
+     "poster_path": "/925qJjlQYgRUbE4lwnLwZuXSeBX.jpg",
+     "genre_ids": [
+      16,
+      28,
+      12
+     ]
+    },
+    {
+     "id": 1383500,
+     "media_type": "movie",
+     "title": "Ramayana: Part Two",
+     "original_title": "रामायण: द्वितीय भाग",
+     "original_language": "hi",
+     "popularity": 2.8073,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2028-10-20",
+     "adult": false,
+     "poster_path": "/3TzWp9sYDmLoVYMsHPuufdTNuAn.jpg",
+     "genre_ids": [
+      28,
+      12,
+      14
+     ]
+    },
+    {
+     "id": 1228328,
+     "media_type": "movie",
+     "title": "The Ramayana",
+     "original_title": "The Ramayana",
+     "original_language": "en",
+     "popularity": 0.4055,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "1965-01-01",
+     "adult": false,
+     "poster_path": "/1HHfV8S8CIdmsKmf6u4iieSYaq8.jpg",
+     "genre_ids": [
+      99
+     ]
+    },
+    {
+     "id": 1252019,
+     "media_type": "movie",
+     "title": "Ramayana",
+     "original_title": "Рамаяна",
+     "original_language": "ru",
+     "popularity": 0.7763,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "1976-06-06",
+     "adult": false,
+     "poster_path": "/bk7Y6vlm7eKb051iWUWuiCmDBMd.jpg",
+     "genre_ids": [
+      14,
+      10751
+     ]
+    },
+    {
+     "id": 777478,
+     "media_type": "movie",
+     "title": "Ramayana",
+     "original_title": "ラーマーヤナ",
+     "original_language": "ja",
+     "popularity": 0.6489,
+     "vote_count": 2,
+     "vote_average": 7.0,
+     "release_date": "1942-01-01",
+     "adult": false,
+     "poster_path": "/yJLZlDg9DB8ljTChVbThbuDw75w.jpg",
+     "genre_ids": [
+      14
+     ]
+    },
+    {
+     "id": 1449061,
+     "media_type": "movie",
+     "title": "Ramayana/Legong",
+     "original_title": "Ramayana/Legong",
+     "original_language": "en",
+     "popularity": 0.3395,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "1995-06-08",
+     "adult": false,
+     "poster_path": "/60C3ZHQyqDWI2zV2DAuIz0HNdn9.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 1174248,
+     "media_type": "movie",
+     "title": "Kaliyuga Ramayana",
+     "original_title": "Kaliyuga Ramayana",
+     "original_language": "en",
+     "popularity": 0.0795,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": []
+    },
+    {
+     "id": 420488,
+     "media_type": "movie",
+     "title": "Idolle Ramayana",
+     "original_title": "ಇದೊಳ್ಳೆ ರಾಮಾಯಣ",
+     "original_language": "kn",
+     "popularity": 0.3268,
+     "vote_count": 2,
+     "vote_average": 6.5,
+     "release_date": "2016-10-07",
+     "adult": false,
+     "poster_path": "/wsBfEb1hBEuVfiQd3jpFY8ZxcZU.jpg",
+     "genre_ids": [
+      53,
+      18
+     ]
+    },
+    {
+     "id": 1658406,
+     "media_type": "movie",
+     "title": "Valmiki Ramayana",
+     "original_title": "वाल्मीकि रामायण",
+     "original_language": "hi",
+     "popularity": 0.4914,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      14,
+      18
+     ]
+    },
+    {
+     "id": 1809572,
+     "media_type": "movie",
+     "title": "The Vision of Ramayana",
+     "original_title": "The Vision of Ramayana",
+     "original_language": "en",
+     "popularity": 0.1278,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": "/cRUfVIKpe2eEFpzI61RGVufm5b2.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 622144,
+     "media_type": "movie",
+     "title": "The Spirit of Ramayana",
+     "original_title": "บุษบา",
+     "original_language": "th",
+     "popularity": 0.3958,
+     "vote_count": 2,
+     "vote_average": 4.5,
+     "release_date": "2019-07-25",
+     "adult": false,
+     "poster_path": "/eIkbPjfSZXCmfCnICrK85ki2gmd.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 197333,
+     "media_type": "tv",
+     "name": "Legends of the Ramayana with Amish",
+     "original_name": "Legends of the Ramayana with Amish",
+     "original_language": "hi",
+     "popularity": 0.8958,
+     "vote_count": 1,
+     "vote_average": 10.0,
+     "first_air_date": "2022-04-06",
+     "adult": false,
+     "poster_path": "/jO4BNtJKIqob5GbHAmrEUBALWBL.jpg",
+     "genre_ids": [
+      99
+     ]
+    },
+    {
+     "id": 342604,
+     "media_type": "tv",
+     "name": "Itihasa: Ramayana Beyond Borders with Shashi Tharoor",
+     "original_name": "Itihasa: Ramayana Beyond Borders with Shashi Tharoor",
+     "original_language": "hi",
+     "popularity": 1.1713,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "first_air_date": "2026-12-07",
+     "adult": false,
+     "poster_path": "/rgWKoPcJLdw8v0Hj2Fr5UlFVgHA.jpg",
+     "genre_ids": [
+      99
+     ]
+    },
+    {
+     "id": 344206,
+     "media_type": "tv",
+     "name": "Bihar Ki Ramayana Yatra",
+     "original_name": "Bihar Ki Ramayana Yatra",
+     "original_language": "en",
+     "popularity": 0.6312,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "first_air_date": "2026-11-19",
+     "adult": false,
+     "poster_path": "/9a1rqwSNt0gyJMiatQWV3UOP9Wu.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 76260,
+     "media_type": "tv",
+     "name": "Karmapala",
+     "original_name": "Karmapala",
+     "original_language": "id",
+     "popularity": 1.9668,
+     "vote_count": 1,
+     "vote_average": 10.0,
+     "first_air_date": "2002-06-14",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      10759,
+      10768
+     ]
+    },
+    {
+     "id": 80940,
+     "media_type": "movie",
+     "title": "Ramayanam",
+     "original_title": "రామాయణం",
+     "original_language": "te",
+     "popularity": 0.4309,
+     "vote_count": 1,
+     "vote_average": 6.0,
+     "release_date": "1996-04-14",
+     "adult": false,
+     "poster_path": "/2HEnNet9yTj7HaPRTZhigClSBVw.jpg",
+     "genre_ids": [
+      18,
+      10751
+     ]
+    },
+    {
+     "id": 467510,
+     "media_type": "movie",
+     "title": "Sampoorna Ramayanam",
+     "original_title": "சம்பூர்ண ராமாயணம்",
+     "original_language": "ta",
+     "popularity": 0.4187,
+     "vote_count": 2,
+     "vote_average": 8.0,
+     "release_date": "1958-04-14",
+     "adult": false,
+     "poster_path": "/y6o2f3fAd95WkMW2XVonLJI7VkB.jpg",
+     "genre_ids": [
+      18,
+      10752
+     ]
+    },
+    {
+     "id": 1276585,
+     "media_type": "movie",
+     "title": "Sampoorna Ramayanam",
+     "original_title": "సంపూర్ణ రామాయణం",
+     "original_language": "te",
+     "popularity": 0.4234,
+     "vote_count": 1,
+     "vote_average": 7.0,
+     "release_date": "1972-03-16",
+     "adult": false,
+     "poster_path": "/5iZMlFriv3F00ig2v7xj03rUWck.jpg",
+     "genre_ids": [
+      36,
+      18
+     ]
+    }
+   ]
+  },
+  "rrr": {
+   "total_results": 18,
+   "results": [
+    {
+     "id": 579974,
+     "media_type": "movie",
+     "title": "RRR",
+     "original_title": "రౌద్రం రణం రుధిరం",
+     "original_language": "te",
+     "popularity": 10.5547,
+     "vote_count": 1790,
+     "vote_average": 7.726,
+     "release_date": "2022-03-24",
+     "adult": false,
+     "poster_path": "/wE0I6efAW4cDDmZQWtwZMOW44EJ.jpg",
+     "genre_ids": [
+      28,
+      36,
+      18
+     ]
+    },
+    {
+     "id": 1400515,
+     "media_type": "movie",
+     "title": "RRR: Behind & Beyond",
+     "original_title": "ఆర్‌ఆర్‌ఆర్‌: బిహైండ్‌ అండ్‌ బియాండ్‌",
+     "original_language": "te",
+     "popularity": 1.0583,
+     "vote_count": 9,
+     "vote_average": 7.8,
+     "release_date": "2024-12-20",
+     "adult": false,
+     "poster_path": "/sMrwjt2ahAKm0prKg8OvsIDpyHU.jpg",
+     "genre_ids": [
+      99
+     ]
+    },
+    {
+     "id": 1322547,
+     "media_type": "movie",
+     "title": "RRR × TAKARAZUKA ~√Bheem~ / Violetopia",
+     "original_title": "RRR × TAKARAZUKA ~√Bheem~ / Violetopia",
+     "original_language": "ja",
+     "popularity": 0.3595,
+     "vote_count": 2,
+     "vote_average": 5.0,
+     "release_date": "2024-03-26",
+     "adult": false,
+     "poster_path": "/cqldczjeU1tDw9F7DRdCT7B7bmQ.jpg",
+     "genre_ids": [
+      10402,
+      18
+     ]
+    },
+    {
+     "id": 1048714,
+     "media_type": "movie",
+     "title": "Untitled RRR Sequel",
+     "original_title": "Untitled RRR Sequel",
+     "original_language": "te",
+     "popularity": 0.1277,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      18,
+      28
+     ]
+    },
+    {
+     "id": 1416034,
+     "media_type": "movie",
+     "title": "RRR: Roaring Rhythmic Remix",
+     "original_title": "RRR: Roaring Rhythmic Remix",
+     "original_language": "id",
+     "popularity": 0.0834,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2025-08-06",
+     "adult": false,
+     "poster_path": "/5HqhoXxm6uHOc9r9e9VR2wjRfvp.jpg",
+     "genre_ids": [
+      18
+     ]
+    },
+    {
+     "id": 1811951,
+     "media_type": "movie",
+     "title": "More Than Art: RRR.RAID",
+     "original_title": "More Than Art: RRR.RAID",
+     "original_language": "en",
+     "popularity": 0.0445,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2026-11-20",
+     "adult": false,
+     "poster_path": "/xq3jbQwAjRIrkNDtPDucDOcUuoa.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 131492,
+     "media_type": "movie",
+     "title": "Two R-R-Ringos from Texas",
+     "original_title": "Due Rrringos nel Texas",
+     "original_language": "it",
+     "popularity": 0.3267,
+     "vote_count": 18,
+     "vote_average": 4.6,
+     "release_date": "1967-08-25",
+     "adult": false,
+     "poster_path": "/jWHmHJ96PormM9vMDQvgSxl3wrm.jpg",
+     "genre_ids": [
+      37,
+      35
+     ]
+    },
+    {
+     "id": 6431926,
+     "media_type": "person",
+     "name": "Rrrrrose Azerty",
+     "original_name": "Rrrrrose Azerty",
+     "popularity": 0.0129,
+     "adult": false,
+     "known_for_department": "Sound",
+     "known_for": [
+      {
+       "id": 1755092,
+       "media_type": "movie",
+       "title": "The Boxer",
+       "original_title": "The Boxer",
+       "original_language": "en",
+       "popularity": 0.1253,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2026-03-01",
+       "adult": false,
+       "poster_path": "/uHxbmZ3T3lfq7rCHIPLyPbC9QkG.jpg",
+       "genre_ids": [
+        10749
+       ]
+      }
+     ]
+    },
+    {
+     "id": 21778,
+     "media_type": "movie",
+     "title": "RRRrrrr!!!",
+     "original_title": "RRRrrrr!!!",
+     "original_language": "fr",
+     "popularity": 3.6549,
+     "vote_count": 1309,
+     "vote_average": 6.271,
+     "release_date": "2004-01-28",
+     "adult": false,
+     "poster_path": "/qsGU6myn85MfqpNAxzJtxJ3VgrM.jpg",
+     "genre_ids": [
+      35,
+      80,
+      9648,
+      10751
+     ]
+    },
+    {
+     "id": 3420500,
+     "media_type": "person",
+     "name": "R.R. Ryynänen",
+     "original_name": "R.R. Ryynänen",
+     "popularity": 0.0232,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 658343,
+       "media_type": "movie",
+       "title": "Runon kuningas ja muuttolintu",
+       "original_title": "Runon kuningas ja muuttolintu",
+       "original_language": "fi",
+       "popularity": 0.4808,
+       "vote_count": 1,
+       "vote_average": 7.0,
+       "release_date": "1940-10-06",
+       "adult": false,
+       "poster_path": "/yD3gATvW3SrqEcHvA3p1ZDpcRKx.jpg",
+       "genre_ids": [
+        18,
+        36
+       ]
+      }
+     ]
+    },
+    {
+     "id": 5718425,
+     "media_type": "person",
+     "name": "Spíler_RRR",
+     "original_name": "Spíler_RRR",
+     "popularity": 0.0025,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 1554236,
+       "media_type": "movie",
+       "title": "Zsdav Adventures, A Film",
+       "original_title": "Zsdav Adventures, A Film",
+       "original_language": "en",
+       "popularity": 0.0926,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        35,
+        12
+       ]
+      }
+     ]
+    },
+    {
+     "id": 954574,
+     "media_type": "movie",
+     "title": "Rrringg!",
+     "original_title": "Rrringg!",
+     "original_language": "en",
+     "popularity": 0.1081,
+     "vote_count": 2,
+     "vote_average": 7.2,
+     "release_date": "1991-01-01",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      35,
+      16
+     ]
+    },
+    {
+     "id": 1815213,
+     "media_type": "movie",
+     "title": "Rrrrrrenyo",
+     "original_title": "任由",
+     "original_language": "zh",
+     "popularity": 0.0621,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": "/hw5wKw43CexU8wKrE14QAkjZydC.jpg",
+     "genre_ids": [
+      99,
+      18
+     ]
+    },
+    {
+     "id": 1815167,
+     "media_type": "movie",
+     "title": "Rrrrrrenyo",
+     "original_title": "任由",
+     "original_language": "zh",
+     "popularity": 0.153,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      99
+     ]
+    },
+    {
+     "id": 1547773,
+     "media_type": "movie",
+     "title": "rrrso plasumozak",
+     "original_title": "rrrso plasumozak",
+     "original_language": "uk",
+     "popularity": 0.2242,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2011-04-15",
+     "adult": false,
+     "poster_path": "/iTIgai82wHLIcTNnAIIHjkQ8zAr.jpg",
+     "genre_ids": [
+      10402,
+      99
+     ]
+    },
+    {
+     "id": 818586,
+     "media_type": "movie",
+     "title": "Rrring...Rrring",
+     "original_title": "Rrring...Rrring",
+     "original_language": "en",
+     "popularity": 0.2432,
+     "vote_count": 1,
+     "vote_average": 5.0,
+     "release_date": "1998-01-01",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      35
+     ]
+    },
+    {
+     "id": 1118722,
+     "media_type": "movie",
+     "title": "RRRWGHHRW (Carabao Noises)",
+     "original_title": "RRRWGHHRW (Carabao Noises)",
+     "original_language": "tl",
+     "popularity": 0.0695,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2023-05-02",
+     "adult": false,
+     "poster_path": "/dzUFB4gIGsGvxuSHhNPyPk0JmAC.jpg",
+     "genre_ids": [
+      35
+     ]
+    },
+    {
+     "id": 5374431,
+     "media_type": "person",
+     "name": "GaRRReth Bird",
+     "original_name": "GaRRReth Bird",
+     "popularity": 0.0623,
+     "adult": false,
+     "known_for_department": "Directing",
+     "known_for": [
+      {
+       "id": 478280,
+       "media_type": "movie",
+       "title": "Girl From Nowhere",
+       "original_title": "Girl From Nowhere",
+       "original_language": "en",
+       "popularity": 0.7697,
+       "vote_count": 20,
+       "vote_average": 4.2,
+       "release_date": "2017-09-29",
+       "adult": false,
+       "poster_path": "/1alNHVH58OqeUiG8UdXlIt5Ed4w.jpg",
+       "genre_ids": [
+        53,
+        10749
+       ]
+      },
+      {
+       "id": 1743192,
+       "media_type": "movie",
+       "title": "Rolling with the Pack",
+       "original_title": "Rolling with the Pack",
+       "original_language": "en",
+       "popularity": 0.0518,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": []
+      }
+     ]
+    }
+   ]
+  },
+  "pushpa": {
+   "total_results": 170,
+   "results": [
+    {
+     "id": 203769,
+     "media_type": "tv",
+     "name": "Pushpa Impossible",
+     "original_name": "Pushpa Impossible",
+     "original_language": "hi",
+     "popularity": 44.886,
+     "vote_count": 1,
+     "vote_average": 7.0,
+     "first_air_date": "2022-06-06",
+     "adult": false,
+     "poster_path": "/jInpgPiN2KnTFAu2mtIbFJtFp7A.jpg",
+     "genre_ids": [
+      10751,
+      18,
+      35
+     ]
+    },
+    {
+     "id": 690957,
+     "media_type": "movie",
+     "title": "Pushpa: The Rise",
+     "original_title": "పుష్పా - The Rise",
+     "original_language": "te",
+     "popularity": 2.4533,
+     "vote_count": 223,
+     "vote_average": 6.809,
+     "release_date": "2021-12-16",
+     "adult": false,
+     "poster_path": "/4DpNRjV7ITZ1GzCvrvCk86th0w.jpg",
+     "genre_ids": [
+      28,
+      18,
+      53
+     ]
+    },
+    {
+     "id": 857598,
+     "media_type": "movie",
+     "title": "Pushpa 2 - The Rule",
+     "original_title": "పుష్పా 2 - The Rule",
+     "original_language": "te",
+     "popularity": 3.1409,
+     "vote_count": 178,
+     "vote_average": 6.154,
+     "release_date": "2024-12-04",
+     "adult": false,
+     "poster_path": "/1T21FblunT0y8fz7YaW8JMYgUKm.jpg",
+     "genre_ids": [
+      18,
+      28
+     ]
+    },
+    {
+     "id": 1886840,
+     "media_type": "person",
+     "name": "Pushpa",
+     "original_name": "Pushpa",
+     "popularity": 0.0286,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 30066,
+       "media_type": "movie",
+       "title": "Gol Maal",
+       "original_title": "गोल माल",
+       "original_language": "hi",
+       "popularity": 0.7463,
+       "vote_count": 100,
+       "vote_average": 7.665,
+       "release_date": "1979-04-19",
+       "adult": false,
+       "poster_path": "/uPW269Qx8VxfiQI2PFHcSJkGOI2.jpg",
+       "genre_ids": [
+        35
+       ]
+      },
+      {
+       "id": 1093559,
+       "media_type": "movie",
+       "title": "Warning To Youth",
+       "original_title": "Warning To Youth",
+       "original_language": "en",
+       "popularity": 0.0506,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "1992-01-01",
+       "adult": false,
+       "poster_path": "/aGlRU5M5cR0WlNfE6i1jV38fRTD.jpg",
+       "genre_ids": [
+        18
+       ]
+      },
+      {
+       "id": 1371491,
+       "media_type": "movie",
+       "title": "Zingaro",
+       "original_title": "Zingaro",
+       "original_language": "hi",
+       "popularity": 0.6196,
+       "vote_count": 1,
+       "vote_average": 10.0,
+       "release_date": "1935-01-01",
+       "adult": false,
+       "poster_path": "/mHMD8B4xilMIgOTF3XTb1A2f28L.jpg",
+       "genre_ids": [
+        27,
+        878
+       ]
+      }
+     ]
+    },
+    {
+     "id": 6657129,
+     "media_type": "person",
+     "name": "Pushpa",
+     "original_name": "Pushpa",
+     "popularity": 0.0894,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 824751,
+       "media_type": "movie",
+       "title": "Bhadrakali",
+       "original_title": "பத்ரகாளி",
+       "original_language": "ta",
+       "popularity": 0.628,
+       "vote_count": 1,
+       "vote_average": 10.0,
+       "release_date": "1976-12-10",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 5093120,
+     "media_type": "person",
+     "name": "Pushpa",
+     "original_name": "Pushpa",
+     "popularity": 0.0242,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 1377377,
+       "media_type": "movie",
+       "title": "Feminist Fathima",
+       "original_title": "ഫെമിനിച്ചി ഫാത്തിമ",
+       "original_language": "ml",
+       "popularity": 0.3625,
+       "vote_count": 4,
+       "vote_average": 7.0,
+       "release_date": "2025-10-10",
+       "adult": false,
+       "poster_path": "/gtgBl6G6jUDNFiAzGNdJlXiB5kd.jpg",
+       "genre_ids": [
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 6245736,
+     "media_type": "person",
+     "name": "Pushpa",
+     "original_name": "Pushpa",
+     "popularity": 0.0277,
+     "adult": false,
+     "known_for_department": "Sound",
+     "known_for": [
+      {
+       "id": 1660688,
+       "media_type": "movie",
+       "title": "The Mirage of a Dream",
+       "original_title": "Mareechika",
+       "original_language": "en",
+       "popularity": 0.4605,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2026-06-21",
+       "adult": false,
+       "poster_path": "/bWtAq1SSkWz3xwWPSOaGAYmQtqT.jpg",
+       "genre_ids": [
+        16,
+        18,
+        14
+       ]
+      },
+      {
+       "id": 1703520,
+       "media_type": "movie",
+       "title": "Kruddhar",
+       "original_title": "Kruddhar",
+       "original_language": "ml",
+       "popularity": 0.1618,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2025-08-25",
+       "adult": false,
+       "poster_path": "/xcNjMbH31RRtLSCaiD3ierFrWwK.jpg",
+       "genre_ids": [
+        10751,
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 682838,
+     "media_type": "movie",
+     "title": "O Pushpa I Hate Tears",
+     "original_title": "O Pushpa I Hate Tears",
+     "original_language": "hi",
+     "popularity": 0.4205,
+     "vote_count": 1,
+     "vote_average": 10.0,
+     "release_date": "2020-02-28",
+     "adult": false,
+     "poster_path": "/vJq1AqtuZXJTh0qjzH93R6y8wao.jpg",
+     "genre_ids": [
+      35,
+      18,
+      53
+     ]
+    },
+    {
+     "id": 1280848,
+     "media_type": "person",
+     "name": "Pushpa Narayan",
+     "original_name": "Pushpa Narayan",
+     "popularity": 0.3235,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 1051508,
+       "media_type": "movie",
+       "title": "Dum Dum Dumeel",
+       "original_title": "டும் டும் டுமீல்",
+       "original_language": "ta",
+       "popularity": 0.2131,
+       "vote_count": 1,
+       "vote_average": 9.0,
+       "release_date": "2022-11-03",
+       "adult": false,
+       "poster_path": "/pwZe11c6wfNVOPHVri6g7RehrQX.jpg",
+       "genre_ids": [
+        35,
+        80,
+        10749
+       ]
+      },
+      {
+       "id": 277814,
+       "media_type": "movie",
+       "title": "Ah Lok Kafe",
+       "original_title": "Ah Lok Kafe",
+       "original_language": "en",
+       "popularity": 0.3326,
+       "vote_count": 2,
+       "vote_average": 6.5,
+       "release_date": "2004-03-18",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        35
+       ]
+      },
+      {
+       "id": 232038,
+       "media_type": "movie",
+       "title": "Olli",
+       "original_title": "Olli",
+       "original_language": "ta",
+       "popularity": 0.2665,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2013-05-24",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        878
+       ]
+      }
+     ]
+    },
+    {
+     "id": 1774070,
+     "media_type": "person",
+     "name": "Pushpa Raj",
+     "original_name": "Pushpa Raj",
+     "popularity": 0.1109,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 25505,
+       "media_type": "movie",
+       "title": "Coolie",
+       "original_title": "कूली",
+       "original_language": "hi",
+       "popularity": 0.7781,
+       "vote_count": 29,
+       "vote_average": 6.431,
+       "release_date": "1983-12-02",
+       "adult": false,
+       "poster_path": "/rT2GUcSQYIopRw23mx09yWHKbZH.jpg",
+       "genre_ids": [
+        28,
+        35,
+        18
+       ]
+      },
+      {
+       "id": 331295,
+       "media_type": "movie",
+       "title": "Gair Kanooni",
+       "original_title": "गैर कानूनी",
+       "original_language": "hi",
+       "popularity": 0.6576,
+       "vote_count": 3,
+       "vote_average": 5.0,
+       "release_date": "1989-03-17",
+       "adult": false,
+       "poster_path": "/nhBuN82VP5DLrvH7k6REtVhPxSy.jpg",
+       "genre_ids": [
+        18,
+        28,
+        35
+       ]
+      },
+      {
+       "id": 515831,
+       "media_type": "movie",
+       "title": "Chor Sipahee",
+       "original_title": "चोर सिपाही",
+       "original_language": "hi",
+       "popularity": 0.5828,
+       "vote_count": 2,
+       "vote_average": 8.5,
+       "release_date": "1977-04-15",
+       "adult": false,
+       "poster_path": "/zvJnq5zBLCqla0loNAO7ZSPOPNn.jpg",
+       "genre_ids": [
+        28,
+        80,
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 2179710,
+     "media_type": "person",
+     "name": "Pushpa Sharma",
+     "original_name": "Pushpa Sharma",
+     "popularity": 0.0722,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 38022,
+       "media_type": "movie",
+       "title": "Amar Akbar Anthony",
+       "original_title": "अमर अकबर एन्थोनी",
+       "original_language": "hi",
+       "popularity": 1.0016,
+       "vote_count": 86,
+       "vote_average": 6.953,
+       "release_date": "1977-05-27",
+       "adult": false,
+       "poster_path": "/lMJ3UBvck9bCesdIZpcv3CMkCcw.jpg",
+       "genre_ids": [
+        28,
+        35,
+        18,
+        10402,
+        80
+       ]
+      },
+      {
+       "id": 213188,
+       "media_type": "movie",
+       "title": "Dharam Veer",
+       "original_title": "धरम वीर",
+       "original_language": "hi",
+       "popularity": 0.7978,
+       "vote_count": 13,
+       "vote_average": 7.2,
+       "release_date": "1977-08-09",
+       "adult": false,
+       "poster_path": "/13zdAdIEQYho1jjMU1K4c6o7eSd.jpg",
+       "genre_ids": [
+        28,
+        12,
+        35,
+        14
+       ]
+      }
+     ]
+    },
+    {
+     "id": 585081,
+     "media_type": "person",
+     "name": "Pushpa Kandaswamy",
+     "original_name": "Pushpa Kandaswamy",
+     "popularity": 0.6812,
+     "adult": false,
+     "known_for_department": "Production",
+     "known_for": [
+      {
+       "id": 66247,
+       "media_type": "movie",
+       "title": "Muthu",
+       "original_title": "முத்து",
+       "original_language": "ta",
+       "popularity": 0.9644,
+       "vote_count": 41,
+       "vote_average": 6.854,
+       "release_date": "1995-10-23",
+       "adult": false,
+       "poster_path": "/fespJv8tkg9sWnG0DlB2zjnOpFQ.jpg",
+       "genre_ids": [
+        35,
+        18,
+        28
+       ]
+      },
+      {
+       "id": 49029,
+       "media_type": "movie",
+       "title": "Saamy",
+       "original_title": "சாமி",
+       "original_language": "ta",
+       "popularity": 0.7858,
+       "vote_count": 35,
+       "vote_average": 6.5,
+       "release_date": "2003-05-05",
+       "adult": false,
+       "poster_path": "/932IkUzs2H5tuRxbKyTO4XdGcty.jpg",
+       "genre_ids": [
+        28,
+        18
+       ]
+      },
+      {
+       "id": 48757,
+       "media_type": "movie",
+       "title": "Annamalai",
+       "original_title": "அண்ணாமலை",
+       "original_language": "ta",
+       "popularity": 0.6426,
+       "vote_count": 33,
+       "vote_average": 7.3,
+       "release_date": "1992-06-27",
+       "adult": false,
+       "poster_path": "/e96hSrmolvJ2SiaxlDNs3Ye2WEo.jpg",
+       "genre_ids": [
+        18,
+        10749
+       ]
+      }
+     ]
+    },
+    {
+     "id": 1124374,
+     "media_type": "person",
+     "name": "Pushpa Rajan",
+     "original_name": "Pushpa Rajan",
+     "popularity": 0.132,
+     "adult": false,
+     "known_for_department": "Production",
+     "known_for": [
+      {
+       "id": 277953,
+       "media_type": "movie",
+       "title": "Postmortem",
+       "original_title": "പോസ്റ്റുമോർട്ടം",
+       "original_language": "ml",
+       "popularity": 0.5628,
+       "vote_count": 1,
+       "vote_average": 7.0,
+       "release_date": "1982-06-21",
+       "adult": false,
+       "poster_path": "/tQxolwdkkQav5nxpXjr35R8VROo.jpg",
+       "genre_ids": [
+        18
+       ]
+      },
+      {
+       "id": 261347,
+       "media_type": "movie",
+       "title": "Oorum Uravum",
+       "original_title": "ஊரும் உறவும்",
+       "original_language": "ta",
+       "popularity": 0.6575,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "1982-11-13",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 3806670,
+     "media_type": "person",
+     "name": "Pushpa Rawal",
+     "original_name": "Pushpa Rawal",
+     "popularity": 0.0907,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 19101,
+       "media_type": "movie",
+       "title": "A Little Princess",
+       "original_title": "A Little Princess",
+       "original_language": "en",
+       "popularity": 3.4393,
+       "vote_count": 1095,
+       "vote_average": 7.632,
+       "release_date": "1995-05-10",
+       "adult": false,
+       "poster_path": "/9V4bAVEskSNbEqjVI0YmeuB0n8I.jpg",
+       "genre_ids": [
+        18,
+        10751,
+        14
+       ]
+      },
+      {
+       "id": 297836,
+       "media_type": "movie",
+       "title": "Mixing Karma",
+       "original_title": "Mixing Karma",
+       "original_language": "en",
+       "popularity": 1.7371,
+       "vote_count": 4,
+       "vote_average": 4.5,
+       "release_date": "2009-02-03",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        35
+       ]
+      }
+     ]
+    },
+    {
+     "id": 6045659,
+     "media_type": "person",
+     "name": "Pushpa Adhikari",
+     "original_name": "Pushpa Adhikari",
+     "popularity": 0.1263,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 1645382,
+       "media_type": "movie",
+       "title": "Sahasi Chori (Brave Girl)",
+       "original_title": "Sahasi Chori (Brave Girl)",
+       "original_language": "en",
+       "popularity": 1.0417,
+       "vote_count": 1,
+       "vote_average": 8.0,
+       "release_date": "2013-05-05",
+       "adult": false,
+       "poster_path": "/Uny1SMVby2bwvom3sQ7fPZdO5f.jpg",
+       "genre_ids": [
+        53,
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 1956848,
+     "media_type": "person",
+     "name": "Pushpa Panda",
+     "original_name": "Pushpa Panda",
+     "popularity": 0.2925,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 304728,
+       "media_type": "movie",
+       "title": "Para Jhia Ghara Bhangena",
+       "original_title": "ପର ଝିଅ ଘର ଭାଙ୍ଗେନା",
+       "original_language": "or",
+       "popularity": 0.1473,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "1985-05-23",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        18
+       ]
+      },
+      {
+       "id": 497385,
+       "media_type": "movie",
+       "title": "Love Station",
+       "original_title": "ଲଭ୍ ଷ୍ଟେସନ",
+       "original_language": "or",
+       "popularity": 0.2016,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2016-06-12",
+       "adult": false,
+       "poster_path": "/kI6kMOLPiWh5lJwm4U2WOxihgLC.jpg",
+       "genre_ids": []
+      },
+      {
+       "id": 1018201,
+       "media_type": "movie",
+       "title": "Mate Ta Love Helare",
+       "original_title": "Mate Ta Love Helare",
+       "original_language": "or",
+       "popularity": 0.3071,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2008-01-04",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        28,
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 5324613,
+     "media_type": "person",
+     "name": "Pushpa Palat",
+     "original_name": "Pushpa Palat",
+     "popularity": 0.032,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 1137339,
+       "media_type": "movie",
+       "title": "Kesari Chapter 2: The Untold Story of Jallianwala Bagh",
+       "original_title": "केसरी चैप्टर 2: जलियांवाला बाग की अनकही कहानी",
+       "original_language": "hi",
+       "popularity": 0.7801,
+       "vote_count": 43,
+       "vote_average": 7.221,
+       "release_date": "2025-04-17",
+       "adult": false,
+       "poster_path": "/94AkARSlhUj6r0j6GXjCpwvZPqV.jpg",
+       "genre_ids": [
+        18,
+        36
+       ]
+      }
+     ]
+    },
+    {
+     "id": 3859176,
+     "media_type": "person",
+     "name": "Pushpa Ghel",
+     "original_name": "Pushpa Ghel",
+     "popularity": 0.0454,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 1070027,
+       "media_type": "movie",
+       "title": "For Your Sake",
+       "original_title": "Aap Ki Khatir",
+       "original_language": "hi",
+       "popularity": 0.3982,
+       "vote_count": 2,
+       "vote_average": 7.0,
+       "release_date": "1977-06-07",
+       "adult": false,
+       "poster_path": "/tgcZXtdRJFdqPnq2jjpgWw87GRN.jpg",
+       "genre_ids": [
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 2656023,
+     "media_type": "person",
+     "name": "Pushpa Verma",
+     "original_name": "Pushpa Verma",
+     "popularity": 0.3144,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 587330,
+       "media_type": "movie",
+       "title": "Time Pass",
+       "original_title": "Time Pass",
+       "original_language": "hi",
+       "popularity": 0.131,
+       "vote_count": 3,
+       "vote_average": 3.0,
+       "release_date": "2005-01-01",
+       "adult": false,
+       "poster_path": "/i2d1OynctfyKMMYWfSPcK8uCz8J.jpg",
+       "genre_ids": [
+        10749
+       ]
+      },
+      {
+       "id": 709039,
+       "media_type": "movie",
+       "title": "Zakhmi Rooh",
+       "original_title": "ज़ख़्मी रूह",
+       "original_language": "hi",
+       "popularity": 0.2729,
+       "vote_count": 2,
+       "vote_average": 9.0,
+       "release_date": "1993-01-01",
+       "adult": false,
+       "poster_path": "/hG8KguqbAnk244zzOpGL5K38p6w.jpg",
+       "genre_ids": [
+        27
+       ]
+      },
+      {
+       "id": 15226,
+       "media_type": "tv",
+       "name": "C.I.D.",
+       "original_name": "सीआईडी",
+       "original_language": "hi",
+       "popularity": 255.3926,
+       "vote_count": 36,
+       "vote_average": 5.4,
+       "first_air_date": "1998-01-21",
+       "adult": false,
+       "poster_path": "/3UymnlLfLMKxG8OcFhSnAlnhQfZ.jpg",
+       "genre_ids": [
+        10759,
+        80,
+        18,
+        9648
+       ]
+      }
+     ]
+    },
+    {
+     "id": 2900114,
+     "media_type": "person",
+     "name": "Pushpa Joshi",
+     "original_name": "Pushpa Joshi",
+     "popularity": 0.1283,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 503838,
+       "media_type": "movie",
+       "title": "Raid",
+       "original_title": "Raid",
+       "original_language": "hi",
+       "popularity": 1.4909,
+       "vote_count": 148,
+       "vote_average": 7.172,
+       "release_date": "2018-03-16",
+       "adult": false,
+       "poster_path": "/qx3m9mRUmDZUVQeAe7CAzFX7xCB.jpg",
+       "genre_ids": [
+        80,
+        18,
+        53
+       ]
+      },
+      {
+       "id": 643807,
+       "media_type": "movie",
+       "title": "Ramprasad Ki Tehrvi",
+       "original_title": "रामप्रसाद की तेहरवी",
+       "original_language": "hi",
+       "popularity": 0.951,
+       "vote_count": 28,
+       "vote_average": 6.571,
+       "release_date": "2021-01-01",
+       "adult": false,
+       "poster_path": "/isiZRJmqQ0Wu7ELJrBdqD8P2HI6.jpg",
+       "genre_ids": [
+        18,
+        10751,
+        35
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "dhootha": {
+   "total_results": 1,
+   "results": [
+    {
+     "id": 200946,
+     "media_type": "tv",
+     "name": "Dhootha",
+     "original_name": "దూత",
+     "original_language": "te",
+     "popularity": 2.7899,
+     "vote_count": 23,
+     "vote_average": 7.261,
+     "first_air_date": "2023-11-30",
+     "adult": false,
+     "poster_path": "/jMegWqCj8z58na8RG8ytlPJ7gGm.jpg",
+     "genre_ids": [
+      9648,
+      80,
+      18
+     ]
+    }
+   ]
+  },
+  "inception": {
+   "total_results": 14,
+   "results": [
+    {
+     "id": 27205,
+     "media_type": "movie",
+     "title": "Inception",
+     "original_title": "Inception",
+     "original_language": "en",
+     "popularity": 71.807,
+     "vote_count": 41070,
+     "vote_average": 8.373,
+     "release_date": "2010-07-15",
+     "adult": false,
+     "poster_path": "/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg",
+     "genre_ids": [
+      28,
+      878,
+      80
+     ]
+    },
+    {
+     "id": 542438,
+     "media_type": "movie",
+     "title": "Bikini Inception",
+     "original_title": "Bikini Inception",
+     "original_language": "xx",
+     "popularity": 0.9817,
+     "vote_count": 5,
+     "vote_average": 5.0,
+     "release_date": "2015-05-19",
+     "adult": false,
+     "poster_path": "/mNASlEOFX2c9upxaSbgeKFvIr1L.jpg",
+     "genre_ids": [
+      35
+     ]
+    },
+    {
+     "id": 64956,
+     "media_type": "movie",
+     "title": "Inception: The Cobol Job",
+     "original_title": "Inception: The Cobol Job",
+     "original_language": "en",
+     "popularity": 1.5686,
+     "vote_count": 323,
+     "vote_average": 7.2,
+     "release_date": "2010-12-07",
+     "adult": false,
+     "poster_path": "/sNxqwtyHMNQwKWoFYDqcYTui5Ok.jpg",
+     "genre_ids": [
+      16,
+      28,
+      53,
+      878
+     ]
+    },
+    {
+     "id": 1359046,
+     "media_type": "movie",
+     "title": "Inception",
+     "original_title": "Эхлэл",
+     "original_language": "mn",
+     "popularity": 0.3911,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "1980-01-23",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      18
+     ]
+    },
+    {
+     "id": 250845,
+     "media_type": "movie",
+     "title": "WWA The Inception",
+     "original_title": "WWA The Inception",
+     "original_language": "en",
+     "popularity": 0.8137,
+     "vote_count": 6,
+     "vote_average": 3.8,
+     "release_date": "2001-10-26",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": []
+    },
+    {
+     "id": 613092,
+     "media_type": "movie",
+     "title": "The Crack: Inception",
+     "original_title": "El crack cero",
+     "original_language": "es",
+     "popularity": 0.7895,
+     "vote_count": 40,
+     "vote_average": 6.7,
+     "release_date": "2019-10-04",
+     "adult": false,
+     "poster_path": "/kzgPu2CMxBr4YZZxC1Off4cUfR9.jpg",
+     "genre_ids": [
+      18,
+      53
+     ]
+    },
+    {
+     "id": 1866815,
+     "media_type": "movie",
+     "title": "Outception: A Parody Of Inception",
+     "original_title": "Outception: A Parody Of Inception",
+     "original_language": "en",
+     "popularity": 0.5756,
+     "vote_count": 1,
+     "vote_average": 10.0,
+     "release_date": "2024-12-18",
+     "adult": false,
+     "poster_path": "/m27JrDMQwKAALEIWXULtjbNgEje.jpg",
+     "genre_ids": [
+      35,
+      878,
+      80
+     ]
+    },
+    {
+     "id": 1644507,
+     "media_type": "movie",
+     "title": "The Kawayoku Inception",
+     "original_title": "The Kawayoku Inception",
+     "original_language": "en",
+     "popularity": 0.0863,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2020-03-01",
+     "adult": false,
+     "poster_path": "/sBFzjkDW8Lusa5wk7XFPo0vHJP3.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 1524492,
+     "media_type": "movie",
+     "title": "The Inception of Seeking",
+     "original_title": "伊始之尋",
+     "original_language": "zh",
+     "popularity": 0.2375,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2025-05-17",
+     "adult": false,
+     "poster_path": "/bNIQyISwardLN2vtYtnasMRVPQk.jpg",
+     "genre_ids": [
+      18
+     ]
+    },
+    {
+     "id": 1747666,
+     "media_type": "movie",
+     "title": "Insha Allah: An Inception at Closure",
+     "original_title": "Insha Allah: An Inception at Closure",
+     "original_language": "ta",
+     "popularity": 0.2221,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2019-09-25",
+     "adult": false,
+     "poster_path": "/7Wn58hXRfUjMasXTOHcB8Ra7W0Z.jpg",
+     "genre_ids": [
+      18,
+      10751
+     ]
+    },
+    {
+     "id": 973484,
+     "media_type": "movie",
+     "title": "Inception: Music from the Motion Picture",
+     "original_title": "Inception: Music from the Motion Picture",
+     "original_language": "en",
+     "popularity": 0.089,
+     "vote_count": 3,
+     "vote_average": 7.0,
+     "release_date": "2010-12-07",
+     "adult": false,
+     "poster_path": "/7uM4DyRVAcgagvhZoWrkrqMPbqV.jpg",
+     "genre_ids": [
+      10402
+     ]
+    },
+    {
+     "id": 350632,
+     "media_type": "movie",
+     "title": "The Inception of Dramatic Representation",
+     "original_title": "Nātyārambham",
+     "original_language": "en",
+     "popularity": 0.0876,
+     "vote_count": 3,
+     "vote_average": 5.8,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": []
+    },
+    {
+     "id": 1370380,
+     "media_type": "movie",
+     "title": "Syndrome Halla, the Inception of Croatian Professional Film – Born to Die",
+     "original_title": "Sindrom Halla, začetak hrvatskog profesionalnog filma – rođenog da umre",
+     "original_language": "hr",
+     "popularity": 0.5816,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2017-01-01",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": [
+      99,
+      18
+     ]
+    },
+    {
+     "id": 107600,
+     "media_type": "tv",
+     "name": "The Cruise",
+     "original_name": "The Cruise",
+     "original_language": "en",
+     "popularity": 0.4977,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "first_air_date": "2021-02-16",
+     "adult": false,
+     "poster_path": "/dw6hlIEfxhJGzLMJtwh5EfhyWsA.jpg",
+     "genre_ids": [
+      10759,
+      18,
+      80,
+      10765,
+      9648,
+      99,
+      10764
+     ]
+    }
+   ]
+  },
+  "baahu": {
+   "total_results": 12,
+   "results": [
+    {
+     "id": 71819,
+     "media_type": "tv",
+     "name": "Baahubali: The Lost Legends",
+     "original_name": "Baahubali: The Lost Legends",
+     "original_language": "en",
+     "popularity": 5.3367,
+     "vote_count": 9,
+     "vote_average": 6.8,
+     "first_air_date": "2017-04-23",
+     "adult": false,
+     "poster_path": "/rvBvJls25aMyYr2B1wIeCxBL5Wc.jpg",
+     "genre_ids": [
+      10759,
+      16
+     ]
+    },
+    {
+     "id": 1052326,
+     "media_type": "person",
+     "name": "Veera Bahu",
+     "original_name": "Veera Bahu",
+     "popularity": 0.1666,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 330399,
+       "media_type": "movie",
+       "title": "Rajathandhiram",
+       "original_title": "ராஜதந்திரம்",
+       "original_language": "ta",
+       "popularity": 0.6195,
+       "vote_count": 9,
+       "vote_average": 6.9,
+       "release_date": "2015-03-13",
+       "adult": false,
+       "poster_path": "/lleQVSqodyrV0EXPwTlwNeE699y.jpg",
+       "genre_ids": [
+        10749,
+        80,
+        18,
+        53,
+        35
+       ]
+      },
+      {
+       "id": 904557,
+       "media_type": "movie",
+       "title": "Thunivu",
+       "original_title": "துணிவு",
+       "original_language": "ta",
+       "popularity": 1.1246,
+       "vote_count": 48,
+       "vote_average": 5.76,
+       "release_date": "2023-01-10",
+       "adult": false,
+       "poster_path": "/5Cdi9MFxEGsfphvDxV4TyY4znP6.jpg",
+       "genre_ids": [
+        28,
+        80,
+        53,
+        35
+       ]
+      },
+      {
+       "id": 38637,
+       "media_type": "movie",
+       "title": "Vaaranam Aayiram",
+       "original_title": "வாரணம் ஆயிரம்",
+       "original_language": "ta",
+       "popularity": 1.4257,
+       "vote_count": 83,
+       "vote_average": 7.3,
+       "release_date": "2008-11-14",
+       "adult": false,
+       "poster_path": "/3PxkiDTObsws7pzkdUiHCjOxVA4.jpg",
+       "genre_ids": [
+        18,
+        10749
+       ]
+      }
+     ]
+    },
+    {
+     "id": 253371,
+     "media_type": "tv",
+     "name": "Baahubali: Crown of Blood",
+     "original_name": "Bāhubali: Crown of Blood",
+     "original_language": "te",
+     "popularity": 2.4809,
+     "vote_count": 2,
+     "vote_average": 10.0,
+     "first_air_date": "2024-05-17",
+     "adult": false,
+     "poster_path": "/8dIUz8qq6jkU6YWcIzO9lMqevhh.jpg",
+     "genre_ids": [
+      16,
+      10759,
+      18,
+      10768
+     ]
+    },
+    {
+     "id": 81379,
+     "media_type": "tv",
+     "name": "Baahubali: Before the Beginning",
+     "original_name": "Baahubali: Before the Beginning",
+     "original_language": "hi",
+     "popularity": 2.018,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "first_air_date": "2019-11-01",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": []
+    },
+    {
+     "id": 693592,
+     "media_type": "movie",
+     "title": "Sri Bharatha Baahubali",
+     "original_title": "ಸರೀ ಭಾರತ ಬಾಹುಬಲಿ",
+     "original_language": "kn",
+     "popularity": 0.3051,
+     "vote_count": 3,
+     "vote_average": 3.7,
+     "release_date": "2020-01-17",
+     "adult": false,
+     "poster_path": "/j94lTdIjmEqfwJuQ96pCqNxm2HU.jpg",
+     "genre_ids": [
+      35,
+      10749
+     ]
+    },
+    {
+     "id": 256040,
+     "media_type": "movie",
+     "title": "Bāhubali: The Beginning",
+     "original_title": "బాహుబలి:ద బిగినింగ్",
+     "original_language": "te",
+     "popularity": 4.5346,
+     "vote_count": 1005,
+     "vote_average": 7.573,
+     "release_date": "2015-07-09",
+     "adult": false,
+     "poster_path": "/9BAjt8nSSms62uOVYn1t3C3dVto.jpg",
+     "genre_ids": [
+      28,
+      18
+     ]
+    },
+    {
+     "id": 350312,
+     "media_type": "movie",
+     "title": "Bāhubali 2: The Conclusion",
+     "original_title": "బాహుబలి 2: ది కన్ క్లూజన్",
+     "original_language": "te",
+     "popularity": 3.6481,
+     "vote_count": 920,
+     "vote_average": 7.508,
+     "release_date": "2017-04-27",
+     "adult": false,
+     "poster_path": "/21sC2assImQIYCEDA84Qh9d1RsK.jpg",
+     "genre_ids": [
+      28,
+      12,
+      14
+     ]
+    },
+    {
+     "id": 1511417,
+     "media_type": "movie",
+     "title": "Bāhubali: The Epic",
+     "original_title": "Bāhubali: The Epic",
+     "original_language": "te",
+     "popularity": 2.146,
+     "vote_count": 54,
+     "vote_average": 6.6,
+     "release_date": "2025-10-29",
+     "adult": false,
+     "poster_path": "/z9YIo2qscyaXYgRqIdRJtND3bw8.jpg",
+     "genre_ids": [
+      28,
+      18
+     ]
+    },
+    {
+     "id": 326122,
+     "media_type": "tv",
+     "name": "Bãhubali: The Torchbearer",
+     "original_name": "బాహుబలి: ది టార్చ్‌బేరర్",
+     "original_language": "te",
+     "popularity": 1.7644,
+     "vote_count": 5,
+     "vote_average": 10.0,
+     "first_air_date": "2026-06-26",
+     "adult": false,
+     "poster_path": "/sry6YMpbi7UTOYAkbTzpiEtwS7R.jpg",
+     "genre_ids": [
+      99
+     ]
+    },
+    {
+     "id": 1570976,
+     "media_type": "movie",
+     "title": "Bāhubali: The Eternal War — Part 1",
+     "original_title": "Bāhubali: The Eternal War — Part 1",
+     "original_language": "te",
+     "popularity": 1.6335,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": "/n1KLxyMDfktpfFxv3X35OiA9IzF.jpg",
+     "genre_ids": [
+      16,
+      28,
+      18
+     ]
+    },
+    {
+     "id": 1486367,
+     "media_type": "person",
+     "name": "Prabhakar",
+     "original_name": "Prabhakar",
+     "popularity": 0.9386,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 256040,
+       "media_type": "movie",
+       "title": "Bāhubali: The Beginning",
+       "original_title": "బాహుబలి:ద బిగినింగ్",
+       "original_language": "te",
+       "popularity": 4.5346,
+       "vote_count": 1005,
+       "vote_average": 7.573,
+       "release_date": "2015-07-09",
+       "adult": false,
+       "poster_path": "/9BAjt8nSSms62uOVYn1t3C3dVto.jpg",
+       "genre_ids": [
+        28,
+        18
+       ]
+      },
+      {
+       "id": 806920,
+       "media_type": "movie",
+       "title": "DSP",
+       "original_title": "டிஎஸ்பி",
+       "original_language": "ta",
+       "popularity": 0.948,
+       "vote_count": 64,
+       "vote_average": 6.2,
+       "release_date": "2022-12-02",
+       "adult": false,
+       "poster_path": "/A9U4gIzmu60puzuk59C0viwsHhZ.jpg",
+       "genre_ids": [
+        28,
+        18
+       ]
+      },
+      {
+       "id": 443635,
+       "media_type": "movie",
+       "title": "DJ: Duvvada Jagannadham",
+       "original_title": "డీజే: దువ్వాడ జగన్నాథం",
+       "original_language": "te",
+       "popularity": 0.7814,
+       "vote_count": 75,
+       "vote_average": 5.7,
+       "release_date": "2017-06-23",
+       "adult": false,
+       "poster_path": "/71aRdJ1BVKXiwaERnD2UWL3J5AR.jpg",
+       "genre_ids": [
+        28,
+        35
+       ]
+      }
+     ]
+    },
+    {
+     "id": 1830665,
+     "media_type": "person",
+     "name": "Palani",
+     "original_name": "Palani",
+     "popularity": 0.2351,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 748917,
+       "media_type": "movie",
+       "title": "Pichaikkaran 2",
+       "original_title": "பிச்சைக்காரன் 2",
+       "original_language": "ta",
+       "popularity": 0.5383,
+       "vote_count": 13,
+       "vote_average": 4.5,
+       "release_date": "2023-05-19",
+       "adult": false,
+       "poster_path": "/sZ6b5VYTZRFI1Q66tsOQXKokre7.jpg",
+       "genre_ids": [
+        28,
+        18,
+        878
+       ]
+      },
+      {
+       "id": 461092,
+       "media_type": "movie",
+       "title": "Angel",
+       "original_title": "ఏంజెల్",
+       "original_language": "te",
+       "popularity": 0.8355,
+       "vote_count": 3,
+       "vote_average": 5.3,
+       "release_date": "2017-11-03",
+       "adult": false,
+       "poster_path": "/tY2u7TB8DOqPEw1aFdDTTfxOZHy.jpg",
+       "genre_ids": [
+        28,
+        14,
+        10749
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "pushpa 2": {
+   "total_results": 1,
+   "results": [
+    {
+     "id": 857598,
+     "media_type": "movie",
+     "title": "Pushpa 2 - The Rule",
+     "original_title": "పుష్పా 2 - The Rule",
+     "original_language": "te",
+     "popularity": 3.1409,
+     "vote_count": 178,
+     "vote_average": 6.154,
+     "release_date": "2024-12-04",
+     "adult": false,
+     "poster_path": "/1T21FblunT0y8fz7YaW8JMYgUKm.jpg",
+     "genre_ids": [
+      18,
+      28
+     ]
+    }
+   ]
+  },
+  "kalki": {
+   "total_results": 47,
+   "results": [
+    {
+     "id": 801688,
+     "media_type": "movie",
+     "title": "Kalki 2898-AD",
+     "original_title": "కల్కి 2898-ఎ.డి",
+     "original_language": "te",
+     "popularity": 5.6441,
+     "vote_count": 226,
+     "vote_average": 6.4,
+     "release_date": "2024-06-26",
+     "adult": false,
+     "poster_path": "/rstcAnBeCkxNQjNp3YXrF6IP1tW.jpg",
+     "genre_ids": [
+      18,
+      28,
+      14,
+      878
+     ]
+    },
+    {
+     "id": 324622,
+     "media_type": "movie",
+     "title": "Kalki",
+     "original_title": "Kalki",
+     "original_language": "ta",
+     "popularity": 0.369,
+     "vote_count": 3,
+     "vote_average": 6.7,
+     "release_date": "1996-11-10",
+     "adult": false,
+     "poster_path": "/vYS0FITbWgnB3flLwb9einZ2wyF.jpg",
+     "genre_ids": [
+      10749,
+      10751,
+      18
+     ]
+    },
+    {
+     "id": 1757526,
+     "media_type": "movie",
+     "title": "KALKI",
+     "original_title": "KALKI",
+     "original_language": "hi",
+     "popularity": 0.2972,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "2026-07-05",
+     "adult": false,
+     "poster_path": "/vBQJcxrvM6x1Wos3aG8NdT0JxYN.jpg",
+     "genre_ids": [
+      18,
+      10751
+     ]
+    },
+    {
+     "id": 146957,
+     "media_type": "person",
+     "name": "Kalki Koechlin",
+     "original_name": "Kalki Koechlin",
+     "popularity": 0.6652,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 61202,
+       "media_type": "movie",
+       "title": "Zindagi Na Milegi Dobara",
+       "original_title": "ज़िन्दगी ना मिलेगी दोबारा",
+       "original_language": "hi",
+       "popularity": 2.6532,
+       "vote_count": 461,
+       "vote_average": 7.638,
+       "release_date": "2011-07-15",
+       "adult": false,
+       "poster_path": "/hKO9O715wYxjkQSEv47giCYcyO8.jpg",
+       "genre_ids": [
+        18,
+        35,
+        10749
+       ]
+      },
+      {
+       "id": 287499,
+       "media_type": "movie",
+       "title": "Margarita with a Straw",
+       "original_title": "Margarita with a Straw",
+       "original_language": "hi",
+       "popularity": 1.4158,
+       "vote_count": 92,
+       "vote_average": 6.859,
+       "release_date": "2015-04-17",
+       "adult": false,
+       "poster_path": "/cY2MKU0EBZye6wAfWadA3oecy8O.jpg",
+       "genre_ids": [
+        18
+       ]
+      },
+      {
+       "id": 185008,
+       "media_type": "movie",
+       "title": "Yeh Jawaani Hai Deewani",
+       "original_title": "ये जवानी है दीवानी",
+       "original_language": "hi",
+       "popularity": 2.4411,
+       "vote_count": 333,
+       "vote_average": 7.299,
+       "release_date": "2013-05-31",
+       "adult": false,
+       "poster_path": "/em39H81XLCDgXsI7V4IcBZseEO6.jpg",
+       "genre_ids": [
+        10749,
+        35
+       ]
+      }
+     ]
+    },
+    {
+     "id": 610096,
+     "media_type": "movie",
+     "title": "Kalki",
+     "original_title": "కల్కి",
+     "original_language": "te",
+     "popularity": 0.5547,
+     "vote_count": 5,
+     "vote_average": 6.5,
+     "release_date": "2019-06-28",
+     "adult": false,
+     "poster_path": "/jsinmhbkmRLhu2d6IDkkVuv8RGC.jpg",
+     "genre_ids": [
+      53,
+      28,
+      80
+     ]
+    },
+    {
+     "id": 619593,
+     "media_type": "movie",
+     "title": "Kalki",
+     "original_title": "കൽക്കി",
+     "original_language": "ml",
+     "popularity": 0.4684,
+     "vote_count": 13,
+     "vote_average": 4.385,
+     "release_date": "2019-08-08",
+     "adult": false,
+     "poster_path": "/xnQrD0oIQn5UGWNNAfPZC0yDG6f.jpg",
+     "genre_ids": [
+      28,
+      80
+     ]
+    },
+    {
+     "id": 995026,
+     "media_type": "person",
+     "name": "Kalki Subramaniam",
+     "original_name": "Kalki",
+     "popularity": 0.0476,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 262566,
+       "media_type": "movie",
+       "title": "Narthagi",
+       "original_title": "நர்த்தகி",
+       "original_language": "ta",
+       "popularity": 0.6646,
+       "vote_count": 1,
+       "vote_average": 5.0,
+       "release_date": "2011-05-14",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 371369,
+     "media_type": "movie",
+     "title": "Kalki",
+     "original_title": "Kalki",
+     "original_language": "en",
+     "popularity": 0.2251,
+     "vote_count": 2,
+     "vote_average": 8.0,
+     "release_date": "2013-10-10",
+     "adult": false,
+     "poster_path": "/iOsvKuUV8A9SLY1Kc2Sc6NsKh2C.jpg",
+     "genre_ids": []
+    },
+    {
+     "id": 2530144,
+     "media_type": "person",
+     "name": "Kalki Raja",
+     "original_name": "Kalki Raja",
+     "popularity": 0.4024,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 1118224,
+       "media_type": "movie",
+       "title": "Maharaja",
+       "original_title": "மகாராஜா",
+       "original_language": "ta",
+       "popularity": 4.2005,
+       "vote_count": 295,
+       "vote_average": 7.766,
+       "release_date": "2024-06-14",
+       "adult": false,
+       "poster_path": "/s0m4TM1XRAftQStgKpw024RvkJo.jpg",
+       "genre_ids": [
+        28,
+        53,
+        9648
+       ]
+      },
+      {
+       "id": 455032,
+       "media_type": "movie",
+       "title": "Kurangu Bommai",
+       "original_title": "குரங்கு பொம்மை",
+       "original_language": "ta",
+       "popularity": 0.9297,
+       "vote_count": 27,
+       "vote_average": 7.3,
+       "release_date": "2017-09-01",
+       "adult": false,
+       "poster_path": "/pPO8YY9TKZ3bm0jEM7w3N3mLK3q.jpg",
+       "genre_ids": [
+        28,
+        80,
+        10751,
+        53
+       ]
+      },
+      {
+       "id": 1093966,
+       "media_type": "movie",
+       "title": "Vettaiyan",
+       "original_title": "வேட்டையன்",
+       "original_language": "ta",
+       "popularity": 1.2605,
+       "vote_count": 50,
+       "vote_average": 6.12,
+       "release_date": "2024-10-10",
+       "adult": false,
+       "poster_path": "/1q0dAC3OJZVKQcV2dG5sGvdUGqN.jpg",
+       "genre_ids": [
+        28,
+        80,
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 6520441,
+     "media_type": "person",
+     "name": "Kalki",
+     "original_name": "Kalki",
+     "popularity": 0.1375,
+     "adult": false,
+     "known_for_department": "Costume & Make-Up",
+     "known_for": [
+      {
+       "id": 1786578,
+       "media_type": "movie",
+       "title": "Tharagai",
+       "original_title": "தாரகை",
+       "original_language": "ta",
+       "popularity": 0.3565,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 1093449,
+     "media_type": "movie",
+     "title": "Kalki",
+     "original_title": "Kalki",
+     "original_language": "or",
+     "popularity": 0.0052,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": []
+    },
+    {
+     "id": 1441816,
+     "media_type": "movie",
+     "title": "Kalki Abatar",
+     "original_title": "Kalki Abatar",
+     "original_language": "or",
+     "popularity": 2.462,
+     "vote_count": 1,
+     "vote_average": 6.0,
+     "release_date": "1999-04-22",
+     "adult": false,
+     "poster_path": "/7PpGUzpIYrgnwsjBTl2r4R179KW.jpg",
+     "genre_ids": [
+      18,
+      28
+     ]
+    },
+    {
+     "id": 457871,
+     "media_type": "movie",
+     "title": "Kalki",
+     "original_title": "கல்கி",
+     "original_language": "ta",
+     "popularity": 0.5548,
+     "vote_count": 3,
+     "vote_average": 4.7,
+     "release_date": "2018-03-02",
+     "adult": false,
+     "poster_path": "/ySaE0To11XSHv4aohdaSRMNk9DM.jpg",
+     "genre_ids": [
+      18,
+      10749,
+      878
+     ]
+    },
+    {
+     "id": 1422255,
+     "media_type": "person",
+     "name": "Kalki Krishnamurthy",
+     "original_name": "Kalki Krishnamurthy",
+     "popularity": 0.2966,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 660046,
+       "media_type": "movie",
+       "title": "Ponniyin Selvan: Part I",
+       "original_title": "பொன்னியின் செல்வன்: பாகம் 1",
+       "original_language": "ta",
+       "popularity": 1.6194,
+       "vote_count": 108,
+       "vote_average": 7.134,
+       "release_date": "2022-09-30",
+       "adult": false,
+       "poster_path": "/zSNyZUeqDdii0doQ9970E90kCkb.jpg",
+       "genre_ids": [
+        28,
+        12,
+        36
+       ]
+      },
+      {
+       "id": 290828,
+       "media_type": "movie",
+       "title": "Thyagabhoomi",
+       "original_title": "தியாகபூமி",
+       "original_language": "ta",
+       "popularity": 0.4064,
+       "vote_count": 3,
+       "vote_average": 8.3,
+       "release_date": "1939-01-02",
+       "adult": false,
+       "poster_path": null,
+       "genre_ids": [
+        18
+       ]
+      },
+      {
+       "id": 262330,
+       "media_type": "movie",
+       "title": "Parthiban Kanavu",
+       "original_title": "Parthiban Kanavu",
+       "original_language": "ta",
+       "popularity": 0.387,
+       "vote_count": 1,
+       "vote_average": 9.0,
+       "release_date": "1960-06-03",
+       "adult": false,
+       "poster_path": "/nTCAF2YzU0BMEABcxFwug2w2yN9.jpg",
+       "genre_ids": [
+        18,
+        36
+       ]
+      }
+     ]
+    },
+    {
+     "id": 1310969,
+     "media_type": "movie",
+     "title": "Kalki 2898-AD: Part 2",
+     "original_title": "Kalki 2898 A.D.: Parte 2",
+     "original_language": "te",
+     "popularity": 2.6678,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": "/jFkZXnKCYJYFtx2D5dcspjgoZdD.jpg",
+     "genre_ids": [
+      878,
+      14,
+      28
+     ]
+    },
+    {
+     "id": 1098189,
+     "media_type": "movie",
+     "title": "Kalki Avatar",
+     "original_title": "Kalki Avatar",
+     "original_language": "or",
+     "popularity": 0.0767,
+     "vote_count": 2,
+     "vote_average": 5.8,
+     "release_date": "",
+     "adult": false,
+     "poster_path": null,
+     "genre_ids": []
+    },
+    {
+     "id": 5901497,
+     "media_type": "person",
+     "name": "Kalki Janne",
+     "original_name": "Kalki Janne",
+     "popularity": 0.0082,
+     "adult": false,
+     "known_for_department": "Camera",
+     "known_for": [
+      {
+       "id": 1604908,
+       "media_type": "movie",
+       "title": "EGO",
+       "original_title": "EGO",
+       "original_language": "te",
+       "popularity": 0.6782,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2025-11-16",
+       "adult": false,
+       "poster_path": "/tBh1QQleQ6TPFK8jakzSH4ICELk.jpg",
+       "genre_ids": [
+        35
+       ]
+      }
+     ]
+    },
+    {
+     "id": 4334660,
+     "media_type": "person",
+     "name": "Kalki Rapper",
+     "original_name": "Kalki Rapper",
+     "popularity": 0.0284,
+     "adult": false,
+     "known_for_department": "Writing",
+     "known_for": [
+      {
+       "id": 1151064,
+       "media_type": "movie",
+       "title": "Katak: Shesharu Arambha - Part 1",
+       "original_title": "କଟକ: ଶେଷରୁ ଆରମ୍ଭ - ପ୍ରଥମ ଅଧ୍ୟାୟ",
+       "original_language": "or",
+       "popularity": 0.1987,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2023-10-20",
+       "adult": false,
+       "poster_path": "/qy49tEt1dR5571r2CsQuLPsUsdv.jpg",
+       "genre_ids": [
+        28,
+        18
+       ]
+      }
+     ]
+    },
+    {
+     "id": 6317785,
+     "media_type": "person",
+     "name": "Kalki Pawadmal",
+     "original_name": "Kalki Pawadmal",
+     "popularity": 0.0496,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 1377437,
+       "media_type": "movie",
+       "title": "Last Night in Kolaba",
+       "original_title": "Kal Raat Kolaba Mein",
+       "original_language": "hi",
+       "popularity": 0.1514,
+       "vote_count": 0,
+       "vote_average": 0.0,
+       "release_date": "2024-11-07",
+       "adult": false,
+       "poster_path": "/no8iLOLnhDorLZPKBTrrXWuBlYP.jpg",
+       "genre_ids": [
+        18,
+        80
+       ]
+      }
+     ]
+    },
+    {
+     "id": 5983134,
+     "media_type": "person",
+     "name": "Kalki Schrijvers",
+     "original_name": "Kalki Schrijvers",
+     "popularity": 0.1156,
+     "adult": false,
+     "known_for_department": "Acting",
+     "known_for": [
+      {
+       "id": 135382,
+       "media_type": "movie",
+       "title": "André Rieu - Under The Stars: Live In Maastricht V",
+       "original_title": "André Rieu - Under The Stars: Live In Maastricht V",
+       "original_language": "nl",
+       "popularity": 0.7362,
+       "vote_count": 1,
+       "vote_average": 7.0,
+       "release_date": "2012-05-01",
+       "adult": false,
+       "poster_path": "/52SzmLXTlY0u944rXcfwFhAaERe.jpg",
+       "genre_ids": [
+        10402
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "inceptoin": {
+   "total_results": 0,
+   "results": []
+  },
+  "హనుమాన్": {
+   "total_results": 4,
+   "results": [
+    {
+     "id": 869760,
+     "media_type": "movie",
+     "title": "Hanu-Man",
+     "original_title": "హను-మాన్",
+     "original_language": "te",
+     "popularity": 1.0773,
+     "vote_count": 52,
+     "vote_average": 6.49,
+     "release_date": "2024-01-11",
+     "adult": false,
+     "poster_path": "/m1zq48rWSXxplzoJR8YtbXWnnHM.jpg",
+     "genre_ids": [
+      14,
+      28,
+      35
+     ]
+    },
+    {
+     "id": 66520,
+     "media_type": "movie",
+     "title": "Hanuman Junction",
+     "original_title": "హనుమాన్ జంక్షన్",
+     "original_language": "te",
+     "popularity": 0.4892,
+     "vote_count": 6,
+     "vote_average": 6.8,
+     "release_date": "2001-12-21",
+     "adult": false,
+     "poster_path": "/aZsNA9mXiyM0vTw26gVxP1KSdtU.jpg",
+     "genre_ids": [
+      28,
+      35
+     ]
+    },
+    {
+     "id": 1230427,
+     "media_type": "movie",
+     "title": "Jai Hanuman",
+     "original_title": "జై హనుమాన్",
+     "original_language": "te",
+     "popularity": 0.5052,
+     "vote_count": 0,
+     "vote_average": 0.0,
+     "release_date": "",
+     "adult": false,
+     "poster_path": "/qk1URinBKSexQSqkZI7vZD1fqqP.jpg",
+     "genre_ids": [
+      14,
+      28
+     ]
+    },
+    {
+     "id": 1709391,
+     "media_type": "movie",
+     "title": "Hanuman Ansh",
+     "original_title": "हनुमान अंश",
+     "original_language": "hi",
+     "popularity": 6.2632,
+     "vote_count": 27,
+     "vote_average": 7.759,
+     "release_date": "2026-08-07",
+     "adult": false,
+     "poster_path": "/as2Y3zGUa2IUS3uAx2sh6Ano3es.jpg",
+     "genre_ids": [
+      10751,
+      18
+     ]
+    }
+   ]
+  }
+ },
+ "cinemeta": {
+  "movie:inceptoin": {
+   "metas": [
+    {
+     "id": "tt1375666",
+     "imdb_id": "tt1375666",
+     "name": "Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt6793710",
+     "imdb_id": "tt6793710",
+     "name": "The Crack: Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt11224722",
+     "imdb_id": "tt11224722",
+     "name": "Insha Allah - An inception at closure",
+     "type": "movie"
+    },
+    {
+     "id": "tt8269586",
+     "imdb_id": "tt8269586",
+     "name": "Bikini Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt5581256",
+     "imdb_id": "tt5581256",
+     "name": "Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt1686778",
+     "imdb_id": "tt1686778",
+     "name": "Inception: 4Movie Premiere Special",
+     "type": "movie"
+    },
+    {
+     "id": "tt13039892",
+     "imdb_id": "tt13039892",
+     "name": "X - Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt12960252",
+     "imdb_id": "tt12960252",
+     "name": "Inception Premiere",
+     "type": "movie"
+    },
+    {
+     "id": "tt33464366",
+     "imdb_id": "tt33464366",
+     "name": "RiffTrax: Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt52720134",
+     "imdb_id": "tt52720134",
+     "name": "HIW Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt3563778",
+     "imdb_id": "tt3563778",
+     "name": "Inception of a lost Art",
+     "type": "movie"
+    },
+    {
+     "id": "tt27758177",
+     "imdb_id": "tt27758177",
+     "name": "Inception 2 - Deception - The Ken Davis Documentary",
+     "type": "movie"
+    },
+    {
+     "id": "tt2278951",
+     "imdb_id": "tt2278951",
+     "name": "Fraud in the Inception: Who killed Robert Hamlin and Dorothy Grega",
+     "type": "movie"
+    },
+    {
+     "id": "tt15680796",
+     "imdb_id": "tt15680796",
+     "name": "Jackass Parody - Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt28234665",
+     "imdb_id": "tt28234665",
+     "name": "Before the Prequel: Dawning Inception",
+     "type": "movie"
+    },
+    {
+     "id": "tt12036730",
+     "imdb_id": "tt12036730",
+     "name": "Incertain regard",
+     "type": "movie"
+    },
+    {
+     "id": "tt0090569",
+     "imdb_id": "tt0090569",
+     "name": "831, voyage incertain",
+     "type": "movie"
+    }
+   ]
+  },
+  "series:inceptoin": {
+   "metas": [
+    {
+     "id": "tt43662578",
+     "imdb_id": "tt43662578",
+     "name": "Backrooms: Inception",
+     "type": "series"
+    },
+    {
+     "id": "tt32827951",
+     "imdb_id": "tt32827951",
+     "name": "Evo Inception",
+     "type": "series"
+    }
+   ]
+  }
+ },
+ "find": {
+  "tt5581256": {
+   "movie_results": [],
+   "tv_results": []
+  },
+  "tt27758177": {
+   "movie_results": [],
+   "tv_results": []
+  },
+  "tt1375666": {
+   "movie_results": [
+    {
+     "id": 27205,
+     "media_type": "movie",
+     "title": "Inception",
+     "original_title": "Inception",
+     "original_language": "en",
+     "popularity": 71.807,
+     "vote_count": 41070,
+     "vote_average": 8.4,
+     "release_date": "2010-07-15",
+     "adult": false,
+     "poster_path": "/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg",
+     "genre_ids": [
+      28,
+      878,
+      80
+     ]
+    }
+   ],
+   "tv_results": []
+  },
+  "tt1686778": {
+   "movie_results": [],
+   "tv_results": []
+  }
+ }
+}

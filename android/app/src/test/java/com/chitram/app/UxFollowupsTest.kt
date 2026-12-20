@@ -85,7 +85,9 @@ class UxFollowupsTest {
         val search = tv.substringAfter("private fun TvSearch(").substringBefore("\n}\n")
         assertTrue(search.contains("TvChip(\"Try again\", modifier = Modifier.focusRequester(retry).onFocusChanged"))
         assertTrue("focused when the error shows", search.contains("if (vm.results.isEmpty() && windowFocused && (toResults || !fieldFocused)) retry.focusWhenAttached()"))
-        assertTrue("D-pad Down from the field reaches it", search.contains("if (vm.error != null && vm.results.isEmpty()) { kb?.hide(); runCatching { retry.requestFocus() } }"))
+        // 2026-12-20 search redesign: the decision moved to SearchModel.downFromField
+        // (SearchModelTest covers ERROR with no results -> RETRY); the screen acts on it.
+        assertTrue("D-pad Down from the field reaches it", search.contains("SearchStop.RETRY -> { kb?.hide(); runCatching { retry.requestFocus() } }"))
     }
 
     @Test fun phonePersonLoadsIntoASkeleton() {

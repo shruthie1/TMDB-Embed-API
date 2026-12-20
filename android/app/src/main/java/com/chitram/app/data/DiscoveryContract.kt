@@ -14,7 +14,9 @@ data class DiscoveryContract(
     val personalizedAfter: String,
 ) {
     @Serializable data class Descriptor(val kind: String, val label: String, val thin: Int = 1,
-        val type: String = "movie", val sort: String = "popularity.desc")
+        val type: String = "movie", val sort: String = "popularity.desc",
+        /** A chart (top10): never deduped, so its rank badges are the real order. Its titles still claim later rows. */
+        val ranked: Boolean = false)
     @Serializable data class Genre(val id: Int, val label: String)
     companion object {
         val bundled: DiscoveryContract by lazy {
