@@ -140,3 +140,32 @@ Sources:
 - Screenshots: `/tmp/player-redesign/before/` (40), `/tmp/player-redesign/after/` (60).
 - Unverified: APK on a device, for both the gated v2 look and the ungated TV Back and hold-to-seek.
   APK D-pad order through the bar relies on Compose focus and has no JVM test.
+
+## 6. Addendum 2026-12-21: audio label and early TV Back
+
+Audio label read "Default" after a Hindi pick (O.M, HubCloud first row; desktop, phone, TV web).
+- Cause: the HubCloud master has 10 audio renditions, each language twice (5.1, stereo). The
+  language menu (`PlayerControls` and `TvBar`) keyed rows by language and kept the LAST track id;
+  `pickLanguage` plays the FIRST. The playing id matched no row. Pre-existing since 327c87a
+  (2026-11-21); the v2 commits did not touch it (checked with `git diff 334e1fc 7bb5155`).
+- Fix: `lib/player/audioSelection.js`. One row per language keeps the playing track's id. The
+  label falls back to the track language, then the viewer's pick on a row that lists it, then the
+  row's one language. "Default" only when nothing is known. APK: a selected duplicate track checks
+  the kept row; the top chip uses the pick (`PlayerVm.audioLabel`), not only the saved language.
+- Tests: `audioLabel.test.jsx` (5 of 11 failed before), `AudioLabelTest.kt` (2 of 3 failed
+  before). Fixture: `web/test/fixtures/player-audio/om-hubcloud-tracks.json`.
+- Live (:3200): label after the Hindi pick went from "Default" to "Hindi" on desktop, TV and phone,
+  with the Hindi row checked. Screenshots in `/tmp/player-fixes/`.
+
+Early TV Back did nothing (web TV mode, first second).
+- Cause: before the first frame `useControlVisibility` holds the bar "visible" (`!playing`), but the
+  loading screen covers it. The first Back hid an invisible bar. A start-up stall or the video
+  surface arriving then showed the bar again. The APK had the first half: `controls` starts true
+  while the loading screen shows.
+- Fix: `tvPlayerBack` and `PlayerRemote.back` take `framed`: before the first frame Back leaves
+  (the server chooser and Details close first). `hide()` now holds until real intent (a key or a
+  mouse move); a stall no longer shows the bar again.
+- Tests: `tvBackEarly.test.jsx` (4 of 6 failed before), 3 new `PlayerRemoteTest` cases.
+- Live, TV mode: Back on the loading screen left on press 1 (before: press 1 did nothing).
+  Back at the first frame: hide, then exit. After 3 s: panel, controls, exit. Desktop unchanged.
+- Unverified: APK on a device (no install in scope).

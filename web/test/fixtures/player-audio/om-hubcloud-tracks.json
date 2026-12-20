@@ -1,0 +1,76 @@
+{
+  "source": "GET http://localhost:8790/api/streams/movie/1384528?full=1, HubCloud row master via /m3u8-proxy, 2026-12-21 00:18 IST. URIs dropped.",
+  "hlsAudioRenditions": [
+    {
+      "groupId": "audio",
+      "name": "Hindi (5.1)",
+      "lang": "hi",
+      "channels": "6",
+      "default": true
+    },
+    {
+      "groupId": "audio",
+      "name": "Tamil (5.1)",
+      "lang": "ta",
+      "channels": "6",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Telugu (5.1)",
+      "lang": "te",
+      "channels": "6",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Kannada (5.1)",
+      "lang": "kn",
+      "channels": "6",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Malayalam (5.1)",
+      "lang": "ml",
+      "channels": "6",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Hindi",
+      "lang": "hi",
+      "channels": "2",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Tamil",
+      "lang": "ta",
+      "channels": "2",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Telugu",
+      "lang": "te",
+      "channels": "2",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Kannada",
+      "lang": "kn",
+      "channels": "2",
+      "default": false
+    },
+    {
+      "groupId": "audio",
+      "name": "Malayalam",
+      "lang": "ml",
+      "channels": "2",
+      "default": false
+    }
+  ],
+  "note": "hls.js 1.7 exposes these as hls.audioTracks in this order, id = index (one GROUP-ID). useHls names each languageName(lang), so 5.1 and stereo share a name."
+}

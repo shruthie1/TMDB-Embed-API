@@ -121,8 +121,12 @@ test('getVidoutStreams: tv reads the season file entry for the episode', async (
     assert.equal(missing.notListed, true, 'episode not in the season file');
 });
 
-test('route: web through the proxy (Referer-gated), APK direct', () => {
-    assert.deepStrictEqual(routeFor('vidout', P2_URL), { web: 'proxy', apk: 'direct' });
+// 2026-12-21: the VIDOUT CDN master shape is web direct with our origin as
+// Referer on any rotated domain (test/vidoutCdnRoute.test.js); a URL off
+// that shape stays proxied for the web.
+test('route: VIDOUT CDN master web direct with origin Referer, APK direct; other shapes proxied', () => {
+    assert.deepStrictEqual(routeFor('vidout', P2_URL), { web: 'direct', apk: 'direct', webReferrer: 'origin' });
+    assert.deepStrictEqual(routeFor('vidout', 'https://cdn.example/x/master.m3u8'), { web: 'proxy', apk: 'direct' });
 });
 
 test('canary: vidout validates on Pushpa 2 and gets the runtime check', () => {

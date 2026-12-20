@@ -1067,14 +1067,18 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       // Inside the embed their player owns the keys; only Back is ours.
       if (embedOnRef.current && !isBack) return;
       if (isBack) {
+        const back = tvPlayerBack({ menuOpen, chooserOpen: sourceChooserOpen,
+          controlsVisible: controls.visible, framed: framedOnce });
+        // The loading screen's server chooser sits over everything: close it first.
+        if (back === 'close-chooser') { closeSourceChooser(); e.preventDefault(); return; }
         // A menu is the innermost layer: close that first, so Back means
         // "up one level" rather than always "leave the film".
         if (menuOpen) { setMenuOpen(false); e.preventDefault(); return; }
         // TV model (Netflix, YouTube TV, Leanback): Back hides visible controls
         // before it leaves the player. One press each, no confirm. User
         // 2026-12-20: never leave on the first Back while the controls are open.
-        if ((onTvDevice || tvRemote) && !useNative
-          && tvPlayerBack({ menuOpen, controlsVisible: controls.visible }) === 'hide-controls') {
+        // Before the first frame the bar is covered, so Back leaves (tvPlayerBack).
+        if ((onTvDevice || tvRemote) && !useNative && back === 'hide-controls') {
           controls.hide(); e.preventDefault(); return;
         }
         e.preventDefault();
@@ -1229,7 +1233,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // turns an arrow into a focus move.
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [videoRef, onClose, menuOpen, controls.visible, revealControls, useNative, onTvDevice, tvRemote]);
+  }, [videoRef, onClose, menuOpen, controls.visible, revealControls, useNative, onTvDevice, tvRemote, framedOnce, sourceChooserOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * When the bar fades out, focus leaves it.
@@ -2286,7 +2290,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           currentAudio={hls.currentAudio}
           onPickAudio={pickAudioByHand}
           onPickLanguage={pickLanguage} audioSources={sources}
-          onAddAudio={addAudio} playingLanguages={pairLanguages}
+          onAddAudio={addAudio} playingLanguages={pairLanguages} wantLang={wantLang}
           levels={hls.levels}
           currentLevel={hls.currentLevel}
           autoLevel={hls.autoLevel}
@@ -2346,7 +2350,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           onPickAudio={pickAudioByHand}
           onPickLanguage={pickLanguage} audioSources={sources}
           onPickPair={pickPairGuarded}
-          onAddAudio={addAudio} playingLanguages={pairLanguages}
+          onAddAudio={addAudio} playingLanguages={pairLanguages} wantLang={wantLang}
           audioSync={{
             value: audioSyncState.offset,
             onPreview: audioSyncState.preview,

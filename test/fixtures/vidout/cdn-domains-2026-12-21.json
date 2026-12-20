@@ -1,0 +1,16 @@
+{
+  "note": "VIDOUT CDN masters seen 2026-12-21 (prod last_known_good + local GD mirror rows). Path token redacted to TOKEN. Each: 404 with no Referer or an http one, 200 + ACAO = our origin with an https Referer (curl); Chrome 159 fetch referrerPolicy 'origin' from https://chtrm2.vercel.app played master, variant and TS segment on contentpublishing.site, globalexportgoods.shop, mortgagerefinance.cfd, pixelstreama.biz, galaxyexploration.space.",
+  "masters": [
+    "https://yxqc9c2vqj7vepbl.contentpublishing.site/TOKEN/hls3/01/08821/vl9rf4s4f90o_,l,n,.urlset/master.txt",
+    "https://2zo6sb3myz7fapc.globalexportgoods.shop/TOKEN/hls3/01/08879/vnv6h13ap877_,l,n,h,.urlset/master.txt",
+    "https://yxqc9c2vqj7vepbl.affordablewebinars.site/TOKEN/hls3/01/08853/atipvvxgwlai_,l,n,h,.urlset/master.txt",
+    "https://1hyahuwewhyvwmq.socialportfolio.cyou/TOKEN/hls3/01/08863/73xf7kxokzsr_,l,n,h,.urlset/master.txt",
+    "https://rnzt2t4xvku08.videodexvino.pro/TOKEN/hls3/01/08807/7a0mg2oelaym_,l,n,h,.urlset/master.txt",
+    "https://1hyahuwewhyvwmq.mortgagerefinance.cfd/TOKEN/hls3/01/08863/0sc6nmqd6itf_,l,n,h,.urlset/master.txt",
+    "https://2zo6sb3myz7fapc.pixelstreama.biz/TOKEN/hls3/01/08876/jbo0ky3xnfq3_,l,n,h,.urlset/master.txt",
+    "https://pfabiwmfmeza.mediazenvoro.biz/TOKEN/hls3/01/08531/5ynlujs3y9w0_,l,n,h,.urlset/master.txt",
+    "https://1hyahuwewhyvwmq.galaxyexploration.space/TOKEN/hls3/01/08734/7yi4isgx8b3s_,l,n,.urlset/master.txt",
+    "https://dd2stliwt0bc.homechefrecipes.sbs/TOKEN/hls3/01/08531/x5mgcnrwuvpa_,l,n,h,.urlset/master.txt",
+    "https://abcdefabcdef.mortgagerefinance.cfd/TOKEN/hls3/01/08533/abcdefabcdef_n/master.txt"
+  ]
+}

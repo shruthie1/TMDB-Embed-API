@@ -42,13 +42,15 @@ export default function AudioMenu({
   open, onToggle, onTouch,
   sync = null, allowSingleSelection = false,
   addAudio = [], onAddAudio,
+  // The language known to be playing when no row is checked (Rule 1).
+  label = null,
 }) {
   // APK: the Audio button is always there. With no language known for this
   // stream (RRR 2026-11-21: multimovies/showsst/NetMirror/vidrock all ship no
   // language tag) the sheet says so with one "Default" row instead of the
   // button vanishing.
   if (!audioTracks.length) {
-    audioTracks = [{ id: 'cur', name: 'Default', meta: 'this server', kind: 'in-file' }];
+    audioTracks = [{ id: 'cur', name: label || 'Default', meta: 'this server', kind: 'in-file' }];
     currentAudio = 'cur';
   }
 
@@ -63,9 +65,11 @@ export default function AudioMenu({
   // had not changed at all; only the label was inventing a value.
   //
   // When nothing is known to be selected, say so rather than name a language
-  // this stream may not carry.
+  // this stream may not carry. `label` is a language that IS known (the
+  // track's tag, the viewer's pick on a row that carries it, or the row's one
+  // language): "Default" only when nothing at all is known.
   const active = audioTracks.find(t => t.id === currentAudio) || null;
-  const badge = active?.name || 'Default';
+  const badge = active?.name || label || 'Default';
   // A lone language normally makes the button informational, but the timing
   // bar still needs somewhere to live - and a single paired language is
   // exactly the case most likely to need nudging. So the menu stays openable

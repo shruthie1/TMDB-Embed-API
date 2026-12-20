@@ -65,3 +65,16 @@ test('IMDb identity rejection names the page id, the TMDB id (or none) and the p
  await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:null},{read}),
   e=>/^GD mirror IMDb identity not verified/.test(e.message)&&e.message.includes('TMDB none'));
 });
+// GD mirror test 2026-12-21: the series embed page (Dhootha S1E1, captured,
+// key redacted) writes its episode as `let epname`. variables() read only
+// `episode`, so every `${epname}` template stayed unresolved and was dropped:
+// GD mirror lost its Vidrift (Telugu) and VidBolt fallbacks on every episode.
+test('series embed page: ${epname} templates resolve, Vidrift and VidBolt kept',()=>{
+ const html=require('fs').readFileSync(require('path').join(__dirname,'fixtures/mmhub/gd-embed-tv-200946-s1e1.html'),'utf8');
+ const vars=gd.variables(html);
+ assert.equal(vars.FinalID,'200946');assert.equal(vars.season,'1');assert.equal(vars.epname,'1');
+ const urls=gd.templates(html,vars).map(x=>x.url);
+ assert.ok(urls.includes('https://embed.vidrift.net/embed/tv/200946/1/1'),urls.join('\n'));
+ assert.ok(urls.includes('https://vidbolt.xyz/tv/200946/1/1'),urls.join('\n'));
+ assert.ok(urls.every(u=>!u.includes('${')));
+});

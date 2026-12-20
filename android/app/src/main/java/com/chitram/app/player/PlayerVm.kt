@@ -2338,6 +2338,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             unnamed = current?.let { LoadingModel.langOf(it, desiredAudio()) },
             curLang = current?.let { LoadingModel.langOf(it, g.prefs.preferredAudio()) })
 
+    /** Top-chip language: what plays, else the viewer's pick ([desiredAudio]), else the row's. */
+    fun audioLabel(): String? = current?.let { audioLabel(audioItems(), it, desiredAudio()) }
+
     fun qualityItems(): List<MenuItem> {
         val video = groups(C.TRACK_TYPE_VIDEO)
         val overridden = player.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO }
@@ -2564,7 +2567,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                     // Tag first, then a language in the label ('Telugu 5.1' -> Telugu), then the raw label.
                     val name = Ranking.trackLanguage(f.language, if (current?.audioTagsOnly == true) null else f.label) ?: f.label?.takeUnless { it.equals("audio", true) || it.isBlank() } ?: unnamed ?: "Default"
                     val verified = current?.audioTagsOnly != true || Ranking.languageCode(f.language) != null
-                    if (verified && !names.add(name.lowercase())) continue
+                    if (verified && !names.add(name.lowercase())) {
+                        // Same language again (HubCloud ships 5.1 and stereo of each): when this copy
+                        // is the one playing, the kept row is checked, so the language is never lost.
+                        if (gr.isTrackSelected(i)) {
+                            val at = out.indexOfFirst { it.group == IN_STREAM && it.label.equals(name, true) }
+                            if (at >= 0) out[at] = out[at].copy(selected = true)
+                        }
+                        continue
+                    }
                     val count = AudioChoice.candidates(sources, name).size
                     out += MenuItem("trk:$gi:$i", name, if (!verified) "Language untagged" else if (count > 1) "$count streams" else "", gr.isTrackSelected(i), group = IN_STREAM)
                 }
@@ -2595,6 +2606,14 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             }
             return MenuPresentation.audioRows(out)
         }
+
+        /**
+         * The language for the top chip: the checked Audio row, else the language the
+         * viewer asked for (or the row's first) via [LoadingModel.langOf]. "Default" is not
+         * a language. Uses the pick, never only the saved preference (bug 2026-12-21).
+         */
+        fun audioLabel(items: List<MenuItem>, current: Source, desired: String): String? =
+            items.firstOrNull { it.selected }?.label?.takeUnless { it == "Default" } ?: LoadingModel.langOf(current, desired)
 
         /** Subtitle sheet: unsupported tracks are left out, like audio and quality (A3). */
         internal fun subtitleMenu(text: List<Tracks.Group>, disabled: Boolean): List<MenuItem> {

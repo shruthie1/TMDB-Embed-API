@@ -16,14 +16,17 @@ class PlayerRemote {
          * Back in the player, phone and TV (Netflix, YouTube TV, Prime, Leanback):
          * visible controls hide first, playing or paused; Back with nothing on
          * screen leaves. One press each, no confirm.
+         * [framed]: the bar can be drawn (first frame shown). Before that the loading
+         * screen covers it while `controls` is still true, so Back leaves instead of
+         * hiding nothing (web tvPlayerBack, live repro 2026-12-21).
          */
         fun back(details: Boolean, serverDrilled: Boolean, menuOpen: Boolean, nextUp: Boolean,
-                 controls: Boolean): Back = when {
+                 controls: Boolean, framed: Boolean = true): Back = when {
             details -> Back.CLOSE_DETAILS
             menuOpen && serverDrilled -> Back.SERVER_UP
             menuOpen -> Back.CLOSE_MENU
             nextUp -> Back.DISMISS_NEXT
-            controls -> Back.HIDE_CONTROLS
+            controls && framed -> Back.HIDE_CONTROLS
             else -> Back.EXIT
         }
 

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
 import { NO_WVC_HASH } from '../lib/cast';
-import { audioLanguageKey, languageSourceIndex } from '../lib/player/languageSources';
+import { playingAudioLanguage, languageAudioMenu } from '../lib/player/audioSelection';
 import MenuRow from './player/MenuRow';
 import QualityMenu from './player/QualityMenu';
 import AudioMenu from './player/AudioMenu';
@@ -304,6 +304,9 @@ export default function PlayerControls({
   // Step 2: "Add <L> audio from another server" entries. playingLanguages is
   // what a pair carries when there are no audioTracks to read.
   onAddAudio, playingLanguages = null,
+  // The language the viewer last picked (Player wantLang): the label's
+  // fallback when the stream's track carries no language tag.
+  wantLang = null,
   embed = null, onPickEmbed,
   cast = null,
   // True while the loading screen covers the bar (before the first frame):
@@ -345,26 +348,26 @@ export default function PlayerControls({
     [sources, currentSourceId, audioTracks],
   );
 
+  // The language playing now, for the label when no row names it (Rule 1).
+  const playingLanguage = useMemo(() => playingAudioLanguage({ audioTracks, currentAudio, wantLang,
+    row: sources.find((s) => s.id === currentSourceId) || audioSources?.find?.((s) => s.id === currentSourceId) }),
+  [audioTracks, currentAudio, wantLang, sources, audioSources, currentSourceId]);
   // What the Audio button actually renders: whatever audioOptions already
   // found (in-file tracks, or sibling single-language sources), PLUS any
   // language that exists only in another provider and has to be paired. The
   // second group is what the removed hybrid row used to cover; now the viewer
   // asks for it directly instead of it being pre-fused into the source list.
-  const mergedAudio = useMemo(() => {
+  const languageMenu = useMemo(() => {
     const have = new Set(audioMenu.options.map((o) => String(o.name).toLowerCase()));
     const extra = audioList
       .filter((c) => !have.has(c.language.toLowerCase()))
       .map((c) => ({ id: c.id, name: c.language, kind: c.kind }));
-    if (!onPickLanguage) return [...audioMenu.options, ...extra];
-    const index = languageSourceIndex(audioSources);
-    const options = new Map(audioMenu.options.map(o => [audioLanguageKey(o.name), o]));
-    for (const [key, entry] of index.byLanguage) {
-      const existing = options.get(key);
-      options.set(key, { ...existing, id: existing?.id ?? `language:${entry.language}`, name: entry.language,
-        meta: `${entry.sources.length} stream${entry.sources.length === 1 ? '' : 's'}` });
-    }
-    return [...options.values()];
-  }, [audioMenu.options, audioList, audioSources, onPickLanguage]);
+    if (!onPickLanguage) return { options: [...audioMenu.options, ...extra], current: audioMenu.current, label: playingLanguage };
+    // One row per language; the check follows the playing track (lib/player/audioSelection.js).
+    return languageAudioMenu({ base: audioMenu, audioSources, playing: playingLanguage,
+      extra: (entry) => ({ meta: `${entry.sources.length} stream${entry.sources.length === 1 ? '' : 's'}` }) });
+  }, [audioMenu, audioList, audioSources, onPickLanguage, playingLanguage]);
+  const mergedAudio = languageMenu.options;
   // Only with the explicit handler: a menu without it offers no pairing.
   const addLanguages = useMemo(() => (onAddAudio
     ? addAudioLanguages({ sources: audioSources, currentSourceId, audioTracks, playingLanguages })
@@ -751,7 +754,8 @@ export default function PlayerControls({
   );
   const audioPick = (
     <>
-          <AudioMenu allowSingleSelection={Boolean(onPickLanguage)} audioTracks={mergedAudio} currentAudio={audioMenu.current}
+          <AudioMenu allowSingleSelection={Boolean(onPickLanguage)} audioTracks={mergedAudio} currentAudio={languageMenu.current}
+                     label={languageMenu.label}
                      onPickAudio={(id) => {
                        openMenu(null);
                        if (onPickLanguage) { const option = mergedAudio.find(o => o.id === id); if (option) onPickLanguage(option.name); return; }

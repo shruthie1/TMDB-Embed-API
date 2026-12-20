@@ -87,6 +87,42 @@ class PlayerRemoteTest {
         assertEquals(listOf(Back.SERVER_UP, Back.CLOSE_MENU, Back.HIDE_CONTROLS, Back.EXIT), seen)
     }
 
+    /**
+     * Back in the first second (web TV live repro 2026-12-21, same model here): before the
+     * first frame the loading screen covers the bar, but PlayerScreen's `controls` starts true.
+     * Back was spent hiding a bar that was not drawn, so the first press did nothing.
+     * Walks the screen state the way PlayerScreen.back() writes it.
+     */
+    private fun walk(details: Boolean, menu: Boolean, controls: Boolean, framedAfter: Int = Int.MAX_VALUE): List<Back> {
+        var d = details; var m = menu; var c = controls; var exited = false
+        val seen = mutableListOf<Back>()
+        while (!exited && seen.size < 6) {
+            val b = PlayerRemote.back(d, false, m, false, c, framed = seen.size >= framedAfter)
+            seen += b
+            when (b) {
+                Back.CLOSE_DETAILS -> d = false
+                Back.CLOSE_MENU -> m = false
+                Back.HIDE_CONTROLS -> c = false
+                Back.EXIT -> exited = true
+                else -> error("unexpected $b")
+            }
+        }
+        return seen
+    }
+
+    @Test fun backOnTheLoadingScreenLeavesOnTheFirstPress() {
+        assertEquals(listOf(Back.EXIT), walk(details = false, menu = false, controls = true))
+    }
+
+    @Test fun backOnTheLoadingScreenClosesDetailsOrTheServerSheetFirst() {
+        assertEquals(listOf(Back.CLOSE_DETAILS, Back.EXIT), walk(details = true, menu = false, controls = true))
+        assertEquals(listOf(Back.CLOSE_MENU, Back.EXIT), walk(details = false, menu = true, controls = true))
+    }
+
+    @Test fun backFromTheFirstFrameHidesTheBarThenLeaves() {
+        assertEquals(listOf(Back.HIDE_CONTROLS, Back.EXIT), walk(details = false, menu = false, controls = true, framedAfter = 0))
+    }
+
     @Test fun holdSeekStepGrowsWithHoldTimeNotRepeatCount() {
         assertEquals(listOf(10_000L, 10_000L, 30_000L, 30_000L, 60_000L, 60_000L, 120_000L, 120_000L),
             listOf(0L, 999L, 1_000L, 1_999L, 2_000L, 3_999L, 4_000L, 20_000L).map { PlayerRemote.seekStepMs(it) })

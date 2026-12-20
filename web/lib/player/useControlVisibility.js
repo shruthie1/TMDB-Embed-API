@@ -37,8 +37,14 @@ export function useControlVisibility({ holdOpen = false, surface = null, hideMs 
   delay.current = hideMs;
 
   const clear = useCallback(() => clearTimeout(timer.current), []);
+  // Set by hide() (a TV Back), cleared by reveal() (real intent). While set,
+  // nothing but intent shows the bar: a start-up stall (holdOpen) or the
+  // video surface arriving used to bring it straight back, so Back in the
+  // first second of playback looked dead (live repro 2026-12-21).
+  const dismissed = useRef(false);
 
   const reveal = useCallback(() => {
+    dismissed.current = false;
     setVisible(true);
     clearTimeout(timer.current);
     if (!hold.current) {
@@ -47,6 +53,7 @@ export function useControlVisibility({ holdOpen = false, surface = null, hideMs 
   }, []);
 
   const hide = useCallback(() => {
+    dismissed.current = true;
     clearTimeout(timer.current);
     setVisible(false);
   }, []);
@@ -57,7 +64,7 @@ export function useControlVisibility({ holdOpen = false, surface = null, hideMs 
   // pointermove says pointerType "touch"), and a mouse user expects the bar
   // when they move it.
   useEffect(() => {
-    reveal();
+    if (!dismissed.current) reveal();
     const el = surface;
     const evts = ['wheel', 'focusin'];
     evts.forEach(n => el?.addEventListener(n, reveal, { passive: true }));
@@ -80,7 +87,7 @@ export function useControlVisibility({ holdOpen = false, surface = null, hideMs 
   // Held open (menu open, or paused) cancels a pending hide; releasing it
   // restarts the clock rather than hiding immediately.
   useEffect(() => {
-    if (holdOpen) { setVisible(true); clear(); return; }
+    if (holdOpen) { if (!dismissed.current) setVisible(true); clear(); return; }
     // Clear first: on mount the wake-up effect has already armed a timer, and
     // overwriting the ref orphaned it, so it hid the bar even after a menu
     // opened or playback paused.

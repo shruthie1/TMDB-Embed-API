@@ -1,0 +1,519 @@
+<script>
+    let FinalID = "200946";
+    let idType = "tmdbid";
+    let myKey = "REDACTED";
+    let season = "1";
+    let epname = "1";
+    let player_base = "https://pro.theneozen.com";
+    let api_url = "https://streams.theneozen.com";
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Embed Player</title>
+<style>
+    .close-btn,
+    .toggle-btn {
+        color: #fff;
+        cursor: pointer
+    }
+
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box
+    }
+
+    body {
+        font-family: Arial, sans-serif;
+        background: #000
+    }
+
+    .menu-container {
+        position: fixed;
+        top: 25%;
+        left: -680px;
+        width: auto;
+        background: rgb(46 47 48 / 70%);
+        padding: 5px;
+        border-radius: 0;
+        transition: left .3s;
+        z-index: 1000
+    }
+
+    .menu-container.show {
+        left: 11px
+    }
+
+    .menu-container a {
+        display: block;
+        color: pink;
+        text-decoration: none;
+        padding: 5px;
+        font-size: 14px;
+        text-align: center;
+        transition: .3s
+    }
+
+    @media (max-width:768px) {
+        .menu-container a {
+            font-size: 10px
+        }
+    }
+
+    .menu-container a:hover {
+        color: cyan
+    }
+
+    .menu-container a.active {
+        background: #4e8df2;
+        color: #000;
+        font-weight: 700;
+        border-radius: 3px
+    }
+
+    .toggle-btn {
+        position: fixed;
+        top: 20%;
+        left: 10px;
+        background: #7e888b2e;
+        border: 1px solid #7e7373;
+        padding: 1px 2px;
+        font-size: 18px;
+        border-radius: 5px;
+        z-index: 1001
+    }
+
+    .close-btn {
+        position: absolute;
+        top: 5px;
+        right: 10px;
+        font-size: 20px
+    }
+
+    .player-container {
+        width: 100%;
+        height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center
+    }
+
+    iframe {
+        width: 95%;
+        height: 95vh;
+        border: none
+    }
+
+    .episode-nav {
+        position: fixed;
+        bottom: 15px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 10px;
+        z-index: 9999;
+    }
+
+    .episode-nav button {
+        background: #e6efea00;
+        color: #fff;
+        border: 1px solid #555;
+        padding: 4px 6px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+    }
+
+    .episode-nav button:disabled {
+        opacity: .4;
+        cursor: not-allowed;
+    }
+
+    .episode-nav span {
+        color: #fff;
+        font-size: 14px;
+        padding: 8px 0px;
+        /* background: rgba(255,255,255,0.08); */
+        /* border-radius: 6px; */
+    }
+
+
+
+    .menu-container {
+        position: fixed;
+        top: 25%;
+        left: 0;
+
+        transform: translateX(-120%);
+        /* 👈 hide */
+        opacity: 0;
+
+        width: auto;
+        background: rgb(46 47 48 / 70%);
+        padding: 5px;
+
+        transition: transform .3s ease, opacity .3s ease;
+        z-index: 1000;
+    }
+
+    .menu-container.show {
+        transform: translateX(0);
+        /* 👈 show */
+        opacity: 1;
+    }
+</style>
+
+<!-- Toggle Button -->
+<button class="toggle-btn" onclick="toggleMenu()">☰</button>
+
+<!-- <div class="episode-nav">
+    <button id="prevEp" onclick="goPrev()">⏮</button>
+    <span id="epLabel"></span>
+    <button id="nextEp" onclick="goNext()">⏭</button>
+</div> -->
+
+<!-- Floating Menu -->
+<div class="menu-container" id="menu">
+    <div id="quality-links"></div>
+</div>
+
+<!-- Player Container -->
+<!--<div class="player-container">-->
+<!--    <iframe id="player"></iframe>-->
+<!--</div>-->
+
+
+<!-- Player Container -->
+<div class="player-container">
+    <iframe
+        id="player"
+        allow="autoplay; fullscreen; picture-in-picture">
+    </iframe>
+</div>
+
+<script>
+    // Domains jinke liye sandbox nahi chahiye
+    const noSandboxDomains = [
+        "embed.su",
+        "multiembed.mov",
+        "player.videasy.net",
+        "techinmind.space",
+        "theneozen.com",
+        "vidrock.net",
+        "moviesapi.club",
+        "vidsrc.xyz",
+        "player.autoembed.cc",
+        "multiembed.mov",
+    ];
+
+    let baseUrl = `${player_base}/evid/`;
+    // API URL based on ID type
+    // API URL for series
+    let apiUrl = `${api_url}/myseriesapi?${idType}=${FinalID}&season=${season}&epname=${encodeURIComponent(epname)}&key=${myKey}`;
+
+
+
+    let fallbackLinks = idType === "imdbid" ?
+        [
+            //   { name: "Insertunit", link: `https://api.insertunit.ws/embed/imdb/${FinalID}` },
+            {
+                name: "Autoembed: Multi Audio",
+                link: `https://player.autoembed.cc/embed/tv/${FinalID}`
+            },
+            //   { name: "MultiEmbed", link: `https://multiembed.mov/?video_id=${FinalID}` },
+            //   { name: "VidSrc", link: `https://vidsrc.cc/v2/embed/tv?imdb=${FinalID}/${season}/${epname}` },
+            {
+                name: "Vidsrc.xyz",
+                link: `https://vidsrc.xyz/embed/tv/${FinalID}/${season}/${epname}`
+            },
+            //   { name: "Rivestream", link: `https://rivestream.org/embed?type=tv&id=${FinalID}/${season}/${epname}` },
+            {
+                name: "Vidrock DL",
+                link: `https://vidrock.net/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "Moviesapi",
+                link: `https://moviesapi.club/tv/${FinalID}-${season}-${epname}`
+            },
+            {
+                name: "Videasy: Multi Audio",
+                link: `https://player.videasy.net/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "Vidsrc.wtf: Multi Audio",
+                link: `https://www.vidsrc.wtf/api/1/tv?id=${FinalID}&s=${season}&e=${epname}`
+            },
+
+        ] :
+        [{
+                name: "Vidraft",
+                link: `https://embed.vidrift.net/embed/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "vidbolt",
+                link: `https://vidbolt.xyz/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "Vidrock DL",
+                link: `https://vidrock.net/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "VStream",
+                link: `https://vsembed.ru/embed/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "Videst",
+                link: `https://vidnest.fun/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "VidLast",
+                link: `https://vidfast.vc/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "Vidups",
+                link: `https://vidup.to/tv/${FinalID}/${season}/${epname}`
+            },
+            {
+                name: "Fillu",
+                link: `https://embed.filmu.in/tv/${FinalID}/${season}/${epname}`
+            },
+        ];
+
+
+    // Function to add external script
+    function addFallbackScript() {
+        const scriptUrl = "//jb.cuneneifrack.com/rVEu9ztl5YrQ/85036";
+
+        // Check if script already exists to avoid duplicates
+        if (!document.querySelector(`script[src="${scriptUrl}"]`)) {
+            let script = document.createElement("script");
+            script.src = scriptUrl;
+            script.type = "text/javascript";
+            script.async = true;
+            script.defer = true; // Ensure script runs after HTML parsing
+
+            // Ensure Rocket Loader doesn't interfere
+            script.setAttribute("data-cfasync", "false");
+            script.setAttribute("cfasync", "false");
+
+            // Error handling for script load issues
+            script.onerror = function() {
+                console.error("Failed to load fallback script:", scriptUrl);
+            };
+
+            document.body.appendChild(script);
+            console.log("Fallback script added");
+        } else {
+            console.log("Script already added");
+        }
+    }
+
+
+    // Function to fetch movie data
+    async function fetchMovieData() {
+        try {
+            let response = await fetch(apiUrl);
+
+            // Check for successful response
+            if (!response.ok) {
+                throw new Error('Network response was not ok');
+            }
+
+            let result = await response.json();
+
+            if (result.success && result.data.length > 0) {
+                let qualityLinksDiv = document.getElementById("quality-links");
+                qualityLinksDiv.innerHTML = ""; // Clear old links
+
+                result.data.forEach(item => {
+                    let aTag = document.createElement("a");
+                    aTag.href = "#";
+                    aTag.setAttribute("data-link", baseUrl + item.fileslug);
+                    aTag.onclick = function(event) {
+                        loadPlayer(event, this);
+                    };
+                    aTag.textContent = item.filename; // Show filename instead of quality
+                    qualityLinksDiv.appendChild(aTag);
+                });
+
+                // After appending all links, load the first one automatically
+                let firstLink = qualityLinksDiv.querySelector("a");
+                if (firstLink) {
+                    loadPlayer({
+                        preventDefault: () => {}
+                    }, firstLink);
+                }
+            } else {
+                // console.warn("No data found, using fallback links.");
+                loadFallbackLinks();
+            }
+        } catch (error) {
+            // console.error("Error fetching data:", error);
+            loadFallbackLinks();
+        }
+    }
+
+
+
+    function loadFallbackLinks() {
+        let player = document.getElementById("player");
+        let qualityLinksDiv = document.getElementById("quality-links");
+        qualityLinksDiv.innerHTML = ""; // Purane links hatao
+
+        if (player && fallbackLinks.length > 0) {
+            fallbackLinks.forEach((item, index) => {
+                let aTag = document.createElement("a");
+                aTag.href = "#";
+                aTag.setAttribute("data-link", item.link);
+                aTag.onclick = function(event) {
+                    loadPlayer(event, this);
+                };
+                aTag.textContent = item.name; // 🔥 VidServer ki jagah real name
+                qualityLinksDiv.appendChild(aTag);
+            });
+
+            // Pehla fallback link set karo
+            setPlayerSource(fallbackLinks[0].link);
+
+            // Fallback script inject karo agar function exist karta hai
+            if (typeof addFallbackScript === "function") {
+                addFallbackScript();
+            } else {
+                console.warn("addFallbackScript function not found.");
+            }
+        }
+    }
+
+
+    // Function to set player source with sandbox condition
+    // function setPlayerSource(link) {
+    //     let player = document.getElementById("player");
+
+    //     // Check if the link is from a noSandbox domain
+    //     const isNoSandbox = noSandboxDomains.some(domain => link.includes(domain));
+
+    //     if (isNoSandbox) {
+    //         player.removeAttribute("sandbox"); // No sandbox
+    //     } else {
+    //         player.setAttribute("sandbox", "allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-presentation allow-scripts allow-top-navigation-by-user-activation allow-same-origin");
+    //     }
+
+    //     // ✅ Fullscreen allow
+    //     player.setAttribute("allowfullscreen", "");
+    //     player.setAttribute("allow", "fullscreen"); // Modern browsers ke liye
+
+    //     player.src = link;
+    // }
+
+
+    function setPlayerSource(link) {
+        let player = document.getElementById("player");
+
+        // Remove sandbox restriction
+        player.removeAttribute("sandbox");
+
+        // Fullscreen support
+        player.setAttribute("allowfullscreen", "");
+        player.setAttribute("allow", "fullscreen");
+
+        // Load video
+        player.src = link;
+    }
+
+
+    // Toggle menu visibility
+    function toggleMenu() {
+        document.getElementById("menu").classList.toggle("show");
+    }
+
+    // Load the player with the selected link
+    function loadPlayer(event, clickedLink) {
+        event.preventDefault();
+        let link = clickedLink.getAttribute("data-link");
+        setPlayerSource(link);
+
+        let currentID = FinalID || "default";
+        localStorage.setItem(`lastPlayed_${currentID}`, link);
+
+        document.querySelectorAll(".menu-container a").forEach(link => {
+            link.classList.remove("active");
+        });
+        clickedLink.classList.add("active");
+    }
+
+    // On Page Load
+    window.onload = function() {
+        fetchMovieData();
+        let currentID = FinalID || "default";
+        let lastPlayed = localStorage.getItem(`lastPlayed_${currentID}`);
+        let player = document.getElementById("player");
+
+        if (lastPlayed) {
+            setPlayerSource(lastPlayed);
+            document.querySelectorAll(".menu-container a").forEach(link => {
+                if (link.getAttribute("data-link") === lastPlayed) {
+                    link.classList.add("active");
+                }
+            });
+        }
+    };
+
+
+    function getInfo() {
+        let p = location.pathname.replace(/^\/|\/$/g, '').split('/');
+        let a = p.slice(-3);
+        if (a.length == 3 && a.every(x => /^\d+$/.test(x))) return {
+            t: 'p',
+            id: a[0],
+            s: a[1],
+            e: +a[2],
+            p: p
+        };
+
+        let q = new URLSearchParams(location.search);
+        let id = q.get('seriesid') || q.get('tmdbid'),
+            s = q.get('season'),
+            e = +(q.get('epname') || q.get('ep'));
+        if (id && s && e) return {
+            t: 'q',
+            id,
+            s,
+            e,
+            q
+        };
+        return null;
+    }
+
+    function setEp(n) {
+        let d = getInfo();
+        if (!d || n < 1) return;
+        if (d.t == 'p') {
+            d.p[d.p.length - 1] = n;
+            location.href = '/' + d.p.join('/') + location.search + location.hash;
+        } else {
+            d.q.set('epname', n);
+            location.href = location.pathname + '?' + d.q + location.hash;
+        }
+    }
+
+    function goNext() {
+        let d = getInfo();
+        if (d) setEp(d.e + 1);
+    }
+
+    function goPrev() {
+        let d = getInfo();
+        if (d && d.e > 1) setEp(d.e - 1);
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        let d = getInfo();
+        if (!d) return;
+        FinalID = d.id;
+        season = d.s;
+        epname = d.e;
+        //   document.getElementById("epLabel").innerText=`S${season} • EP ${epname}`;
+        document.getElementById("epLabel").innerText = `E${epname}`;
+        document.getElementById("prevEp").disabled = epname <= 1;
+    });
+</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"33c66ae3eecd47e0ad26a03326ed7e19","r":1,"spa":2}' crossorigin="anonymous"></script>

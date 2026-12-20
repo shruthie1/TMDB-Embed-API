@@ -104,9 +104,13 @@ export function tvPlayerKey({ key, controlsVisible, focusInBar }) {
  * hide, and only a Back with nothing on screen leaves the player. One press
  * each, no confirm. Current and v2 players both use it (user, 2026-12-20).
  */
-export function tvPlayerBack({ menuOpen, controlsVisible }) {
+export function tvPlayerBack({ menuOpen, controlsVisible, framed = true, chooserOpen = false }) {
+  if (chooserOpen) return 'close-chooser';
   if (menuOpen) return 'close-menu';
-  if (controlsVisible) return 'hide-controls';
+  // Before the first frame the loading screen covers the bar, which is only
+  // held "visible" because nothing plays yet. Hiding it is no layer at all:
+  // Back on the loading screen leaves (live repro 2026-12-21, O.M, TV mode).
+  if (controlsVisible && framed) return 'hide-controls';
   return 'exit';
 }
 

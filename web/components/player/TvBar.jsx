@@ -1,6 +1,6 @@
 'use client';
 import RefreshSources from '../RefreshSources';
-import { audioLanguageKey, languageSourceIndex } from '../../lib/player/languageSources';
+import { playingAudioLanguage, languageAudioMenu } from '../../lib/player/audioSelection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { audioOptions } from '../../lib/player/audioOptions';
 import { Copy } from '../../lib/player/loadingModel';
@@ -60,7 +60,7 @@ export default function TvBar({
   // pair carries, read only while audioTracks is empty (hls.js has not listed
   // the pair's tracks yet). useNative only turns on native controls; hls.js
   // still plays the stream and fills audioTracks.
-  onAddAudio, playingLanguages = null,
+  onAddAudio, playingLanguages = null, wantLang = null,
   sourcesPending = false, onClose, onCheckSources, checkingSources = false,
   // "Refresh sources" (useRefreshSources): first in the Server row.
   refreshSources = null,
@@ -200,12 +200,13 @@ export default function TvBar({
     () => {
       const base = audioOptions({ audioTracks, currentAudio, sources, currentSourceId });
       if (!onPickLanguage) return base;
-      const options = new Map(base.options.map(o => [audioLanguageKey(o.name), o]));
-      for (const [key, entry] of languageSourceIndex(audioSources).byLanguage) {
-        if (!options.has(key)) options.set(key, { id: `language:${entry.language}`, name: entry.language, kind: 'language' });
-      }
-      return { ...base, options: [...options.values()] };
-    }, [audioTracks, currentAudio, sources, currentSourceId, onPickLanguage, audioSources]);
+      // One row per language; the mark follows the playing track (lib/player/audioSelection.js).
+      const playing = playingAudioLanguage({ audioTracks, currentAudio, wantLang,
+        row: audioSources.find((s) => s.id === currentSourceId) || sources.find((s) => s.id === currentSourceId) });
+      const menu = languageAudioMenu({ base, audioSources, playing,
+        extra: (_entry, existing) => (existing ? {} : { kind: 'language' }) });
+      return { ...base, options: menu.options, current: menu.current };
+    }, [audioTracks, currentAudio, sources, currentSourceId, onPickLanguage, audioSources, wantLang]);
 
   const addLanguages = useMemo(() => (onAddAudio
     ? addAudioLanguages({ sources: audioSources, currentSourceId, audioTracks, playingLanguages })

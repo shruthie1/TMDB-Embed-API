@@ -256,7 +256,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         android.util.Log.i("Chitram", "[back] menu=$menu provider=$serverProvider details=$details")
         // The first Back hides visible controls, playing or paused (user 2026-12-20).
         when (PlayerRemote.back(details, menu == Menu.Server && serverProvider != null, menu != null,
-                vm.nextUp != null, controls)) {
+                vm.nextUp != null, controls, framed = vm.phase is PlayerVm.Phase.Playing && vm.framed)) {
             PlayerRemote.Back.CLOSE_DETAILS -> details = false
             PlayerRemote.Back.SERVER_UP -> serverProvider = null
             PlayerRemote.Back.CLOSE_MENU -> menu = null
@@ -697,7 +697,7 @@ private fun Controls(
             }
             vm.current?.let { s ->
                 // The language actually playing, not the source's first listed one.
-                val lang = vm.audioItems().firstOrNull { it.selected }?.label?.takeUnless { it == "Default" } ?: LoadingModel.langOf(s, App.instance.prefs.preferredAudio())
+                val lang = vm.audioLabel()
                 // The server's own name ("VidBolt"), as the Server sheet shows it, never the provider id.
                 BasicText(listOfNotNull(com.chitram.app.data.ProviderFamilies.label(s) ?: s.provider, lang).joinToString(" · "), style = TextStyle(color = PlayerUi.fgRest, fontSize = m.small),
                     maxLines = 1, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), Tok.pill).padding(horizontal = 12.dp, vertical = 5.dp))
