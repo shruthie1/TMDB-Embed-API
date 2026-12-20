@@ -57,6 +57,12 @@ class App : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Debug builds: disk and network on Main are logged (logcat tag StrictMode).
+        // onCreate's own SharedPreferences reads show up too; that is expected.
+        if (BuildConfig.DEBUG) android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder()
+            .detectDiskReads().detectDiskWrites().detectNetwork().penaltyLog().build())
+        // Every build: main-thread freezes of 700 ms or more go into the play event (FreezeMeter).
+        com.chitram.app.player.FreezeWatch.start()
         instance = this
         val kv = PrefsKeyValue(this)
         // Resolved rows (VM and on-device) kept 30 min, so a reopen or a second Play fetches nothing.

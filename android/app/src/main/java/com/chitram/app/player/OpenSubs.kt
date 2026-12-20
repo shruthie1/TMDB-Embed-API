@@ -218,7 +218,10 @@ object OpenSubs {
                       load: (suspend (String) -> String?)? = null): List<Track> {
         val p = path(imdbId, season, episode) ?: return emptyList()
         return try {
-            withTimeoutOrNull(TIMEOUT_MS) {
+            // 2026-12-20: on Default, not the caller's thread. Play calls this from viewModelScope
+            // (Main), and the ranking regexes plus fitsFilm over up to 15 subtitle files ran
+            // there while the loader was up.
+            withTimeoutOrNull(TIMEOUT_MS) { withContext(Dispatchers.Default) {
                 val json = withContext(Dispatchers.IO) {
                     val c = client.newBuilder().callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
                     c.newCall(Request.Builder().url(base + p).build()).execute().use { r ->
@@ -226,7 +229,7 @@ object OpenSubs {
                     }
                 }
                 if (json == null) emptyList() else pickVerified(json, runtimeMin, load ?: { u -> readFile(client, u) })
-            } ?: emptyList()
+            } } ?: emptyList()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.i("Chitram", "[subs] none: ${e.javaClass.simpleName}")

@@ -32,7 +32,7 @@ img{display:block;max-width:100%}
 /* Keyboard + D-pad focus: scale, hairline, and the wave rule.
    No colour is used — the identity has no accent. */
 .focusable{position:relative;transition:transform .22s var(--ease)}
-.focusable:focus-visible{transform:scale(1.06);z-index:var(--z-focus)}
+.focusable:focus-visible{z-index:var(--z-focus)}
 /* ── Focus and hover: the card pops out of the page ────────────────────────
    The bevel brightens, the drop deepens and moves further down, and the frame
    picks up a full-strength silver edge. Read together those say "this one is
@@ -41,11 +41,9 @@ img{display:block;max-width:100%}
 
    Both :focus-visible AND :focus, because a D-pad key event on a TV does not
    always qualify as "keyboard" focus and the ring must not depend on it. */
-.card:hover .poster,
-.focusable:focus-visible .poster,
-.focusable:focus .poster{border-color:var(--color-border-hover);}
-.focusable:focus{transform:scale(1.06) translateY(-3px);z-index:var(--z-focus)}
-.focusable:focus-visible{transform:scale(1.06) translateY(-3px);z-index:var(--z-focus)}
+.card:hover .poster{border-color:var(--color-border-hover);}
+/* The lift itself is the token rule further down (--focus-scale). */
+:where(html[data-tv="true"]) .focusable:focus{z-index:var(--z-focus)}
 /* Hover lifts less than focus: a pointer is a glance, focus is a commitment. */
 .card:hover{transform:translateY(-2px);z-index:var(--z-raised)}
 .card{transition:transform .22s var(--ease)}
@@ -246,11 +244,26 @@ main{padding:0 var(--space-5) var(--space-24)}
    A layered scrim guarantees contrast no matter how bright the art.
    --------------------------------------------------------------- */
 .detail{position:relative;min-height:78vh}
+/* Back (2026-12-20 fix). It sat in flow with z-index auto, so the hero
+   backdrop (.hero-art, absolute, inset above the page top, later in the DOM)
+   painted over it as soon as the art landed: it showed during loading, then
+   vanished. On phone the absolute topbar box also covered it, so it took no
+   taps. Now it is sticky at its own spot, above the art and the topbar, and it
+   keeps its flow space so nothing moves. TV hides it before the first paint
+   (tvBoot sets data-tv): the remote's Back key does this job. */
 .detail-back{
+  --back-top:calc(var(--space-3) + var(--space-0-5) + env(safe-area-inset-top,0px));
+  position:sticky;top:var(--back-top);z-index:calc(var(--z-header) + 1);
   display:inline-flex;align-items:center;gap:var(--space-1-5);margin:var(--space-0-5) 0 var(--space-2);
-  color:var(--mid);font-size:13px;padding:var(--space-1-5) var(--space-0-5);
+  font-size:13px;font-weight:var(--weight-medium);padding:var(--space-1-5) var(--space-3) var(--space-1-5) var(--space-2-5);
+  border-radius:var(--radius-pill);
+  -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
 }
-.detail-back:hover,.detail-back:focus-visible{color:var(--paper)}
+@media (min-width:900px){
+  /* The desktop header is sticky and takes its height in flow. */
+  html:not([data-tv="true"]) .detail-back{--back-top:calc(var(--header-height) + var(--space-3) + var(--space-0-5))}
+}
+html[data-tv="true"] .detail-back{display:none}
 .hero{
   position:relative;margin:0 calc(-1 * var(--space-5));padding:0 var(--space-5);
   min-height:min(62vh,540px);display:flex;align-items:flex-end;
@@ -323,12 +336,16 @@ main{padding:0 var(--space-5) var(--space-24)}
    this up to 719px, so the 198px poster-column padding never lands on a narrow
    portrait where the poster is hidden (that was the 580px misalignment). */
 @media (min-width:720px), (orientation:landscape) and (min-width:560px){
-  .hero-inner{flex-wrap:wrap}
+  /* row-gap 0: the gap above the buttons is --hero-actions-gap alone, one
+     token step above the meta-to-synopsis gap (2026-12-20: the 28px row gap
+     plus a hidden Read more line and a reserved blank synopsis line left
+     54px here on TV, 95px at the old type sizes, against 10-18px elsewhere). */
+  .hero-inner{flex-wrap:wrap;row-gap:0}
   .hero-actions{
     flex:0 0 100%;
     /* Clear the poster column so the buttons line up with the text above. */
     padding-left:198px;   /* poster 168px + the 30px flex gap */
-    margin-top:calc(-1 * var(--space-1-5));
+    margin-top:var(--hero-actions-gap);
   }
   .hero-actions .actions{margin-top:0}
 }
@@ -354,14 +371,15 @@ main{padding:0 var(--space-5) var(--space-24)}
   background:var(--color-overlay-3);
 }
 .detail-overview{
-  color:var(--paper-2);font-size:15.5px;margin:var(--space-4-5) 0 0;max-width:60ch;
+  color:var(--paper-2);font-size:15.5px;margin:var(--hero-overview-gap) 0 0;max-width:60ch;
   line-height:1.62;
 }
 .detail-overview-toggle{
   display:none;color:var(--paper-2);font-size:12px;margin-top:var(--space-2);
   padding:var(--space-0-5) 0;border-bottom:1px solid var(--color-border-hover);
 }
-.detail-overview-toggle:hover,.detail-overview-toggle:focus-visible{color:var(--paper);border-color:var(--color-border-hover)}
+.detail-overview-toggle:hover{color:var(--paper);border-color:var(--color-border-hover)}
+.detail-overview-toggle:focus-visible{color:var(--paper)}
 
 /* ---- Buttons: real presence, still monochrome ---- */
 .actions{display:flex;gap:var(--space-3);flex-wrap:wrap;margin-top:var(--space-6);align-items:center}
@@ -374,13 +392,8 @@ main{padding:0 var(--space-5) var(--space-24)}
 }
 .btn:hover{border-color:var(--color-border-hover);background:var(--color-surface-2);transform:translateY(-1px)}
 .btn:active{transform:translateY(0)}
-.btn:focus-visible{border-color:var(--color-border-hover);transform:translateY(-1px)}
+.btn:focus-visible{transform:translateY(-1px)}
 .btn .ico{width:14px;height:14px;flex:none}
-.btn.primary{
-  background:var(--paper);color:var(--ink);border-color:var(--color-border-hover);font-weight:500;
-  box-shadow:var(--shadow-md);
-}
-.btn.primary:hover{background:var(--color-white);box-shadow:var(--shadow-md)}
 .btn.icon-only{padding:var(--space-3) var(--space-3-5)}
 
 /* ---- Facts ---- */
@@ -440,7 +453,7 @@ main{padding:0 var(--space-5) var(--space-24)}
   border:1px solid var(--line);background:rgb(var(--rgb-bg) / .72);font-size:13px;
   backdrop-filter:blur(6px);
 }
-.player-close:focus-visible{border-color:var(--paper)}
+
 
 .overlay{
   position:absolute;inset:0;display:flex;flex-direction:column;
@@ -459,7 +472,8 @@ main{padding:0 var(--space-5) var(--space-24)}
 .chip{
   padding:var(--space-1-5) var(--space-3-5);border:1px solid var(--color-border);font-size:12.5px;color:var(--paper-2);
 }
-.chip:hover,.chip:focus-visible{border-color:var(--color-border-hover);color:var(--paper)}
+.chip:hover{border-color:var(--color-border-hover);color:var(--paper)}
+.chip:focus-visible{color:var(--paper)}
 
 /* ---------------------------------------------------------------
    SEARCH
@@ -474,7 +488,7 @@ main{padding:0 var(--space-5) var(--space-24)}
 .search-input::placeholder{color:var(--dim)}
 /* The page draws its own clear button; Chrome's native one made two. */
 .search-input::-webkit-search-cancel-button,.search-input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
-.search-input:focus{border-bottom-color:var(--color-border-hover)}
+
 .rail.grid{
   display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));
   gap:var(--gap);margin-top:var(--space-6);overflow:visible;
@@ -573,7 +587,7 @@ main{padding:0 var(--space-5) var(--space-24)}
 [data-tv="true"] .card-title{font-size:19px}
 [data-tv="true"] .card-meta{font-size:15px}
 [data-tv="true"] .focusable:focus-visible,
-[data-tv="true"] .focusable:focus{transform:scale(1.09)}
+[data-tv="true"] .focusable:focus{transform:scale(var(--focus-scale))}
 [data-tv="true"] .rule{height:3px}
 [data-tv="true"] .btn{padding:var(--space-4) var(--space-7);font-size:18px}
 [data-tv="true"] .detail-overview{font-size:20px}
@@ -608,7 +622,7 @@ main{padding:0 var(--space-5) var(--space-24)}
 }
 .chip:hover{border-color:var(--color-border-hover);color:var(--paper-2)}
 .chip.on{border-color:var(--color-border-hover);color:var(--paper);background:var(--color-fill-1)}
-.chip:focus-visible{border-color:var(--color-border-hover)}
+
 .chip-x{display:inline-flex;color:var(--dim);margin-right:calc(-1 * var(--space-0-5))}
 .chip-x:hover{color:var(--paper)}
 
@@ -619,7 +633,7 @@ main{padding:0 var(--space-5) var(--space-24)}
   transition:color .16s var(--ease),border-color .16s var(--ease);
 }
 .icon-btn:hover{color:var(--paper)}
-.icon-btn:focus-visible{color:var(--paper);border-color:var(--color-border-hover)}
+.icon-btn:focus-visible{color:var(--paper)}
 
 .state{
   display:flex;flex-direction:column;align-items:center;gap:var(--space-2-5);
@@ -695,7 +709,7 @@ main{padding:0 var(--space-5) var(--space-24)}
   transition:transform .18s var(--ease);
 }
 .ep:last-child{border-bottom:0}
-.ep:hover .ep-still,.ep:focus-visible .ep-still{border-color:var(--color-border-hover)}
+.ep:hover .ep-still{border-color:var(--color-border-hover)}
 .ep:focus-visible{transform:translateX(3px)}
 .ep-still{
   flex:0 0 148px;aspect-ratio:16/9;position:relative;overflow:hidden;
@@ -951,7 +965,7 @@ kbd{
   border-bottom:1px solid var(--color-border);
   transition:border-color .2s var(--ease);
 }
-.search-field:focus-within{border-bottom-color:var(--color-border-hover)}
+
 .search-ico{color:var(--dim);flex:none}
 .search-field .search-input{border:0;flex:1;padding:var(--space-3-5) 0}
 /* The search page's field spans the full content width, so it lines up with the
@@ -984,7 +998,8 @@ kbd{
 .lab-result-count{color:var(--mid);font-size:12px;margin:var(--space-6) 0 var(--space-2-5)}
 .lab-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:var(--space-2-5)}
 .lab-result-card{display:flex;align-items:center;gap:var(--space-3);text-align:left;padding:var(--space-2-5);border:1px solid var(--color-border);background:var(--color-fill-0);border-radius:var(--radius-sm);min-width:0;transition:border-color .18s var(--ease),background .18s var(--ease)}
-.lab-result-card:hover,.lab-result-card:focus-visible,.lab-result-card.is-selected{border-color:var(--color-border-hover);background:var(--color-fill-1)}
+.lab-result-card:hover,.lab-result-card.is-selected{border-color:var(--color-border-hover);background:var(--color-fill-1)}
+.lab-result-card:focus-visible{background:var(--color-fill-1)}
 .lab-art{width:54px;aspect-ratio:2/3;display:grid;place-items:center;flex:none;border-radius:var(--radius-sm);color:var(--color-text-secondary);font-family:var(--display);font-size:20px;letter-spacing:.08em;box-shadow:var(--shadow-sm)}
 .lab-art-vishwanath-and-sons{background:var(--art-warm)}
 .lab-art-demo-bunny{background:var(--art-cool)}
@@ -1109,7 +1124,8 @@ kbd{
   background:rgb(var(--rgb-bg) / .6);border:1px solid var(--line);color:var(--paper);
   backdrop-filter:blur(8px);transition:transform .18s var(--ease);
 }
-.pctl-big:hover,.pctl-big:focus-visible{transform:scale(1.08);border-color:var(--paper)}
+.pctl-big:hover{transform:scale(1.08);border-color:var(--paper)}
+.pctl-big:focus-visible{transform:scale(1.08)}
 
 .pctl-bottom{
   padding:var(--space-3) var(--space-5) var(--space-4-5);
@@ -1192,7 +1208,8 @@ kbd{
   font-size:12px;color:var(--paper-2);border:1px solid var(--line);
   padding:var(--space-1-5) var(--space-3);background:rgb(var(--rgb-bg) / .5);letter-spacing:.02em;white-space:nowrap;
 }
-.pctl-quality:hover,.pctl-quality:focus-visible{border-color:var(--paper);color:var(--paper)}
+.pctl-quality:hover{border-color:var(--paper);color:var(--paper)}
+.pctl-quality:focus-visible{color:var(--paper)}
 .pctl-quality.dim{color:var(--dim);border-color:transparent;cursor:default}
 
 /* Quality / audio menu */
@@ -1318,7 +1335,8 @@ kbd{
   border:1px solid var(--color-border);padding:var(--space-1-5) var(--space-3-5);background:var(--color-overlay-3);
   pointer-events:auto;
 }
-.pbuffer-btn:hover,.pbuffer-btn:focus-visible{border-color:var(--color-border-hover);color:var(--paper)}
+.pbuffer-btn:hover{border-color:var(--color-border-hover);color:var(--paper)}
+.pbuffer-btn:focus-visible{color:var(--paper)}
 /* A server switch is running: the server list is locked until it lands or
    times out (Player.jsx startSourceSwitch). Dimmed so the lock is visible;
    a press that gets through anyway is ignored with a "Still switching" toast. */
@@ -1339,7 +1357,8 @@ kbd{
   border:1px solid var(--color-border);background:var(--surface);color:var(--paper-2);
   padding:var(--space-1-5) var(--space-3);font:inherit;cursor:pointer;
 }
-.row-retry:hover,.row-retry:focus-visible{border-color:var(--color-border-hover);color:var(--paper)}
+.row-retry:hover{border-color:var(--color-border-hover);color:var(--paper)}
+.row-retry:focus-visible{color:var(--paper)}
 /* A refresh failed but the earlier titles are still good: a slim banner over
    the rail, not a block that hides them. */
 .row-stale{
@@ -1378,7 +1397,7 @@ kbd{
   transition:border-color .18s var(--ease),color .18s var(--ease);
 }
 .sort-select:hover{border-color:var(--color-border-hover);color:var(--paper)}
-.sort-select:focus-visible{border-color:var(--color-border-hover)}
+
 .sort-select option{background:var(--surface);color:var(--paper)}
 .sort-caret{position:absolute;right:8px;transform:rotate(90deg);pointer-events:none;color:var(--dim)}
 
@@ -1409,7 +1428,7 @@ kbd{
 .person-hero-ph img{width:100%;height:100%;object-fit:cover}
 .person-known{font-size:12px;color:var(--dim);margin:var(--space-1-5) 0 0;letter-spacing:.04em}
 /* The cast card is a link now, so it needs the same focus treatment as a card. */
-.person:focus-visible .person-ph{border-color:var(--color-border-hover)}
+
 .person:hover .person-ph{border-color:var(--color-border-hover)}
 .person:hover b{color:var(--paper)}
 
@@ -1420,8 +1439,8 @@ kbd{
    against the player's scrim, where the seek glyphs disappeared entirely.
    --------------------------------------------------------------- */
 .pctl .icon-btn{color:var(--paper)}
-.pctl .icon-btn:hover,
-.pctl .icon-btn:focus-visible{color:var(--color-white);border-color:rgb(var(--rgb-text) / .5)}
+.pctl .icon-btn:hover{color:var(--color-white);border-color:rgb(var(--rgb-text) / .5)}
+.pctl .icon-btn:focus-visible{color:var(--color-white)}
 .pctl .icon-btn svg{filter:drop-shadow(0 1px 2px rgb(var(--rgb-black) / .65))}
 
 /* Buffering is a LOADER, not a sentence: a spinner says "working" without
@@ -1491,7 +1510,8 @@ kbd{
   padding:var(--space-1-5) var(--space-3);background:rgb(var(--rgb-bg) / .5);letter-spacing:.02em;white-space:nowrap;
   transition:border-color .18s var(--ease),color .18s var(--ease);
 }
-.pctl-pick:hover,.pctl-pick:focus-visible{border-color:var(--paper);color:var(--paper)}
+.pctl-pick:hover{border-color:var(--paper);color:var(--paper)}
+.pctl-pick:focus-visible{color:var(--paper)}
 .pctl-pick.dim{color:var(--dim);border-color:transparent;cursor:default}
 /* The label stays quiet; the VALUE is what you scan for. */
 .pctl-pick-k{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
@@ -1591,7 +1611,8 @@ kbd{
   border:1px solid var(--line);background:none;color:var(--mid);
   display:grid;place-items:center;
 }
-.sub-chip:hover,.sub-chip:focus-visible{border-color:var(--paper);color:var(--paper)}
+.sub-chip:hover{border-color:var(--paper);color:var(--paper)}
+.sub-chip:focus-visible{color:var(--paper)}
 .sub-chip.on{background:var(--paper);color:var(--ink);border-color:var(--paper)}
 .sub-set-num{
   font-size:11px;color:var(--paper-2);min-width:42px;text-align:center;
@@ -1861,7 +1882,8 @@ kbd{
   padding:var(--space-1-5) var(--space-2);font-size:11px;color:var(--paper-2);
   border:1px solid var(--line);background:none;white-space:nowrap;
 }
-.sub-step:hover,.sub-step:focus-visible{ border-color:var(--paper);color:var(--paper) }
+.sub-step:hover{ border-color:var(--paper);color:var(--paper) }
+.sub-step:focus-visible{color:var(--paper)}
 .sub-sync-val{
   text-align:center;font-size:11.5px;color:var(--paper-2);
   font-variant-numeric:tabular-nums;
@@ -1976,7 +1998,7 @@ kbd{
 .prov-add .opt{color:var(--dim)}
 .prov-add input,.prov-add select{background:var(--color-surface-solid);border:1px solid var(--color-border);
   color:var(--fg);padding:var(--space-2) var(--space-2-5);border-radius:var(--radius-sm);font:inherit;font-size:13px}
-.prov-add input:focus,.prov-add select:focus{border-color:var(--color-border-hover)}
+
 .prov-shape{max-width:320px;margin-bottom:var(--space-3)}
 .prov-note{color:var(--dim);font-size:11.5px;margin:0 0 var(--space-3-5);max-width:62ch}
 .prov-preview{background:var(--color-surface-solid);border:1px solid var(--color-border);border-radius:var(--radius-sm);
@@ -2113,8 +2135,8 @@ kbd{
 }
 /* :focus as well as :focus-visible - a D-pad key event does not always qualify
    as "keyboard" focus, and on a TV an invisible focus is a dead remote. */
-.tvbar-open:focus,.tvbar-open:focus-visible{color:var(--paper);border-color:var(--color-border-hover);
-  background:var(--color-surface-3);}
+.tvbar-open:focus,.tvbar-open:focus-visible{color:var(--paper);
+  background:var(--color-surface-3)}
 
 /* A row is [label][buttons]. The label column is FIXED, so the buttons of
    every row line up on one edge no matter how long the label is - "Captions"
@@ -2206,18 +2228,11 @@ kbd{
    bottom row grew toward a panel edge that may be overscanned. A ring costs no
    layout at all, so nothing moves, nothing overlaps and nothing can be pushed
    off the screen by its own focus. */
-.tvbar-btn:focus,.tvbar-btn:focus-visible{
-  color:var(--paper);
-  border-color:var(--paper);
+.tvbar-btn:focus,.tvbar-btn:focus-visible{color:var(--paper);
   background:rgb(var(--rgb-surface) / .95);
-  /* TWO rings, dark then light. A single bright ring is the one thing a video
-     frame can defeat: over a pale scene it has almost no contrast against the
-     picture behind it. The inner dark ring gives the bright one an edge to sit
-     against on ANY frame, which is the same trick the cue text uses. */
-  box-shadow:0 0 0 1px rgb(var(--rgb-bg) / .9), 0 0 0 4px var(--paper);
-  /* Above its neighbours so the ring is never clipped by the next button. */
-  position:relative;z-index:var(--z-raised);
-}
+  /* No rings (2026-12-20): buttons.css gives the one focus fill. */
+  /* Above its neighbours so the lift is never covered by the next button. */
+  position:relative;z-index:var(--z-raised)}
 /* The app-wide focus lift must not apply here, for the reason above. Scoped to
    .tvbar so the cards, the rails and every other .focusable keep it. */
 .tvbar .focusable:focus,
@@ -2323,7 +2338,7 @@ kbd{
 .st-search{flex:1 1 220px;min-width:180px;padding:var(--space-2) var(--space-2-5);font:inherit;font-size:13px;
   color:var(--paper);background:var(--surface);border:1px solid var(--color-border)}
 .st-search::placeholder{color:var(--dim)}
-.st-search:focus{border-color:var(--color-border-hover)}
+
 .st-sorts{display:flex;gap:var(--space-0-5);flex-wrap:wrap}
 /* Sortable column headers.
    These replace a row of four fixed sort buttons, which could only ever answer
@@ -2622,14 +2637,16 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
    560-719 portrait band. */
 @media (min-width:720px), (orientation:landscape) and (min-width:560px){
   .hero-text .tagline{line-height:1.4;min-height:1.4em}
+  /* No reserved blank synopsis line and no hidden Read more line: both sat
+     between the synopsis and the buttons as empty space (2026-12-20). The
+     buttons are anchored to the hero bottom, so text arriving late grows
+     upward and does not move them. */
   .hero-text .detail-overview{
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
-    min-height:calc(3em * 1.62);
   }
   .hero-text .detail-overview.expanded{display:block;-webkit-line-clamp:unset}
-  html[data-tv="true"] .hero-text .detail-overview{min-height:calc(3em * 1.5)}
-  .hero-text .detail-overview-toggle{display:inline-block;visibility:hidden}
-  .hero-text .detail-overview-toggle[data-clamped]{visibility:visible}
+  .hero-text .detail-overview-toggle{display:inline-block;position:absolute;visibility:hidden;pointer-events:none}
+  .hero-text .detail-overview-toggle[data-clamped]{position:static;visibility:visible;pointer-events:auto;align-self:flex-start}
 }
 /* The backdrop and skeleton blocks stay mounted from skeleton to page, so no
    arrival fade: a fade from 0 flashed the hero dark and popped the cards in
@@ -2680,17 +2697,23 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 }
 .card:hover{transform:translateY(calc(-1 * var(--space-1)))}
 .card:hover .poster{border-color:var(--color-border-hover);box-shadow:var(--shadow-md)}
-.focusable:focus,.focusable:focus-visible{transform:scale(var(--focus-scale)) translateY(calc(-1 * var(--space-0-5)))}
-.focusable:focus .poster,.focusable:focus-visible .poster{border-color:transparent}
+/* :focus-visible only off TV: a mouse click must not leave a control scaled.
+   A remote's focus is not always "focus-visible", so TV keeps plain :focus.
+   :where() keeps the old specificity, so the transform:none rules still win. */
+.focusable:focus-visible,:where(html[data-tv="true"]) .focusable:focus{transform:scale(var(--focus-scale)) translateY(calc(-1 * var(--space-0-5)))}
+.focusable:focus-visible .poster,:where(html[data-tv="true"]) .focusable:focus .poster{border-color:transparent}
 /* Action buttons stay put on focus and hover. The shared .focusable scale
    (1.04, 1.09 on TV) grows a full-width button past its row: the detail hero's
    Play (flex:1 1 100%) scaled to 372px over a 358px actions row and stuck past
    My List and Refresh (measured phone 390). Buttons are controls, not pictures,
    so the focus ring/fill is the affordance and no scale or lift is needed.
    Scoped to the detail and home hero action rows, so cards and player controls
-   keep their own focus motion. */
-.hero-actions .btn.focusable:focus,.hero-actions .btn.focusable:hover,
-.home-hero .actions .btn.focusable:focus,.home-hero .actions .btn.focusable:hover{transform:none}
+   keep their own focus motion. 2026-12-20: phone only. Desktop (1.04) and TV
+   (1.08) lift like every other button (buttons.css). */
+@media (max-width:719px){
+  .hero-actions .btn.focusable:focus,.hero-actions .btn.focusable:hover,
+  .home-hero .actions .btn.focusable:focus,.home-hero .actions .btn.focusable:hover{transform:none}
+}
 .card-title{font-family:var(--font-sans);font-weight:var(--weight-medium);letter-spacing:-.005em}
 .card-rank{
   position:absolute;left:var(--space-1-5);bottom:var(--space-0-5);z-index:var(--z-raised);
@@ -2745,8 +2768,8 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
              box-shadow var(--duration-fast) var(--ease-standard);
 }
 .btn:hover{background:var(--btn-secondary-bg-hover);border-color:transparent}
-.btn.primary{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:transparent;box-shadow:none;font-weight:var(--weight-semibold)}
-.btn.primary:hover{background:var(--btn-primary-bg-hover);box-shadow:none;filter:none}
+/* No always-filled primary (2026-12-20): Play and Resume take the one button
+   style (buttons.css) and stand out by order, icon and, on phone, width. */
 .btn:focus-visible,.btn.focusable:focus{border-color:transparent}
 .btn[disabled]{opacity:.4;box-shadow:none;cursor:not-allowed;transform:none}
 
@@ -2758,7 +2781,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 }
 .chip{padding:0 var(--space-3-5)}
 .chip:hover,.sort-select:hover{border-color:var(--color-border-hover);color:var(--color-text-primary)}
-.chip.on{background:var(--chip-on-bg);border-color:transparent;color:var(--chip-on-fg);font-weight:var(--weight-medium)}
+.chip.on{background:var(--chip-on-bg);border-color:var(--chip-on-border);color:var(--chip-on-fg);font-weight:var(--weight-medium)}
 .chip.on .chip-x{color:var(--chip-on-fg)}
 .chip:focus-visible,.sort-select:focus-visible{border-color:transparent}
 .sort-select{padding:0 var(--space-7) 0 var(--space-3-5)}
@@ -2774,7 +2797,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
   padding:0 var(--space-2) 0 var(--space-3-5);gap:var(--space-2-5);background:transparent;
   transition:border-color var(--duration-fast) var(--ease-standard);
 }
-.search-field:focus-within{border-color:var(--color-border-hover);border-bottom-color:var(--color-border-hover)}
+
 .search-field .search-input,.search-input{
   border:0;border-radius:0;background:none;box-shadow:none;
   padding:var(--space-3) 0;font-family:var(--font-sans);font-weight:var(--weight-regular);
@@ -2813,7 +2836,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
   max-height:calc(100vh - var(--space-24));overflow-y:auto;
 }
 .ov-card .btn{height:var(--btn-h);padding:0 var(--space-5);font-size:var(--text-sm)}
-.ov-card .btn:not(.primary){background:var(--btn-secondary-bg);border:1px solid var(--color-border)}
+.ov-card .btn{border-color:transparent}
 .ov-spinner{
   width:var(--space-8);height:var(--space-8);margin-bottom:var(--space-3);border-radius:var(--radius-pill);
   border:2px solid var(--indicator);border-top-color:var(--indicator-active);background:none;
@@ -2856,7 +2879,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .player:has(.ov-resolving) .video{background:transparent}
 .player-art{filter:none;transform:none;opacity:.35;animation:none}
 .overlay.ov-screen.ov-resolving,.overlay.ov-screen.ov-resolving.on-art{
-  padding:32px;animation:none;
+  padding:var(--space-8);animation:none;
   background:linear-gradient(to bottom,rgb(0 0 0 / .5),rgb(0 0 0 / .85));
 }
 .ov-resolving .ov-card{
@@ -2864,15 +2887,15 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
 .ov-resolving .ov-spinner{
-  width:44px;height:44px;margin:0;border:3px solid rgb(255 255 255 / .1);border-top-color:#22D3EE;
+  width:44px;height:44px;margin:0;border:3px solid rgb(255 255 255 / .1);border-top-color:var(--color-accent);
 }
-.ov-resolving .ov-name{margin-top:20px;color:#EEF0FA;font-size:20px;line-height:1.3;font-weight:var(--weight-semibold)}
-.ov-resolving .ov-meta{margin-top:6px;color:#9497AA;font-size:14px}
-.ov-resolving .ov-status{margin-top:12px;color:#C9CCDB;font-size:15px}
-.ov-resolving .ov-actions{margin-top:24px}
+.ov-resolving .ov-name{margin-top:var(--space-5);color:var(--color-text-primary);font-size:20px;line-height:1.3;font-weight:var(--weight-semibold)}
+.ov-resolving .ov-meta{margin-top:var(--space-1-5);color:var(--color-text-muted);font-size:14px}
+.ov-resolving .ov-status{margin-top:var(--space-3);color:var(--color-text-secondary);font-size:15px}
+.ov-resolving .ov-actions{margin-top:var(--space-6)}
 .ov-pill{
-  display:inline-flex;align-items:center;gap:8px;height:var(--btn-h);padding:0 20px;
-  border:0;border-radius:var(--radius-pill);background:rgb(255 255 255 / .1);color:#EEF0FA;
+  display:inline-flex;align-items:center;gap:var(--space-2);height:var(--btn-h);padding:0 var(--space-5);
+  border:0;border-radius:var(--radius-pill);background:var(--color-fill-2);color:var(--color-text-primary);
   font:inherit;font-size:15px;font-weight:var(--weight-semibold);cursor:pointer;
 }
 .ov-pill:hover{background:rgb(255 255 255 / .18)}
@@ -2883,7 +2906,7 @@ html[data-tv="true"] .ov-resolving .ov-name{font-size:32px}
 html[data-tv="true"] .ov-resolving .ov-meta{font-size:20px}
 html[data-tv="true"] .ov-resolving .ov-status{font-size:22px}
 html[data-tv="true"] .ov-resolving .ov-spinner{width:56px;height:56px}
-html[data-tv="true"] .ov-pill{font-size:20px;padding:0 28px}
+html[data-tv="true"] .ov-pill{font-size:20px;padding:0 var(--space-7)}
 /* TV loading overlay, fixed for a 10-foot view (owner, 2026-11-21):
    - icons were hard-coded 18px and read as hairlines next to 20px text; scale
      them up like the rest of the TV UI.
@@ -2895,13 +2918,9 @@ html[data-tv="true"] .ov-pill{font-size:20px;padding:0 28px}
      `gap` on flex rows, so without this the pills touch. */
 html[data-tv="true"] .ov-pill svg,
 html[data-tv="true"] .ov-back svg{width:26px;height:26px}
-html[data-tv="true"] .ov-resolving .ov-actions{gap:20px;flex-wrap:wrap;justify-content:center}
-html[data-tv="true"] .ov-resolving .ov-actions > *{margin:4px}
+html[data-tv="true"] .ov-resolving .ov-actions{gap:var(--space-5);flex-wrap:wrap;justify-content:center}
+html[data-tv="true"] .ov-resolving .ov-actions > *{margin:var(--space-1)}
 html[data-tv="true"] .ov-resolving .ov-card{overflow:visible;max-height:none}
-html[data-tv="true"] .ov-pill.focusable:focus,
-html[data-tv="true"] .ov-pill.focusable:focus-visible{
-  transform:none;background:#fff;color:#06070C;outline:none;
-}
 .ov-chev{transition:transform .15s var(--ease)}
 .ov-chev.open{transform:rotate(180deg)}
 /* Phase 2, stream buffering: a bare cyan ring. A named state (source switch,
@@ -2946,47 +2965,28 @@ html[data-tv="true"] .ov-pill.focusable:focus-visible{
 .pmenu-item.on>svg{color:var(--color-accent-to)}
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Focus: one ring
-   Every interactive element shows the same ring: 2px accent, 2px out, on
-   :focus-visible only (keyboard, D-pad), never on a mouse click or tap.
-   Cards put it on the poster, which carries the shape; text fields put it
-   on their field box. Component rules must not set outline or box-shadow on
-   :focus - this block is the only place.
+   Focus: no rings (2026-12-20 user decision, every platform)
+   Nothing draws an outline, a ring or a border on focus: not buttons, not
+   posters, cards, cast photos, episode stills, rails or the logo.
+   - Buttons, chips, menu rows, player controls: white fill, dark ink, lift
+     (buttons.css).
+   - Posters, cards, cast photos, episode stills: lift (--card-scale-focus),
+     a soft drop shadow (--card-shadow-focus), full brightness, white title
+     (cards.css).
+   - Navigation: white icon (TV open rail: a row pill), buttons.css / nav.css.
+   - Text fields: a brighter box and a white underline.
+   Shown on :focus-visible only off TV, never on a mouse click or tap.
    ═══════════════════════════════════════════════════════════════════════════ */
 :focus:not(:focus-visible){outline:none}
-html :focus-visible,
-html[data-tv="true"] .focusable:focus{outline:var(--focus-ring);outline-offset:var(--focus-offset);box-shadow:none}
-html .card:focus-visible,html[data-tv="true"] .card.focusable:focus,
-html .ep:focus-visible,html[data-tv="true"] .ep.focusable:focus,
-html .person:focus-visible,html[data-tv="true"] .person.focusable:focus,
-html .tab:focus-visible,html .search-field .search-input:focus-visible{outline:none}
-html .card:focus-visible .poster,html[data-tv="true"] .card.focusable:focus .poster,
-html .ep:focus-visible .ep-still,html[data-tv="true"] .ep.focusable:focus .ep-still,
-html .person:focus-visible .person-ph,html[data-tv="true"] .person.focusable:focus .person-ph,
-html .tab:focus-visible .ico,
-html .search-field:has(.search-input:focus-visible){outline:var(--focus-ring);outline-offset:var(--focus-offset)}
-html .tab:focus-visible .ico{border-radius:var(--radius-sm)}
-/* ── TV focus ──────────────────────────────────────────────────────────────
-   One language, two forms, the way TV apps do it:
-   - Pictures (posters, stills, cast photos) get a 3px white frame, a soft
-     drop shadow and a small lift.
-   - Controls (buttons, links, chips, menu rows, player buttons) invert: white
-     fill, dark ink, the same shadow. No ring on top of the fill.
-   Plain :focus, because a remote's focus is not always "focus-visible". */
-html[data-tv="true"] [data-focus]:focus{outline:var(--focus-ring);outline-offset:var(--focus-offset);box-shadow:var(--focus-glow)}
+html :focus-visible,html[data-tv="true"] .focusable:focus{outline:none}
+html .card .poster,html .ep .ep-still,html .person .person-ph{outline:none}
+html .search-field:has(.search-input:focus-visible){background-color:var(--btn-bg-hover);box-shadow:inset 0 calc(-1 * var(--sel-mark-h)) 0 var(--color-white)}
+/* TV: plain :focus, because a remote's focus is not always "focus-visible". */
+html[data-tv="true"] [data-focus]:focus{outline:none;box-shadow:none}
 html[data-tv="true"] .card.focusable:focus,html[data-tv="true"] .ep.focusable:focus,
 html[data-tv="true"] .person.focusable:focus,html[data-tv="true"] .pctl-scrub:focus{outline:none;box-shadow:none}
 html[data-tv="true"] .card.focusable:focus .poster,html[data-tv="true"] .ep.focusable:focus .ep-still,
-html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--focus-glow);border-color:transparent}
-html[data-tv="true"] :is(.icon-btn,.pctl-pick-btn,.pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.chip,.nav-link,.btn:not(.primary),.lang-opt,.detail-back,.see-all,.tvbar-btn,.ov-back,.detail-overview-toggle,.clear-all,.tab):focus{
-  background:var(--color-white,#fff);color:var(--ink);border-color:transparent;outline:none;box-shadow:var(--focus-glow);text-shadow:none}
-html[data-tv="true"] :is(.icon-btn,.pctl-pick-btn,.pmenu-item,.btn,.lang-opt,.chip,.nav-link):focus :is(svg,.pctl-pick-badge,.lang-opt-mark,span,b,em){color:var(--ink)}
-html[data-tv="true"] .pmenu-item.on:focus>svg{color:var(--ink)}
-html[data-tv="true"] .btn.primary:focus{outline:var(--focus-ring);outline-offset:var(--focus-offset);box-shadow:var(--focus-glow)}
-html[data-tv="true"] .pmenu-item:focus{outline:none}
-/* Menu rows sit inside a scrolling list: the ring goes inside the row so the
-   list edge cannot cut it. */
-html .pmenu-item:focus-visible,html[data-tv="true"] .pmenu-item:focus{outline-offset:calc(-1 * var(--focus-offset))}
+html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--card-shadow-focus)}
 
 /* ── Focus is never clipped or covered ─────────────────────────────────────
    Fades and scrims never take clicks and sit under focused items; a focused
@@ -3031,10 +3031,7 @@ html .pmenu-item:focus-visible,html[data-tv="true"] .pmenu-item:focus{outline-of
   .home-hero .actions{display:flex;flex-wrap:nowrap;gap:var(--space-2);margin-top:var(--space-3)}
   .home-hero .actions .btn{height:var(--btn-h-phone);min-height:0;padding:0 var(--space-4);
     font-size:var(--btn-font-phone);flex:0 0 auto;width:auto}
-  .home-hero .actions .btn:not(.primary){
-    background:var(--btn-on-art-bg);border:1px solid var(--color-border-hover);
-    -webkit-backdrop-filter:var(--blur-sm);backdrop-filter:var(--blur-sm);
-  }
+  .home-hero .actions .btn{-webkit-backdrop-filter:var(--blur-sm);backdrop-filter:var(--blur-sm)}
 
   /* Detail page band: the same fade, title clamped, on the faded bottom edge. */
   .hero-art::after{background:var(--hero-scrim-phone)}
@@ -3282,7 +3279,7 @@ body:has(.hero-art) .topbar::before{opacity:0}
   color:var(--paper-2);font:inherit;font-size:12.5px;text-align:left;cursor:default}
 .ov-load-row.focusable{cursor:pointer}
 .ov-load-row.focusable:hover{background:rgb(255 255 255 / .06)}
-.ov-load-row:focus-visible,.ov-load-row.focusable:focus{outline:2px solid var(--color-accent);outline-offset:-2px;transform:none}
+/* Focus: the one button style (buttons.css). A list row does not scale. */
 .ov-load-mark{flex:none;width:1.2em;color:var(--mid)}
 .ov-load-title{flex:1;min-width:0;color:var(--paper)}
 .ov-load-state{flex:none;color:rgb(255 255 255 / .72);font-variant-numeric:tabular-nums}
@@ -3318,7 +3315,6 @@ body:has(.hero-art) .topbar::before{opacity:0}
 .pmenu-copy .pmenu-text{flex:none;display:block;font-size:var(--text-sm);line-height:1.25}
 .pmenu-copy .pmenu-meta{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-xs);line-height:1.25}
 .pmenu-item.on{background:var(--color-fill-2)}
-.pmenu-item:focus-visible{outline:var(--focus-ring);outline-offset:calc(-1 * var(--focus-offset))}
 .sheet-picks .pmenu-unified{width:auto;max-width:none;overflow:visible}
 .sheet-picks .pmenu-picker-head{display:none}
 .sheet-picks .pmenu-picker-body{overflow:visible;padding:0}

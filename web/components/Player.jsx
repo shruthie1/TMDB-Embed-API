@@ -33,6 +33,7 @@ import {
   SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, rearmSourceSwitch, tickSourceSwitch,
 } from '../lib/player/switchFlow';
 import { createWarmScheduler } from '../lib/player/warmSources';
+import { createLongFrameMonitor } from '../lib/player/longFrames';
 import useNoPictureGuard from '../lib/player/useNoPictureGuard';
 import useStartupSwitch from '../lib/player/useStartupSwitch';
 import { pairSources, listSources as listBackendSources, forgetTitleStreams } from '../lib/backend';
@@ -360,6 +361,13 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   const playKeyRef = useRef(null);
   const playKey = `${title.mediaType}:${title.tmdbId}:${season}:${episode}`;
   if (playKeyRef.current !== playKey) { playKeyRef.current = playKey; playIdRef.current = newPlayId(); }
+  // Long frames from Play to the first frame, per play (lib/player/longFrames.js).
+  const longFramesRef = useRef(null);
+  useEffect(() => {
+    if (!longFramesRef.current) longFramesRef.current = createLongFrameMonitor();
+    longFramesRef.current.start();
+    return () => longFramesRef.current?.stop();
+  }, [playKey]);
   const reportCtx = useRef({});
   reportCtx.current = {
     playId: playIdRef.current,
@@ -414,6 +422,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       // The language playing (or chosen) when the report fires. Recorded as
       // context only: no langOk is sent, so it never becomes audio evidence.
       audioLang: failoverCtxRef.current?.lang || null,
+      ...(longFramesRef.current?.snapshot() || {}),
     };
   }, []);
 
@@ -1320,6 +1329,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       if (!reportedRef.current) {
         if (rejectRuntimeMismatch()) return;
         if (!firstFrameMetricsRef.current) firstFrameMetricsRef.current = reportMetrics();
+        // The start is over: later frames belong to playback, not to the start.
+        longFramesRef.current?.stop();
       }
       setStarted(true);
       startedRef.current = true;

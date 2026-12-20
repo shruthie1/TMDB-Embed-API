@@ -351,6 +351,9 @@ function clampPlaybackReport(b) {
     noPreferred: require('./lib/events/ingest').playedWithoutPreferred((b.playedOk ?? b.ok) === true,
       typeof b.prefOk === 'boolean' ? b.prefOk : null, typeof b.langOk === 'boolean' ? b.langOk : null,
       lang && /^[\p{L} ()-]+$/u.test(lang) ? lang : null),
+    // Main-thread stalls the player saw (web blockMs/longFrames, APK legacy body
+    // freeze*): bounded, logged below, never stored (lib/plays/jank.js).
+    jank: require('./lib/plays/jank').jankOf(b),
   };
 }
 
@@ -414,7 +417,8 @@ app.post('/api/playback-report', eventsRateLimit, (req, res) => {
     if (!r.ok) { evictReportedRow(r); lastKnownGood.evictReported(r); }
     console.log(`[learn] playback-report ${r.ok ? 'ok' : 'fail'} ${r.type}/${r.tmdbId} s${r.season}e${r.episode} `
       + `provider=${r.provider} identity=${r.mediaIdentity ? 'yes' : 'no'} startupMs=${r.startupMs === null ? `outlier(${String(req.body && req.body.startupMs).slice(0, 12)})` : r.startupMs}`
-      + `${r.langOk === null ? '' : ` langOk=${r.langOk}`}${r.noPreferred ? ' noPreferred=1 (not confirmed)' : ''}`);
+      + `${r.langOk === null ? '' : ` langOk=${r.langOk}`}${r.noPreferred ? ' noPreferred=1 (not confirmed)' : ''}`
+      + require('./lib/plays/jank').jankLine(r.jank));
     res.json({ ok: true });
   } catch (e) {
     console.error(`[learn] playback-report write failed: ${e.message}`);

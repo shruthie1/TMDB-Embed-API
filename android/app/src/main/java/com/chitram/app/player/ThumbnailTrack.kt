@@ -92,6 +92,16 @@ object ThumbVtt {
     }
 
     /**
+     * Preview box (w, h) in dp at the tile's own aspect from xywh, never stretched.
+     * Width: 140 on a phone, 240 on TV (the O.M tile is 238 px wide). Null without a tile.
+     */
+    fun previewDp(cue: Cue?, isTv: Boolean): Pair<Float, Float>? {
+        if (cue == null || !cue.hasTile) return null
+        val w = if (isTv) 240f else 140f
+        return w to w * cue.h / cue.w
+    }
+
+    /**
      * Decode at half size on a low-RAM device (Fire TV Stick). A 238x132 tile is
      * then 119x66 RGB_565, about 16 KB; full size about 63 KB. The whole O.M
      * sprite as ARGB would be about 23 MB, so it is never decoded whole.

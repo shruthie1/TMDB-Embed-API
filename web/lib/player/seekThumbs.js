@@ -59,6 +59,18 @@ export function sheetSizes(cues) {
   return out;
 }
 
+/**
+ * The sheets with `url` set to the loaded image's natural size. The cues stop
+ * at the last tile's edge (O.M: 2399x2411 for a 2400x2412 JPEG), so scaling by
+ * them drifts the crop by up to 1 px. No size: the same map.
+ */
+export function withSheetSize(sheets, url, w, h) {
+  if (!(w > 0 && h > 0)) return sheets;
+  const out = new Map(sheets);
+  out.set(url, { w, h });
+  return out;
+}
+
 const px = (n) => `${(-n === 0 ? 0 : n).toFixed(2)}px`;
 
 /** CSS for one tile scaled to `width` px wide, or null when the cue has no tile. */

@@ -19,6 +19,7 @@ import { useRefreshSources } from '../../../../lib/player/useRefreshSources';
 import RefreshSources from '../../../../components/RefreshSources';
 import { languageName } from '../../../../lib/subtitles';
 import Icon from '../../../../components/Icon';
+import { backOrHome } from '../../../../lib/backOrHome';
 import { HeroInnerSkeleton, FactsSkeleton, useTitleSeed } from '../../../../components/TitleSkeleton';
 import HeroBackdrop from '../../../../components/HeroBackdrop';
 import ErrorScreen from '../../../../components/ErrorScreen';
@@ -271,7 +272,7 @@ export default function TitlePage() {
       type="button"
       className="detail-back focusable"
       data-focus=""
-      onClick={() => router.back()}
+      onClick={() => backOrHome(router)}
       aria-label="Go back"
     >
       <Icon name="back" size={16} />

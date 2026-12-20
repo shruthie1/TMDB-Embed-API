@@ -160,6 +160,9 @@ import com.chitram.app.ui.common.rememberHeroLogo
 import com.chitram.app.ui.common.BrowseVm
 import com.chitram.app.ui.common.DetailVm
 import com.chitram.app.ui.common.Focus
+import com.chitram.app.ui.common.Btn
+import androidx.compose.ui.draw.drawWithContent
+import com.chitram.app.ui.common.selectedMark
 import com.chitram.app.ui.common.focusWhenAttached
 import com.chitram.app.ui.common.Glyphs
 import com.chitram.app.ui.common.HomeVm
@@ -197,10 +200,9 @@ private val CARD_GAP = TvWeb.CARD_GAP.px
 private val FOCUS_PAD = TvWeb.FOCUS_PAD.px
 private val RADIUS = androidx.compose.foundation.shape.RoundedCornerShape(TvWeb.RADIUS.px)
 
-// ── Focus: pictures get a white frame, shadow and lift; controls invert to white.
+// ── Focus: pictures lift with a soft shadow and a white title; controls invert to white. No frames.
 private val CardEase: Easing = CubicBezierEasing(.2f, .8f, .2f, 1f)
 private val ControlEase: Easing = CubicBezierEasing(.16f, 1f, .3f, 1f)
-private val cardRing = Border(BorderStroke(TvWeb.RING.px, Focus.ring), inset = TvWeb.RING_OFFSET.px, shape = RADIUS)
 private val cardGlow = Glow(elevationColor = Color.Black.copy(alpha = 0.75f), elevation = TvWeb.LIFT_SHADOW.px)
 private val controlGlow = Glow(elevationColor = Color.Black.copy(alpha = 0.55f), elevation = TvWeb.GLOW.px)
 
@@ -220,10 +222,10 @@ private fun Modifier.lift(focused: Boolean, scale: Float, ms: Int, easing: Easin
 }
 
 @Composable
-private fun Modifier.cardLift(focused: Boolean) = lift(focused, TvWeb.CARD_SCALE, TvWeb.CARD_MS, CardEase)
+private fun Modifier.cardLift(focused: Boolean) = lift(focused, Focus.Tv.pictureScale, Focus.Tv.pictureMs, CardEase)
 
 @Composable
-private fun Modifier.controlLift(focused: Boolean) = lift(focused, TvWeb.CONTROL_SCALE, TvWeb.CONTROL_MS, ControlEase, TvWeb.CONTROL_RISE.px)
+private fun Modifier.controlLift(focused: Boolean) = lift(focused, Focus.Tv.controlScale, Focus.Tv.controlMs, ControlEase, TvWeb.CONTROL_RISE.px)
 
 /** Give a lazy row's focus padding back to the layout (web .rail padding + negative margin). */
 private fun Modifier.bleedVertical(pad: Dp) = layout { m, c ->
@@ -262,7 +264,7 @@ fun TvApp(nav: Nav) = TvScaled {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Color.White, onPrimary = Tok.bg, background = Tok.bg, onBackground = Tok.text,
-            surface = Tok.surface, onSurface = Tok.text, onSurfaceVariant = Tok.textMuted, border = Focus.ring,
+            surface = Tok.surface, onSurface = Tok.text, onSurfaceVariant = Tok.textMuted, border = Color.White,
         ),
     ) {
         // Where focus was on Home, so Back lands on the same card.
@@ -520,7 +522,7 @@ private fun TvHome(nav: Nav, restore: MutableState<String?>, listState: LazyList
 
 @Composable
 private fun Brand(modifier: Modifier = Modifier) {
-    Text("Chitram", style = TextStyle(color = Tok.text, fontSize = TvWeb.BRAND.pxSp, fontWeight = FontWeight.Bold), modifier = modifier)
+    Text("Chitram", style = TextStyle(color = Tok.text, fontSize = TvWeb.BRAND.pxSp, fontWeight = FontWeight.ExtraLight), modifier = modifier)
 }
 
 @Composable
@@ -809,7 +811,8 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showT
             modifier = modifier.returnTarget().size(CARD_W, POSTER_H),
             shape = CardDefaults.shape(RADIUS),
             scale = CardDefaults.scale(focusedScale = 1f),
-            border = CardDefaults.border(border = Border(BorderStroke(0.5.dp, Tok.border), shape = RADIUS), focusedBorder = cardRing),
+            // Same hairline focused or not: focus is the lift, shadow and white title, never a frame.
+            border = CardDefaults.border(border = Border(BorderStroke(0.5.dp, Tok.border), shape = RADIUS), focusedBorder = Border(BorderStroke(0.5.dp, Tok.border), shape = RADIUS)),
             glow = CardDefaults.glow(focusedGlow = cardGlow),
             colors = CardDefaults.colors(containerColor = Tok.surfaceSolid),
             interactionSource = src,
@@ -817,13 +820,13 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showT
             Box(Modifier.fillMaxSize()) {
                 Art(t.poster, Api.POSTER_TV, Modifier.fillMaxSize(), t.title)
                 if (t.poster == null) Text(t.title, color = Tok.textSecondary, fontSize = TvWeb.CARD_TITLE.pxSp, modifier = Modifier.padding(6.dp))
-                if (showType && t.mediaType == "tv") Text("Series", color = Tok.text, fontSize = 16f.pxSp, fontWeight = FontWeight.SemiBold,
+                if (showType && t.mediaType == "tv") Text("Series", color = Tok.text, fontSize = 16f.pxSp, fontWeight = FontWeight.Normal,
                     modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Tok.bg.copy(alpha = 0.75f), RADIUS).padding(horizontal = 4.dp, vertical = 1.dp))
                 if (rank != null) Text("$rank", style = TextStyle(color = Color.White, fontSize = TvWeb.CARD_RANK.pxSp, lineHeight = TvWeb.CARD_RANK.pxSp, fontWeight = FontWeight.Bold),
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 6f.px, bottom = 2f.px))
             }
         }
-        Text(t.title, color = if (focused) Tok.text else Tok.textSecondary, fontSize = TvWeb.CARD_TITLE.pxSp, lineHeight = (TvWeb.CARD_TITLE * 1.25f).pxSp,
+        Text(t.title, color = if (focused) Color.White else Tok.textSecondary, fontSize = TvWeb.CARD_TITLE.pxSp, lineHeight = (TvWeb.CARD_TITLE * 1.25f).pxSp,
             fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = TvWeb.CARD_TITLE_TOP.px))
         val ep = progress?.takeIf { it.mediaType == "tv" && it.episode > 0 }
         // Mixed grids (search, browse, My list) show the title's ORIGINAL language
@@ -834,7 +837,7 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showT
             else -> t.year?.toString().orEmpty()
         }
         Text(meta, color = Tok.textMuted, fontSize = TvWeb.CARD_META.pxSp, lineHeight = (TvWeb.CARD_META * 1.35f).pxSp, minLines = 1, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, fontWeight = if (ep != null) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 2f.px))
+            overflow = TextOverflow.Ellipsis, fontWeight = if (ep != null) FontWeight.Medium else FontWeight.Normal, modifier = Modifier.padding(top = 2f.px))
         val pct = progress?.let { if (it.finished) 1f else it.pct } ?: 0f
         if (pct > 0f) Box(Modifier.padding(top = TvWeb.CARD_PROG_TOP.px).fillMaxWidth().height(TvWeb.CARD_PROG.px).clip(Tok.pill).background(Tok.fill3)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(pct).background(Tok.accent))
@@ -852,7 +855,8 @@ private fun TvLink(text: String, cssPx: Float, modifier: Modifier = Modifier, ic
         modifier = modifier.returnTarget().controlLift(focused).heightIn(min = TvWeb.CHIP_H.px),
         shape = ClickableSurfaceDefaults.shape(Tok.pill),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, contentColor = Tok.textMuted, focusedContainerColor = Focus.fill, focusedContentColor = Focus.ink),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Btn.bg, contentColor = Btn.fg, focusedContainerColor = Btn.bgFocus, focusedContentColor = Btn.fgFocus,
+            pressedContainerColor = Btn.bgFocusPressed),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = controlGlow),
         interactionSource = src,
     ) {
@@ -869,27 +873,25 @@ private fun TvChip(text: String, selected: Boolean = false, modifier: Modifier =
     val focused by src.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
-        modifier = modifier.returnTarget().controlLift(focused),
+        modifier = modifier.returnTarget().controlLift(focused).selectedMark(selected, focused, isTv = true),
         shape = ClickableSurfaceDefaults.shape(Tok.pill),
-        // Focus inverts to white with dark ink; selected stays quiet so the
-        // two never look alike.
+        // The one button style (Btn): focus inverts to white with dark ink;
+        // selected is the accent tint plus the underline bar, kept on focus.
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Focus.selectedFill else Tok.fill2,
-            contentColor = Tok.text,
-            focusedContainerColor = Focus.fill,
-            focusedContentColor = Focus.ink,
+            containerColor = Btn.container(focused = false, selected = selected),
+            contentColor = Btn.content(focused = false, selected = selected),
+            focusedContainerColor = Btn.bgFocus,
+            focusedContentColor = Btn.fgFocus,
+            pressedContainerColor = Btn.bgFocusPressed,
         ),
-        border = ClickableSurfaceDefaults.border(
-            border = if (selected) Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.55f)), shape = Tok.pill) else Border.None,
-            focusedBorder = Border.None,
-        ),
+        border = ClickableSurfaceDefaults.border(border = Border.None, focusedBorder = Border.None),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = controlGlow),
         interactionSource = src,
     ) {
         Row(Modifier.heightIn(min = TvWeb.CHIP_H.px).padding(horizontal = 18f.px, vertical = 10f.px), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) Icon(icon, null, Modifier.padding(end = 4.dp).size(TvWeb.CHIP_FONT.px), tint = LocalContentColor.current)
-            Text(text, fontSize = TvWeb.CHIP_FONT.pxSp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+            Text(text, fontSize = TvWeb.CHIP_FONT.pxSp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -902,16 +904,18 @@ private fun TvButton(text: String, primary: Boolean, modifier: Modifier = Modifi
     Button(
         onClick = onClick,
         modifier = modifier.returnTarget().controlLift(focused).heightIn(min = TvWeb.BTN_H.px),
-        // Focus: white fill, dark ink, lift and shadow. Only focus is white.
+        // The one button style (Btn). Focus: white fill, dark ink, lift and
+        // shadow. `primary` (Play, Done) only orders and labels: no white fill
+        // at rest and no ring (2026-12-20).
         scale = ButtonDefaults.scale(focusedScale = 1f),
         colors = ButtonDefaults.colors(
-            containerColor = if (primary) Focus.primaryButton else Tok.fill2,
-            contentColor = if (primary) Focus.ink else Tok.text,
-            focusedContainerColor = Focus.fill,
-            focusedContentColor = Focus.ink,
+            containerColor = Btn.bg,
+            contentColor = Btn.fg,
+            focusedContainerColor = Btn.bgFocus,
+            focusedContentColor = Btn.fgFocus,
+            pressedContainerColor = Btn.bgFocusPressed,
         ),
-        // Web .btn.primary:focus keeps its white fill and adds the ring, 3px out.
-        border = if (primary) ButtonDefaults.border(focusedBorder = Border(BorderStroke(TvWeb.RING.px, Focus.ring), inset = TvWeb.RING_OFFSET.px, shape = Tok.pill)) else ButtonDefaults.border(),
+        border = ButtonDefaults.border(border = Border.None, focusedBorder = Border.None),
         glow = ButtonDefaults.glow(focusedGlow = controlGlow),
         contentPadding = if (iconOnly) PaddingValues(0.dp) else PaddingValues(horizontal = TvWeb.BTN_PAD_X.px),
         interactionSource = src,
@@ -921,7 +925,7 @@ private fun TvButton(text: String, primary: Boolean, modifier: Modifier = Modifi
         val gap = if (iconOnly) Modifier else Modifier.padding(end = if (busy) 6.dp else 4.dp)
         if (busy) com.chitram.app.ui.common.RefreshGlyph(true, LocalContentColor.current, glyph, gap)
         else if (icon != null) Icon(icon, null, gap.size(glyph), tint = LocalContentColor.current)
-        if (!iconOnly) Text(text, fontSize = TvWeb.BTN_FONT.pxSp, fontWeight = FontWeight.SemiBold)
+        if (!iconOnly) Text(text, fontSize = TvWeb.BTN_FONT.pxSp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -998,12 +1002,12 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
         // return to the very top when Play takes focus.
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll()) {
             LazyColumn(state = detailList, contentPadding = PaddingValues(top = TvWeb.DETAIL_TOP.px, bottom = 72.dp)) {
-                // Web: Back top-left, the wordmark top-right. One item in both the
-                // loading and the loaded state, so Back and the wordmark stay put
-                // (no remount, no flicker) when the title lands.
+                // The wordmark top-right. No on-screen Back on TV (2026-12-20,
+                // same as web TV): the remote's Back key pops. One item in both
+                // the loading and the loaded state, so nothing remounts when the
+                // title lands.
                 item(key = "top") {
                     Row(Modifier.padding(start = GUTTER, end = END_GUTTER), verticalAlignment = Alignment.CenterVertically) {
-                        BackPill { nav.pop() }
                         Spacer(Modifier.weight(1f))
                         Brand()
                     }
@@ -1033,19 +1037,19 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                                     }
                                     // Always reserved, so the lines below do not jump when it lands.
                                     Text(t.tagline.orEmpty(), color = Tok.textMuted, fontSize = TvWeb.TAGLINE.pxSp, fontStyle = FontStyle.Italic, lineHeight = (TvWeb.TAGLINE * 1.4f).pxSp,
-                                        maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+                                        maxLines = 1, modifier = Modifier.padding(top = TvWeb.HERO_TAGLINE_TOP.px))
                                     val extra = listOfNotNull(
                                         runtimeText(t.runtimeMin),
                                         t.seasons?.takeIf { t.mediaType == "tv" && it > 0 }?.let { "$it season${if (it == 1) "" else "s"}" },
                                     ).joinToString("  ·  ")
-                                    MetaLine(t.year, t.rating, extra.ifEmpty { null }, t.originalLang, TvWeb.DETAIL_META, Modifier.padding(vertical = 6.dp))
+                                    MetaLine(t.year, t.rating, extra.ifEmpty { null }, t.originalLang, TvWeb.DETAIL_META, Modifier.padding(top = TvWeb.HERO_META_TOP.px))
                                     var open by remember(t.tmdbId) { mutableStateOf(false) }
                                     var clamped by remember(t.tmdbId) { mutableStateOf(false) }
                                     Text(t.overview.orEmpty(), color = Tok.textSecondary, fontSize = TvWeb.DETAIL_OVERVIEW.pxSp, lineHeight = (TvWeb.DETAIL_OVERVIEW * 1.5f).pxSp,
-                                        minLines = 3, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                                        maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                                         onTextLayout = { if (!open) clamped = it.hasVisualOverflow },
                                         // Web max-width 60ch: keeps the copy on the left scrim, off bright art.
-                                        modifier = Modifier.widthIn(max = TvWeb.DETAIL_OVERVIEW_MAX_W.px))
+                                        modifier = Modifier.padding(top = TvWeb.HERO_OVERVIEW_TOP.px).widthIn(max = TvWeb.DETAIL_OVERVIEW_MAX_W.px))
                                     // Read more only when the clamp hides text (web data-clamped).
                                     if (clamped || open) TvLink(if (open) "Show less" else "Read more", 15f) { open = !open }
                                 }
@@ -1058,7 +1062,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     // While loading the skeleton has a poster box, so the row keeps the same start.
                     // Play is the same node in every state (DetailFocus): it holds focus from entry.
                     val failed = t == null && vm.error != null
-                    Row(Modifier.padding(start = GUTTER + (if (t == null || t.poster != null) (TvWeb.DETAIL_POSTER_W + TvWeb.DETAIL_POSTER_GAP).px else 0.dp), top = 6.dp, bottom = TvWeb.DETAIL_PAD_BOTTOM.px).onPreviewKeyEvent { e ->
+                    Row(Modifier.padding(start = GUTTER + (if (t == null || t.poster != null) (TvWeb.DETAIL_POSTER_W + TvWeb.DETAIL_POSTER_GAP).px else 0.dp), top = TvWeb.HERO_ACTIONS_GAP.px, bottom = TvWeb.DETAIL_PAD_BOTTOM.px).onPreviewKeyEvent { e ->
                             val series = t != null && t.mediaType == "tv" && t.seasonList.isNotEmpty()
                             if (series && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
                                 val target = if (t!!.seasonList.count { it.number > 0 } > 1) seasonFocus else firstEpFocus
@@ -1068,8 +1072,8 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                         horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
                         TvButton(DetailFocus.label(t != null, failed, vm.playLabel()), primary = true, modifier = Modifier.focusRequester(playFocus)
                         .onPreviewKeyEvent { e ->
-                            // The Back pill is geometrically left of Play. Explicitly route
-                            // horizontal exit to the rail; Up still reaches the Back pill.
+                            // Left of Play is the rail. Explicitly route
+                            // horizontal exit to it.
                             if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) {
                                 railEntry.value?.let { it.requestFocus(); true } ?: false
                             } else false
@@ -1134,14 +1138,14 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                                             modifier = Modifier.returnTarget().then(if (i == 0) Modifier.focusRequester(firstEpFocus) else Modifier).size(epW, epH),
                                             shape = CardDefaults.shape(RADIUS),
                                             scale = CardDefaults.scale(focusedScale = 1f),
-                                            border = CardDefaults.border(focusedBorder = cardRing),
+                                            border = CardDefaults.border(focusedBorder = Border.None),
                                             glow = CardDefaults.glow(focusedGlow = cardGlow),
                                             colors = CardDefaults.colors(containerColor = Tok.surfaceSolid),
                                             interactionSource = src,
                                         ) {
                                             Box(Modifier.fillMaxSize()) {
                                                 Art(ep.still, "w300", Modifier.fillMaxSize())
-                                                Text("E${ep.episode}", color = Tok.text, fontSize = 16f.pxSp, fontWeight = FontWeight.SemiBold,
+                                                Text("E${ep.episode}", color = Tok.text, fontSize = 16f.pxSp, fontWeight = FontWeight.Normal,
                                                     modifier = Modifier.padding(4.dp).background(Tok.bg.copy(alpha = 0.7f), RADIUS).padding(horizontal = 4.dp, vertical = 1.dp))
                                                 if (p != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(TvWeb.CARD_PROG.px).background(Tok.fill3)) {
                                                     Box(Modifier.fillMaxHeight().fillMaxWidth(if (p.finished) 1f else p.pct).background(Tok.accent))
@@ -1217,11 +1221,6 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
 
 /** Web .detail-back on TV: a pill with the back glyph, 56px tall, 21px label. */
 @Composable
-private fun BackPill(onClick: () -> Unit) {
-    TvLink("Back", TvWeb.BACK_FONT, icon = Glyphs.back, onClick = onClick)
-}
-
-@Composable
 private fun TvSection(label: String) {
     Text(label, style = TextStyle(color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium),
         modifier = Modifier.padding(start = GUTTER, bottom = TvWeb.ROW_LABEL_BOTTOM.px))
@@ -1238,7 +1237,7 @@ private fun TvCastCard(c: Credit, onClick: () -> Unit) {
             modifier = Modifier.returnTarget().size(size),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(TvWeb.RING.px, Focus.ring), inset = TvWeb.RING_OFFSET.px, shape = CircleShape)),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
             glow = ClickableSurfaceDefaults.glow(focusedGlow = cardGlow),
             colors = ClickableSurfaceDefaults.colors(containerColor = Tok.surfaceSolid, focusedContainerColor = Tok.surfaceSolid),
             interactionSource = src,
@@ -1248,7 +1247,7 @@ private fun TvCastCard(c: Credit, onClick: () -> Unit) {
                 else Text(c.name.take(1), color = Tok.textSecondary, fontSize = 18.sp)
             }
         }
-        Text(c.name, color = Tok.text, fontSize = TvWeb.PERSON_NAME.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+        Text(c.name, color = if (focused) Color.White else Tok.textSecondary, fontSize = TvWeb.PERSON_NAME.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
         c.character?.let { Text(it, color = Tok.textMuted, fontSize = TvWeb.PERSON_ROLE.pxSp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
@@ -1278,7 +1277,7 @@ private fun TvPerson(nav: Nav, id: Long, name: String) {
                     else Text((p?.name ?: name).take(1), color = Tok.textSecondary, fontSize = 18.sp)
                 }
                 Column(Modifier.padding(start = 12.dp)) {
-                    Text(p?.name ?: name, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.Bold))
+                    Text(p?.name ?: name, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.ExtraLight))
                     p?.knownFor?.let { Text(it, color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp) }
                     when {
                         d == null -> Text("Loading", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
@@ -1309,7 +1308,7 @@ private fun TvBrowse(nav: Nav, initial: BrowseFilters) {
         full("head") {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Browse", style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(end = 10.dp))
+                    Text("Browse", style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.ExtraLight), modifier = Modifier.padding(end = 10.dp))
                     Text(listOfNotNull(vm.total?.let { "%,d titles".format(it) }).joinToString(), color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
                 }
                 TvFilterRow("Type", listOf("movie" to "Movies", "tv" to "Series"), { it == f.type }) { vm.set(f.copy(type = it)) }
@@ -1499,11 +1498,20 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                     }
                 },
             decorationBox = { inner ->
-                // One ring around the whole field (web .search-field:has(:focus)).
-                val ring by animateFloatAsState(if (fieldFocused) 1f else 0f, tween(TvWeb.CONTROL_MS, easing = ControlEase), label = "field")
+                // No ring (web .search-field:has(:focus)): focus brightens the box and
+                // draws a white underline. The hairline edge stays the same.
+                val lit by animateFloatAsState(if (fieldFocused) 1f else 0f, tween(TvWeb.CONTROL_MS, easing = ControlEase), label = "field")
                 Row(
-                    Modifier.background(Tok.surfaceSolid, Tok.pill)
-                        .border(TvWeb.RING.px, if (ring > 0.5f) Focus.ring else Tok.border, Tok.pill)
+                    Modifier.background(if (lit > 0.5f) Btn.bgHover else Tok.surfaceSolid, Tok.pill)
+                        .border(0.5.dp, Tok.border, Tok.pill)
+                        .drawWithContent {
+                            drawContent()
+                            if (lit > 0.5f) {
+                                val h = Btn.selMarkHeight(true).toPx()
+                                drawRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(size.height / 2f, size.height - h),
+                                    size = androidx.compose.ui.geometry.Size(size.width - size.height, h))
+                            }
+                        }
                         .padding(start = 16f.px, end = 8f.px, top = 12f.px, bottom = 12f.px),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1575,7 +1583,7 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
 @Composable
 private fun TvGrid(nav: Nav, title: String, titles: List<Title>, empty: String) {
     Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)) {
-        Text(title, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
+        Text(title, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.ExtraLight), modifier = Modifier.padding(bottom = 10.dp))
         if (titles.isEmpty()) Text(empty, color = Tok.textMuted, fontSize = 22f.pxSp)
         // Same lift room as TvSearch: FOCUS_PAD clears the ~20px card scale and ring overflow.
         LazyVerticalGrid(GridCells.Adaptive(CARD_W), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = 4.dp)) {
@@ -1594,7 +1602,7 @@ private fun TvLangs(onDone: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // Web .lang-modal on TV: min(760px,90vw) wide, --space-8 padding, 34px title, 20px hint.
         Column(Modifier.widthIn(max = 380.dp).background(Tok.surface, Tok.radiusLg).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Your languages", style = TextStyle(color = Tok.text, fontSize = 34f.pxSp, fontWeight = FontWeight.Bold))
+            Text("Your languages", style = TextStyle(color = Tok.text, fontSize = 34f.pxSp, fontWeight = FontWeight.ExtraLight))
             Text("Pick the languages you watch.", color = Tok.textMuted, fontSize = 20f.pxSp, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
             FlowRowCompat {
                 LanguagePrefs.LANGS.forEachIndexed { i, l ->
@@ -1775,26 +1783,37 @@ private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
 @Composable
 private fun RailButton(d: RailDest, selected: Boolean, openness: Float, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    // Web nav.css "Open rail" (2026-12-20). Collapsed: plain icons, the current
+    // destination white, no circle. Open: the focused row gets one soft pill
+    // behind icon and label (Btn.navFocusBg), the active page an accent bar at
+    // the left edge, the other rows dim. No ring, no scale.
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(TvWeb.RAIL_ICON.px),
+        modifier = modifier.fillMaxWidth().height(TvWeb.RAIL_ICON.px).drawWithContent {
+            drawContent()
+            if (selected && open) {
+                val w = Btn.navActiveBarWidth.toPx()
+                drawRoundRect(Btn.navActiveBar, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * 0.25f),
+                    size = androidx.compose.ui.geometry.Size(w, size.height * 0.5f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f))
+            }
+        },
         shape = ClickableSurfaceDefaults.shape(Tok.pill),
-        // Rail items never scale (web .app-nav-item:focus transform:none).
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            // Current destination is white; the others muted, a step brighter while open.
-            contentColor = if (selected) Color.White else if (open) Tok.textSecondary else Tok.textMuted,
-            focusedContainerColor = Focus.fill,
-            focusedContentColor = Focus.ink,
+            contentColor = if (selected) Color.White else if (open) Btn.navDim else Tok.textMuted,
+            focusedContainerColor = Btn.navFocusBg,
+            focusedContentColor = Color.White,
+            pressedContainerColor = Btn.navFocusBg,
         ),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = controlGlow),
+        glow = ClickableSurfaceDefaults.glow(),
         interactionSource = src,
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = TvWeb.RAIL_ITEM_PAD.px), verticalAlignment = Alignment.CenterVertically) {
             Icon(d.icon, contentDescription = d.label, tint = LocalContentColor.current, modifier = Modifier.size(TvWeb.RAIL_GLYPH.px))
             // Label fades in as the rail opens (web .app-nav-label opacity).
-            Text(d.label, fontSize = TvWeb.RAIL_LABEL.pxSp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false,
+            Text(d.label, fontSize = TvWeb.RAIL_LABEL.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
                 modifier = Modifier.padding(start = TvWeb.RAIL_LABEL_GAP.px).graphicsLayer { alpha = openness })
         }
     }

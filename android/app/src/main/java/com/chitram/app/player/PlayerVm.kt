@@ -351,7 +351,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The phase a main-thread freeze is tagged with (FreezeMeter). */
+    private val phaseTag: () -> String? = { phase.javaClass.simpleName }
+
     init {
+        FreezeWatch.meter.phase = phaseTag
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -677,7 +681,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 deviceBg = bg
                 deviceLate = late
                 g.onDevice.launchAll(viewModelScope, r.type, r.id, r.season, r.episode, g.codecs, preferred, r.title, r.originalLang,
-                    late = late, lateScope = kotlinx.coroutines.CoroutineScope(viewModelScope.coroutineContext + bg), outcomes = outcomes)
+                    late = late, lateScope = kotlinx.coroutines.CoroutineScope(viewModelScope.coroutineContext + bg + kotlinx.coroutines.Dispatchers.Default), outcomes = outcomes)
             }.also { d ->
                 if (keep) return@also
                 d.zip(names).forEach { (job, n) -> watchCheck(job, n, t0, outcomes[n]) }
@@ -1256,7 +1260,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val tap = s.id == manualPickId
         resolveJob = viewModelScope.launch(if (tap) com.chitram.app.resolve.UserTap() else kotlin.coroutines.EmptyCoroutineContext) {
             val key = OnDeviceResolver.nameFor(name) ?: OnDeviceResolver.VAPLAYER
-            val rows = g.onDevice.resolveAll(key, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title, originalLang = r.originalLang)
+            // Resolver CPU work off Main (see OnDeviceResolver.launchAll).
+            val rows = withContext(Dispatchers.Default) { g.onDevice.resolveAll(key, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title, originalLang = r.originalLang) }
             val eligible = languageTrial?.let { AudioChoice.candidates(rows, it, tried) } ?: rows
             val fresh = eligible.find { it.id == s.id } ?: Ranking.rank(eligible, desiredAudio()).firstOrNull { it.id !in tried }
             if (request != r) return@launch
@@ -1309,7 +1314,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         player.stop()
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch {
-            val rows = g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title, originalLang = r.originalLang)
+            val rows = withContext(Dispatchers.Default) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title, originalLang = r.originalLang) }
             val eligible = languageTrial?.let { AudioChoice.candidates(rows, it, tried) } ?: rows
             val fresh = Ranking.rank(eligible, desiredAudio()).firstOrNull { it.id !in tried }
             if (request != r) return@launch
@@ -1663,6 +1668,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val heard = fileAudio[s.id]?.takeIf { it.isNotEmpty() } ?: discoveredAudio[s.id].orEmpty()
         // Counts belong to the row playing now; a report for another row has none.
         val stalls = if (current?.id == s.id) stallMeter.snapshot(now) else StallMeter.Counts(0, 0, 0)
+        // Main-thread freezes since Play (FreezeWatch); none adds nothing to the event.
+        val freeze = FreezeWatch.meter.since(if (requestedAt > 0) requestedAt else now)
         g.api.reportPlayback(PlaybackReport(
             type = if (r.type == "tv") "tv" else "movie", tmdbId = r.id, season = r.season, episode = r.episode,
             provider = s.provider, ok = ok, reason = reason?.take(60),
@@ -1675,6 +1682,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             connection = connectionKind(),
             resolvePath = if (s.onDevice != null) "device" else "server",
             playId = playId,
+            freezes = freeze.count, freezeMs = freeze.worstMs, freezeAt = freeze.where,
         ))
         if (ok && s.onDevice != null) reportHeal(s, r)
     }
@@ -2232,7 +2240,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             try {
-                val (rows, note) = providerCheck(name, onOutcome = { out, n -> reportOutcome(name, t0, out, n, r) }) { withContext(com.chitram.app.resolve.UserTap()) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title) } }
+                val (rows, note) = providerCheck(name, onOutcome = { out, n -> reportOutcome(name, t0, out, n, r) }) { withContext(com.chitram.app.resolve.UserTap() + Dispatchers.Default) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title) } }
                 android.util.Log.i("Chitram", "[$name] check: ${rows.size} rows, note=$note")
                 if (request == r) putSources(Ranking.merge(sources, rows, desiredAudio(), null))
                 // A cached answer comes back in ~100ms; keep "Checking sources…" up long enough to read.
@@ -2453,6 +2461,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        if (FreezeWatch.meter.phase === phaseTag) FreezeWatch.meter.phase = null
         saveProgress()
         try { cm?.unregisterNetworkCallback(netCallback) } catch (_: Exception) {}
         session.release()

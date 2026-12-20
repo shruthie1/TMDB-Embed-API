@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
@@ -75,6 +76,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -147,6 +149,12 @@ private enum class Menu(val title: String) { Server("Server"), Audio("Audio"), Q
  */
 @Composable
 fun PlayerScreen(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
+    // One focus spec per mode (ring, lift, motion), the same values as the web tokens.
+    CompositionLocalProvider(LocalFocusSpec provides Focus.spec(isTv)) { PlayerScreenBody(req, isTv, onBack) }
+}
+
+@Composable
+private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit) {
     val vm: PlayerVm = viewModel()
     LaunchedEffect(req) { vm.start(req) }
     val view = LocalView.current
@@ -602,7 +610,7 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
                         .then(if (row.id == target) Modifier.focusRequester(first) else Modifier)
                         .then(
                             if (row.clickable) Modifier.controlFocus(focused, Tok.radiusMd, lift = false).clip(Tok.radiusMd)
-                                .background(if (focused) Focus.fill else Color.Transparent)
+                                .background(Btn.container(focused))
                                 .clickable(interactionSource = src, indication = null) { onPick(row.id) }
                             else Modifier,
                         )
@@ -848,15 +856,18 @@ private fun SeekPreview(track: com.chitram.app.player.ThumbnailTrack?, ms: Long,
         shown = if (cue != null && bitmap != null) cue to bitmap else null
     }
     val tile = shown?.takeIf { it.first == cue }
-    // The study's 160x90 box, 140 wide on a phone; larger at TV distance.
-    val boxW = if (isTv) 240.dp else 140.dp
-    val boxH = tile?.let { boxW * (it.first.h.toFloat() / it.first.w) } ?: 0.dp
+    // The tile's own aspect from xywh: 140 dp wide on a phone, 240 on TV.
+    val box = tile?.let { com.chitram.app.player.ThumbVtt.previewDp(it.first, isTv) }
+    val boxW = box?.first?.dp ?: 0.dp
+    val boxH = box?.second?.dp ?: 0.dp
     val label = if (isTv) 30.dp else 24.dp
     val total = if (tile != null) boxH + 4.dp + label else label
     val width = if (tile != null) boxW else 72.dp
     val x = (w * frac - width / 2).coerceIn(0.dp, maxOf(0.dp, w - width))
     Column(
-        Modifier.offset(x = x, y = -(total / 2 + barHalf + 6.dp)).width(width).zIndex(2f),
+        // requiredHeight: the bar's Box caps children at 28/32 dp, which squeezed the
+        // tile to 140x32 (4.4:1). Overflowing content is centred, as the offset assumes.
+        Modifier.offset(x = x, y = -(total / 2 + barHalf + 6.dp)).width(width).requiredHeight(total).zIndex(2f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (tile != null) androidx.compose.foundation.Image(
@@ -880,12 +891,10 @@ private fun CtlButton(
 ) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val bg = when {
-        focused -> Focus.fill
-        primary -> Focus.primaryFill
-        else -> Color.Transparent
-    }
-    val fg = if (focused) Focus.ink else Color.White
+    // The one button style (Btn): translucent at rest, white with dark ink on
+    // focus. The play disc stands out by size, not by a brighter fill.
+    val bg = Btn.container(focused)
+    val fg = Btn.content(focused)
     val h = if (primary) m.primary else m.target
     val shape = Tok.pill
     Row(
@@ -927,18 +936,16 @@ private fun NextUpCard(next: PlayRequest, isTv: Boolean, onPlay: () -> Unit, onD
     }
 }
 
-/** Focus-aware pill (see Focus): white fill, dark ink, shadow; no scale in the player. */
+/** The one button style (Btn): translucent at rest; focus is a white fill, dark ink, shadow and lift. No ring, no white primary. */
 @Composable
 fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null, busy: Boolean = false, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val bg = if (focused) Focus.fill else if (primary) Focus.primaryButton else Tok.fill2
-    val fg = if (focused || primary) Focus.ink else Tok.text
+    val bg = Btn.container(focused)
+    val fg = Btn.content(focused)
     Row(
         modifier
-            // Ring space is always reserved so focus never shifts the layout.
-            .then(if (primary && !focused) Modifier.padding(Focus.ringOffset + Focus.ringWidth) else Modifier)
-            .controlFocus(focused, Tok.pill, ring = primary)
+            .controlFocus(focused, Tok.pill)
             .clip(Tok.pill)
             .background(bg)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
@@ -1034,6 +1041,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                 val closeSource = remember { MutableInteractionSource() }
                 val closeFocused by closeSource.collectIsFocusedAsState()
                 Box(Modifier.size(if (isTv) 48.dp else 40.dp).focusRequester(closeFocus).controlFocus(closeFocused, Tok.radiusMd)
+                    .clip(Tok.radiusMd).background(Btn.container(closeFocused))
                     .clickable(interactionSource = closeSource, indication = null, onClick = onClose)
                     .semantics { contentDescription = "Close $title" }, contentAlignment = Alignment.Center) {
                     Icon(Glyphs.close, contentDescription = null, tint = if (closeFocused) Focus.ink else Tok.text, modifier = Modifier.size(headIcon))
@@ -1059,7 +1067,9 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             } else Modifier)
                             .controlFocus(focused, Tok.radiusMd, lift = false)
                             .clip(Tok.radiusMd)
-                            .background(if (focused) Focus.fill else if (item.selected) Tok.fill2 else Color.Transparent)
+                            // The one button style; the selected row (active server, audio,
+                            // subtitle) takes the selected tint and keeps its check mark.
+                            .background(Btn.container(focused, selected = item.selected))
                             // Press feedback on touch only; TV keeps the white focus fill.
                             .clickable(interactionSource = src, indication = if (isTv) null else ripple(color = Color.White)) { picks++; onPick(item.key) }
                             .semantics {

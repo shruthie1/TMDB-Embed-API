@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseVtt, cueAt, sheetSizes, tileStyle, thumbsVttUrl, previewBox } from '../lib/player/seekThumbs';
+import { parseVtt, cueAt, sheetSizes, tileStyle, thumbsVttUrl, previewBox, withSheetSize } from '../lib/player/seekThumbs';
 import { toSource } from '../lib/backend';
 
 // The shape /api/thumbs/vtt returns for O.M (178 cues, 60 s, 10x18 tiles of 238x132).
@@ -43,6 +43,21 @@ describe('WebVTT thumbnail track', () => {
     expect(s.backgroundPosition).toBe(`-${(1681 * k).toFixed(2)}px -${(2279 * k).toFixed(2)}px`);
     expect(s.backgroundSize).toBe(`${(1919 * k).toFixed(2)}px ${(2411 * k).toFixed(2)}px`);
     expect(tileStyle({ ...cues[0], xywh: null }, sheets, 160)).toBeNull();
+  });
+
+  // Live O.M (2026-12-20): 178 tiles of 238x132 in a 2400x2412 JPEG (1 px border, 2 px gap).
+  it('draws the box at the tile aspect and scales the real sprite by the same factor', () => {
+    const cues = parseVtt(VTT, 'http://x/');
+    const sheets = withSheetSize(sheetSizes(cues), cues[0].url, 2400, 2412);
+    expect(sheets.get(cues[0].url)).toEqual({ w: 2400, h: 2412 });
+    for (const width of [140, 160, 240]) {
+      const s = tileStyle(cueAt(cues, 10621), sheets, width);
+      expect(s.width / s.height).toBeCloseTo(238 / 132, 1);
+      const [bw, bh] = s.backgroundSize.split(' ').map(parseFloat);
+      expect(bw / 2400).toBeCloseTo(width / 238, 4);
+      expect(bh / 2412).toBeCloseTo(width / 238, 4);
+    }
+    expect(withSheetSize(sheets, cues[0].url, 0, 0)).toBe(sheets);
   });
 
   it('keeps the preview box inside the bar', () => {

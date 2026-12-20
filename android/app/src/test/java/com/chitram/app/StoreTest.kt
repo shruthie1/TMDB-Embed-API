@@ -69,10 +69,11 @@ class StoreTest {
     @Test fun homeRowOrder() {
         // Same order as web/lib/homeRows.js: no choice means all five languages.
         val all = HomeRows.plan(emptyList()).map { it.kind }
-        assertEquals(listOf("continue", "recent", "series", "top10", "te", "series-te", "ta", "series-ta"), all.take(8))
-        assertEquals(listOf("genre-28", "genre-53", "genre-35", "genre-10749", "genre-10751", "list", "upcoming"), all.takeLast(7))
-        assertEquals(21, all.size) // 4 fixed + 5 languages x 2 + 5 genres + 2
-        assertEquals(listOf("continue", "recent", "series", "top10", "hi", "series-hi", "genre-28", "genre-53", "genre-35", "genre-10749", "genre-10751", "list", "upcoming"),
+        // Genre rows at the top, language rows at the bottom, Telugu first.
+        assertEquals(listOf("continue", "recent", "series", "top10", "genre-28", "genre-53", "genre-35", "genre-10749", "genre-10751", "list", "upcoming"), all.take(11))
+        assertEquals(listOf("te", "series-te", "ta", "series-ta"), all.drop(11).take(4))
+        assertEquals(21, all.size) // 4 fixed + 5 genres + 2 + 5 languages x 2
+        assertEquals(listOf("continue", "recent", "series", "top10", "genre-28", "genre-53", "genre-35", "genre-10749", "genre-10751", "list", "upcoming", "hi", "series-hi"),
             HomeRows.plan(listOf("hi")).map { it.kind })
         val rows = HomeRows.plan(listOf("ta", "te"))
         assertEquals("Popular Tamil movies", rows.first { it.kind == "ta" }.label)

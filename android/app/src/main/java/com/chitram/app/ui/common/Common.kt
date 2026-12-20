@@ -20,9 +20,16 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.chitram.app.ui.tv.TvWeb
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.chitram.app.data.Api
@@ -53,39 +60,112 @@ object Tok {
 }
 
 /**
- * One focus language for every D-pad / keyboard target (web tokens.css
- * --focus-ring and globals.css "TV focus"):
- * - Pictures (posters, stills, cast photos): a 3dp white frame, a soft dark
- *   drop shadow and a small lift.
- * - Controls (buttons, chips, nav, menu rows, player buttons): invert to a
- *   white fill with dark ink and the same shadow. Only focus is white: a
- *   primary control is a brighter grey until focused, so two controls never
- *   look focused at once.
- * No accent colour and no glow colour: focus is white, calm and readable from
- * the couch.
+ * One focus language for every D-pad / keyboard target, the same as the web
+ * (tokens.css, buttons.css, cards.css). No outline, ring or border on focus,
+ * anywhere (2026-12-20 user decision):
+ * - Pictures (posters, stills, cast photos): lift (pictureScale), a soft dark
+ *   drop shadow, full brightness, the title under it turns white.
+ * - Controls (buttons, chips, menu rows, player buttons): the [Btn] style.
+ *   Rest: translucent white. Focus: white fill, dark ink, lift (controlScale).
+ *   No always-filled primary.
+ * - Navigation rail: plain icons; open, the focused row gets a soft pill
+ *   ([Btn.navFocusBg]) and the active page an accent bar.
  */
 object Focus {
-    val ring = Color.White
-    val fill = Color.White
-    val ink = Tok.bg
-    val ringWidth = 3.dp
+    val fill get() = Btn.bgFocus
+    val ink get() = Btn.fgFocus
     /** Web --focus-glow on TV: 0 12px 32px black at .55. */
     val shadow = Color.Black.copy(alpha = 0.55f)
     val shadowElevation = 14.dp
-    /** Web --focus-scale: every focusable lifts by the same 4%; list rows do not scale. */
-    const val pictureScale = 1.04f
-    const val controlScale = 1.04f
-    /** The player's play disc when not focused: brighter than the other icons, never white. */
-    val primaryFill = Color.White.copy(alpha = 0.3f)
-    /**
-     * A primary button (Play, Resume, Done, Try again), as web .btn.primary:
-     * white fill and dark ink at rest; focus adds the 3dp white ring, 3dp out.
-     */
-    val primaryButton = Color.White
-    val ringOffset = 3.dp
-    /** Selected but not focused (filter chip, season, rail item): quiet. */
-    val selectedFill = Color.White.copy(alpha = 0.18f)
+    /** Selected but not focused (filter chip, season): the shared selected tint. */
+    val selectedFill get() = Btn.selBg
+
+    /** Phone (and any non-TV screen): web tokens.css :root. --btn-scale-focus 1.04 (controls),
+     *  --card-scale-focus 1.05 (pictures), --duration-base 180ms, cards.css --lift-ms 200ms. */
+    val Phone = FocusSpec(pictureScale = 1.05f, controlScale = 1.04f, pictureMs = 200, controlMs = 180)
+    /** TV: web tokens.css [data-tv="true"]. TvWeb holds the CSS figures. */
+    val Tv = FocusSpec(pictureScale = TvWeb.CARD_SCALE, controlScale = TvWeb.CONTROL_SCALE, pictureMs = TvWeb.CARD_MS, controlMs = TvWeb.CONTROL_MS)
+    fun spec(isTv: Boolean) = if (isTv) Tv else Phone
 }
+
+/**
+ * The focus lift and motion of one mode. Same values as the web tokens
+ * (FocusSpecTest checks them against web/app/tokens.css), so a focused control
+ * looks and moves the same on the web, the phone APK and the TV APK. No ring.
+ */
+data class FocusSpec(
+    /** Posters, stills, cast photos (--card-scale-focus). */
+    val pictureScale: Float,
+    /** Buttons, chips, pills, player buttons (--btn-scale-focus). List rows do not scale. */
+    val controlScale: Float,
+    val pictureMs: Int,
+    val controlMs: Int,
+)
+
+/**
+ * Buttons: one style (web tokens.css --btn-* / --sel-* / --nav-*, buttons.css).
+ * Every button, chip, menu row, player control and picker row. FocusSpecTest
+ * keeps these equal to tokens.css.
+ */
+object Btn {
+    /** --btn-bg white .14: rest. */
+    val bg = Color.White.copy(alpha = 0.14f)
+    /** --btn-bg-hover white .24 (mouse only on web). */
+    val bgHover = Color.White.copy(alpha = 0.24f)
+    /** --btn-bg-pressed white .08. */
+    val bgPressed = Color.White.copy(alpha = 0.08f)
+    val fg = Tok.text
+    /** --btn-bg-focus white, --btn-fg-focus the page ink. */
+    val bgFocus = Color.White
+    val bgFocusPressed = Color.White.copy(alpha = 0.82f)
+    val fgFocus = Tok.bg
+    /** --btn-disabled-opacity. */
+    const val disabledAlpha = 0.4f
+    /** --sel-bg accent .22, --sel-mark accent; on the white focus fill the mark is dark (--sel-mark-focus). */
+    val selBg = Tok.accent.copy(alpha = 0.22f)
+    val selFg = Tok.text
+    val selMark = Tok.accent
+    val selMarkFocus = Tok.bg
+    /** --sel-mark-w 40%; --sel-mark-h 2px phone, 3px TV (1.5dp); --sel-mark-inset 4px phone, 6px TV (3dp). */
+    const val selMarkWidthFraction = 0.4f
+    fun selMarkHeight(isTv: Boolean): Dp = if (isTv) 1.5.dp else 2.dp
+    fun selMarkInset(isTv: Boolean): Dp = if (isTv) 3.dp else 4.dp
+    /** --nav-focus-bg white .14: the TV open rail's focused row. --nav-active-bar accent, 3px (1.5dp). --nav-dim white .6. */
+    val navFocusBg = Color.White.copy(alpha = 0.14f)
+    val navActiveBar = Tok.accent
+    val navActiveBarWidth = 1.5.dp
+    val navDim = Color.White.copy(alpha = 0.6f)
+
+    fun container(focused: Boolean, selected: Boolean = false, pressed: Boolean = false): Color = when {
+        focused && pressed -> bgFocusPressed
+        focused -> bgFocus
+        pressed -> bgPressed
+        selected -> selBg
+        else -> bg
+    }
+    fun content(focused: Boolean, selected: Boolean = false): Color = if (focused) fgFocus else if (selected) selFg else fg
+    fun mark(focused: Boolean): Color = if (focused) selMarkFocus else selMark
+}
+
+/**
+ * The selected underline bar (web --sel-mark): centred at the bottom, 40% wide.
+ * Kept when focus moves away; dark on the white focus fill.
+ */
+fun Modifier.selectedMark(selected: Boolean, focused: Boolean, isTv: Boolean): Modifier =
+    if (!selected) this else this.drawWithContent {
+        drawContent()
+        val h = Btn.selMarkHeight(isTv).toPx()
+        val w = size.width * Btn.selMarkWidthFraction
+        val y = size.height - Btn.selMarkInset(isTv).toPx() - h
+        drawRoundRect(Btn.mark(focused), topLeft = androidx.compose.ui.geometry.Offset((size.width - w) / 2f, y),
+            size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f))
+    }
+
+/** The spec for the screen being drawn; PlayerScreen provides Focus.spec(isTv). */
+val LocalFocusSpec = staticCompositionLocalOf { Focus.Phone }
+
+/** Web --ease-out cubic-bezier(.16,1,.3,1): the control lift easing on every surface. */
+private val ControlLiftEase = CubicBezierEasing(.16f, 1f, .3f, 1f)
 
 /**
  * The control half of the focus style for plain Compose controls (player
@@ -93,11 +173,15 @@ object Focus {
  * adds the shared shadow and, unless `lift` is off for list rows, the scale.
  * TV-material surfaces take the same Focus values through their own params.
  */
-fun Modifier.controlFocus(focused: Boolean, shape: Shape, lift: Boolean = true, ring: Boolean = false): Modifier =
-    if (!focused) this
-    else this.graphicsLayer { if (lift) { scaleX = Focus.controlScale; scaleY = Focus.controlScale } }
-        .shadow(Focus.shadowElevation, shape, clip = false, ambientColor = Focus.shadow, spotColor = Focus.shadow)
-        .then(if (ring) Modifier.border(Focus.ringWidth, Focus.ring, shape).padding(Focus.ringOffset + Focus.ringWidth) else Modifier)
+@Composable
+fun Modifier.controlFocus(focused: Boolean, shape: Shape, lift: Boolean = true): Modifier {
+    val spec = LocalFocusSpec.current
+    // Animated like the TV pages and the web (.focusable transition), not a snap.
+    val f by animateFloatAsState(if (focused && lift) 1f else 0f, tween(spec.controlMs, easing = ControlLiftEase), label = "controlFocus")
+    val lifted = if (f > 0f) this.graphicsLayer { val s = 1f + (spec.controlScale - 1f) * f; scaleX = s; scaleY = s } else this
+    return if (!focused) lifted
+    else lifted.shadow(Focus.shadowElevation, shape, clip = false, ambientColor = Focus.shadow, spotColor = Focus.shadow)
+}
 
 /** Warm Coil's memory and disk caches for these (path, TMDB size) pairs. */
 fun prefetchArt(ctx: android.content.Context, vararg art: Pair<String?, String>) {
@@ -206,10 +290,13 @@ sealed interface Screen {
 class Nav(start: Screen) {
     val stack = mutableStateListOf(start)
     val top: Screen get() = stack.last()
-    fun push(s: Screen) { stack.add(s) }
-    fun replaceAll(s: Screen) { stack.clear(); stack.add(s) }
-    fun tab(s: Screen) { stack.clear(); stack.add(Screen.Home); if (s != Screen.Home) stack.add(s) }
-    fun pop(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
+    init { moved() }
+    fun push(s: Screen) { stack.add(s); moved() }
+    fun replaceAll(s: Screen) { stack.clear(); stack.add(s); moved() }
+    fun tab(s: Screen) { stack.clear(); stack.add(Screen.Home); if (s != Screen.Home) stack.add(s); moved() }
+    fun pop(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); moved(); true } else false
+    /** The screen a main-thread freeze is tagged with (FreezeMeter). */
+    private fun moved() { com.chitram.app.player.FreezeWatch.meter.screen = top.javaClass.simpleName }
 }
 
 fun fmtTime(ms: Long): String {

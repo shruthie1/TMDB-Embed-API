@@ -7,7 +7,7 @@
     },
     {
       "kind": "recent",
-      "label": "Recent movies streaming in India",
+      "label": "New on streaming",
       "thin": 4,
       "sort": "primary_release_date.desc"
     },

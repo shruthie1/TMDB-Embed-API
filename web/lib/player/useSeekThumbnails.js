@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { parseVtt, sheetSizes, thumbsVttUrl } from './seekThumbs';
+import { parseVtt, sheetSizes, thumbsVttUrl, withSheetSize } from './seekThumbs';
 
 // A title has one sprite today (HubCloud O.M: 2400x2412, 1.57 MB). A provider
 // with one sprite per hundred tiles stays bounded.
@@ -38,7 +38,7 @@ export function useSeekThumbnails(source, enabled) {
         const img = new Image();
         img.decoding = 'async';
         img.onload = () => {
-          if (live) setTrack((t) => (t ? { ...t, loaded: new Set([...t.loaded, sprite]) } : t));
+          if (live) setTrack((t) => (t ? { ...t, sheets: withSheetSize(t.sheets, sprite, img.naturalWidth, img.naturalHeight), loaded: new Set([...t.loaded, sprite]) } : t));
         };
         img.src = sprite;
         images.push(img);

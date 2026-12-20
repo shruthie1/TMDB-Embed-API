@@ -10,6 +10,7 @@ import { EpisodeListSkeleton } from './EpisodeList';
 import { Row } from './Row';
 import HeroBackdrop from './HeroBackdrop';
 import Icon from './Icon';
+import { backOrHome } from '../lib/backOrHome';
 
 /**
  * The hero's poster, text and actions while the title loads. Each text bar
@@ -99,7 +100,7 @@ export default function TitleSkeleton({ onBack }) {
   const seed = useTitleSeed(params?.type, params?.id);
   return (
     <article className="detail title-skeleton" aria-busy="true" aria-label="Loading title">
-      <button type="button" className="detail-back focusable" data-focus="" onClick={onBack || (() => router.back())} aria-label="Go back">
+      <button type="button" className="detail-back focusable" data-focus="" onClick={onBack || (() => backOrHome(router))} aria-label="Go back">
         <Icon name="back" size={16} />
         <span>Back</span>
       </button>

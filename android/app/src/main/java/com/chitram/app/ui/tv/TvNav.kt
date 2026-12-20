@@ -61,8 +61,8 @@ internal object TvWeb {
     const val CARD_RANK = 54f
     /** --radius-md 10px. */
     const val RADIUS = 10f
-    /** .row-label 30px weight 500, margin-bottom --space-4 16px; .row-sec margin-bottom --space-7 28px. */
-    const val ROW_LABEL = 30f
+    /** .row-label 22px weight 500 (2026-12-20: desktop scaled for distance, not bigger), margin-bottom --space-4 16px; .row-sec margin-bottom --space-7 28px. */
+    const val ROW_LABEL = 22f
     const val ROW_LABEL_BOTTOM = 16f
     const val ROW_GAP = 28f
     /** --rail-focus-pad --space-6 24px: room above/below a row for the lift; .rail padding-inline --space-4 16px. */
@@ -78,27 +78,27 @@ internal object TvWeb {
     const val GLOW = 12f
     /** --lift-shadow 0 18px 36px -10px black .75. */
     const val LIFT_SHADOW = 18f
-    /** cards.css: --lift-scale 1.07 on TV, --lift-ms 200ms, --lift-ease cubic-bezier(.2,.8,.2,1). */
-    const val CARD_SCALE = 1.07f
+    /** tokens.css TV --card-scale-focus 1.08 (no frame, 2026-12-20), --lift-ms 200ms, --lift-ease cubic-bezier(.2,.8,.2,1). */
+    const val CARD_SCALE = 1.08f
     const val CARD_MS = 200
-    /** globals.css [data-tv] .focusable:focus scale(1.09); .focusable transition --duration-base 180ms --ease-out cubic-bezier(.16,1,.3,1); translateY(-2px). */
-    const val CONTROL_SCALE = 1.09f
+    /** tokens.css TV --btn-scale-focus 1.08; .focusable transition --duration-base 180ms --ease-out cubic-bezier(.16,1,.3,1); translateY(-2px). */
+    const val CONTROL_SCALE = 1.08f
     const val CONTROL_MS = 180
     const val CONTROL_RISE = 2f
     /** nav.css rail open/close: width --duration-base 180ms --ease-out. */
     const val RAIL_MS = 180
 
     // Controls (tv-compact.css).
-    /** .btn min-height 64px, font 24px, padding-inline --space-7 28px; .actions gap --space-4 16px. */
-    const val BTN_H = 64f
-    const val BTN_FONT = 24f
+    /** .btn min-height --btn-h 52px (about 1.15x desktop 44px), font 20px, padding-inline --space-7 28px; .actions gap --space-4 16px. */
+    const val BTN_H = 52f
+    const val BTN_FONT = 20f
     const val BTN_PAD_X = 28f
     const val ACTION_GAP = 16f
-    /** .chip min-height 56px, 21px, padding 10px 18px. */
+    /** .chip min-height 56px, 20px, padding 10px 18px. */
     const val CHIP_H = 56f
-    const val CHIP_FONT = 21f
-    /** .brand 36px. */
-    const val BRAND = 36f
+    const val CHIP_FONT = 20f
+    /** .brand 28px. */
+    const val BRAND = 28f
 
     // Home hero (tokens.css TV --hero-height 70vh; globals.css .home-hero-in).
     /** 70vh of 1080 = 756px. */
@@ -107,10 +107,10 @@ internal object TvWeb {
     const val HERO_PAD_TOP = 56f
     const val HERO_PAD_BOTTOM = 43f
     const val HERO_MAX_W = 620f
-    /** .home-hero-title clamp(44px,3.6vw,68px) = 68px; meta 20px; overview 22px / 1.45, 2 lines. */
-    const val HERO_TITLE = 68f
+    /** .home-hero-title clamp(36px,2.8vw,52px) = 52px; meta 20px; overview 20px / 1.45, 2 lines. */
+    const val HERO_TITLE = 52f
     const val HERO_META = 20f
-    const val HERO_OVERVIEW = 22f
+    const val HERO_OVERVIEW = 20f
     /** .actions margin-top --space-6 24px: gap between the hero copy and its buttons. */
     const val HERO_ACTIONS_TOP = 24f
     /** .home-hero margin-bottom --space-9 36px. */
@@ -122,8 +122,8 @@ internal object TvWeb {
     // Detail page (nav.css, globals.css .hero / .hero-inner, tv-compact.css).
     /** .detail padding-top --space-4 + 3vh = 16 + 32.4 = 48.4px, raised to the safe area [SAFE_Y] 54px. */
     const val DETAIL_TOP = SAFE_Y
-    /** .detail-back 21px, min 56px. */
-    const val BACK_FONT = 21f
+    /** .detail-back 20px, min 56px. */
+    const val BACK_FONT = 20f
     /** .hero-inner padding --space-11 44px top, --space-7 28px bottom; poster 168px 2/3; gap 30px. */
     const val DETAIL_PAD_TOP = 44f
     const val DETAIL_PAD_BOTTOM = 28f
@@ -131,8 +131,14 @@ internal object TvWeb {
     const val DETAIL_POSTER_GAP = 30f
     /** --hero-title-size clamp(36px,3vw,52px) = 52px; .tagline 14.5px; .detail-overview 24px / 1.5, 3 lines; meta 20px. */
     const val DETAIL_TITLE = 52f
+    /** Detail hero rhythm (tokens.css): tagline 10px, meta 14px, synopsis --hero-overview-gap 18px,
+     *  buttons --hero-actions-gap 20px (one step up). No reserved blank synopsis line (2026-12-20). */
+    const val HERO_TAGLINE_TOP = 10f
+    const val HERO_META_TOP = 14f
+    const val HERO_OVERVIEW_TOP = 18f
+    const val HERO_ACTIONS_GAP = 20f
     const val TAGLINE = 14.5f
-    const val DETAIL_OVERVIEW = 24f
+    const val DETAIL_OVERVIEW = 20f
     /**
      * .detail-overview max-width 60ch at 24px; Roboto "0" advance 0.5615em, so 60 * 0.5615 * 24 = 808.6px.
      * 800px (59.4ch) since the safe-area rail moved the copy 81px right: it still ends at

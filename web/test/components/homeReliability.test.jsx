@@ -65,7 +65,8 @@ it('a retry fills a queued rail before its worker starts, without an obsolete se
  const pending=[];
  mocks.row.mockImplementation((kind,opts) => {
    if(opts.force) return Promise.resolve(ok(titles('Repaired comedy',800)));
-   if(['recent','series','top10','te','series-te'].includes(kind)) return new Promise(r=>pending.push(r));
+   // The first five remote rails hold all five workers, so Comedy stays queued.
+   if(['recent','series','top10','genre-28','genre-53'].includes(kind)) return new Promise(r=>pending.push(r));
    return Promise.resolve({ok:false,status:503});
  });
  render(<Home/>);await flush();

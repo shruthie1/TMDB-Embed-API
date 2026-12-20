@@ -18,6 +18,11 @@ export function homeRows(langs) {
     return { ...row, href: href(row.kind, { ...(type ? { type } : {}), ...(sort ? { sort } : {}) }) };
   };
   const rows = contract.leadingRows.map(makeRow);
+  for (const g of GENRE_ROWS) {
+    rows.push({ kind: `genre-${g.id}`, label: g.label, thin: 6,
+      href: href(`genre-${g.id}`, { genre: String(g.id) }) });
+  }
+  rows.push(...contract.tailRows.map(makeRow));
   for (const code of langs) {
     for (const descriptor of contract.languageRows) {
       const kind = descriptor.kind.replace('{code}', code);
@@ -26,11 +31,6 @@ export function homeRows(langs) {
         href: href(kind, { lang: code, ...(descriptor.type === 'tv' ? { type: 'tv' } : {}) }) });
     }
   }
-  for (const g of GENRE_ROWS) {
-    rows.push({ kind: `genre-${g.id}`, label: g.label, thin: 6,
-      href: href(`genre-${g.id}`, { genre: String(g.id) }) });
-  }
-  rows.push(...contract.tailRows.map(makeRow));
   return rows;
 }
 

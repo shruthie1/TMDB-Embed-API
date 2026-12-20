@@ -138,6 +138,11 @@ object DeviceEvents {
         put("langOk", r.langOk)
         r.resolvePath?.takeIf { it in RESOLVE_PATHS }?.let { put("resolvePath", it) }
         r.playId?.takeIf { PLAY_ID.matches(it) }?.let { put("playId", it) }
+        // Sent only when Main froze (FreezeMeter): most plays add nothing.
+        if (r.freezes > 0) {
+            put("freezes", r.freezes); put("freezeMs", r.freezeMs)
+            r.freezeAt?.let { put("freezeAt", it.take(40)) }
+        }
     }
 
     /** Server lib/plays/counter.js PLAY_ID_RE. */
@@ -202,6 +207,8 @@ object DeviceEvents {
             put("device", device); put("connection", s("connection"))
             // The same playback session id as the event, so the legacy route counts one play too.
             s("playId")?.let { put("playId", it) }
+            // Main-thread freezes (FreezeMeter): the legacy route logs them too.
+            l("freezes")?.let { put("freezes", it); put("freezeMs", l("freezeMs")); put("freezeAt", s("freezeAt")) }
         }.toString()
     }
 }

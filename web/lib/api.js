@@ -292,7 +292,8 @@ export function reportPlayback({ mediaType, tmdbId, season = 0, episode = 0,
                                  stallCount = 0, stallMs = 0, recoveryCount = 0,
                                  device = null, connection = null,
                                  mediaIdentity = null, mediaUrl = null,
-                                 audioLang = null, langOk = null, prefOk = null, playId = null }) {
+                                 audioLang = null, langOk = null, prefOk = null, playId = null,
+                                 blockMs = null, longFrames = null }) {
   if (!provider || !tmdbId) return;
   // Sink: POST /api/playback-report on the Express backend (apiServer.js),
   // which writes source_stats (learned ranking) and, when langOk is a
@@ -321,6 +322,10 @@ export function reportPlayback({ mediaType, tmdbId, season = 0, episode = 0,
         // Play counts (server lib/plays/counter.js): one play per playback
         // session. playId is random per title/episode opened, never per device.
         client: 'web', playId: typeof playId === 'string' ? playId : null,
+        // Main-thread blocking from Play to the first frame (lib/player/longFrames.js):
+        // the worst long frame in ms and how many. null where the browser cannot tell.
+        blockMs: Number.isFinite(blockMs) ? blockMs : null,
+        longFrames: Number.isFinite(longFrames) ? longFrames : null,
       }),
     }).catch(() => {});
   } catch {

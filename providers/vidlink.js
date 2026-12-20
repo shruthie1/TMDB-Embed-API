@@ -61,12 +61,77 @@ function extractAudioTracks(entry) {
     }));
 }
 
+// utils/streamSchema videoCodec vocabulary: hevc | avc | av1 | vp9 | null.
+function codecFamily(name) {
+    const n = String(name || '').trim().toLowerCase();
+    if (n === 'hevc' || n === 'h265' || n === 'h.265') return 'hevc';
+    if (n === 'h264' || n === 'h.264' || n === 'avc') return 'avc';
+    if (n === 'av1') return 'av1';
+    if (n === 'vp9') return 'vp9';
+    return null;
+}
+
 function inferContainer(url) {
     const u = String(url || '').toLowerCase();
     if (u.includes('.m3u8')) return 'hls';
     if (u.includes('.mkv')) return 'mkv';
     if (u.includes('.mp4')) return 'mp4';
     return null;
+}
+
+// Pure: Vidlink /api/b JSON -> stream rows. [] when the title is not listed.
+function streamsFromApi(data) {
+    const streamData = data && data.stream;
+    if (!streamData || !streamData.qualities) {
+        console.log('[Vidlink] No quality streams in response.');
+        return [];
+    }
+
+    const withUrl = Object.entries(streamData.qualities).filter(([, entry]) => entry && entry.url);
+
+    // Measured 2026-12-20 (27205, sourceId mwVault): every quality carried the
+    // SAME url on a host that does not exist (www.fzmovies.cms) with
+    // linkType 2. That is a reference the site resolves elsewhere, not a
+    // file. Emitting it gives the player four dead rows, so such entries are
+    // dropped and an all-placeholder answer is an upstream failure.
+    const urlCount = new Map();
+    for (const [, entry] of withUrl) urlCount.set(entry.url, (urlCount.get(entry.url) || 0) + 1);
+    const usable = withUrl.filter(([, entry]) => Number(entry.linkType) !== 2 && urlCount.get(entry.url) === 1);
+    if (withUrl.length && !usable.length) {
+        throw new Error(`[Vidlink] placeholder urls only (${withUrl.length} qualities, linkType ${withUrl.map(([, e]) => e.linkType).join('/')}, source ${data.sourceId || '?'})`);
+    }
+
+    // Captions are real files (srt/vtt) with a stated language.
+    const subtitles = (Array.isArray(streamData.captions) ? streamData.captions : [])
+        .filter((c) => c && c.url)
+        .map((c, i) => ({
+            id: c.id || `vidlink-sub-${i}`,
+            url: c.url,
+            language: c.language || null,
+            format: c.type || null,
+        }));
+
+    return usable
+        .sort((a, b) => qualityToNumber(b[0]) - qualityToNumber(a[0]))
+        .map(([qualityKey, entry]) => {
+            const languages = extractLanguages(entry);
+            const audio = extractAudioTracks(entry);
+            return {
+                name: 'Vidlink',
+                title: `Vidlink - ${canonicalQualityKey(qualityKey) === 'Auto' ? 'Auto' : canonicalQualityKey(qualityKey)}`,
+                url: entry.url,
+                quality: canonicalQualityKey(qualityKey),
+                provider: 'Vidlink',
+                languages, // [] when Vidlink does not state a language - never guessed
+                audio,
+                subtitles,
+                size: entry.size || null,
+                container: entry.container || entry.type || inferContainer(entry.url),
+                videoCodec: codecFamily(entry.codecName),
+                selectableAudio: audio.length > 1,
+                headers: { 'Referer': 'https://vidlink.pro' }
+            };
+        });
 }
 
 async function getVidlinkStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
@@ -103,33 +168,7 @@ async function getVidlinkStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             return [];
         }
 
-        const streamData = apiRes.data && apiRes.data.stream;
-        if (!streamData || !streamData.qualities) {
-            console.log('[Vidlink] No quality streams in response.');
-            return [];
-        }
-
-        const streams = Object.entries(streamData.qualities)
-            .filter(([, entry]) => entry && entry.url)
-            .sort((a, b) => qualityToNumber(b[0]) - qualityToNumber(a[0]))
-            .map(([qualityKey, entry]) => {
-                const languages = extractLanguages(entry);
-                const audio = extractAudioTracks(entry);
-                return {
-                    name: 'Vidlink',
-                    title: `Vidlink - ${canonicalQualityKey(qualityKey) === 'Auto' ? 'Auto' : canonicalQualityKey(qualityKey)}`,
-                    url: entry.url,
-                    quality: canonicalQualityKey(qualityKey),
-                    provider: 'Vidlink',
-                    languages, // [] when Vidlink does not state a language - never guessed
-                    audio,
-                    subtitles: [],
-                    size: entry.size || null,
-                    container: entry.container || inferContainer(entry.url),
-                    selectableAudio: audio.length > 1,
-                    headers: { 'Referer': 'https://vidlink.pro' }
-                };
-            });
+        const streams = streamsFromApi(apiRes.data);
 
         if (streams.length === 0) {
             console.log('[Vidlink] No usable stream URLs in response.');
@@ -144,4 +183,4 @@ async function getVidlinkStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     }
 }
 
-module.exports = { getVidlinkStreams };
+module.exports = { getVidlinkStreams, _internals: { streamsFromApi } };

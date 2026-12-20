@@ -237,7 +237,7 @@ export function notableFirst(raw, langs, floor = RECENT_NOTABLE_POPULARITY) {
 }
 
 /**
- * "Recent movies streaming in India": India digital arrivals in the last 60
+ * "New on streaming": India digital arrivals in the last 60
  * days. Every chosen language is asked at once and takes turns in the viewer
  * order, so each language gets a share. Before 2026-12-19 the languages were
  * asked one after another: 34 Telugu arrivals filled all 30 places, and

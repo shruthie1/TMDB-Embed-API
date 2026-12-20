@@ -69,6 +69,10 @@ data class PlaybackReport(
      * (lib/plays/counter.js). Null: not sent.
      */
     val playId: String? = null,
+    /** Main-thread freezes (FreezeMeter) since Play: count, the worst in ms, and its screen:phase. */
+    val freezes: Int = 0,
+    val freezeMs: Long = 0,
+    val freezeAt: String? = null,
 )
 
 class HttpException(val code: Int) : IOException("HTTP $code")
@@ -380,7 +384,15 @@ class Api(
         }
     }
 
-    private suspend fun <T> getJson(path: String, de: DeserializationStrategy<T>): T = json.decodeFromString(de, get(path))
+    private suspend fun <T> getJson(path: String, de: DeserializationStrategy<T>): T = decode(de, get(path))
+
+    /**
+     * 2026-12-20 main-thread audit: the body comes back from IO to the caller, which is
+     * viewModelScope or a composable (Main). Rows, /full, /streams and /discover answers are
+     * 10-200 KB of JSON: decoded on Default, not on the caller's thread.
+     */
+    private suspend fun <T> decode(de: DeserializationStrategy<T>, body: String): T =
+        withContext(Dispatchers.Default) { json.decodeFromString(de, body) }
 
     suspend fun rowResult(kind: String, query: String = "", refresh: Boolean = false): CatalogTitles =
         catalogTitles("/api/rows/$kind${if (query.isNotEmpty()) "?$query" else ""}", refresh)
@@ -398,14 +410,14 @@ class Api(
     private suspend fun catalogBody(path: String, refresh: Boolean = false): String {
         val body = if (refresh) hedged(catalogJsonClient,
             request(path).newBuilder().cacheControl(CacheControl.FORCE_NETWORK).build(), catalogHedgeMs) else get(path)
-        val result = json.decodeFromString(CatalogTitles.serializer(), body)
+        val result = decode(CatalogTitles.serializer(), body)
         if (result.status == "error" || result.status == "degraded" && result.titles.isEmpty())
             throw IOException("Catalog unavailable")
         return body
     }
 
     private suspend fun catalogTitles(path: String, refresh: Boolean = false): CatalogTitles =
-        json.decodeFromString(CatalogTitles.serializer(), catalogBody(path, refresh))
+        decode(CatalogTitles.serializer(), catalogBody(path, refresh))
 
     suspend fun titleFull(type: String, id: Long): TitleFull = getJson("/api/title/$type/$id/full", TitleFull.serializer())
 
@@ -417,7 +429,7 @@ class Api(
     suspend fun titleFullCached(type: String, id: Long): TitleFull? = try {
         val req = request("/api/title/$type/$id/full").newBuilder().cacheControl(
             CacheControl.Builder().onlyIfCached().maxStale(FULL_MAX_STALE_S, TimeUnit.SECONDS).build()).build()
-        json.decodeFromString(TitleFull.serializer(), call(catalogJsonClient, req))
+        decode(TitleFull.serializer(), call(catalogJsonClient, req))
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
     /** "More like this" and "Because you watched": /api/similar/:type/:id. */
@@ -427,7 +439,7 @@ class Api(
     suspend fun person(id: Long): PersonResponse = getJson("/api/person/$id", PersonResponse.serializer())
 
     suspend fun discover(f: BrowseFilters, page: Int, refresh: Boolean = false): DiscoverResponse =
-        json.decodeFromString(DiscoverResponse.serializer(), catalogBody("/api/discover?${f.apiQuery(page)}", refresh))
+        decode(DiscoverResponse.serializer(), catalogBody("/api/discover?${f.apiQuery(page)}", refresh))
 
     suspend fun season(id: Long, season: Int): List<Episode> =
         getJson("/api/season/$id/$season", SeasonResponse.serializer()).episodes
@@ -543,7 +555,9 @@ class Api(
         if (vm?.allow() == false) return null
         val path = streamsPath(type, id, season, episode, refresh = false, full = true)
         return try {
-            json.decodeFromString(StreamsResponse.serializer(), call(fullClient, noStore(vmBase + path))).also { streamCache?.putVm(key, full = true, it) }
+            val body = call(fullClient, noStore(vmBase + path))
+            // Decode and the StreamCache write (it re-encodes every kept title) off the caller (Main).
+            withContext(Dispatchers.Default) { json.decodeFromString(StreamsResponse.serializer(), body).also { streamCache?.putVm(key, full = true, it) } }
         } catch (e: IOException) {
             android.util.Log.i("Chitram", "[vm] full follow-up failed: ${e.javaClass.simpleName} ${e.message}")
             null
@@ -592,7 +606,10 @@ class Api(
             try {
                 val body = hedged(vmClient, noStore(vmBase + path), streamsHedgeMs)
                 h?.onSuccess()
-                return json.decodeFromString(StreamsResponse.serializer(), body).also { if (refresh) streamCache?.evictVm(key); streamCache?.putVm(key, full = false, it) }
+                // A refresh runs on the caller (Main): decode and the StreamCache write go to Default.
+                return withContext(Dispatchers.Default) {
+                    json.decodeFromString(StreamsResponse.serializer(), body).also { if (refresh) streamCache?.evictVm(key); streamCache?.putVm(key, full = false, it) }
+                }
             } catch (e: IOException) {
                 // A 4xx is an answer: the VM is up.
                 if (e is HttpException && e.code < 500) { h?.onSuccess(); throw e }

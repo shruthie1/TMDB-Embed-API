@@ -1,0 +1,176 @@
+{
+ "sourceId": "mwVault",
+ "stream": {
+  "id": "primary",
+  "type": "file",
+  "qualities": {
+   "360": {
+    "type": "mp4",
+    "url": "https://www.fzmovies.cms/movie-Inception_1080P-.html/season-0/episode-0-r480P",
+    "codecName": "hevc",
+    "size": "777303372",
+    "resourceId": "-5360641701671384623",
+    "linkType": 2,
+    "se": 0,
+    "ep": 0,
+    "headers": {},
+    "requiresProxy": false
+   },
+   "480": {
+    "type": "mp4",
+    "url": "https://www.fzmovies.cms/movie-Inception_1080P-.html/season-0/episode-0-r480P",
+    "codecName": "hevc",
+    "size": "888312785",
+    "resourceId": "-6067433421255570095",
+    "linkType": 2,
+    "se": 0,
+    "ep": 0,
+    "headers": {},
+    "requiresProxy": false
+   },
+   "1080": {
+    "type": "mp4",
+    "url": "https://www.fzmovies.cms/movie-Inception_1080P-.html/season-0/episode-0-r480P",
+    "codecName": "h264",
+    "size": "2414667149",
+    "resourceId": "-73417195132334647",
+    "linkType": 2,
+    "se": 0,
+    "ep": 0,
+    "headers": {},
+    "requiresProxy": false
+   },
+   "2160": {
+    "type": "mp4",
+    "url": "https://www.fzmovies.cms/movie-Inception_1080P-.html/season-0/episode-0-r480P",
+    "codecName": "hevc",
+    "size": "9204270701",
+    "resourceId": "-8342698568108571447",
+    "linkType": 2,
+    "se": 0,
+    "ep": 0,
+    "headers": {},
+    "requiresProxy": false
+   }
+  },
+  "captions": [
+   {
+    "id": "6187877699496069128",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/af1775234f25250b4a7eaf28117d0720.srt?Policy=REDACTED",
+    "language": "اَلْعَرَبِيَّةُ",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "4458495442585797584",
+    "url": "https://cacdn.hakunaymatata.com/msubt/524e045f02873f12c4ee96a9f5c30d91.srt?Policy=REDACTED",
+    "language": "বাংলা",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "2152652433372210104",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/2766e691674fb9261cbc1d689d0262d5.srt?Policy=REDACTED",
+    "language": "English",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "4318117467689306216",
+    "url": "https://cacdn.hakunaymatata.com/msubt/17060dfca2847b66e3827e1d569d24a9.srt?Policy=REDACTED",
+    "language": "Español",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "5034956194889221072",
+    "url": "https://cacdn.hakunaymatata.com/msubt/015672af4748716af96b05252c02852c.srt?Policy=REDACTED",
+    "language": "Filipino",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "2729113185675630672",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/f45bef6271e52a7ffd036fe454fd1a2a.srt?Policy=REDACTED",
+    "language": "Français",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "279154988386080928",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/f6d77d513b468f7a760bb087e322abe3.srt?Policy=REDACTED",
+    "language": "هَرْشٜن هَوْس",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "5172315230831004696",
+    "url": "https://cacdn.hakunaymatata.com/msubt/e53221ed650a732032ab081af454ba98.srt?Policy=REDACTED",
+    "language": "हिन्दी",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "8781951084861480872",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/ebdef2cb86958b4845cbc6205bfef814.srt?Policy=REDACTED",
+    "language": "Indonesian",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "6476108075647781216",
+    "url": "https://cacdn.hakunaymatata.com/msubt/3876d2712eecda0204e3b2b29eb0276e.srt?Policy=REDACTED",
+    "language": "Malay",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "3882034690282480392",
+    "url": "https://cacdn.hakunaymatata.com/msubt/9958133de003c79708e885cc7d05ff2b.srt?Policy=REDACTED",
+    "language": "ਪੰਜਾਬੀ",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "4170265066434090640",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/42415fd8b5e862e9de46592b339e05bd.srt?Policy=REDACTED",
+    "language": "Português",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "7917259956406867600",
+    "url": "https://cacdn.hakunaymatata.com/msubt/06ee710c231bcdd57662c59bffeb39b1.srt?Policy=REDACTED",
+    "language": "Русский",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "1576191681068686744",
+    "url": "https://cacdn.hakunaymatata.com/subtitle/26132ffba57b18b9637685b372d95240.srt?Policy=REDACTED",
+    "language": "Kiswahili",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "423270176461834232",
+    "url": "https://cacdn.hakunaymatata.com/msubt/619c42a7609a6daa3b2880ee5a1e259f.srt?Policy=REDACTED",
+    "language": "اُردُو",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   },
+   {
+    "id": "4890841006813371800",
+    "url": "https://cacdn.hakunaymatata.com/msubt/853422a92aa87ebb8de826cb470d6f39.srt?Policy=REDACTED",
+    "language": "中文",
+    "type": "srt",
+    "hasCorsRestrictions": false
+   }
+  ],
+  "flags": [
+   "cors-allowed"
+  ],
+  "TTL": 3600,
+  "deliveryType": "file"
+ }
+}

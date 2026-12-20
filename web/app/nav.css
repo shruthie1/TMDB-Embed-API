@@ -114,15 +114,23 @@ html[data-tv="true"] .app-nav-item.on{color:var(--color-white)}
 html[data-tv="true"] .app-nav-item.on svg{stroke-width:2.4}
 html[data-tv="true"] .app-nav-label{opacity:0;transition:opacity var(--duration-base) var(--ease-out)}
 html[data-tv="true"] .app-nav:focus-within .app-nav-label{opacity:1}
-html[data-tv="true"] .app-nav:focus-within .app-nav-item{color:var(--color-text-secondary)}
+/* Open rail (2026-12-20 user feedback: focus and the active page looked the
+   same). Collapsed rail: plain icons, unchanged.
+   - Inactive: icon and label dim (--nav-dim).
+   - Active page: white, heavier stroke, and an accent bar at the row's left edge.
+   - Focused: one soft pill behind icon and label (--nav-focus-bg), full white.
+     A row highlight, not an icon circle. No ring, no scale.
+   - Focused and active: the pill and the bar. */
+html[data-tv="true"] .app-nav-item{position:relative}
+html[data-tv="true"] .app-nav:focus-within .app-nav-item{color:var(--nav-dim)}
 html[data-tv="true"] .app-nav:focus-within .app-nav-item.on{color:var(--color-white)}
-html[data-tv="true"] .app-nav-item:focus{
-  background:#fff;color:var(--ink);outline:none;transform:none;box-shadow:var(--focus-glow);
+html[data-tv="true"] .app-nav:focus-within .app-nav-item.on::before{
+  content:"";position:absolute;left:0;top:25%;bottom:25%;width:var(--nav-active-bar-w);
+  border-radius:var(--radius-pill);background:var(--nav-active-bar);
 }
-html[data-tv="true"] .app-nav .app-nav-item:focus,
-html[data-tv="true"] .app-nav .app-nav-item:focus svg{color:var(--ink)}
-/* Beats the open-rail colours above, which left a white label on white. */
-html[data-tv="true"] .app-nav:focus-within .app-nav-item:focus{color:var(--ink)}
+/* Focus: a plain white icon and label that lifts (buttons.css "Navigation").
+   No fill circle and no ring (2026-12-20 user correction). */
+html[data-tv="true"] .app-nav:focus-within .app-nav-item:focus{color:var(--color-white);background-color:var(--nav-focus-bg)}
 
 /* Home skeleton rows painted before mount (app/page.jsx). TV only: there the
    JS takes seconds and the hero skeleton otherwise stands above a blank

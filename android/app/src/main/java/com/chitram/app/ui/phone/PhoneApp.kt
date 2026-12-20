@@ -121,6 +121,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.semantics.selected
+import com.chitram.app.ui.common.Btn
+import com.chitram.app.ui.common.selectedMark
 import com.chitram.app.ui.common.CatalogResume
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chitram.app.App
@@ -341,11 +345,11 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, height: Dp, wide: Boole
                     MetaRow(t.year, null, t.rating, t.originalLang, Modifier.padding(top = 8.dp))
                     if (!wide) t.overview?.let { Text(it, color = Tok.textSecondary, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)) }
                     Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { nav.open(t) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Tok.bg)) {
-                            Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Watch now", fontWeight = FontWeight.SemiBold)
+                        Button(onClick = { nav.open(t) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Btn.bg, contentColor = Btn.fg)) {
+                            Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Watch now", fontWeight = FontWeight.Medium)
                         }
                         var saved by remember(t.key) { mutableStateOf(myList.contains(t)) }
-                        OutlinedButton(onClick = { saved = myList.toggle(t) }, border = androidx.compose.foundation.BorderStroke(1.dp, Tok.border)) {
+                        OutlinedButton(onClick = { saved = myList.toggle(t) }, border = null, colors = ButtonDefaults.outlinedButtonColors(containerColor = Btn.bg, contentColor = Btn.fg)) {
                             Icon(if (saved) Icons.Filled.Check else Icons.Filled.Add, null, Modifier.size(18.dp), tint = Tok.text)
                             Spacer(Modifier.width(6.dp)); Text("My List", color = Tok.text)
                         }
@@ -483,11 +487,12 @@ private fun PosterCard(t: Title, modifier: Modifier = Modifier, progress: Progre
 @Composable
 private fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.clip(Tok.pill).background(Tok.bg.copy(alpha = 0.8f)).border(1.dp, Tok.border, Tok.pill).clickable(onClick = onClick).padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        // The one button style (web .detail-back): translucent pill, no outline, 16dp icon.
+        modifier.clip(Tok.pill).background(Btn.bg).clickable(onClick = onClick).padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Tok.text, modifier = Modifier.size(20.dp))
-        Text("Back", color = Tok.text, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Btn.fg, modifier = Modifier.size(16.dp))
+        Text("Back", color = Btn.fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -675,28 +680,32 @@ private class RefreshAction(val running: Boolean, val desc: String, val onClick:
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailActions(vm: DetailVm, nav: Nav, wide: Boolean, refresh: RefreshAction, modifier: Modifier = Modifier, onToast: (String) -> Unit) {
-    val outline = androidx.compose.foundation.BorderStroke(1.dp, Tok.border)
+    // The one button style (Btn, web buttons.css): every action translucent,
+    // no outline and no white Play. Play leads by order, icon and width.
+    val outline: androidx.compose.foundation.BorderStroke? = null
+    val btnColors = ButtonDefaults.outlinedButtonColors(containerColor = Btn.bg, contentColor = Btn.fg)
     val h = 44.dp
     val play = @Composable { m: Modifier ->
         Button(
             onClick = { vm.playRequest()?.let { nav.push(Screen.Player(it)) } },
             modifier = m,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Tok.bg),
-        ) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(vm.playLabel(), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1) }
+            colors = ButtonDefaults.buttonColors(containerColor = Btn.bg, contentColor = Btn.fg),
+        ) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(vm.playLabel(), fontWeight = FontWeight.Medium, fontSize = 16.sp, maxLines = 1) }
     }
     val startOver = @Composable { m: Modifier ->
-        OutlinedButton(onClick = { vm.playRequest(fromStart = true)?.let { nav.push(Screen.Player(it)) } }, modifier = m.height(h), border = outline, contentPadding = PaddingValues(horizontal = 14.dp)) {
+        OutlinedButton(onClick = { vm.playRequest(fromStart = true)?.let { nav.push(Screen.Player(it)) } }, modifier = m.height(h), border = outline, colors = btnColors, contentPadding = PaddingValues(horizontal = 14.dp)) {
             Icon(Icons.Filled.Replay, null, Modifier.size(18.dp), tint = Tok.text); Spacer(Modifier.width(6.dp)); Text("Start over", color = Tok.text, maxLines = 1)
         }
     }
     val myList = @Composable { m: Modifier ->
-        OutlinedButton(onClick = { onToast(if (vm.toggleList()) "Added to My List" else "Removed from My List") }, modifier = m.height(h), border = outline, contentPadding = PaddingValues(horizontal = 14.dp)) {
+        OutlinedButton(onClick = { onToast(if (vm.toggleList()) "Added to My List" else "Removed from My List") }, modifier = m.height(h), border = outline, colors = btnColors, contentPadding = PaddingValues(horizontal = 14.dp)) {
             Icon(if (vm.inList) Icons.Filled.Check else Icons.Filled.Add, null, Modifier.size(18.dp), tint = Tok.text); Spacer(Modifier.width(6.dp))
             Text(if (vm.inList) "In My List" else "My List", color = Tok.text, maxLines = 1)
         }
     }
     val refreshIcon = @Composable {
-        OutlinedIconButton(onClick = refresh.onClick, modifier = Modifier.size(h).semantics { contentDescription = refresh.desc }, border = outline) {
+        OutlinedIconButton(onClick = refresh.onClick, modifier = Modifier.size(h).semantics { contentDescription = refresh.desc }, border = outline,
+            colors = IconButtonDefaults.outlinedIconButtonColors(containerColor = Btn.bg, contentColor = Btn.fg)) {
             com.chitram.app.ui.common.RefreshGlyph(refresh.running, Tok.text, 18.dp)
         }
     }
@@ -933,12 +942,15 @@ private fun PhonePerson(nav: Nav, id: Long, name: String) {
 @Composable
 private fun Chip(text: String, on: Boolean = false, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.clip(Tok.pill).background(if (on) Color.White else Tok.fill1).border(1.dp, if (on) Color.Transparent else Tok.border, Tok.pill)
+        // The one button style: translucent at rest; selected is the accent tint
+        // plus the underline bar (web .chip[aria-pressed=true]).
+        Modifier.clip(Tok.pill).background(Btn.container(focused = false, selected = on)).selectedMark(on, focused = false, isTv = false)
+            .semantics { selected = on }
             .clickable(onClick = onClick).padding(start = 14.dp, end = if (onRemove != null) 6.dp else 14.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = if (on) Tok.bg else Tok.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        if (onRemove != null) Icon(Icons.Filled.Close, "Remove $text", Modifier.padding(start = 4.dp).size(16.dp).clickable(onClick = onRemove), tint = if (on) Tok.bg else Tok.textMuted)
+        Text(text, color = Btn.content(focused = false, selected = on), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        if (onRemove != null) Icon(Icons.Filled.Close, "Remove $text", Modifier.padding(start = 4.dp).size(16.dp).clickable(onClick = onRemove), tint = Tok.textMuted)
     }
 }
 
@@ -1056,7 +1068,7 @@ private fun PhoneSearch(nav: Nav) {
                 shape = RoundedCornerShape(999.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { kb?.hide(); vm.submit() }),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Focus.ring, unfocusedBorderColor = Tok.border, focusedContainerColor = Tok.surfaceSolid, unfocusedContainerColor = Tok.surfaceSolid),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Tok.border, unfocusedBorderColor = Tok.border, focusedContainerColor = Tok.surfaceSolid, unfocusedContainerColor = Tok.surfaceSolid),
                 modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = 12.dp, bottom = 8.dp),
             )
         }

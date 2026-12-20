@@ -1,0 +1,140 @@
+/* Buttons: one style (2026-12-20, user decision).
+   Every button, chip, nav and menu item, player control and the server and
+   audio picker rows look and behave the same on phone, desktop and TV, and
+   the same as the APK (Btn in android/.../ui/common/Common.kt).
+   - Rest: translucent white fill, light text, no outline.
+   - Hover (mouse only): a brighter fill.
+   - Focus (keyboard :focus-visible, or the TV D-pad): solid white fill, dark
+     text and icon, lift (--btn-scale-focus). No outline ring. A mouse click
+     never shows focus styling.
+   - Selected (.on, aria-pressed/selected/checked, aria-current): accent tint
+     and an underline bar. Kept when focus moves away. Focused and selected:
+     the white fill with a dark bar.
+   - Pressed: darker. Disabled: --btn-disabled-opacity.
+   Posters and cards are not buttons: cards.css gives them lift, shadow and a white title.
+   Icon-only and text navigation is not a button either (2026-12-20 user
+   correction): the TV rail, the phone tab bar and the desktop top links stay
+   plain, with no fill at rest or on focus. See "Navigation" at the end.
+   Loaded last (layout.jsx), so these rules win over older component rules.
+   Values: tokens.css only. Tests: test/buttonStyle.test.js. */
+
+/* The button set. Keep in step with BUTTON_CLASSES in test/buttonStyle.test.js. */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):not(.skel){
+  background-color:var(--btn-bg);background-image:none;color:var(--btn-fg);
+  border-color:transparent;outline:none;box-shadow:none;
+  transition:background-color var(--duration-base) var(--ease-out),color var(--duration-base) var(--ease-out),
+             transform var(--duration-base) var(--ease-out),box-shadow var(--duration-base) var(--ease-out);
+}
+
+@media (hover:hover){
+  html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+    .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+    .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):not(.skel):hover{
+    background-color:var(--btn-bg-hover);color:var(--btn-fg);border-color:transparent;
+  }
+}
+
+/* Pressed. */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):active{
+  background-color:var(--btn-bg-pressed);
+}
+
+/* Selected: tint plus an underline bar (a background layer, so it needs no
+   pseudo-element and follows any shape). Rows with their own check mark set
+   --sel-mark-w:0. */
+html :is(.pmenu-item,.lang-opt,.ov-load-row){--sel-mark-w:0px}
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]),
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):hover{
+  background-color:var(--sel-bg);color:var(--sel-fg);
+  background-image:linear-gradient(var(--sel-mark),var(--sel-mark));
+  background-repeat:no-repeat;
+  background-size:var(--sel-mark-w) var(--sel-mark-h);
+  background-position:50% calc(100% - var(--sel-mark-inset));
+}
+
+/* Focus: keyboard on phone and desktop, the D-pad on TV (plain :focus, because
+   a remote's focus is not always "focus-visible"). */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus-visible,
+html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus{
+  background-color:var(--btn-bg-focus);color:var(--btn-fg-focus);
+  --sel-mark:var(--sel-mark-focus);
+  border-color:transparent;outline:none;box-shadow:var(--btn-shadow-focus);text-shadow:none;
+  transform:scale(var(--btn-scale-focus));
+}
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus-visible *,
+html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus *{
+  color:var(--btn-fg-focus);
+}
+/* Focused and selected: white fill, dark bar (--sel-mark is swapped above). */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):focus-visible,
+html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):is(.on,[aria-pressed="true"],[aria-selected="true"],[aria-checked="true"],[aria-current="page"]):focus{
+  background-color:var(--btn-bg-focus);color:var(--btn-fg-focus);
+  background-image:linear-gradient(var(--sel-mark-focus),var(--sel-mark-focus));
+}
+/* Pressed while focused. */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus-visible:active,
+html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):focus:active{
+  background-color:var(--btn-bg-focus-pressed);
+}
+/* List rows and grid tiles sit in a scrolling box: they do not lift, or the
+   box edge cuts them. The fill marks focus. */
+/* No lift for list rows, and none in the player's TV bar: at 1.09 a focused
+   bar button ate the 7px gap to its neighbour (tvBarLayout.test.jsx). The
+   .ov-load-row.focusable entry gives this the focus rule's specificity. */
+html :is(.pmenu-item,.ov-load-row.focusable,.sub-seg-btn,.lang-opt,.tvbar-btn,.tvbar .focusable):focus-visible,
+html[data-tv="true"] :is(.pmenu-item,.ov-load-row.focusable,.sub-seg-btn,.lang-opt,.tvbar-btn,.tvbar .focusable):focus{transform:none}
+
+/* Disabled. */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
+  .detail-overview-toggle,.clear-all,.tvbar-btn,.ov-back,.ov-pill,.pbuffer-btn,.pctl-pick-btn,
+  .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):disabled{
+  opacity:var(--btn-disabled-opacity);cursor:not-allowed;transform:none;
+}
+
+/* Text-only focusables (the logo): never a box. An underline bar marks focus. */
+html .brand:focus-visible,html[data-tv="true"] .brand:focus{
+  outline:none;box-shadow:none;transform:none;
+  background-image:linear-gradient(var(--color-white),var(--color-white));
+  background-repeat:no-repeat;background-size:100% var(--sel-mark-h);background-position:0 100%;
+}
+
+/* Navigation: plain icons and links, never an icon circle or a ring.
+   - Rest: muted icon (nav.css). Active page: white icon, heavier stroke (nav.css).
+   - Phone tab bar and desktop top links, focus: white icon and label, the
+     icon lifts 1.1 (--nav-scale-focus).
+   - TV rail: it opens on focus; the focused row gets the --nav-focus-bg pill
+     (nav.css "Open rail"). */
+html .app-nav-item:focus-visible,html[data-tv="true"] .app-nav .app-nav-item:focus,
+html .nav-link:focus-visible{
+  outline:none;box-shadow:none;transform:none;color:var(--color-white);
+}
+html:not([data-tv="true"]) .app-nav-item:focus-visible,html .nav-link:focus-visible{background:none}
+html:not([data-tv="true"]) .app-nav-item:focus-visible svg,
+html .nav-link:focus-visible svg{
+  color:var(--color-white);transform:scale(var(--nav-scale-focus));
+  transition:transform var(--duration-base) var(--ease-out);
+}

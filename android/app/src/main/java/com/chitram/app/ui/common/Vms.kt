@@ -71,11 +71,11 @@ object HomeRows {
         }
         return buildList {
             addAll(contract.leadingRows.map { row(it) })
-            for (c in langs) for (d in contract.languageRows) add(row(d.copy(
-                kind = d.kind.replace("{code}", c), label = d.label.replace("{language}", LanguagePrefs.label(c))), listOf(c)))
             for (g in contract.genreRows) add(Row("genre-${g.id}", g.label, thin = 6,
                 seeAll = BrowseFilters(langs = langs, genres = listOf(g.id), row = "genre-${g.id}")))
             addAll(contract.tailRows.map { row(it) })
+            for (c in langs) for (d in contract.languageRows) add(row(d.copy(
+                kind = d.kind.replace("{code}", c), label = d.label.replace("{language}", LanguagePrefs.label(c))), listOf(c)))
         }
     }
 

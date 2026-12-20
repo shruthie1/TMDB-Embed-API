@@ -43,13 +43,13 @@ describe('prefs', () => {
 });
 
 describe('homeRows', () => {
-  it('follows the OTT home pattern, languages in preference order', () => {
+  it('puts genres first and language rows last, languages in preference order', () => {
     const kinds = homeRows(['hi', 'te']).map(r => r.kind);
     expect(kinds).toEqual([
       'continue', 'recent', 'series', 'top10',
-      'hi', 'series-hi', 'te', 'series-te',
       'genre-28', 'genre-53', 'genre-35', 'genre-10749', 'genre-10751',
       'list', 'upcoming',
+      'hi', 'series-hi', 'te', 'series-te',
     ]);
     expect(homeRows(['hi']).find(r => r.kind === 'top10').ranked).toBeUndefined();
     expect(homeRows(['te']).find(r => r.kind === 'recent').href).toBe('/browse?row=recent&lang=te&sort=primary_release_date.desc');

@@ -1,5 +1,7 @@
 const axios = require('axios');
-const { masterCodecs } = require('../lib/media/hlsManifest');
+const hls = require('../lib/media/hlsManifest');
+const { rowFromMaster } = require('../lib/media/taggedHlsRow');
+const { canonicalLanguage } = require('../utils/streamSchema');
 
 const BASE_URL = 'https://vixsrc.to';
 const VIXSRC_HEADERS = {
@@ -40,7 +42,11 @@ async function fetchEmbedPage(suburl) {
 function extractTokenData(html) {
     const token = html.match(/token["']\s*:\s*["']([^"']+)/)?.[1];
     const expires = html.match(/expires["']\s*:\s*["']([^"']+)/)?.[1];
-    const playlist = html.match(/url\s*:\s*["']([^"']+)/)?.[1];
+    // The page has other `url:` keys (player config, window.streams); only the
+    // one inside window.masterPlaylist is the master. Same anchor as public
+    // scrapers (split on "masterPlaylist = {" then "url: '").
+    const block = html.split(/masterPlaylist\s*=\s*\{/)[1];
+    const playlist = (block ?? html).match(/url\s*:\s*["']([^"']+)/)?.[1];
 
     if (!token || !expires || !playlist) return null;
 
@@ -75,56 +81,32 @@ async function fetchPlaylist(masterUrl, pageApiUrl) {
     }
 }
 
-// Step 6: Parse HLS manifest for quality variants, audio tracks, subtitles
+// Step 6: one row per master. Audio languages come only from the master's own
+// #EXT-X-MEDIA:TYPE=AUDIO LANGUAGE tags (untagged stays unknown, CLAUDE.md #1);
+// Subtitle renditions are HLS media playlists, not .vtt files, and the player
+// already sees them through the master's SUBTITLES group. They are kept as
+// renditionSubtitles (language + url), and `subtitles` stays [] like the other
+// tagged-HLS providers, so a caption loader never fetches an m3u8 as vtt.
 function parsePlaylist(content, masterUrl, pageApiUrl) {
-    const sources = [];
-    const subtitles = [];
-    const audioTracks = [];
-
-    const lines = content.split('\n');
-
-    // Audio tracks
-    for (const line of lines) {
-        if (!line.startsWith('#EXT-X-MEDIA:TYPE=AUDIO')) continue;
-        const language = line.match(/LANGUAGE="([^"]+)"/)?.[1] ?? 'unknown';
-        const label = line.match(/NAME="([^"]+)"/)?.[1] ?? 'Audio';
-        audioTracks.push({ language, label });
-    }
-
-    // Subtitles
-    for (const line of lines) {
-        if (!line.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) continue;
-        const url = line.match(/URI="([^"]+)"/)?.[1];
-        if (!url) continue;
-        const label = line.match(/NAME="([^"]+)"/)?.[1] ?? 'unknown';
-        subtitles.push({ url, label, format: 'vtt' });
-    }
-
-    // Quality variants — find the highest resolution
-    const variantRegex = /#EXT-X-STREAM-INF:[^\n]*RESOLUTION=\d+x(\d+)[^\n]*\n([^\n]+)/g;
-    let match;
-    let bestResolution = 0;
-    while ((match = variantRegex.exec(content)) !== null) {
-        const res = parseInt(match[1], 10);
-        if (res > bestResolution) bestResolution = res;
-    }
-
-    if (bestResolution === 0) return { sources: [], subtitles: [] };
-
-    sources.push({
-        name: `Vixsrc - ${bestResolution}p`,
-        title: `Vixsrc - ${bestResolution}p`,
-        url: masterUrl,
-        quality: `${bestResolution}p`,
-        codecs: masterCodecs(content),
+    const row = rowFromMaster(content, masterUrl, {
         provider: 'Vixsrc',
-        headers: {
-            'Referer': pageApiUrl,
-            'User-Agent': VIXSRC_HEADERS['User-Agent']
-        }
+        display: 'Vixsrc',
+        headers: { 'Referer': pageApiUrl, 'User-Agent': VIXSRC_HEADERS['User-Agent'] },
     });
+    if (!row) return { sources: [], subtitles: [] };
 
-    return { sources, subtitles };
+    const subtitles = hls.parseMedia(content, masterUrl, 'SUBTITLES')
+        .filter((m) => m.url)
+        .map((m) => ({
+            url: m.url,
+            label: m.name || 'unknown',
+            language: canonicalLanguage(m.languageCode) || null,
+            languageCode: m.languageCode || null,
+            forced: m.forced,
+            format: 'hls',
+        }));
+    row.renditionSubtitles = subtitles;
+    return { sources: [row], subtitles };
 }
 
 async function getVixsrcStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
@@ -179,4 +161,4 @@ async function getVixsrcStreams(tmdbId, mediaType = 'movie', seasonNum = null, e
     return sources;
 }
 
-module.exports = { getVixsrcStreams };
+module.exports = { getVixsrcStreams, _internals: { extractTokenData, buildMasterUrl, parsePlaylist } };

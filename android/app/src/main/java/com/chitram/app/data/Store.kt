@@ -29,6 +29,22 @@ class MemoryKeyValue : KeyValue {
 
 private val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+/**
+ * The last stored string and its decoded value. A KeyValue hands back the same string
+ * until a write (SharedPreferences keeps it in memory), so a read after no change costs
+ * a compare, not a decode. Callers copy the value before changing it.
+ */
+internal class Decoded<T>(private val decode: (String) -> T) {
+    @Volatile private var last: Pair<String, T>? = null
+    @Volatile var decodes = 0
+        private set
+    fun of(raw: String): T {
+        last?.let { (r, v) -> if (r === raw || r == raw) return v }
+        decodes++
+        return decode(raw).also { last = raw to it }
+    }
+}
+
 /** Port of web/lib/prefs.js. */
 class LanguagePrefs(private val kv: KeyValue) {
     data class Lang(val code: String, val label: String)
@@ -120,8 +136,12 @@ class ProgressStore(private val kv: KeyValue, private val now: () -> Long = Syst
     private val KEY = "progress:v1"
     private fun id(t: String, id: Long, s: Int, e: Int) = "$t:$id:$s:$e"
 
+    // 2026-12-20: decoded once per stored value, not per read. A details page asks once per
+    // episode card and Home once per row; each read decoded up to 200 entries on Main.
+    private val memo = Decoded { raw -> runCatching { storeJson.decodeFromString(ser, raw) }.getOrNull() }
+    internal val decodes get() = memo.decodes
     private fun read(): MutableMap<String, Progress> =
-        kv.get(KEY)?.let { runCatching { storeJson.decodeFromString(ser, it).toMutableMap() }.getOrNull() } ?: mutableMapOf()
+        kv.get(KEY)?.let { memo.of(it)?.toMutableMap() } ?: mutableMapOf()
 
     private fun write(m: Map<String, Progress>) {
         // Bound the store: keep the 200 most recent entries.
@@ -206,8 +226,10 @@ class MyListStore(private val kv: KeyValue, private val now: () -> Long = System
 
     private val ser = MapSerializer(String.serializer(), Entry.serializer())
     private val KEY = "list:v1"
+    private val memo = Decoded { raw -> runCatching { storeJson.decodeFromString(ser, raw) }.getOrNull() }
+    internal val decodes get() = memo.decodes
     private fun read(): MutableMap<String, Entry> =
-        kv.get(KEY)?.let { runCatching { storeJson.decodeFromString(ser, it).toMutableMap() }.getOrNull() } ?: mutableMapOf()
+        kv.get(KEY)?.let { memo.of(it)?.toMutableMap() } ?: mutableMapOf()
 
     fun contains(t: Title) = read().containsKey(t.key)
 

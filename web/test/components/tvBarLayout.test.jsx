@@ -115,8 +115,11 @@ describe('TvBar CSS contract', () => {
     const focus = rule('.tvbar-btn:focus,.tvbar-btn:focus-visible');
     expect(focus).toBeTruthy();
     expect(focus).not.toMatch(/scale\(/);
-    // The ring is the app-wide one: an outline, which takes no layout.
-    expect(CSS).toMatch(/html\[data-tv="true"\] \.focusable:focus\{outline:var\(--focus-ring\)/);
+    // No ring either (2026-12-20): focus is the white fill from buttons.css,
+    // which also cancels the lift for .tvbar-btn.
+    expect(CSS).not.toMatch(/html\[data-tv="true"\] \.focusable:focus\{outline:var\(--focus-ring\)/);
+    const btns = fs.readFileSync(path.join(process.cwd(), 'app/buttons.css'), 'utf8');
+    expect(btns).toMatch(/\.tvbar-btn,\.tvbar \.focusable\):focus\{transform:none\}/);
   });
 
   it('insets the bar from the panel edges for overscan', () => {

@@ -279,6 +279,33 @@ Ruled out, do NOT re-tread:
   "segment http 403"}` and sink; they are never dropped.
   Not fixed: `segmentsDisguised` ignores HTTP status.
 
+## How to find main-thread stalls
+
+2026-12-20: Play froze the Fire TV (API 25) UI for about 2.4 s. Cause: resolver
+CPU work ran on `viewModelScope` (Main). Look for stalls in this order.
+
+- Logcat: `adb logcat -d | grep -E 'Choreographer.*Skipped|\[freeze\]'`.
+  "Skipped 71 frames" is about 1.2 s at 60 Hz. `[freeze]` lines come from
+  `FreezeWatch` and give the length and `Screen:Phase`.
+- Frame stats: `adb shell dumpsys gfxinfo com.chitram.app reset`, repeat the
+  action, then `adb shell dumpsys gfxinfo com.chitram.app`. Read "Janky
+  frames" and the 99th percentile.
+- StrictMode (debug builds only, `App.onCreate`): disk and network on Main
+  log under tag `StrictMode`. Use `adb logcat -s StrictMode`.
+  `App.onCreate`'s own SharedPreferences reads show up there.
+- Users' devices (every build): `FreezeMeter` pings Main every 250 ms. A wait of
+  700 ms or more is one freeze. The `play` event carries `freezes`,
+  `freezeMs` (worst) and `freezeAt` only when a freeze happened. The web sends
+  `blockMs` and `longFrames` (worst long frame from Play to first frame). The
+  VM logs both: `grep -E 'freeze=|block=' /tmp/api8790.log` (it uses `\r`,
+  see CLAUDE.md). Nothing is stored.
+- Static guard: `MainThreadGuardTest` fails when `.execute()`, `runBlocking`
+  or `Thread.sleep` sits in a Main coroutine without
+  `withContext(Dispatchers.IO/Default)`. It does not follow calls or see CPU
+  work, so the 2026-12-20 bug would have passed it.
+- Rule: after an IO hop, the caller is Main again. JSON decode, regex over
+  pages and the StreamCache write go in `withContext(Dispatchers.Default)`.
+
 ## Hybrid pairing (mapple video + CastleTV audio)
 
 `movie/1290190` "Lokah Chapter 1: Chandra" — three stacked bugs, all fixed and

@@ -76,17 +76,55 @@
   --glass-blur:blur(16px) saturate(140%);
   --glass-hairline:rgb(var(--rgb-white) / .06);
 
-  /* ── Buttons and chips ── */
-  --btn-primary-bg:var(--color-white);
-  --btn-primary-bg-hover:rgb(var(--rgb-white) / .82);
-  --btn-primary-fg:var(--color-bg);
-  --btn-secondary-bg:var(--color-fill-2);
-  --btn-secondary-bg-hover:var(--color-fill-3);
-  /* Secondary button over art (hero): dark glass so it reads on a light frame. */
-  --btn-on-art-bg:rgb(var(--rgb-black) / .45);
-  --btn-secondary-fg:var(--color-text-primary);
-  --chip-on-bg:rgb(var(--rgb-white) / .9);
-  --chip-on-fg:var(--color-bg);
+  /* ── Buttons: one style (2026-12-20, user decision) ──
+     Every button, chip, nav and menu item, player control and picker row
+     (buttons.css). No outline ring on any of them. No always-filled primary:
+     Play and Resume stand out by order, icon and (phone) width.
+     APK mirror: Btn in ui/common/Common.kt (FocusSpecTest keeps them equal). */
+  --btn-bg:rgb(var(--rgb-white) / .14);              /* rest */
+  --btn-bg-hover:rgb(var(--rgb-white) / .24);        /* mouse hover only */
+  --btn-bg-pressed:rgb(var(--rgb-white) / .08);      /* pressed: slightly darker */
+  --btn-fg:var(--color-text-primary);
+  --btn-bg-focus:rgb(var(--rgb-white));              /* keyboard / D-pad focus */
+  --btn-bg-focus-pressed:rgb(var(--rgb-white) / .82);
+  --btn-fg-focus:var(--color-bg);                    /* dark text and icon on the white fill */
+  --btn-scale-focus:var(--focus-scale);              /* 1.04 desktop, 1.08 TV */
+  --btn-shadow-focus:none;
+  --btn-disabled-opacity:.4;
+  /* Detail hero rhythm: tagline 10, meta 14, synopsis 18, buttons 20 (one step up). */
+  --hero-overview-gap:var(--space-4-5);
+  --hero-actions-gap:var(--space-5);
+  /* Cards, posters, cast photos, episode stills on focus: lift, soft dark
+     shadow, full brightness, white title. No frame. APK: Focus.Phone/Tv. */
+  --card-scale-focus:var(--focus-scale-picture);   /* 1.05 desktop, 1.08 TV */
+  --card-shadow-focus:0 18px 36px -10px rgb(var(--rgb-black) / .75),0 6px 14px -6px rgb(var(--rgb-black) / .5);
+  --nav-focus-bg:rgb(var(--rgb-white) / .14);       /* TV open rail: the focused row's pill */
+  --nav-active-bar:var(--color-accent);              /* TV open rail: active page bar at the left edge */
+  --nav-active-bar-w:3px;
+  --nav-dim:rgb(var(--rgb-white) / .6);              /* TV open rail: inactive rows */
+  --nav-scale-focus:1.1;                             /* rail, tab bar, top links: the icon only, no fill */
+  /* Selected (chosen chip or tab, active audio, server, subtitle): accent tint
+     plus an underline bar. Stays when focus leaves; on the white focus fill the
+     bar turns dark so it is still visible. Rows with their own check mark
+     (menu rows, language list) set --sel-mark-w:0. */
+  --sel-bg:rgb(var(--rgb-accent-to) / .22);
+  --sel-fg:var(--color-text-primary);
+  --sel-mark:var(--color-accent-to);
+  --sel-mark-focus:var(--color-bg);
+  --sel-mark-h:2px;
+  --sel-mark-w:40%;
+  --sel-mark-inset:4px;
+  /* Legacy names, now the one style. */
+  --btn-primary-bg:var(--btn-bg);
+  --btn-primary-bg-hover:var(--btn-bg-hover);
+  --btn-primary-fg:var(--btn-fg);
+  --btn-secondary-bg:var(--btn-bg);
+  --btn-secondary-bg-hover:var(--btn-bg-hover);
+  --btn-on-art-bg:var(--btn-bg);
+  --btn-secondary-fg:var(--btn-fg);
+  --chip-on-bg:var(--sel-bg);
+  --chip-on-fg:var(--sel-fg);
+  --chip-on-border:transparent;
 
   /* Lab demo art: fixed illustrative gradients, not UI colour. */
   --art-warm:linear-gradient(145deg,#795743,#251B18 66%,#B68C5C);
@@ -165,7 +203,8 @@
   --duration-slow:280ms;
   --ease-standard:cubic-bezier(.2,.7,.3,1);
   --ease-out:cubic-bezier(.16,1,.3,1);
-  --focus-scale:1.04;
+  --focus-scale:1.04;          /* controls: buttons, chips, nav */
+  --focus-scale-picture:1.05;  /* posters, stills, cast photos (cards.css --lift-scale) */
   --hero-rotate:8s;          /* home carousel interval; ROTATE_MS in components/Hero.jsx */
 
   /* ── Z-index layers ── */
@@ -239,7 +278,8 @@
 }
 
 @media (prefers-reduced-motion:reduce){
-  :root{--duration-fast:0ms;--duration-base:0ms;--duration-slow:0ms;--focus-scale:1}
+  :root{--duration-fast:0ms;--duration-base:0ms;--duration-slow:0ms;--focus-scale:1;--focus-scale-picture:1}
+  html[data-tv="true"]{--focus-scale:1;--focus-scale-picture:1}
 }
 
 /* TV: tokens only. 10-foot viewing needs larger type and a heavier ring. */
@@ -249,12 +289,18 @@
   --focus-ring:3px solid rgb(var(--rgb-white));
   --focus-offset:3px;
   --focus-glow:0 12px 32px rgb(var(--rgb-black) / .55);
+  --focus-scale:1.08;
+  --focus-scale-picture:1.08;
+  /* Buttons: same style as desktop, larger lift and the soft drop shadow. */
+  --btn-shadow-focus:var(--focus-glow);
+  --sel-mark-h:3px;
+  --sel-mark-inset:6px;
   --header-height:80px;
   --header-pad-y:var(--space-2);
   --hero-height:70vh;
   --hero-title-size:clamp(36px,3vw,52px);
-  --btn-h:64px;
-  --btn-font:24px;
+  --btn-h:52px;   /* about 1.15x the desktop 44px */
+  --btn-font:20px;
   --control-h:44px;
   --rail-focus-pad:var(--space-5);
   --glass-bg:rgb(var(--rgb-bg) / .85);

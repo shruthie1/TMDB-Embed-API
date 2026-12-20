@@ -90,11 +90,11 @@ describe('details action row', () => {
 describe('details layout rules', () => {
   const css = readFileSync(path.join(__dirname, '..', '..', 'app', 'globals.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '');
-  it('the refresh icon is round with a visible focus ring', () => {
+  it('the refresh icon is round and focuses like every button (white fill, no ring)', () => {
     expect(css).toMatch(/\.refresh-icon\{[^}]*border-radius:50%/);
-    // Keyboard focus: the shared ring, and nothing turns it off for this button.
-    expect(css).toMatch(/html :focus-visible,[^{]*\{outline:var\(--focus-ring\)/);
-    expect(css).not.toMatch(/refresh-icon[^{]*:focus[^{]*\{[^}]*outline:none/);
+    // 2026-12-20: no rings. Keyboard focus is the .btn white fill from buttons.css.
+    expect(css).not.toMatch(/html :focus-visible,[^{]*\{outline:var\(--focus-ring\)/);
+    expect(css).not.toMatch(/refresh-icon[^{]*:focus[^{]*\{[^}]*(outline|box-shadow):(?!none)/);
   });
   it('landscape: the hero fills the viewport height', () => {
     const i = css.indexOf('@media (orientation:landscape) and (min-width:560px)');

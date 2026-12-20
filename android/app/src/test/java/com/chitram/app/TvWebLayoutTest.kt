@@ -24,9 +24,9 @@ class TvWebLayoutTest {
         assertEquals(109.44f, dp(TvWeb.CARD_W), 0.01f)      // --tv-card-w 218.88px
         assertEquals(164.16f, dp(TvWeb.POSTER_H), 0.01f)    // 2/3 poster
         assertEquals(378f, dp(TvWeb.HERO_H), 0.01f)         // 70vh of 1080
-        assertEquals(1.07f, TvWeb.CARD_SCALE)
+        assertEquals(1.08f, TvWeb.CARD_SCALE)     // --focus-scale-picture TV
         assertEquals(200, TvWeb.CARD_MS)
-        assertEquals(1.09f, TvWeb.CONTROL_SCALE)
+        assertEquals(1.08f, TvWeb.CONTROL_SCALE)  // --focus-scale TV
         assertEquals(180, TvWeb.CONTROL_MS)
     }
 

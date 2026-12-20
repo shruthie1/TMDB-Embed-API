@@ -120,7 +120,7 @@ class OnDeviceResolver(
             INSERTUNIT.takeIf { insertunit != null }, VIDOUT.takeIf { vidout != null }, HUBCLOUD.takeIf { hubcloud != null })
 
     fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null): List<Deferred<Source?>> =
-        names().map { n -> scope.async { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
+        names().map { n -> scope.async(kotlinx.coroutines.Dispatchers.Default) { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
 
     /** Providers may return several distinct catalogs/dubs; keep every row. */
     /**
@@ -139,7 +139,10 @@ class OnDeviceResolver(
         names().map { n ->
             val later = if (n == MAPPLE && late != null) MappleResolver.Later(lateScope) { r -> late.complete(listOfNotNull(r?.let { toSource(it, codecs) })) } else null
             val out = Outcome().also { outcomes?.put(n, it) }
-            scope.async(out) { resolveAll(n, type, id, season, episode, codecs, preferred, title = title, originalLang = originalLang, later = later) }
+            // Off the caller's thread: Play passes viewModelScope (Main), and a resolver's CPU work
+            // (HubCloud v2 proof of work, page JSON, regex) there froze the TV's loader. The prewarm
+            // already runs this same resolveAll on IO, so the state it touches is thread-safe.
+            scope.async(out + kotlinx.coroutines.Dispatchers.Default) { resolveAll(n, type, id, season, episode, codecs, preferred, title = title, originalLang = originalLang, later = later) }
         }.also { if (late != null && MAPPLE !in names()) late.complete(emptyList()) }
 
     /**
@@ -658,10 +661,11 @@ class OnDeviceResolver(
         val late = kotlinx.coroutines.CompletableDeferred<List<Source>>()
         // mapple's background search lives here; cancelled once the wait below ends.
         val bg = kotlinx.coroutines.SupervisorJob(coroutineContext[kotlinx.coroutines.Job])
-        val lateScope = CoroutineScope(coroutineContext + bg)
+        val lateScope = CoroutineScope(coroutineContext + bg + kotlinx.coroutines.Dispatchers.Default)
         val jobs = names.map { n ->
             val later = if (n == MAPPLE) MappleResolver.Later(lateScope) { r -> late.complete(listOfNotNull(r?.let { toSource(it, codecs) })) } else null
-            async(UserTap()) {
+            // Off the caller's thread, as in launchAll: a refresh starts from viewModelScope (Main).
+            async(UserTap() + kotlinx.coroutines.Dispatchers.Default) {
                 val rows = resolveAll(n, type, id, season, episode, codecs, preferred, fresh = true, title = title, originalLang = originalLang, later = later)
                 if (later != null && !later.handedOff) late.complete(emptyList())
                 onProvider(n, rows.size)
