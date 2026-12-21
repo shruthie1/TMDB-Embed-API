@@ -150,6 +150,9 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import com.chitram.app.App
+import com.chitram.app.update.run
+import com.chitram.app.update.release
+import com.chitram.app.update.mandatory
 import com.chitram.app.data.BrowseFilters
 import com.chitram.app.data.BrowseOptions
 import com.chitram.app.data.Credit
@@ -313,7 +316,9 @@ fun TvApp(nav: Nav) = TvScaled {
                 // Detail: Play, Search: the field). Home waits on the network.
                 delay(if (s == Screen.Home) 4000 else 500)
                 // Nothing claimed: the page's first control, retried until it lands.
-                if (!contentHas) content.focusWhenAttached(landed = { contentHas })
+                // Not while the update prompt holds focus: it gives focus back when it closes.
+                val promptUp = App.instance.updater.promptVisible(playerOpen = false, screenKey = s.javaClass.simpleName)
+                if (!contentHas && !promptUp) content.focusWhenAttached(landed = { contentHas })
                 railArmed = true
             }
             CompositionLocalProvider(
@@ -347,6 +352,18 @@ fun TvApp(nav: Nav) = TvScaled {
                     }
                 }
                 if (rail) TvRail(nav, s, railArmed)
+            }
+            // In-app update prompt (update/Updater.kt): never while the player is open.
+            val updater = App.instance.updater
+            val screenKey = s.javaClass.simpleName
+            if (updater.promptVisible(playerOpen = s is Screen.Player, screenKey = screenKey)) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = END_GUTTER, bottom = 24.dp)) {
+                    TvUpdatePrompt(updater, onHide = {
+                        if (updater.state.mandatory) updater.hideOn(screenKey) else updater.later()
+                    })
+                }
+                // Focus goes back to the page when the prompt closes.
+                DisposableEffect(Unit) { onDispose { if (nav.top !is Screen.Player) content.requestFocusSafely() } }
             }
         }
     }
@@ -1836,6 +1853,7 @@ private fun TvLangs(onDone: () -> Unit) {
                 }
                 TvButton("Cancel", primary = false) { onDone() }
             }
+            TvUpdateEntry()
             // Web .lang-modal-credit on TV: --text-sm 15px, muted, centred.
             Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 15f.pxSp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
@@ -2054,3 +2072,83 @@ private fun Modifier.returnTarget(): Modifier {
 }
 
 private val LocalContentEntry = staticCompositionLocalOf { mutableStateOf<FocusRequester?>(null) }
+
+private fun FocusRequester.requestFocusSafely() { runCatching { requestFocus() } }
+
+/**
+ * The in-app update panel on TV. It takes focus once when it appears (Update
+ * first), keeps Left/Right inside its buttons and swallows Up/Down, so the
+ * page behind never gets a key. Back hides it: Later for an optional update,
+ * this screen only for a mandatory one (PromptAction, UpdatePolicy.showPrompt).
+ */
+@Composable
+private fun TvUpdatePrompt(updater: com.chitram.app.update.Updater, onHide: () -> Unit) {
+    val st = updater.state
+    val r = st.release ?: return
+    val actions = com.chitram.app.update.PromptAction.of(st)
+    val reqs = remember(actions) { actions.map { FocusRequester() } }
+    val panel = remember { FocusRequester() }
+    var idx by remember(actions) { mutableStateOf(0) }
+    LaunchedEffect(actions) { (reqs.firstOrNull() ?: panel).focusWhenAttached() }
+    Column(
+        Modifier.widthIn(max = 420.dp).background(Tok.surfaceSolid, Tok.radiusLg).padding(16.dp)
+            .focusRequester(panel).focusable(actions.isEmpty())
+            .onPreviewKeyEvent { e ->
+                when (e.key) {
+                    Key.Back -> { if (e.type == KeyEventType.KeyUp) onHide(); true }
+                    Key.DirectionUp, Key.DirectionDown -> true
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (e.type == KeyEventType.KeyDown && reqs.isNotEmpty()) {
+                            idx = com.chitram.app.update.PromptAction.step(idx, reqs.size, right = e.key == Key.DirectionRight)
+                            reqs[idx].requestFocusSafely()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusGroup(),
+    ) {
+        Text(com.chitram.app.update.UpdateText.title(r), color = Tok.text, fontSize = 26f.pxSp, fontWeight = FontWeight.Light)
+        if (st.mandatory) Text(com.chitram.app.update.UpdateText.MANDATORY, color = Tok.textSecondary, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 4.dp))
+        if (r.notes.isNotBlank()) Text(r.notes, color = Tok.textMuted, fontSize = 18f.pxSp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        when (st) {
+            is com.chitram.app.update.UpdateState.Downloading -> {
+                val pct = com.chitram.app.update.UpdateText.pct(st.done, st.total)
+                Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(4.dp).background(Btn.bg, Tok.pill)) {
+                    Box(Modifier.fillMaxWidth(pct / 100f).height(4.dp).background(Color.White, Tok.pill))
+                }
+                Text(com.chitram.app.update.UpdateText.progress(st.done, st.total), color = Tok.textMuted, fontSize = 16f.pxSp, modifier = Modifier.padding(top = 6.dp))
+            }
+            is com.chitram.app.update.UpdateState.Installing -> Text("Opening the installer", color = Tok.textMuted, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 10.dp))
+            is com.chitram.app.update.UpdateState.NeedsPermission -> Text(com.chitram.app.update.UpdateText.PERMISSION_TV, color = Tok.textSecondary, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 10.dp))
+            is com.chitram.app.update.UpdateState.Failed -> Text(st.message, color = Tok.textSecondary, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 10.dp))
+            else -> Unit
+        }
+        if (actions.isNotEmpty()) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
+            actions.forEachIndexed { i, a ->
+                TvButton(a.label, primary = i == 0, modifier = Modifier.focusRequester(reqs[i]).onFocusChanged { if (it.isFocused) idx = i }) {
+                    updater.run(a)
+                }
+            }
+        }
+    }
+}
+
+/** Languages panel: the installed version and "Check for updates" (phone twin: PhoneUpdateEntry). */
+@Composable
+private fun TvUpdateEntry() {
+    val updater = App.instance.updater
+    val st = updater.state
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
+        Text(com.chitram.app.update.UpdateText.version(updater.currentName), color = Tok.textMuted, fontSize = 16f.pxSp)
+        if (updater.isEnabled) TvButton(if (st is com.chitram.app.update.UpdateState.Checking) "Checking" else "Check for updates", primary = false) { updater.checkNow() }
+    }
+    val result = when (st) {
+        is com.chitram.app.update.UpdateState.UpToDate -> "You have the latest version."
+        is com.chitram.app.update.UpdateState.Failed -> if (st.release == null) st.message else null
+        is com.chitram.app.update.UpdateState.Available -> "${com.chitram.app.update.UpdateText.title(st.release)} is ready."
+        else -> null
+    }
+    if (result != null) Text(result, color = Tok.textMuted, fontSize = 15f.pxSp, modifier = Modifier.padding(top = 4.dp))
+}

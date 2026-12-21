@@ -18,6 +18,18 @@ const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"
 export const TMDB_NOTICE = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 
 /**
+ * The Android app for phones that do not have it yet: the latest published
+ * APK from the API (routes/appUpdate.js, rewritten in next.config.mjs).
+ * Android browsers only, and not in TV mode: iOS and desktop cannot install
+ * it, and a TV already updates from inside the app.
+ */
+export const APK_LATEST_PATH = '/api/app/apk/latest';
+export const APK_LINK_TEXT = 'Get the Android app';
+export function showApkLink(ua, tv) {
+  return /\bAndroid\b/i.test(String(ua || '')) && !tv;
+}
+
+/**
  * Preferred languages, as a small centred dialog. Tap order is still saved
  * as rank order (rows follow it), but the UI no longer shows numbers.
  *
@@ -29,11 +41,13 @@ export const TMDB_NOTICE = 'This product uses the TMDB API but is not endorsed o
  */
 export function PrefsModal({ open, onClose }) {
   const [langs, setLangs] = useState([]);
+  const [android, setAndroid] = useState(false);
   const cardRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
     setLangs(effectiveLangs(getPrefs()));
+    setAndroid(showApkLink(typeof navigator === 'undefined' ? '' : navigator.userAgent, isTv()));
     const card = cardRef.current;
     const returnTo = document.activeElement;
     // Focus the dialog itself, so no tile looks different on open. A TV has no
@@ -117,6 +131,11 @@ export function PrefsModal({ open, onClose }) {
           <button type="button" data-focus="" className="btn focusable lang-focus"
                   onClick={onClose}>Cancel</button>
         </div>
+        {android && (
+          <p className="lang-modal-apk">
+            <a href={APK_LATEST_PATH} download className="focusable" data-focus="">{APK_LINK_TEXT}</a>
+          </p>
+        )}
         <p className="lang-modal-credit">{TMDB_NOTICE}</p>
       </div>
     </div>

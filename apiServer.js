@@ -1002,6 +1002,9 @@ require('./lib/media/mmDash').registerMmDashRoutes(app);
 // with RESOLVE_CONFIG_URL unset it makes no request.
 require('./routes/resolveConfig').registerResolveConfigRoute(app);
 require('./lib/selfheal/config').start();
+// In-app updates for the Chitram APK: the published manifest and the file
+// (routes/appUpdate.js; files outside the code dir, scripts/publish-apk.sh).
+require('./routes/appUpdate').registerAppUpdateRoutes(app);
 // Daily top-title backup of play counts to Supabase (lib/plays/backup.js).
 // Logs once and does nothing without credentials or the table.
 if (require.main === module) require('./lib/plays/backup').createPlayBackup().start();

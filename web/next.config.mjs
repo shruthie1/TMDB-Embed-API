@@ -52,6 +52,9 @@ export default {
       { source: '/cast/:path*',             destination: `${origin}/cast/:path*` },
       // The Android app reads its resolver config from chtrm2.vercel.app.
       { source: '/api/resolve-config',      destination: `${origin}/api/resolve-config` },
+      // In-app updates (routes/appUpdate.js): the APK manifest and the file,
+      // linked from the languages dialog on Android (PrefsPicker.jsx).
+      { source: '/api/app/:path*',          destination: `${origin}/api/app/:path*` },
       // Admin dashboard (app/admin): the Express session login and the admin
       // API, same-origin so the HttpOnly `session` cookie is sent. The live
       // feed /api/admin/live is SSE through this rewrite; if a proxy buffers

@@ -138,6 +138,9 @@ import com.chitram.app.ui.common.FocusTarget
 import com.chitram.app.ui.common.CatalogResume
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chitram.app.App
+import com.chitram.app.update.run
+import com.chitram.app.update.release
+import com.chitram.app.update.mandatory
 import com.chitram.app.ui.common.prefetchArt
 import com.chitram.app.ui.common.HeroTitle
 import com.chitram.app.ui.common.rememberHeroLogo
@@ -208,6 +211,8 @@ fun PhoneApp(nav: Nav) {
             return@MaterialTheme
         }
         val showBar = top == Screen.Home || top == Screen.Search || top == Screen.MyList || top is Screen.Browse || top == Screen.Langs
+        // In-app update prompt: drawn over the screens, never over the player (returned above).
+        Box(Modifier.fillMaxSize()) {
         // Edge to edge: each screen owns its top inset (the backdrop runs under
         // the status bar). Scaffold adds none, so nothing is padded twice.
         Scaffold(
@@ -258,7 +263,58 @@ fun PhoneApp(nav: Nav) {
                 }
             }
         }
+        val updater = App.instance.updater
+        if (updater.promptVisible(playerOpen = false, screenKey = top.javaClass.simpleName)) {
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (showBar) 92.dp else 16.dp)) {
+                PhoneUpdatePrompt(updater)
+            }
+        }
+        }
     }
+}
+
+/** The in-app update card (update/Updater.kt). Non-blocking: the app stays usable under it. */
+@Composable
+private fun PhoneUpdatePrompt(updater: com.chitram.app.update.Updater) {
+    val st = updater.state
+    val r = st.release ?: return
+    val must = st.mandatory
+    Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().background(Tok.surfaceSolid, RoundedCornerShape(16.dp)).padding(16.dp)) {
+        Text(com.chitram.app.update.UpdateText.title(r), color = Tok.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        if (must) Text(com.chitram.app.update.UpdateText.MANDATORY, color = Tok.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        if (r.notes.isNotBlank()) Text(r.notes, color = Tok.textMuted, fontSize = 13.sp, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(12.dp))
+        when (st) {
+            is com.chitram.app.update.UpdateState.Downloading -> {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { com.chitram.app.update.UpdateText.pct(st.done, st.total) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(4.dp), color = Color.White, trackColor = Btn.bg,
+                )
+                Text(com.chitram.app.update.UpdateText.progress(st.done, st.total), color = Tok.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            is com.chitram.app.update.UpdateState.Installing -> Text("Opening the installer", color = Tok.textMuted, fontSize = 13.sp)
+            is com.chitram.app.update.UpdateState.NeedsPermission -> Text(com.chitram.app.update.UpdateText.PERMISSION_PHONE, color = Tok.textSecondary, fontSize = 13.sp)
+            is com.chitram.app.update.UpdateState.Failed -> Text(st.message, color = Tok.textSecondary, fontSize = 13.sp)
+            else -> Unit
+        }
+        val actions = com.chitram.app.update.PromptAction.of(st)
+        if (actions.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.forEach { a -> PhoneUpdateBtn(a.label) { updater.run(a) } }
+        }
+    }
+}
+
+/** The one button style (Btn), pill, with the pill focus ring for keyboard or D-pad use. */
+@Composable
+private fun PhoneUpdateBtn(text: String, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Button(
+        onClick = onClick, interactionSource = src,
+        modifier = Modifier.heightIn(min = 40.dp).focusRing(focused, FocusTarget.Button, isTv = false),
+        shape = Tok.pill,
+        colors = ButtonDefaults.buttonColors(containerColor = if (focused) Btn.bgFocus else Btn.bg, contentColor = if (focused) Btn.fgFocus else Btn.fg),
+    ) { Text(text, fontWeight = FontWeight.Medium) }
 }
 
 private data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector)
@@ -1369,7 +1425,32 @@ private fun PhoneLangs(onDone: () -> Unit) {
             Text(if (chosen.isEmpty()) "Done" else "Done (${chosen.size})", fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Cancel", color = Tok.textSecondary) }
+        PhoneUpdateEntry()
         // Web .lang-modal-credit: --text-xs, muted, centred.
         Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
     }
+}
+
+/** Languages screen: the installed version and "Check for updates" (update/Updater.kt). */
+@Composable
+private fun PhoneUpdateEntry() {
+    val updater = App.instance.updater
+    val st = updater.state
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Text(com.chitram.app.update.UpdateText.version(updater.currentName), color = Tok.textMuted, fontSize = 13.sp)
+        if (updater.isEnabled) {
+            TextButton(onClick = { updater.checkNow() }, enabled = st !is com.chitram.app.update.UpdateState.Checking) {
+                Text(if (st is com.chitram.app.update.UpdateState.Checking) "Checking" else "Check for updates", color = Tok.textSecondary)
+            }
+        }
+    }
+    val result = updateResultText(st)
+    if (result != null) Text(result, color = Tok.textMuted, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
+}
+
+private fun updateResultText(st: com.chitram.app.update.UpdateState): String? = when (st) {
+    is com.chitram.app.update.UpdateState.UpToDate -> "You have the latest version."
+    is com.chitram.app.update.UpdateState.Failed -> if (st.release == null) st.message else null
+    is com.chitram.app.update.UpdateState.Available -> "${com.chitram.app.update.UpdateText.title(st.release)} is ready."
+    else -> null
 }

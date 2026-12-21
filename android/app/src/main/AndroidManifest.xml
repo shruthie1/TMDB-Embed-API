@@ -7,6 +7,8 @@
     <!-- C5: the LAN cast proxy runs as a media foreground service while WVC is in front. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- In-app updates (update/UpdateInstaller.kt): install a verified newer Chitram APK. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -40,5 +42,27 @@
             android:name=".player.CastProxyService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- In-app updates: the verified APK in cache/updates for the API 25 install intent. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
+        <receiver
+            android:name=".update.InstallStatusReceiver"
+            android:exported="false" />
+        <!-- Fire TV: repair the Appstore's sideloaded icon record after an update (best effort). -->
+        <receiver
+            android:name=".update.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

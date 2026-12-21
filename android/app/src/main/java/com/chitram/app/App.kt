@@ -41,6 +41,8 @@ class App : Application(), ImageLoaderFactory {
     val playlists = com.chitram.app.resolve.PlaylistCache()
     /** "Refresh sources": one per title per 30 s, shared by the details page and the player. */
     lateinit var refresh: com.chitram.app.resolve.SourceRefresh
+    /** In-app updates (update/Updater.kt): manifest from the VM, file from its `url`. */
+    lateinit var updater: com.chitram.app.update.Updater
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val codecs = MediaCodecSupport()
     var isTv = false
@@ -130,6 +132,11 @@ class App : Application(), ImageLoaderFactory {
             warmPlaylists = { row, preferred -> warmPlaylists(row, preferred) },
             offline = { com.chitram.app.player.NetState.offline(cm) },
             metered = { com.chitram.app.player.NetState.metered(cm) },
+        )
+        updater = com.chitram.app.update.Updater(
+            this, api.client, kv, Api.VM + com.chitram.app.update.Updater.PATH,
+            currentCode = BuildConfig.VERSION_CODE, currentName = BuildConfig.VERSION_NAME,
+            enabled = BuildConfig.APPLICATION_ID == com.chitram.app.update.UpdatePolicy.PACKAGE,
         )
         refresh = com.chitram.app.resolve.SourceRefresh(onDevice, vm = { t, i, s, e -> api.streams(t, i, s, e, refresh = true) }, vmUp = { api.vmUp })
         // 1.2.65: provider hosts looked up in the background once the config is in (no VM call of its own).

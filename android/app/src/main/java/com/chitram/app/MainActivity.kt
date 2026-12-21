@@ -28,6 +28,14 @@ class MainActivity : ComponentActivity() {
             val nav = remember { app.prefs.seedDefault(); Nav(Screen.Home) }
             if (app.isTv) TvApp(nav) else PhoneApp(nav)
         }
+        // At most once per 12 h (UpdatePolicy.checkDue); the prompt never shows over the player.
+        app.updater.checkIfDue()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the "install unknown apps" settings: install if it is now allowed.
+        (application as App).updater.resumeInstall()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

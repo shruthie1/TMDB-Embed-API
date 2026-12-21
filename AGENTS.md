@@ -465,6 +465,52 @@ build. After every deploy run
 `vercel alias set <new-deployment-url> chtrm2.vercel.app` and confirm with
 `vercel inspect chtrm2.vercel.app`.
 
+## In-app updates (2026-12-21)
+
+Any user updates the APK from inside the app. No Play Store, no third party.
+
+- Server (`routes/appUpdate.js`, `lib/appRelease/releases.js`):
+  `GET /api/app/latest` returns `{versionCode, versionName, sha256, size, url,
+  minSupported, notes, certSha256}`, or 404 `{"error":"NO_RELEASE"}`.
+  `GET /api/app/apk/<version>.apk` and `/api/app/apk/latest` stream the file with
+  Content-Length and Range. Only `latest` and `d.d.d` names resolve.
+- Files live outside the code dir, so deploys keep them and backups skip them:
+  `CHITRAM_RELEASES_DIR`, default the code dir's sibling `chitram-releases`
+  (VM: `/root/chitram-releases/manifest.json` + `Chitram-<v>.apk`).
+- `url` is absolute. `CHITRAM_APK_BASE_URL` moves the file to a CDN (Vercel
+  static, a bucket behind Cloudflare) with no app change. The VM stays the
+  manifest source and the default host. The app follows `url` and checks
+  sha256 and the signing cert whatever the host.
+- Publish: `scripts/publish-apk.sh --dry-run` (local checks only), then without
+  `--dry-run` (VM write, needs the owner's go-ahead). It checks package,
+  version, the pinned cert `54d3b357...0ee3` and refuses a downgrade, uploads
+  over sshpass (Keychain `tmdb-vm1-ssh`), verifies sha256 on the VM, and writes
+  the manifest last. `--min-supported N` forces the prompt for builds below N.
+  The API must be deployed with `routes/appUpdate.js` before the public check passes.
+- App (`android/.../update/`): checks `Api.VM + /api/app/latest` on launch at
+  most once per 12 h (every launch while a `minSupported` update is pending),
+  plus "Check for updates" on the Languages screen (phone and TV). The prompt
+  never shows while the player is open. Download goes to `cache/updates`,
+  resumes with Range, then must match sha256, the same package, exactly the
+  advertised versionCode (newer than installed), and the installed app's
+  signing cert set. Install: PackageInstaller session on API 26+, the
+  `ACTION_INSTALL_PACKAGE` + FileProvider intent on API 25 (Fire OS 6).
+  Debug builds (`.debug`) never check.
+- Unknown sources: API 26+ opens "Install unknown apps" for Chitram and resumes
+  on return. Fire OS 6 has one global toggle: Settings > My Fire TV >
+  Developer options > Apps from Unknown Sources. The TV panel shows that path.
+- Fire TV icon: an in-app update is a PACKAGE_REPLACED, so the Appstore deletes
+  the sideloaded icon record as with `adb install -r`. `PackageReplacedReceiver`
+  sends install-apk.py's two broadcasts (PACKAGE_REMOVED, PACKAGE_ADDED to
+  `com.amazon.venezia/...AppManagerBroadcastReceiver`) 4 s after
+  MY_PACKAGE_REPLACED. UNVERIFIED: the shell can send them; an app may be
+  refused, and Android then drops them silently. If the tile is blank after an
+  in-app update: open Chitram once, press HOME; if still blank, run
+  `python3 android/install-apk.py --serial <serial>` or the two `am broadcast`
+  lines in `android/branding/firetv-packaging.md`, then restart the TV. No root.
+- Web: the languages dialog shows "Get the Android app" (`/api/app/apk/latest`,
+  rewritten by `web/next.config.mjs`) on Android browsers only, not in TV mode.
+
 ## Other ruled-out items
 
 - VaPlayer 522 is upstream Cloudflare — identical with the proxy out of the path.
