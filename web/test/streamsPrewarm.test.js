@@ -113,6 +113,43 @@ describe('partial answer follow-up', () => {
   });
 });
 
+describe('onMorePending marks the ?full=1 follow-up (784572, 2026-12-21)', () => {
+  it('true when the follow-up starts, false when it ends', async () => {
+    let release;
+    const fetchMock = vi.fn((u) => (String(u).includes('full=1')
+      ? new Promise((r) => { release = () => r(res(body([CASTLE, MAPPLE]))); })
+      : Promise.resolve(res(body([CASTLE], { partial: true })))));
+    vi.stubGlobal('fetch', fetchMock);
+    const seen = [];
+    const more = new Promise((r) => run(611, { onMore: r, onMorePending: (v) => seen.push(v) }));
+    await tick(5);
+    expect(seen).toEqual([true]);
+    release();
+    await more;
+    await tick(5);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('false also when the follow-up fails', async () => {
+    const fetchMock = vi.fn(async (u) => (String(u).includes('full=1')
+      ? { ok: false, status: 500, json: async () => ({}) }
+      : res(body([CASTLE], { partial: true }))));
+    vi.stubGlobal('fetch', fetchMock);
+    const seen = [];
+    run(612, { onMore: () => {}, onMorePending: (v) => seen.push(v) });
+    await tick(50);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('never called for a complete answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res(body([CASTLE]))));
+    const onMorePending = vi.fn();
+    await run(613, { onMore: () => {}, onMorePending });
+    await tick(5);
+    expect(onMorePending).not.toHaveBeenCalled();
+  });
+});
+
 describe('prewarm ?full=1 follow-up (2026-12-19)', () => {
   // Web run: Play reused the prewarm, but ?full=1 went out only at Play and
   // waited for the slowest provider, so a late Telugu row came late.

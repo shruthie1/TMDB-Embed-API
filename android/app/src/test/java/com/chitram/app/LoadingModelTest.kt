@@ -317,4 +317,14 @@ class LoadingModelTest {
         assertTrue(end.refresh)
         assertFalse(end.keepDevice)
     }
+
+    // 784572 (2026-12-21): a failover waiting for the ?full=1 rows shows the finding
+    // state, not "Starting" the row that just failed (web loadingView waitingMore).
+    @Test fun waitingForTheFullListShowsFinding() {
+        val a = listOf(Attempt("c1", 1_000, 3_000, RowState.FAILED, Reason.NOT_FOUND))
+        val v = LoadingModel.view(input(5_000, listReady = true, attempts = a).copy(waitingMore = true))
+        assertEquals(LoadingModel.Phase.FINDING, v.phase)
+        assertEquals("Finding sources…", v.headline)
+        assertEquals("Telugu first · 1 of 5 tried", v.detail)
+    }
 }

@@ -288,3 +288,26 @@ it('NetMirror continuation appends rows, clears pending coverage, and preserves 
   expect(api.sources.map(s=>s.masterUrl)).toEqual([mp4.masterUrl,hls.masterUrl]);expect(api.sources[0].incomplete).toBe(false);
   expect(api.stream).toBe(playing);expect(api.currentSourceId).toBe('nm-mp4');
 });
+
+describe('useResolve — the full list still pending (784572, 2026-12-21)', () => {
+  it('morePending follows the ?full=1 follow-up and resets on a new load', () => {
+    const api = harness({ mediaType: 'movie', tmdbId: 79 });
+    expect(api.morePending).toBe(false);
+    act(() => emit.fn.onMorePending(true));
+    expect(api.morePending).toBe(true);
+    act(() => emit.fn.onMorePending(false));
+    expect(api.morePending).toBe(false);
+    act(() => emit.fn.onMorePending(true));
+    act(() => api.load(true));
+    expect(api.morePending).toBe(false);
+  });
+
+  it('a full row without languages never wipes the tags a row already had', () => {
+    const api = harness({ mediaType: 'movie', tmdbId: 81 });
+    const c = { id: 'CastleTV-0', provider: 'CastleTV', masterUrl: 'https://cdn/c.m3u8', quality: '1080p', variants: [], languages: ['Telugu'], audioTracks: [{ name: 'Telugu' }] };
+    act(() => emit.fn.onDone({ ...c, sources: [c] }));
+    act(() => emit.fn.onMore([{ ...c, languages: [], audioTracks: [] }]));
+    expect(api.sources[0].languages).toEqual(['Telugu']);
+    expect(api.sources[0].audioTracks).toEqual([{ name: 'Telugu' }]);
+  });
+});

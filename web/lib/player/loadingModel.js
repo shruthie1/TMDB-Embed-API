@@ -218,6 +218,9 @@ const secs1 = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
  *   switching    true while a server switch the VIEWER asked for is in flight.
  *                It wins over the slow hint and over the advance notice: the
  *                wait is the switch, not a slow or failed server.
+ *   waitingMore  true while a failover waits for the ?full=1 rows because no
+ *                alive row carries the preferred language (fullWait.js): the
+ *                finding state, not "Starting" the row that just failed.
  */
 export function loadingView(i) {
   const preferred = i.preferred || PREFERRED_LANGUAGE;
@@ -261,6 +264,9 @@ export function loadingView(i) {
     const facts = [target && langOf(target, preferred), target && qualityOf(target)].filter(Boolean);
     return view(Phase.SWITCHING, Copy.SWITCHING_SERVER,
       [...facts, ...(list != null && k > 0 ? [tried] : [])].join(' · '), chooser, false);
+  }
+  if (i.waitingMore && list != null) {
+    return view(Phase.FINDING, Copy.FINDING, [`${preferred} first`, ...(k > 0 ? [tried] : [])].join(' · '), chooser, false);
   }
   if (list == null && i.serviceDown) {
     return view(Phase.SERVICE_DOWN, Copy.SERVICE_DOWN, Copy.SERVICE_DOWN_DETAIL, false, true);

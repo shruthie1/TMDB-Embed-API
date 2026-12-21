@@ -505,6 +505,9 @@ export function applyLastProvider(sources, provider, key = '') {
 export function resolveLive(type, id, {
   season = 0, episode = 0, provider = null, refresh = false,
   onEvent, onDone, onFail, onMore, clientFallback = null,
+  // true when the ?full=1 follow-up starts, false when it ends (rows or not).
+  // The player waits on it before a failover leaves Telugu (lib/player/fullWait.js).
+  onMorePending = null,
   // An answer "Refresh sources" already fetched: used as is, no request.
   prefetched = null,
 } = {}) {
@@ -608,13 +611,15 @@ export function resolveLive(type, id, {
       // a wanted server gets its url instead of staying missing.
       // A prewarm that already started the follow-up is joined, not repeated.
       if (wantsFull(d) && onMore) {
+        onMorePending?.(true);
         fetchFullShared(key, type, id, season, episode)
           .then((full) => {
             if (ac.signal.aborted) return;
             const more = sourcesFromResponse(full);
             if (more.length) onMore(more);
           })
-          .catch(() => { /* the first list stands */ });
+          .catch(() => { /* the first list stands */ })
+          .finally(() => { if (!ac.signal.aborted) onMorePending?.(false); });
       }
     })
     .catch((err) => {

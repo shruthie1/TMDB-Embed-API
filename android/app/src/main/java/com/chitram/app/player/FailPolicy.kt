@@ -108,6 +108,41 @@ object FailPolicy {
     fun backToPrevious(action: Action, pickedByHand: Boolean, hasPrevious: Boolean): Boolean =
         pickedByHand && hasPrevious && action != Action.RERESOLVE && action != Action.WAIT_ONLINE
 
+    /**
+     * The longest a failover waits for the ?full=1 rows before it leaves the wanted
+     * language: the VM's per-provider deadline (PROVIDER_DEADLINE_MS, 20 s) bounds
+     * the full answer. Same number on the web (web/lib/player/fullWait.js).
+     */
+    const val FULL_WAIT_MS = 20_000L
+
+    data class Step(val wait: Boolean, val next: Source?, val lang: String)
+
+    fun carries(s: Source?, lang: String?): Boolean =
+        s != null && !lang.isNullOrBlank() && s.languages.any { com.chitram.app.data.Ranking.sameLanguage(it, lang) }
+
+    /**
+     * The language a failover must not leave (web fullWait.wantedLanguage): the
+     * viewer's own pick, then [preferred] when the failed row carries it (a
+     * multi-audio CastleTV row lists Hindi first, 1384528), else the playing one.
+     */
+    fun wantedLanguage(picked: String?, from: Source?, lang: String?, preferred: String): String =
+        picked?.takeIf { it.isNotBlank() } ?: if (carries(from, preferred)) preferred else lang?.takeIf { it.isNotBlank() } ?: preferred
+
+    /**
+     * One failover decision (784572, 2026-12-21; web fullWait.failoverStep). No alive
+     * row carries [want] (see [wantedLanguage]), more rows are still pending and
+     * [FULL_WAIT_MS] has not passed: wait. Otherwise the best alive row in [want],
+     * or with none [PlayPolicy.nextAlive]'s pick by the existing order ([lang]).
+     * Rows are never dropped or rewritten.
+     */
+    fun failoverStep(pool: List<Source>, tried: Set<String>, lang: String?, height: Int?, want: String, morePending: Boolean, waitedMs: Long = 0): Step {
+        val inLang = PlayPolicy.nextAlive(pool, tried, want, height)
+        if (carries(inLang, want)) return Step(false, inLang, want)
+        val alt = PlayPolicy.nextAlive(pool, tried, lang, height)
+        if (alt != null && morePending && waitedMs < FULL_WAIT_MS) return Step(true, null, want)
+        return Step(false, alt, want)
+    }
+
     enum class ResolveMiss { GO_OFFLINE, FAIL_OVER }
 
     /** A device re-resolve that found nothing: offline, wait for the network instead of burning the list. */

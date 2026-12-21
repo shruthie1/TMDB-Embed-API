@@ -306,3 +306,15 @@ describe('add-audio copy and caps', () => {
     expect(ADD_AUDIO_TOTAL_MS).toBe(30000);
   });
 });
+
+describe('waiting for the full list (784572, 2026-12-21)', () => {
+  it('shows the finding state, not the failed row, while the failover waits', () => {
+    const sources = [{ id: 'a', provider: 'CastleTV', languages: ['Telugu'] }, { id: 'b', provider: 'OneTouchTV', languages: [] }];
+    const v = loadingView({ now: 5000, playAt: 0, sources, labels: {}, firstListSize: 2,
+      attempts: [{ id: 'a', startedAt: 100, endedAt: 3000, state: 'failed', reason: 'not-found' }],
+      checks: [], framed: false, failed: false, waitingMore: true, preferred: 'Telugu' });
+    expect(v.phase).toBe('finding');
+    expect(v.headline).toBe('Finding sources…');
+    expect(v.detail).toBe('Telugu first · 1 of 2 tried');
+  });
+});

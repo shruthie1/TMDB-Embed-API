@@ -56,7 +56,8 @@ class SwitchCopyGuardTest {
     @Test fun failNoticeUsesAttemptsTakenBeforePlay() {
         // The decision is LoadingModel.failNotice (tested in LoadingModelTest); here only the call order.
         for (name in listOf("failover", "toDevice")) {
-            val b = body(name).lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+            // failover's pick and play live in advance() since the full-list wait (784572).
+            val b = (if (name == "failover") body("failover") + body("advance") else body(name)).lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
             val snap = b.indexOf("val before = attempts")
             assertTrue("$name snapshots attempts", snap >= 0)
             assertTrue("$name snapshots before endAttempt", snap < b.indexOf("endAttempt("))
@@ -81,7 +82,7 @@ class SwitchCopyGuardTest {
     // that language says so; it neither "didn't start" nor "stopped".
     @Test fun audioMissingSaysNoLanguage() {
         assertTrue(vm.contains("failover(\"\$wanted audio missing\", player.currentPosition.coerceAtLeast(0), missingLang = wanted)"))
-        assertTrue(body("failover").contains("missingLang = missingLang)"))
+        assertTrue(body("advance").contains("missingLang = missingLang)"))
         assertEquals("CastleTV 1 has no Telugu audio. Trying NetMirror.", LoadingModel.Copy.noLanguage("CastleTV 1", "Telugu", "NetMirror"))
         val playing = listOf(LoadingModel.Attempt("a", 0, 5, LoadingModel.RowState.PLAYING))
         assertEquals("A has no Telugu audio. Trying B.", LoadingModel.failNotice(playing, "a", "A", "B", skip = false, missingLang = "Telugu"))

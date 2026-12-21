@@ -27,6 +27,7 @@ import useFocusTrap from './useFocusTrap';
 import { VA_EMBED_ID, vaEmbedChoice, shouldAutoEmbed } from '../lib/player/vaEmbed';
 import { failoverLanguage, markDead, nextAlive, qualityHeight } from '../lib/player/deadSources';
 import { fatalAction } from '../lib/player/fatalPolicy';
+import { FULL_WAIT_MS, failoverStep, wantedLanguage } from '../lib/player/fullWait';
 import { canFailOver, offlineAction, retryResumeAt } from '../lib/player/offlineRecovery';
 import { runtimeVerdict } from '../lib/player/runtimeCheck';
 import {
@@ -426,7 +427,27 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     };
   }, []);
 
+  // A failover waiting for the ?full=1 rows because no alive row carries the
+  // wanted language (lib/player/fullWait.js, 784572 2026-12-21).
+  // { ctx, startedAt, done(alt) }; the effect below settles it.
+  const fullWaitRef = useRef(null);
+  const [fullWaiting, setFullWaiting] = useState(false);
+  const beginFullWait = useCallback((ctx, done) => {
+    fullWaitRef.current = { ctx, startedAt: Date.now(), done };
+    // The failed row (a wrong film on a runtime mismatch) must not play on.
+    try { videoRef.current?.pause(); } catch { /* no element */ }
+    setFullWaiting(true);
+    try { console.info(`[failover] no ${ctx?.wanted || 'preferred-language'} row left; waiting up to ${FULL_WAIT_MS}ms for the full list`); } catch { /* log only */ }
+  }, [videoRef]);
+  const cancelFullWait = useCallback(() => {
+    if (!fullWaitRef.current) return;
+    fullWaitRef.current = null;
+    setFullWaiting(false);
+  }, []);
+
   const recoverBySwitching = useCallback((reason = 'switch') => {
+    // Already waiting for the full list: the failed row was handled once.
+    if (fullWaitRef.current) return { waiting: true };
     closeAttempt(pendingReasonRef.current || reasonFromText(reason));
     if (resolve.currentSource) {
       markDead(deadSources.current,
@@ -438,11 +459,50 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       // dies with the tab and the same bad source is chosen again next time.
       reportPlayback({ ...reportCtx.current, ...reportMetrics(), ok: false, reason });
     }
-    const alt = nextAlive(resolve.sources, deadSources.current, failoverCtxRef.current);
+    // No alive row in the wanted language and the full list still pending:
+    // wait for it (capped at FULL_WAIT_MS) instead of leaving Telugu.
+    const ctx = failoverCtxRef.current;
+    const lang = wantedLanguage({ picked: ctx.picked,
+      from: resolve.sources.find((s) => s.id === resolve.currentSourceId), ctx });
+    const step = failoverStep({ sources: resolve.sources, dead: deadSources.current,
+      ctx, lang, morePending: resolve.morePending });
+    if (step.wait) {
+      beginFullWait({ ...ctx, wanted: step.lang }, (alt) => {
+        if (alt) switchSourceRef.current?.(alt);
+        else resolve.load(true);
+      });
+      return { waiting: true };
+    }
+    const alt = step.alt;
     if (!alt) return false;
     switchSourceRef.current?.(alt);
     return alt;
-  }, [resolve, reportMetrics, closeAttempt, title.mediaType, title.tmdbId, season, episode]);
+  }, [resolve, reportMetrics, closeAttempt, beginFullWait, title.mediaType, title.tmdbId, season, episode]);
+
+  // Settle a wait: a wanted-language row landed, the full list ended, or the
+  // cap passed. Then the same pick runs on the merged list.
+  const { sources: resolveSources, morePending } = resolve;
+  useEffect(() => {
+    const w = fullWaitRef.current;
+    if (!fullWaiting || !w) return undefined;
+    const settle = () => {
+      const cur = fullWaitRef.current;
+      if (!cur) return;
+      const waitedMs = Date.now() - cur.startedAt;
+      const step = failoverStep({ sources: resolveSources, dead: deadSources.current,
+        ctx: cur.ctx, lang: cur.ctx.wanted, morePending, waitedMs });
+      if (step.wait) return;
+      fullWaitRef.current = null;
+      setFullWaiting(false);
+      try { console.info(`[failover] full-list wait ended after ${waitedMs}ms -> ${step.alt?.provider || 'none'} (${(step.alt?.languages || []).join('/') || 'untagged'})`); } catch { /* log only */ }
+      cur.done(step.alt);
+    };
+    settle();
+    const t = setTimeout(settle, Math.max(0, FULL_WAIT_MS - (Date.now() - w.startedAt)));
+    return () => clearTimeout(t);
+  }, [fullWaiting, resolveSources, morePending]);
+  // A new title or episode ends a wait.
+  useEffect(() => { cancelFullWait(); }, [titleKey, cancelFullWait]);
   recoverBySwitchingRef.current = recoverBySwitching;
 
   const rejectRuntimeMismatch = useCallback(() => {
@@ -538,6 +598,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const who = currentSourceRef.current || 'This server';
     const whoLabel = rowLabel(currentSourceIdRef.current, who);
     const alt = recoverBySwitching(action.reason);
+    // Waiting for the full list: the loading state says so.
+    if (alt?.waiting) return;
     if (alt) {
       // Before the first frame the loading card already says this.
       if (framedOnceRef.current) {
@@ -646,6 +708,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       track: hls.audioTracks?.find((t) => t.id === hls.currentAudio),
       row: sources?.find((s) => s.id === currentSourceId),
     }),
+    // The viewer's own language pick, if any (fullWait.wantedLanguage).
+    picked: wantLang || null,
     height: qualityHeight(sources?.find((s) => s.id === currentSourceId)?.quality)
       || hls.levels?.[hls.currentLevel]?.height
       || null,
@@ -1709,7 +1773,22 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     reportPlayback({ ...reportCtx.current, ...reportMetrics(), provider: failed.provider,
       ok: false, reason: `switch: ${reason}` });
     if (failed.masterUrl) setFailedUrls((prev) => new Set(prev).add(failed.masterUrl));
-    const alt = advanceTarget(sourceListRef.current, deadSources.current, failed, m.ctx);
+    let alt = advanceTarget(sourceListRef.current, deadSources.current, failed, m.ctx);
+    // An automatic advance (not a language pick) keeps the wanted language and
+    // waits for the full list when no alive row carries it (lib/player/fullWait.js).
+    if (alt && !m.ctx.strictLanguage) {
+      const lang = wantedLanguage({ picked: m.ctx.picked, from: failed, ctx: m.ctx });
+      const step = failoverStep({ sources: sourceListRef.current, dead: deadSources.current,
+        ctx: m.ctx, lang, morePending: resolve.morePending });
+      if (!step.wait && step.alt) alt = step.alt;
+      if (step.wait) {
+        beginFullWait({ ...m.ctx, wanted: step.lang }, (next) => {
+          if (next) switchSourceRef.current?.(next, null, { at: m.at, ctx: m.ctx });
+          else resolve.setError({ message: `${m.label} didn't respond, and no other server is left. Try again in a moment.` });
+        });
+        return true;
+      }
+    }
     if (!alt && m.ctx.strictLanguage && m.ctx.fallback?.source?.masterUrl) {
       const previous = m.ctx.fallback;
       resumeAt.current = previous.at;
@@ -1739,6 +1818,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // `opts.at` / `opts.ctx` carry the click-time position and language through
   // an auto-advance: by then the failed attach has reset both.
   const switchSource = useCallback(async (src, lang = null, opts = {}) => {
+    cancelFullWait();
     // Leaving a pairing behind clears its padding hint; a single-source
     // reel is aligned with its own audio by construction.
     setPairPadding(null);
@@ -1774,7 +1854,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     recovery.clearStall();
     resolve.switchSource(src);
   }, [currentSource, currentSourceId, recovery, resolve,
-      startSourceSwitch, rowLabel, videoRef, setNotice]);
+      startSourceSwitch, rowLabel, videoRef, setNotice, cancelFullWait]);
 
   // Let the recovery path above reach switchSource without reordering hooks.
   switchSourceRef.current = switchSource;
@@ -2130,19 +2210,21 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   //
   // `started` flips on the first `playing` event and stays set, so this does
   // not re-arm on an ordinary pause.
-  const busy = Boolean(recovery.stallStage) || Boolean(switching) || (Boolean(stream) && !started);
+  const busy = Boolean(recovery.stallStage) || Boolean(switching) || fullWaiting || (Boolean(stream) && !started);
   const statusMessage = useMemo(() => {
     // A deliberate switch says what it is doing. It takes precedence: the
     // viewer just pressed something and wants that acknowledged, not a
     // generic buffering message.
     if (switching) return switching;
+    // A failover waiting for the full list (lib/player/fullWait.js).
+    if (fullWaiting) return Copy.FINDING;
     switch (recovery.stallStage) {
       case 'switching':  return 'Trying another source…';
       case 'recovering': return 'Reconnecting…';
       case 'stuck':      return 'This source is struggling';
       default:           return null;   // plain buffering: a spinner says it better
     }
-  }, [recovery.stallStage, switching]);
+  }, [recovery.stallStage, switching, fullWaiting]);
 
   // The loading screen's view (lib/player/loadingModel.js). The list counts
   // as ready once the first answer is in; rows that arrive later are
@@ -2155,11 +2237,11 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     firstListSize: firstListSizeRef.current, attempts,
     // One request answers the whole search, so one honest row.
     checks: [{ id: CHECK_SERVER, label: 'Chitram server', startedAt: searchAtRef.current, endedAt: null }],
-    framed: framedOnce, failed: Boolean(error), switching: switchAsked,
+    framed: framedOnce, failed: Boolean(error), switching: switchAsked, waitingMore: fullWaiting,
     // /api/health failed during the search: "Streams service is down, retrying".
     serviceDown: resolve.serviceDown,
   }), [loadNow, title.title, listReady, sources, rowLabels, attempts, framedOnce, error, switchAsked,
-    resolve.serviceDown]);
+    fullWaiting, resolve.serviceDown]);
   // 45 s with no rows (loadingModel LOADING_NO_SOURCES_MS): the search ends on
   // the no-sources card. The request is dropped so the count-up stops for good.
   const searchOver = !error && !framedOnce && loadView.phase === Phase.FAILED;

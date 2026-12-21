@@ -154,6 +154,17 @@ const sameSource = (a, b) => {
   return ua === ub && (a.quality || '') === (b.quality || '');
 };
 
+/**
+ * A full row with no languages or audio tracks never wipes the ones a row
+ * already had: an unlabelled row is invisible to the Telugu-first order.
+ */
+function keptTags(prev, entry) {
+  const out = {};
+  if (!entry.languages?.length && prev.languages?.length) out.languages = prev.languages;
+  if (!entry.audioTracks?.length && prev.audioTracks?.length) out.audioTracks = prev.audioTracks;
+  return out;
+}
+
 export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
   const [stream, setStream] = useState(null);
   const [sources, setSources] = useState([]);
@@ -165,6 +176,10 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
   // True while a forced re-resolve runs, so the loading screen can say so.
   const [refreshing, setRefreshing] = useState(false);
   const [sourcesPending, setSourcesPending] = useState(true);
+  // True while the ?full=1 follow-up of a partial answer runs. Unlike
+  // sourcesPending it always ends (rows, no rows or a failure), so the
+  // failover can wait on it (lib/player/fullWait.js).
+  const [morePending, setMorePending] = useState(false);
   const [log, setLog] = useState([]);
   const [providers, setProviders] = useState([]);
   const [stage, setStage] = useState(0);
@@ -204,6 +219,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     setError(null); setStage(0); setLog([]); setProviders([]); setServiceDown(false);
     setRefreshing(Boolean(refresh));
     setSourcesPending(true);
+    setMorePending(false);
     // "Refresh sources" after a failure: its answer replaces the old rows.
     if (prefetched) setSources([]);
     cancelRef.current?.();
@@ -293,12 +309,13 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
               for (let n = 2; id != null && taken.has(id); n++) id = `${src.id}~${n}`;
               taken.add(id);
               merged.push({ ...entry, id });
-            } else merged[at] = { ...merged[at], ...entry, id: merged[at].id ?? entry.id };
+            } else merged[at] = { ...merged[at], ...entry, ...keptTags(merged[at], entry), id: merged[at].id ?? entry.id };
           }
           return merged;
         });
         setSourcesPending(false);
       },
+      onMorePending: (on) => setMorePending(Boolean(on)),
       onFail: (d) => setError({
         message: d.reason || 'No source available right now.',
         tried: d.tried || [], providers: d.providers || [],
@@ -399,7 +416,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     setError(reason);
   }, []);
 
-  return { stream, sources, currentSource, currentSourceId, sourcesPending, log, stage, error, providers, refreshing, serviceDown,
+  return { stream, sources, currentSource, currentSourceId, sourcesPending, morePending, log, stage, error, providers, refreshing, serviceDown,
            mergeSources, replaceSource, replaceSources, requestedAt,
            load, switchSource, setError, stop };
 }

@@ -257,6 +257,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var vmJob: Deferred<List<Source>>? = null
     /** A9: the one ?full=1 follow-up after a partial VM answer. */
     private var fullJob: Job? = null
+    /** The VM answer that came after the start (joinVm): it may still start [fullJob]. */
+    private var vmJoinJob: Job? = null
+    /** A failover waiting for more rows (FailPolicy.failoverStep, 784572 2026-12-21). */
+    private var fullWaitJob: Job? = null
+    /** True while [fullWaitJob] waits: the loading card shows the finding state. */
+    var waitingMore by mutableStateOf(false); private set
+
+    /** The ?full=1 follow-up, or the late VM answer that leads to it, still runs. */
+    private fun morePending(): Boolean = fullJob?.isActive == true || vmJoinJob?.isActive == true
     /** No-source cap (LoadingModel.NO_SOURCE_CAP_MS from Play): ends a search that found nothing. */
     private var capJob: Job? = null
     /** Device rows hidden behind a VM row of the same provider, by lowercase provider. */
@@ -690,7 +699,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val warmJobs = if (keep) emptyList() else device.zip(names).filter { (_, n) -> n in warmNames }.map { it.first }
             OnDeviceResolver.raceLines(keptNames, jobNames).forEach { android.util.Log.i("Chitram", it) }
             vmJob?.cancel()
-            fullJob?.cancel(); tagJob?.cancel()
+            fullJob?.cancel(); tagJob?.cancel(); endFullWait()
             // A9: set when the VM answered partial or a provider threw; read after the answer lands.
             val wantsFull = java.util.concurrent.atomic.AtomicBoolean(false)
             // The VM call lives in the supervisor scope: its failure must not cancel the start.
@@ -721,8 +730,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             // An empty first list keeps "Finding sources…": later paths may still bring rows.
             listReady = list.isNotEmpty()
             // Include jobs completing between the initial snapshot and listener setup.
+            vmJoinJob = vm?.takeIf { first.backendPending }?.let { j -> viewModelScope.launch { joinVm(r, j, preferred, pin, manualPin, wantsFull) } }
             lateJobs = (deviceJobs + listOfNotNull(deviceLate)).map { d -> viewModelScope.launch { joinLate(r, d, preferred, pin, manualPin) } } +
-                listOfNotNull(vm?.takeIf { first.backendPending }?.let { j -> viewModelScope.launch { joinVm(r, j, preferred, pin, manualPin, wantsFull) } })
+                listOfNotNull(vmJoinJob)
             if (!first.backendPending && backendError == null && wantsFull.get()) followFull(r, preferred, pin, manualPin)
             if (sources.isEmpty() && isOffline()) {
                 pendingResolveMs = startMs
@@ -1342,6 +1352,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun failover(reason: String, pos: Long, why: String = LoadingModel.Reason.STOPPED, missingLang: String? = null) {
         // Stall, freeze, no picture or runtime on a pair: the run decides, not the server list.
         if (pairFailed(reason, pos)) return
+        // The row already failed and the failover waits for the full list (a watchdog on the paused row).
+        if (fullWaitJob?.isActive == true && current?.id in tried) return
         // Before endAttempt/play: play() appends the next row's attempt.
         val before = attempts
         endAttempt(LoadingModel.RowState.FAILED, why)
@@ -1354,8 +1366,55 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             tried += failed.id
             report(failed, ok = false, reason = reason)
         }
+        advance(reason, pos, why, missingLang, before, failed)
+    }
+
+    /**
+     * 784572 (2026-12-21): no alive row carries the language and the ?full=1 rows
+     * are still pending. Wait for them (FailPolicy.FULL_WAIT_MS cap), then pick
+     * again on the merged list. Never during a viewer's language trial.
+     */
+    private fun waitForFull(reason: String, pos: Long, why: String, missingLang: String?, before: List<LoadingModel.Attempt>, failed: Source?) {
+        val r = request ?: return
+        val t0 = System.currentTimeMillis()
+        val lang = want(failed)
+        fullWaitJob?.cancel()
+        waitingMore = true
+        player.pause()
+        if (framed) notice = LoadingModel.Copy.FINDING
+        android.util.Log.i("Chitram", "[failover] no $lang row left; waiting up to ${FailPolicy.FULL_WAIT_MS}ms for the full list")
+        fullWaitJob = viewModelScope.launch {
+            while (request == r && languageTrial == null && current?.id == failed?.id &&
+                FailPolicy.failoverStep(sources, tried, ctxLang, ctxHeight, lang, morePending(), System.currentTimeMillis() - t0).wait) delay(200)
+            waitingMore = false
+            if (framed && notice == LoadingModel.Copy.FINDING) notice = ""
+            // A new title, a viewer pick or a language trial took over.
+            if (request != r || languageTrial != null || current?.id != failed?.id) return@launch
+            android.util.Log.i("Chitram", "[failover] full-list wait ended after ${System.currentTimeMillis() - t0}ms")
+            advance(reason, pos, why, missingLang, before, failed, waited = true)
+        }
+    }
+
+    private fun endFullWait() {
+        fullWaitJob?.cancel()
+        fullWaitJob = null
+        waitingMore = false
+    }
+
+    /** The language this failover must not leave (FailPolicy.wantedLanguage). */
+    private fun want(failed: Source?): String = FailPolicy.wantedLanguage(selectedAudioLanguage, failed, ctxLang, desiredAudio())
+
+    private fun advance(reason: String, pos: Long, why: String, missingLang: String?, before: List<LoadingModel.Attempt>, failed: Source?, waited: Boolean = false) {
+        // 784572: no alive row in the wanted language and more rows pending: wait for them.
+        val step = if (languageTrial == null) FailPolicy.failoverStep(sources, tried, ctxLang, ctxHeight, want(failed), morePending()) else null
+        if (!waited && step?.wait == true) {
+            waitForFull(reason, pos, why, missingLang, before, failed)
+            return
+        }
+        // A row in the wanted language leads; else the order of the language that was playing.
+        val autoLang = if (FailPolicy.carries(step?.next, step?.lang)) step?.lang else null
         val pool = languageTrial?.let { AudioChoice.candidates(sources, it, tried) } ?: sources
-        val next = PlayPolicy.nextAlive(pool, tried, languageTrial ?: ctxLang ?: desiredAudio(), ctxHeight)
+        val next = PlayPolicy.nextAlive(pool, tried, languageTrial ?: autoLang ?: ctxLang ?: desiredAudio(), ctxHeight)
         if (next == null && languageTrial != null) {
             val language = languageTrial
             val fallback = languageFallback
@@ -1380,7 +1439,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             return
         }
         // C: the next rows of the language are checked at once; the best one not refused plays.
-        val lang = languageTrial ?: ctxLang ?: desiredAudio()
+        val lang = languageTrial ?: autoLang ?: ctxLang ?: desiredAudio()
         playChecked(PlayPolicy.ordered(pool, tried, lang, ctxHeight), lang, pos, ctxHeight) { picked ->
             android.util.Log.i("Chitram", "failover: $reason -> ${picked.provider} (lang ${ctxLang ?: "preferred"}, ${ctxHeight ?: "-"}p)")
             notice = LoadingModel.failNotice(before, failed?.id, failed?.let { label(it) }, label(picked), skip = why == LoadingModel.Reason.UNSUPPORTED, missingLang = missingLang)
@@ -1895,7 +1954,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         deviceJobs.forEach { it.cancel() }
         deviceBg?.cancel()
         vmJob?.cancel()
-        fullJob?.cancel(); tagJob?.cancel()
+        fullJob?.cancel(); tagJob?.cancel(); endFullWait()
         capJob?.cancel()
         guardJob?.cancel()
         subsJob?.cancel()
@@ -2046,6 +2105,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         attempts = attempts, checks = checks, framed = framed, failed = phase is Phase.Failed,
         failMessage = (phase as? Phase.Failed)?.message ?: "",
         switching = switching,
+        waitingMore = waitingMore,
         serviceDown = serviceDownNow(
             healthFailed,
             deviceDone = (deviceJobs + listOfNotNull(deviceLate)).all { it.isCompleted },
@@ -2312,7 +2372,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         // Rows still joining from the start would bring old urls back.
         lateJobs.forEach { it.cancel() }
-        fullJob?.cancel(); tagJob?.cancel()
+        fullJob?.cancel(); tagJob?.cancel(); endFullWait()
         twins = twinMap
         putSources(list)
         listReady = true

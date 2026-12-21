@@ -151,6 +151,8 @@ object LoadingModel {
         val switching: Boolean = false,
         /** The VM health probe failed while the list was on its way (web useResolve serviceDown). */
         val serviceDown: Boolean = false,
+        /** A failover waits for the ?full=1 rows (FailPolicy.failoverStep): the finding state (web waitingMore). */
+        val waitingMore: Boolean = false,
     )
 
     data class Row(
@@ -287,6 +289,9 @@ object LoadingModel {
             val facts = listOfNotNull(target?.let { langOf(it, i.preferred) }, target?.let { qualityOf(it) })
             val detail = (facts + if (list != null && k > 0) listOf(tried) else emptyList()).joinToString(" · ")
             return View(Phase.SWITCHING, Copy.SWITCHING_SERVER, detail, chooser, false, rows, footer)
+        }
+        if (i.waitingMore && list != null) {
+            return View(Phase.FINDING, Copy.FINDING, (listOf("${i.preferred} first") + if (k > 0) listOf(tried) else emptyList()).joinToString(" · "), chooser, false, rows, footer)
         }
         if (list == null && i.serviceDown) {
             return View(Phase.SERVICE_DOWN, Copy.SERVICE_DOWN, Copy.SERVICE_DOWN_DETAIL, showChooser = false, showTryAgain = true, rows = rows, footer = footer)

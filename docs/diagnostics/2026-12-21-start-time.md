@@ -113,8 +113,36 @@ Web reports (`[learn]`, 7 days): 149 ok and 40 fail, success 0.79, startup p50 3
 
 ## Open
 
-- 784572 after run: the partial answer held only CastleTV Telugu rows, all one wrong-length file. The web failed over to an untagged OneTouchTV row and did not wait for the `?full=1` rows. The switch-once rule never leaves an untagged row. This is not fixed: web `nextAlive` should wait for pending rows before it leaves Telugu.
+- 784572 after run: the web left Telugu for an untagged OneTouchTV row while the `?full=1` rows were pending. Fixed on web and APK, see the addendum below. Unverified on the APK device and in prod.
 - Prod effect of the floor cut is estimated small. Only 11 of 71 kept-floor requests had castletv, vidout or netmirror return rows before the answer (log time is to the second).
 - The biggest remaining fixed cost is `EARLY_ANSWER_FLOOR_MS` (2500 ms). It is an env knob, and changing it is a product decision.
 - APK ok plays do not clear a dead host. Only web ok reports and passing byte checks do.
 - Nothing is deployed. The prod effect is unverified until VM and APK carry the change.
+
+## Addendum: failover waits for the full list (2026-12-21)
+
+The rule, web and APK:
+
+- A failover finds no alive row in the wanted language, and the `?full=1` rows are still pending. The player waits for them and shows "Finding sources…".
+- The cap is 20 s (`FULL_WAIT_MS`), the VM per-provider deadline that bounds the full answer.
+- The wait ends early when a wanted-language row lands or the full list ends. The best wanted-language row then plays, else the next row by the old order.
+- No wait when the full list is complete, during a viewer language pick, or with no alive row at all.
+- Wanted language: the viewer's pick, else Telugu when the failed row carries it, else the playing language. The CastleTV rows of 1384528 list Hindi first, so the playing language read as Hindi and the first fix did not wait there.
+
+Code:
+
+- Web: `lib/player/fullWait.js`, `Player.jsx` (`recoverBySwitching`, `failSwitchRef`, the wait effect), `useResolve.morePending`, `backend.js` `onMorePending`, `loadingModel.js` `waitingMore`.
+- Web merge fix: a `?full=1` row without languages or audio tracks wiped the tags of the row already shown (`onMore`). It now keeps them. The test failed at HEAD.
+- APK: `FailPolicy.failoverStep` and `wantedLanguage`, `PlayerVm.failover` split into `advance` and `waitForFull`, `LoadingModel.Input.waitingMore`. Pending means `fullJob` or the late VM join is active. The full merge (`Ranking.mergeMoreLanguages`) keeps ids and tags, so tried rows stay tried.
+
+Tests: `web/test/fullWait.test.js` (17), new cases in `useResolve.test.jsx`, `streamsPrewarm.test.js`, `loadingModel.test.js`. APK `FullWaitTest.kt` (11), one case in `LoadingModelTest.kt`. `SwitchCopyGuardTest` now reads `failover` plus `advance`.
+
+Live, local web :3200 and API :8790, Playwright, NetMirror blocked in the browser. The local API has no `PRIMARY_PROVIDERS`, so it answered complete. The browser shaped the first answer to the 784572 partial: CastleTV Telugu rows plus the non-Telugu rows, `partial: true`. It held `?full=1` for 10 s and aborted CastleTV media to stand in for the wrong-length file. One run per title:
+
+| title | HEAD | fix |
+|---|---|---|
+| 784572 | gdmirror Tamil at +4.3 s. Late-Telugu switch to MultiMovies at 13 s | waited 11636 ms, then VidBolt 15 (gdmirror Telugu), 151 min |
+| 1384528 | not run at HEAD. First fix: gdmirror Hindi | waited 11427 ms, then VidBolt 17 (gdmirror Telugu), 177 min |
+
+Suites: web 193 files, 1741 pass. APK 1282 tests, 0 failures, 9 skipped (one earlier run had a `VidriftApkTest` failure that passed 3 of 3 alone). Server 1551 pass.
+
