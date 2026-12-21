@@ -75,15 +75,17 @@ object Tok {
 
 /**
  * One focus language for every D-pad / keyboard target, the same as the web
- * (tokens.css, buttons.css, cards.css). No outline, ring or border on focus,
- * anywhere (2026-12-20 user decision):
- * - Pictures (posters, stills, cast photos): lift (pictureScale), a soft dark
- *   drop shadow, full brightness, the title under it turns white.
- * - Controls (buttons, chips, menu rows, player buttons): the [Btn] style.
- *   Rest: translucent white. Focus: white fill, dark ink, lift (controlScale).
- *   No always-filled primary.
+ * (tokens.css, buttons.css, cards.css). Focus = the existing lift plus a ring
+ * shaped for each component (2026-12-21 user feedback on 1.2.91: "card and
+ * person just increasing size is not so highlighted on TV"). Never at rest.
+ * - Pictures (posters, Top 10, stills): lift (pictureScale), a rounded-rect
+ *   ring off the card, a soft drop shadow, the title under it turns white.
+ * - Avatars: lift and a round ring; the name turns white.
+ * - Controls (buttons, chips): the [Btn] style plus a pill ring (round for an
+ *   icon-only button). Primary Play: its gradient plus the pill ring.
  * - Navigation rail: plain icons; open, the focused row gets a soft pill
- *   ([Btn.navFocusBg]) and the active page an accent bar.
+ *   ([Btn.navFocusBg]) with an inner ring, and the active page an accent bar.
+ * The player keeps its own focus style (PlayerUi, controlFocus).
  */
 object Focus {
     val fill get() = Btn.bgFocus
@@ -100,12 +102,97 @@ object Focus {
     /** TV: web tokens.css [data-tv="true"]. TvWeb holds the CSS figures. */
     val Tv = FocusSpec(pictureScale = TvWeb.CARD_SCALE, controlScale = TvWeb.CONTROL_SCALE, pictureMs = TvWeb.CARD_MS, controlMs = TvWeb.CONTROL_MS)
     fun spec(isTv: Boolean) = if (isTv) Tv else Phone
+
+    /**
+     * The focus ring (web --focus-ring-*, tokens.css). A white stroke at an
+     * offset from the component, with the gap painted in the page ink, so the
+     * ring reads on bright and dark art. Phone 2dp / 2dp (web 2px / 2px); TV 3
+     * CSS px / 3 CSS px = 1.5dp / 1.5dp on the 960dp TV page (TvWeb.RING,
+     * TvWeb.RING_OFFSET). FocusSpecTest keeps these equal to tokens.css.
+     */
+    object Ring {
+        /** --focus-ring-color white. */
+        val color = Color.White
+        /** --focus-ring-gap: the page ink. */
+        val gap get() = Tok.bg
+        val Phone = RingSpec(width = 2.dp, offset = 2.dp)
+        val Tv = RingSpec(width = (TvWeb.RING * TvWeb.CSS_PX_DP).dp, offset = (TvWeb.RING_OFFSET * TvWeb.CSS_PX_DP).dp)
+        fun spec(isTv: Boolean) = if (isTv) Tv else Phone
+    }
 }
+
+/** Ring width and its gap from the component (web --focus-ring-w, --focus-ring-offset). */
+data class RingSpec(val width: Dp, val offset: Dp)
+
+/** How a ring follows its component: the shape the web gets from each border-radius. */
+enum class RingShape {
+    /** Outside a rounded rect, concentric: corner + offset (posters, stills, panels, tiles). */
+    RoundedRect,
+    /** Outside a circle (avatars, icon-only buttons). */
+    Circle,
+    /** Outside a pill (buttons, chips, Play). */
+    Pill,
+    /** Inside a pill, no gap: the TV rail row, whose column clips anything outside. */
+    InsetPill,
+}
+
+/** Every focusable kind and its ring shape (web: cards.css, buttons.css, search.css, nav.css). */
+enum class FocusTarget(val ring: RingShape) {
+    Poster(RingShape.RoundedRect),
+    Top10(RingShape.RoundedRect),
+    Still(RingShape.RoundedRect),
+    TopResult(RingShape.RoundedRect),
+    LangTile(RingShape.RoundedRect),
+    Avatar(RingShape.Circle),
+    IconButton(RingShape.Circle),
+    Button(RingShape.Pill),
+    Play(RingShape.Pill),
+    Chip(RingShape.Pill),
+    NavRow(RingShape.InsetPill),
+}
+
+/** One stroked round rect: [outset] past the bounds (negative = inside), stroke width, corner radius. */
+data class RingStroke(val outset: Float, val stroke: Float, val corner: Float)
+
+/**
+ * The ring for a w x h component, in px: the gap stroke (null for an inset
+ * ring) and the ring stroke. Pure, so FocusSpecTest checks the shapes.
+ */
+fun ringGeometry(shape: RingShape, w: Float, h: Float, corner: Float, width: Float, offset: Float): Pair<RingStroke?, RingStroke> {
+    val half = kotlin.math.min(w, h) / 2f
+    if (shape == RingShape.InsetPill) return null to RingStroke(-width / 2f, width, (half - width / 2f).coerceAtLeast(0f))
+    val base = if (shape == RingShape.RoundedRect) corner.coerceIn(0f, half) else half
+    val gap = RingStroke(offset / 2f, offset, base + offset / 2f)
+    val ring = RingStroke(offset + width / 2f, width, base + offset + width / 2f)
+    return gap to ring
+}
+
+/**
+ * The shape-matched focus ring, drawn only while focused. Place it after any
+ * lift (so it scales with the component) and before any clip (it draws
+ * outside the bounds). [corner]: the component's radius, for RoundedRect.
+ */
+fun Modifier.focusRing(focused: Boolean, target: FocusTarget, isTv: Boolean, corner: Dp = 0.dp): Modifier =
+    if (!focused) this else this.drawWithContent {
+        drawContent()
+        val spec = Focus.Ring.spec(isTv)
+        val (gap, ring) = ringGeometry(target.ring, size.width, size.height, corner.toPx(), spec.width.toPx(), spec.offset.toPx())
+        fun stroke(r: RingStroke, color: Color) = drawRoundRect(
+            color,
+            topLeft = androidx.compose.ui.geometry.Offset(-r.outset, -r.outset),
+            size = androidx.compose.ui.geometry.Size(size.width + 2 * r.outset, size.height + 2 * r.outset),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r.corner),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(r.stroke),
+        )
+        gap?.let { stroke(it, Focus.Ring.gap) }
+        stroke(ring, Focus.Ring.color)
+    }
 
 /**
  * The focus lift and motion of one mode. Same values as the web tokens
  * (FocusSpecTest checks them against web/app/tokens.css), so a focused control
- * looks and moves the same on the web, the phone APK and the TV APK. No ring.
+ * looks and moves the same on the web, the phone APK and the TV APK. The ring
+ * is [Focus.Ring].
  */
 data class FocusSpec(
     /** Posters, stills, cast photos (--card-scale-focus). */
@@ -166,7 +253,8 @@ object Btn {
  * request, "use gradients"). ONLY Play / Resume / Watch now on the details hero
  * and the home hero; every other control keeps [Btn]. The accent gradient at
  * 120deg (CSS angle), white ink. Focus: lighter stops, the control lift and a
- * soft accent glow. PrimaryPlayTest keeps these equal to tokens.css.
+ * soft accent glow, plus the white pill ring (2026-12-21). PrimaryPlayTest
+ * keeps these equal to tokens.css.
  */
 object BtnPrimary {
     /** --rgb-accent-from / --rgb-accent-to: rest (--color-accent-gradient). */
@@ -225,7 +313,7 @@ object BtnPrimary {
 }
 
 /**
- * Fill, glow and lift of a primary Play. The caller sets a transparent
+ * Fill, glow, ring and lift of a primary Play. The caller sets a transparent
  * container and [BtnPrimary.fg] content; this paints the gradient behind it.
  * `lift` off: the caller already lifts (TV pages use their own controlLift).
  */
@@ -234,7 +322,9 @@ fun Modifier.primaryPlay(focused: Boolean, pressed: Boolean, shape: Shape, isTv:
     val spec = Focus.spec(isTv)
     val f by animateFloatAsState(if (focused && lift) 1f else 0f, tween(spec.controlMs, easing = ControlLiftEase), label = "primaryPlay")
     val lifted = if (f > 0f) this.graphicsLayer { val s = 1f + (BtnPrimary.scale(isTv) - 1f) * f; scaleX = s; scaleY = s } else this
-    val glowing = if (focused) lifted.shadow(glowElevation, shape, clip = false, ambientColor = BtnPrimary.glow, spotColor = BtnPrimary.glow) else lifted
+    // The pill ring (web --btn-primary-ring-focus) sits outside the gradient, after the lift.
+    val ringed = lifted.focusRing(focused, FocusTarget.Play, isTv)
+    val glowing = if (focused) ringed.shadow(glowElevation, shape, clip = false, ambientColor = BtnPrimary.glow, spotColor = BtnPrimary.glow) else ringed
     return glowing.background(BtnPrimary.brush(focused = focused, pressed = pressed), shape)
 }
 

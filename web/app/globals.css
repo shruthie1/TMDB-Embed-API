@@ -2860,15 +2860,18 @@ html[data-tv="true"] .ov-resolving .ov-card{overflow:visible;max-height:none}
 .pmenu-item.on>svg{color:var(--color-accent-to)}
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Focus: no rings (2026-12-20 user decision, every platform)
-   Nothing draws an outline, a ring or a border on focus: not buttons, not
-   posters, cards, cast photos, episode stills, rails or the logo.
-   - Buttons, chips, menu rows, player controls: white fill, dark ink, lift
-     (buttons.css).
-   - Posters, cards, cast photos, episode stills: lift (--card-scale-focus),
-     a soft drop shadow (--card-shadow-focus), full brightness, white title
-     (cards.css).
-   - Navigation: white icon (TV open rail: a row pill), buttons.css / nav.css.
+   Focus: a shape-matched ring per component (2026-12-21 user feedback,
+   replaces the 2026-12-20 "no rings" rule). Never the outline property and
+   never at rest: the ring is a box-shadow spread (--focus-ring) that follows
+   each component's radius, with a dark gap between component and ring.
+   - Buttons and chips: white fill, dark ink, lift and the pill ring
+     (buttons.css, --btn-ring-focus). Primary Play: its gradient plus the ring.
+   - Posters, Top 10, episode stills: lift, the rounded-rect ring, a soft halo
+     and drop shadow, white title (cards.css, --card-ring-focus).
+   - Avatars: the round ring, white name (--avatar-ring-focus).
+   - List rows: white fill plus an accent bar on the leading edge.
+   - Navigation: white icon plus an underline bar; TV open rail: a row pill
+     with an inner ring (buttons.css / nav.css). The player keeps its own.
    - Text fields: a brighter box and a white underline.
    Shown on :focus-visible only off TV, never on a mouse click or tap.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -2880,8 +2883,8 @@ html .search-field:has(.search-input:focus-visible){background-color:var(--btn-b
 html[data-tv="true"] [data-focus]:focus{outline:none;box-shadow:none}
 html[data-tv="true"] .card.focusable:focus,html[data-tv="true"] .ep.focusable:focus,
 html[data-tv="true"] .person.focusable:focus {outline:none;box-shadow:none}
-html[data-tv="true"] .card.focusable:focus .poster,html[data-tv="true"] .ep.focusable:focus .ep-still,
-html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--card-shadow-focus)}
+html[data-tv="true"] .card.focusable:focus .poster,html[data-tv="true"] .ep.focusable:focus .ep-still{box-shadow:var(--card-ring-focus)}
+html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--avatar-ring-focus)}
 
 /* ── Focus is never clipped or covered ─────────────────────────────────────
    Fades and scrims never take clicks and sit under focused items; a focused

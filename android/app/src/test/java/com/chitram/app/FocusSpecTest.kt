@@ -3,6 +3,9 @@ package com.chitram.app
 import androidx.compose.ui.graphics.Color
 import com.chitram.app.ui.common.Btn
 import com.chitram.app.ui.common.Focus
+import com.chitram.app.ui.common.FocusTarget
+import com.chitram.app.ui.common.RingShape
+import com.chitram.app.ui.common.ringGeometry
 import com.chitram.app.ui.common.Tok
 import com.chitram.app.ui.tv.TvWeb
 import org.junit.Assert.assertEquals
@@ -13,7 +16,8 @@ import java.io.File
 
 /**
  * One focus spec per mode, the same on web and APK (2026-12-20 UI gap audit,
- * docs/diagnostics/2026-12-20-ui-gaps-outlines.md).
+ * docs/diagnostics/2026-12-20-ui-gaps-outlines.md), plus the shape-matched
+ * focus ring per component (2026-12-21).
  * Web source: web/app/tokens.css (:root for phone, [data-tv="true"] for TV).
  * TV sizes are web CSS px at 1920 wide; 1 CSS px = TvWeb.CSS_PX_DP dp.
  */
@@ -57,8 +61,8 @@ class FocusSpecTest {
     }
 
     @Test fun oneSourceForScale() {
-        // No ring fields at all: focus is scale, fill and shadow (2026-12-20).
-        assertFalse(common.contains("ringWidth") || common.contains("ringOffset") || common.contains("val ring "))
+        // The ring lives in Focus.Ring only (2026-12-21); no loose ring fields elsewhere.
+        assertFalse(common.contains("ringWidth") || common.contains("ringOffset"))
         assertFalse(common.contains("const val controlScale = 1.04f"))
         assertFalse(player.contains("Focus.ringWidth") || player.contains("Focus.ringOffset"))
         // The player picks the spec for its mode, and controlFocus animates with it.
@@ -125,7 +129,79 @@ class FocusSpecTest {
         assertTrue(rail.contains("focusedContainerColor = Btn.navFocusBg"))
     }
 
-    /** No ring anywhere: no focus-driven border in ui/, and no tv-material focusedBorder with a stroke except the card hairline. */
+    /**
+     * Focus ring (2026-12-21 user feedback on 1.2.91: scale alone did not read on TV).
+     * Web tokens.css --focus-ring-w / --focus-ring-offset: 2px / 2px, TV 3px / 3px.
+     */
+    @Test fun ringTokensMatchWeb() {
+        val root = block(":root"); val tv = block("[data-tv=\"true\"]")
+        assertEquals(px(root, "--focus-ring-w"), Focus.Ring.Phone.width.value, 0.001f)
+        assertEquals(px(root, "--focus-ring-offset"), Focus.Ring.Phone.offset.value, 0.001f)
+        assertEquals(px(tv, "--focus-ring-w"), TvWeb.RING, 0.001f)
+        assertEquals(px(tv, "--focus-ring-offset"), TvWeb.RING_OFFSET, 0.001f)
+        assertEquals(TvWeb.RING * TvWeb.CSS_PX_DP, Focus.Ring.Tv.width.value, 0.001f)
+        assertEquals(TvWeb.RING_OFFSET * TvWeb.CSS_PX_DP, Focus.Ring.Tv.offset.value, 0.001f)
+        assertTrue(root.contains("--focus-ring-color:rgb(var(--rgb-white));"))
+        assertTrue(root.contains("--focus-ring-gap:var(--color-bg);"))
+        assertEquals(Color.White, Focus.Ring.color)
+        assertEquals(Tok.bg, Focus.Ring.gap)
+        // Never the outline property: the web ring is a box-shadow spread.
+        assertTrue(root.contains("--focus-ring:0 0 0 var(--focus-ring-offset) var(--focus-ring-gap),0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-w)) var(--focus-ring-color);"))
+    }
+
+    /** One shape per component, the shape the web gets from that component's border-radius. */
+    @Test fun ringShapePerComponent() {
+        for (t in listOf(FocusTarget.Poster, FocusTarget.Top10, FocusTarget.Still, FocusTarget.TopResult, FocusTarget.LangTile)) assertEquals(t.name, RingShape.RoundedRect, t.ring)
+        for (t in listOf(FocusTarget.Avatar, FocusTarget.IconButton)) assertEquals(t.name, RingShape.Circle, t.ring)
+        for (t in listOf(FocusTarget.Button, FocusTarget.Play, FocusTarget.Chip)) assertEquals(t.name, RingShape.Pill, t.ring)
+        assertEquals(RingShape.InsetPill, FocusTarget.NavRow.ring)
+    }
+
+    /** The ring follows the shape: concentric corners outside, a true circle and pill, an inset rail pill. */
+    @Test fun ringGeometryFollowsTheShape() {
+        // TV poster 218.88 x 328.32 css px, radius 10, ring 3 at offset 3.
+        val (g, r) = ringGeometry(RingShape.RoundedRect, 218.88f, 328.32f, 10f, 3f, 3f)
+        assertEquals(1.5f, g!!.outset, 0.001f); assertEquals(3f, g.stroke, 0.001f); assertEquals(11.5f, g.corner, 0.001f)
+        assertEquals(4.5f, r.outset, 0.001f); assertEquals(3f, r.stroke, 0.001f); assertEquals(14.5f, r.corner, 0.001f)
+        // Avatar 104 x 104: the ring box is 113 wide and its corner half of that, so a circle.
+        val (_, c) = ringGeometry(RingShape.Circle, 104f, 104f, 0f, 3f, 3f)
+        assertEquals((104f + 2 * c.outset) / 2f, c.corner, 0.001f)
+        // Pill 200 x 56: corner half the ring box height, so still a pill.
+        val (_, p) = ringGeometry(RingShape.Pill, 200f, 56f, 0f, 2f, 2f)
+        assertEquals((56f + 2 * p.outset) / 2f, p.corner, 0.001f)
+        // Rail row: inside the pill, no gap.
+        val (ng, n) = ringGeometry(RingShape.InsetPill, 270f, 57.6f, 0f, 3f, 3f)
+        assertEquals(null, ng); assertEquals(-1.5f, n.outset, 0.001f)
+        assertEquals((57.6f - 3f) / 2f, n.corner, 0.001f)
+        // A radius larger than the box never bends the ring past a pill.
+        assertEquals(30f + 1.5f, ringGeometry(RingShape.RoundedRect, 100f, 60f, 999f, 3f, 3f).first!!.corner, 0.001f)
+    }
+
+    /** Each focusable draws its ring, only while focused; the player keeps its own focus style. */
+    @Test fun ringIsWiredPerComponentAndOnlyOnFocus() {
+        assertTrue(common.contains("if (!focused) this else this.drawWithContent"))
+        for (t in listOf("FocusTarget.Poster", "FocusTarget.Top10", "FocusTarget.Still", "FocusTarget.Avatar", "FocusTarget.TopResult",
+                "FocusTarget.Chip", "FocusTarget.Button", "FocusTarget.IconButton", "FocusTarget.NavRow")) assertTrue(t, tvApp.contains(t))
+        // Primary Play: the ring comes with primaryPlay (TV and phone).
+        assertTrue(Regex("fun Modifier\\.primaryPlay[\\s\\S]*?focusRing\\(focused, FocusTarget\\.Play").containsMatchIn(common))
+        val phone = read("src/main/java/com/chitram/app/ui/phone/PhoneApp.kt", "app/src/main/java/com/chitram/app/ui/phone/PhoneApp.kt")
+        assertTrue(phone.contains("FocusTarget.TopResult"))
+        assertFalse(player.contains("focusRing("))
+        // The lift wraps the ring, so a scaled top result keeps its gap (no tv-material scale under the ring).
+        val top = Regex("fun TvTopResult\\([\\s\\S]*?\\n}\\n").find(tvApp)!!.value
+        assertTrue(top.contains("focusedScale = 1f") && top.indexOf(".lift(") < top.indexOf(".focusRing("))
+    }
+
+    /** Grids and chip rows leave room at the sides for the lift and the ring (their scroll box clips). */
+    @Test fun sideRoomClearsTheLiftAndRing() {
+        val poster = TvWeb.CARD_W * (TvWeb.CARD_SCALE - 1f) / 2f + TvWeb.RING_ROOM * TvWeb.CARD_SCALE
+        assertTrue("grid side room $poster", TvWeb.FOCUS_PAD_X > poster)
+        assertEquals(TvWeb.RING + TvWeb.RING_OFFSET, TvWeb.RING_ROOM, 0.001f)
+        assertEquals(24f + TvWeb.RING_ROOM, TvWeb.FOCUS_PAD, 0.001f)
+        assertFalse(tvApp.contains("contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = 4.dp)"))
+    }
+
+    /** No focus-driven .border in ui/ (the ring is focusRing), and no tv-material focusedBorder with a stroke except the card hairline. */
     @Test fun noFocusBorderInUi() {
         val ui = listOf("src/main/java/com/chitram/app/ui", "app/src/main/java/com/chitram/app/ui").map(::File).first { it.exists() }
         val bad = mutableListOf<String>()

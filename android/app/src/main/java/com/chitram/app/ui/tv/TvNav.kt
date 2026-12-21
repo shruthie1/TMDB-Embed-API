@@ -63,20 +63,28 @@ internal object TvWeb {
     const val ROW_LABEL = 22f
     const val ROW_LABEL_BOTTOM = 16f
     const val ROW_GAP = 28f
-    /** --rail-focus-pad --space-6 24px: room above/below a row for the lift; .rail padding-inline --space-4 16px. */
-    const val FOCUS_PAD = 24f
+    /** TV --focus-ring-w 3px white, --focus-ring-offset 3px (Focus.Ring.Tv reads these). */
+    const val RING = 3f
+    const val RING_OFFSET = 3f
+    const val RING_ROOM = RING + RING_OFFSET
+    /**
+     * --rail-focus-pad: --space-6 24px plus the ring (offset 3px + width 3px) = 30px above/below a
+     * row for the 1.08 lift and the focus ring. FOCUS_PAD_X: .rail padding-inline --space-4 16px plus
+     * the ring = 22px, the side room in grids and chip rows (2026-12-21, focus ring).
+     */
+    const val FOCUS_PAD = 24f + RING_ROOM
+    const val FOCUS_PAD_X = 16f + RING_ROOM
+    /** A chip row's room above/below: the 1.08 lift of a 56px chip (~2px) plus the ring, rounded up. */
+    const val CHIP_ROW_PAD_Y = 10f
     /** .see-all 20px, min-height 56px, padding-inline --space-3 12px. */
     const val SEE_ALL = 20f
 
     // Focus (tokens.css TV, cards.css card lift, globals.css .focusable).
-    /** --focus-ring 3px white, --focus-offset 3px. */
-    const val RING = 3f
-    const val RING_OFFSET = 3f
     /** --focus-glow 0 12px 32px black .55 (elevation ~ the 12px drop). */
     const val GLOW = 12f
     /** --lift-shadow 0 18px 36px -10px black .75. */
     const val LIFT_SHADOW = 18f
-    /** tokens.css TV --card-scale-focus 1.08 (no frame, 2026-12-20), --lift-ms 200ms, --lift-ease cubic-bezier(.2,.8,.2,1). */
+    /** tokens.css TV --card-scale-focus 1.08 (plus the ring, 2026-12-21), --lift-ms 200ms, --lift-ease cubic-bezier(.2,.8,.2,1). */
     const val CARD_SCALE = 1.08f
     const val CARD_MS = 200
     /** tokens.css TV --btn-scale-focus 1.08; .focusable transition --duration-base 180ms --ease-out cubic-bezier(.16,1,.3,1); translateY(-2px). */

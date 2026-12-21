@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * search.css follows the same user rules as buttons.css (buttonStyle.test.js):
- * no outlines or rings, TV type at desktop weight, tokens only, no raw colour.
+ * no outlines, rings only from the focus tokens (2026-12-21), TV type at
+ * desktop weight, tokens only, no raw colour.
  * APK mirror: SearchModel.wideCardScale (android SearchModelTest.kt).
  */
 const read = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
@@ -22,7 +23,7 @@ describe('search.css', () => {
     expect(read('../app/layout.jsx')).toMatch(/import '\.\/buttons\.css';\nimport '\.\/search\.css';/);
   });
 
-  it('no outline, ring or border colour on any rule', () => {
+  it('no outline, raw ring or border colour on any rule', () => {
     const bad = [];
     for (const { sel, body } of rules(css)) {
       const ol = body.match(/(?:^|;)\s*outline\s*:\s*([^;]+)/);
@@ -33,11 +34,11 @@ describe('search.css', () => {
     expect(bad).toEqual([]);
   });
 
-  it('focus is fill, lift and the card shadow from tokens', () => {
+  it('focus is fill, lift and the card ring (ring, halo, card shadow) from tokens', () => {
     const focus = rules(css).find((r) => r.sel.includes('.search-top:focus-visible'));
     expect(focus.sel).toContain('html[data-tv="true"] .search-top:focus');
     expect(focus.body).toMatch(/background-color:var\(--color-fill-3\)/);
-    expect(focus.body).toMatch(/box-shadow:var\(--card-shadow-focus\)/);
+    expect(focus.body).toMatch(/box-shadow:var\(--card-ring-focus\)/);
     // Half the control lift: 1.02 desktop, 1.04 TV. The APK uses the same formula.
     expect(focus.body).toMatch(/transform:scale\(calc\(1 \+ \(var\(--focus-scale\) - 1\) \/ 2\)\)/);
   });

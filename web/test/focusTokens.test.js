@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 /**
  * Focus, selected and motion tokens (2026-12-20 UI gap audit,
  * docs/diagnostics/2026-12-20-ui-gaps-outlines.md). One spec, shared with the
- * APK (Focus.Phone / Focus.Tv in ui/common/Common.kt):
- * - no ring on any platform (2026-12-20 user decision): focus is the white
- *   fill on buttons and scale plus shadow on pictures;
+ * APK (Focus.Phone / Focus.Tv / Focus.Ring in ui/common/Common.kt):
+ * - a shape-matched focus ring per component (2026-12-21 user feedback on
+ *   APK 1.2.91, replacing the 2026-12-20 "no ring" rule), drawn as a
+ *   box-shadow spread, never the outline property, never at rest;
  * - picture lift 1.05 (TV 1.08), control lift 1.04 (TV 1.08);
  * - a selected chip is an accent tint plus an underline bar, so it cannot pass
  *   for the white focused chip. Button rules: test/buttonStyle.test.js.
@@ -30,8 +31,55 @@ const tvTokens = block(tokens, '[data-tv="true"]');
 const rootTokens = block(tokens, ':root');
 
 describe('focus tokens', () => {
-  it('no ring: nothing paints the --focus-ring outline', () => {
-    for (const css of [globals, cards]) expect(css).not.toMatch(/outline:var\(--focus-ring\)/);
+  it('never the outline property: nothing paints the ring as an outline', () => {
+    for (const css of [globals, cards, read('../app/buttons.css'), read('../app/search.css'), read('../app/nav.css')]) {
+      expect(css).not.toMatch(/outline:var\(--focus-ring/);
+      expect(css).not.toMatch(/outline(-width|-style|-color)?:\s*(?!none|0)[^;}]*\d/);
+    }
+  });
+
+  it('ring tokens: 2px at a 2px offset, 3px at 3px on TV, white with a page-ink gap', () => {
+    expect(rootTokens).toMatch(/--focus-ring-w:2px/);
+    expect(rootTokens).toMatch(/--focus-ring-offset:2px/);
+    expect(tvTokens).toMatch(/--focus-ring-w:3px/);
+    expect(tvTokens).toMatch(/--focus-ring-offset:3px/);
+    expect(rootTokens).toMatch(/--focus-ring-color:rgb\(var\(--rgb-white\)\)/);
+    expect(rootTokens).toMatch(/--focus-ring-gap:var\(--color-bg\)/);
+    // A box-shadow spread follows each component's border-radius: the gap, then the ring.
+    expect(rootTokens).toMatch(/--focus-ring:0 0 0 var\(--focus-ring-offset\) var\(--focus-ring-gap\),0 0 0 calc\(var\(--focus-ring-offset\) \+ var\(--focus-ring-w\)\) var\(--focus-ring-color\)/);
+    for (const t of ['--card-ring-focus', '--avatar-ring-focus', '--btn-ring-focus', '--btn-primary-ring-focus']) {
+      expect(rootTokens).toMatch(new RegExp(`${t}:var\\(--(focus-ring|card-ring-focus)\\)`));
+    }
+    expect(rootTokens).toMatch(/--nav-ring-focus:inset 0 0 0 var\(--focus-ring-w\) var\(--focus-ring-color\)/);
+  });
+
+  it('each component takes its ring on focus only', () => {
+    const btns = read('../app/buttons.css');
+    const search = read('../app/search.css');
+    const nav = read('../app/nav.css');
+    // Posters, Top 10 and stills: rounded rect; avatars: circle (their own radius).
+    expect(cards).toMatch(/\.card\.focusable:is\(:focus,:focus-visible\) \.poster,\s*html \.ep\.focusable:is\(:focus,:focus-visible\) \.ep-still\{\s*box-shadow:var\(--lift-ring\)/);
+    expect(cards).toMatch(/--lift-ring:var\(--card-ring-focus\)/);
+    expect(cards).toMatch(/\.person\.focusable:is\(:focus,:focus-visible\) \.person-ph\{\s*box-shadow:var\(--avatar-ring-focus\)/);
+    expect(globals).toMatch(/html\[data-tv="true"\] \.person\.focusable:focus \.person-ph\{box-shadow:var\(--avatar-ring-focus\)\}/);
+    // Search: the top result panel and the round person photo.
+    expect(search).toMatch(/\.search-top:focus\{[^}]*box-shadow:var\(--card-ring-focus\)/);
+    expect(search).toMatch(/\.search-person:focus \.search-person-photo\{box-shadow:var\(--avatar-ring-focus\)\}/);
+    // Buttons and chips; Play keeps its gradient and adds the ring.
+    expect(btns).toMatch(/:focus\{\s*box-shadow:var\(--btn-ring-focus\);\s*\}/);
+    expect(btns).toMatch(/\.btn-play:not\(\.skel\):focus\{[^}]*box-shadow:var\(--btn-primary-ring-focus\)/);
+    // TV rail: an inner ring on the focused row's pill.
+    expect(nav).toMatch(/\.app-nav-item:focus\{[^}]*box-shadow:var\(--nav-ring-focus\)/);
+    // No ring at rest: the ring tokens appear only in focus rules.
+    for (const css of [cards, btns, search, nav, globals]) {
+      const rules = css.split('}').filter((r) => /box-shadow:var\(--((card|avatar|btn|btn-primary|nav)-ring-focus|lift-ring)\)/.test(r.split('{')[1] || ''));
+      for (const r of rules) expect(r.split('{')[0], r).toMatch(/:focus/);
+    }
+  });
+
+  it('rows leave room for the TV ring above, below and at the sides', () => {
+    expect(cards).toMatch(/html\[data-tv="true"\]\{--rail-focus-pad:calc\(var\(--space-6\) \+ var\(--focus-ring-offset\) \+ var\(--focus-ring-w\)\)\}/);
+    expect(read('../app/nav.css')).toMatch(/--rail-pad-x:calc\(var\(--space-4\) \+ var\(--focus-ring-offset\) \+ var\(--focus-ring-w\)\)/);
   });
 
   it('picture and control lift are tokens, with TV values in the TV block', () => {
@@ -54,14 +102,14 @@ describe('focus tokens', () => {
     expect(tvTokens).not.toMatch(/--chip-on-bg/);
   });
 
-  it('hero Play is the one primary exception: brighter accent, the control lift, a blur-only glow', () => {
+  it('hero Play is the one primary exception: brighter accent, the control lift, a blur-only glow and the ring', () => {
     expect(rootTokens).toMatch(/--btn-primary-scale-focus:var\(--focus-scale\)/);
     expect(rootTokens).toMatch(/--btn-primary-glow:0 0 \d+px rgb\(var\(--rgb-accent-from\) \/ \.\d+\)/);
     // TV gets 1.08 through --focus-scale, so the TV block sets no primary override.
     expect(tvTokens).not.toMatch(/--btn-primary-/);
   });
 
-  it('a focused card shows a white title (focus stays visible without a ring)', () => {
+  it('a focused card shows a white title, beside the ring', () => {
     expect(cards).toMatch(/\.card-title,[^{]*\.ep-body b\{color:var\(--color-white\)\}/);
   });
 
@@ -74,7 +122,7 @@ describe('focus tokens', () => {
     expect(unscoped).toEqual([]);
   });
 
-  it('loading source list focuses with the button fill, not a ring', () => {
+  it('loading source list (player side) focuses with the button fill, not a ring', () => {
     expect(globals).not.toMatch(/\.ov-load-row:focus-visible[^{]*\{[^}]*outline:var/);
     const btns = read('../app/buttons.css');
     expect(btns).toMatch(/\.ov-load-row\.focusable/);

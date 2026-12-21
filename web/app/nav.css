@@ -89,7 +89,7 @@ html[data-tv="true"] .rail-wrap{--rail-gutter:var(--tv-gap)}
 /* Room inside the row's scroll box for the focus frame and the lift, so the
    first and last poster are never shaved by the row's own clipping. Cards
    keep their position: the padding is taken back with a negative margin. */
-html[data-tv="true"] .rail{padding-inline:var(--space-4);margin-inline:calc(-1 * var(--space-4));scroll-padding-inline:var(--space-4)}
+html[data-tv="true"] .rail{--rail-pad-x:calc(var(--space-4) + var(--focus-ring-offset) + var(--focus-ring-w));padding-inline:var(--rail-pad-x);margin-inline:calc(-1 * var(--rail-pad-x));scroll-padding-inline:var(--rail-pad-x)}
 /* Hero art still runs to the left edge, under the rail. */
 html[data-tv="true"] .page-backdrop{left:calc(-1 * var(--rail-w))}
 /* And to the right edge, through the safe area (.hero keeps its own
@@ -123,8 +123,9 @@ html[data-tv="true"] .app-nav:focus-within .app-nav-label{opacity:1}
    same). Collapsed rail: plain icons, unchanged.
    - Inactive: icon and label dim (--nav-dim).
    - Active page: white, heavier stroke, and an accent bar at the row's left edge.
-   - Focused: one soft pill behind icon and label (--nav-focus-bg), full white.
-     A row highlight, not an icon circle. No ring, no scale.
+   - Focused: one soft pill behind icon and label (--nav-focus-bg), full white,
+     with an inner ring that follows the pill (--nav-ring-focus, 2026-12-21;
+     inset, because the rail clips). A row highlight, not an icon circle. No scale.
    - Focused and active: the pill and the bar. */
 html[data-tv="true"] .app-nav-item{position:relative}
 html[data-tv="true"] .app-nav:focus-within .app-nav-item{color:var(--nav-dim)}
@@ -133,9 +134,8 @@ html[data-tv="true"] .app-nav:focus-within .app-nav-item.on::before{
   content:"";position:absolute;left:0;top:25%;bottom:25%;width:var(--nav-active-bar-w);
   border-radius:var(--radius-pill);background:var(--nav-active-bar);
 }
-/* Focus: a plain white icon and label that lifts (buttons.css "Navigation").
-   No fill circle and no ring (2026-12-20 user correction). */
-html[data-tv="true"] .app-nav:focus-within .app-nav-item:focus{color:var(--color-white);background-color:var(--nav-focus-bg)}
+/* Focus: white icon and label on the pill, plus the inner pill ring. */
+html[data-tv="true"] .app-nav:focus-within .app-nav-item:focus{color:var(--color-white);background-color:var(--nav-focus-bg);box-shadow:var(--nav-ring-focus)}
 
 /* Home skeleton rows painted before mount (app/page.jsx). TV only: there the
    JS takes seconds and the hero skeleton otherwise stands above a blank

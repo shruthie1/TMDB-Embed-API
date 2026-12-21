@@ -20,7 +20,16 @@ only is unfinished work. If a surface truly cannot get it, say why in the report
 
 ## Design rules (user-set, strict)
 
-- No outlines anywhere: buttons, cards, avatars, inputs. Focus = fill, scale, glow.
+- Focus = a shape-matched ring plus the existing lift, per component (2026-12-21
+  user feedback on APK 1.2.91: scale alone did not read on TV). Rounded-rect ring
+  for posters, Top 10, stills and the search top result; round ring for avatars
+  and icon-only buttons; pill ring for buttons, chips and Play; an inner ring on
+  the TV open-rail row; an underline for desktop/phone nav links. White ring, a
+  page-ink gap, 2px / 2px offset, TV 3px / 3px (`--focus-ring-*`, `Focus.Ring`).
+  No rings at rest. Never the default browser outline or the CSS `outline`
+  property: web draws it with box-shadow, APK with `Modifier.focusRing`.
+  Rows and grids pad for the ring; never remove the ring to fix clipping.
+  The player keeps its own focus style.
 - One button style app-wide. Exceptions: the primary Play (accent gradient,
   `.btn-play` / `BtnPrimary`) and the player (its own `--player-*` / `PlayerUi`).
 - Nav rail icons are plain, with no background. The expanded rail shows a row pill plus an accent bar.

@@ -5,13 +5,15 @@
    - Rest: translucent white fill, light text, no outline.
    - Hover (mouse only): a brighter fill.
    - Focus (keyboard :focus-visible, or the TV D-pad): solid white fill, dark
-     text and icon, lift (--btn-scale-focus). No outline ring. A mouse click
-     never shows focus styling.
+     text and icon, lift (--btn-scale-focus) and a ring that follows the
+     control's shape (--btn-ring-focus, 2026-12-21; box-shadow, never the
+     outline property). Player controls keep their own focus (player.css).
+     A mouse click never shows focus styling.
    - Selected (.on, aria-pressed/selected/checked, aria-current): accent tint
      and an underline bar. Kept when focus moves away. Focused and selected:
      the white fill with a dark bar.
    - Pressed: darker. Disabled: --btn-disabled-opacity.
-   Posters and cards are not buttons: cards.css gives them lift, shadow and a white title.
+   Posters and cards are not buttons: cards.css gives them lift, ring, shadow and a white title.
    Icon-only and text navigation is not a button either (2026-12-20 user
    correction): the TV rail, the phone tab bar and the desktop top links stay
    plain, with no fill at rest or on focus. See "Navigation" at the end.
@@ -103,6 +105,13 @@ html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
   .pmenu-item,.sub-seg-btn,.sub-step,.sub-reset,.row-retry,.pnetwork-retry,.ov-load-row.focusable):where(:not(.player *)):focus:active{
   background-color:var(--btn-bg-focus-pressed);
 }
+/* The focus ring: buttons, chips, icon buttons, language tiles. Each takes
+   its own radius (pill, circle, rounded tile). Player-side controls (TV bar,
+   menus, loading rows) are not in this list and keep the plain fill. */
+html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,.detail-overview-toggle,.clear-all,.row-retry):where(:not(.player *)):not(.skel):focus-visible,
+html[data-tv="true"] :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,.detail-overview-toggle,.clear-all,.row-retry):where(:not(.player *)):not(.skel):focus{
+  box-shadow:var(--btn-ring-focus);
+}
 /* List rows and grid tiles sit in a scrolling box: they do not lift, or the
    box edge cuts them. The fill marks focus. */
 /* No lift for list rows, and none in the player's TV bar: at 1.09 a focused
@@ -121,8 +130,9 @@ html :is(.btn,.icon-btn,.chip,.lang-opt,.detail-back,.see-all,
 /* Primary Play: the one exception to the one style (2026-12-20 user request).
    Only .btn-play: Play / Resume on the details hero, Watch now on the home
    hero. Accent gradient, white ink, no outline or border. Hover slightly brighter.
-   Focus: brighter accent, lift (--btn-primary-scale-focus) and a soft accent
-   glow, so a TV that lands on Play first still shows focus. Each selector
+   Focus: brighter accent, lift (--btn-primary-scale-focus), the white pill
+   ring and a soft accent glow (--btn-primary-ring-focus), so a TV that lands
+   on Play first still shows focus and Play reads as focused, not just bright. Each selector
    matches or beats the generic rule above it and comes later, so it wins.
    Tokens: --btn-primary-* (tokens.css). APK: BtnPrimary in Common.kt. */
 html .btn.btn-play:not(.skel){
@@ -138,7 +148,7 @@ html .btn.btn-play:not(.skel):active{background-image:var(--btn-primary-bg-press
 html .btn.btn-play:not(.skel):focus-visible,
 html[data-tv="true"] .btn.btn-play:not(.skel):focus{
   background-image:var(--btn-primary-bg-focus);color:var(--btn-primary-fg);
-  border-color:transparent;outline:none;box-shadow:var(--btn-primary-glow);
+  border-color:transparent;outline:none;box-shadow:var(--btn-primary-ring-focus);
   transform:scale(var(--btn-primary-scale-focus));
 }
 /* Phone: no lift, like every hero action (globals.css "Action buttons stay
@@ -160,17 +170,23 @@ html .brand:focus-visible,html[data-tv="true"] .brand:focus{
   background-repeat:no-repeat;background-size:100% var(--sel-mark-h);background-position:0 100%;
 }
 
-/* Navigation: plain icons and links, never an icon circle or a ring.
+/* Navigation: plain icons and links, never an icon circle.
    - Rest: muted icon (nav.css). Active page: white icon, heavier stroke (nav.css).
    - Phone tab bar and desktop top links, focus: white icon and label, the
-     icon lifts 1.1 (--nav-scale-focus).
+     icon lifts 1.1 (--nav-scale-focus) and a white underline bar sits under
+     the item (fill alone was weak on a plain link).
    - TV rail: it opens on focus; the focused row gets the --nav-focus-bg pill
-     (nav.css "Open rail"). */
+     with an inner ring (--nav-ring-focus) that follows the pill (nav.css
+     "Open rail"). */
 html .app-nav-item:focus-visible,html[data-tv="true"] .app-nav .app-nav-item:focus,
 html .nav-link:focus-visible{
   outline:none;box-shadow:none;transform:none;color:var(--color-white);
 }
-html:not([data-tv="true"]) .app-nav-item:focus-visible,html .nav-link:focus-visible{background:none}
+html:not([data-tv="true"]) .app-nav-item:focus-visible,html .nav-link:focus-visible{
+  background-color:transparent;
+  background-image:linear-gradient(var(--color-white),var(--color-white));
+  background-repeat:no-repeat;background-size:var(--sel-mark-w) var(--sel-mark-h);background-position:50% 100%;
+}
 html:not([data-tv="true"]) .app-nav-item:focus-visible svg,
 html .nav-link:focus-visible svg{
   color:var(--color-white);transform:scale(var(--nav-scale-focus));

@@ -169,6 +169,8 @@ import com.chitram.app.ui.common.BtnPrimary
 import com.chitram.app.ui.common.primaryPlay
 import androidx.compose.ui.draw.drawWithContent
 import com.chitram.app.ui.common.selectedMark
+import com.chitram.app.ui.common.focusRing
+import com.chitram.app.ui.common.FocusTarget
 import com.chitram.app.ui.common.focusWhenAttached
 import com.chitram.app.ui.common.Glyphs
 import com.chitram.app.ui.common.HomeVm
@@ -210,9 +212,13 @@ private val CARD_W = TvWeb.CARD_W.px
 private val POSTER_H = TvWeb.POSTER_H.px
 private val CARD_GAP = TvWeb.CARD_GAP.px
 private val FOCUS_PAD = TvWeb.FOCUS_PAD.px
+private val FOCUS_PAD_X = TvWeb.FOCUS_PAD_X.px
+/** A chip row: the side room for lift and ring, and the room above/below. */
+private val CHIP_ROW_PAD = PaddingValues(horizontal = FOCUS_PAD_X, vertical = TvWeb.CHIP_ROW_PAD_Y.px)
 private val RADIUS = androidx.compose.foundation.shape.RoundedCornerShape(TvWeb.RADIUS.px)
 
-// ── Focus: pictures lift with a soft shadow and a white title; controls invert to white. No frames.
+// ── Focus: pictures lift with a shape-matched ring, a soft shadow and a white title; controls invert
+// to white with a pill ring (Common.kt focusRing, FocusTarget; 2026-12-21).
 private val CardEase: Easing = CubicBezierEasing(.2f, .8f, .2f, 1f)
 private val ControlEase: Easing = CubicBezierEasing(.16f, 1f, .3f, 1f)
 private val cardGlow = Glow(elevationColor = Color.Black.copy(alpha = 0.75f), elevation = TvWeb.LIFT_SHADOW.px)
@@ -810,7 +816,8 @@ private fun DetailSkeleton() {
 /**
  * Web Card on TV: 2/3 poster, then one title line and one meta line (both
  * always reserved, so cards in a row line up), then the progress bar when
- * there is one. Focus scales the whole card 1.07 with the white frame.
+ * there is one. Focus scales the whole card 1.08 and draws the rounded-rect
+ * ring off the poster (FocusTarget.Poster / Top10), the title turns white.
  */
 @Composable
 fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showType: Boolean = false, progress: Progress? = null, onClick: () -> Unit) {
@@ -819,10 +826,10 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showT
     Column(Modifier.width(CARD_W).cardLift(focused)) {
         Card(
             onClick = onClick,
-            modifier = modifier.returnTarget().size(CARD_W, POSTER_H),
+            modifier = modifier.returnTarget().focusRing(focused, if (rank != null) FocusTarget.Top10 else FocusTarget.Poster, isTv = true, corner = TvWeb.RADIUS.px).size(CARD_W, POSTER_H),
             shape = CardDefaults.shape(RADIUS),
             scale = CardDefaults.scale(focusedScale = 1f),
-            // Same hairline focused or not: focus is the lift, shadow and white title, never a frame.
+            // Same hairline focused or not: the ring (focusRing above) sits outside it.
             border = CardDefaults.border(border = Border(BorderStroke(0.5.dp, Tok.border), shape = RADIUS), focusedBorder = Border(BorderStroke(0.5.dp, Tok.border), shape = RADIUS)),
             glow = CardDefaults.glow(focusedGlow = cardGlow),
             colors = CardDefaults.colors(containerColor = Tok.surfaceSolid),
@@ -855,14 +862,14 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier, rank: Int? = null, showT
     }
 }
 
-/** A text control (web .see-all, .detail-overview-toggle): inverts to white on focus. */
+/** A text control (web .see-all, .detail-overview-toggle): inverts to white on focus, with the pill ring. */
 @Composable
 private fun TvLink(text: String, cssPx: Float, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
-        modifier = modifier.returnTarget().controlLift(focused).heightIn(min = TvWeb.CHIP_H.px),
+        modifier = modifier.returnTarget().controlLift(focused).focusRing(focused, FocusTarget.Chip, isTv = true).heightIn(min = TvWeb.CHIP_H.px),
         shape = ClickableSurfaceDefaults.shape(Tok.pill),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(containerColor = Btn.bg, contentColor = Btn.fg, focusedContainerColor = Btn.bgFocus, focusedContentColor = Btn.fgFocus,
@@ -883,7 +890,7 @@ private fun TvChip(text: String, selected: Boolean = false, modifier: Modifier =
     val focused by src.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
-        modifier = modifier.returnTarget().controlLift(focused).selectedMark(selected, focused, isTv = true),
+        modifier = modifier.returnTarget().controlLift(focused).focusRing(focused, FocusTarget.Chip, isTv = true).selectedMark(selected, focused, isTv = true),
         shape = ClickableSurfaceDefaults.shape(Tok.pill),
         // The one button style (Btn): focus inverts to white with dark ink;
         // selected is the accent tint plus the underline bar, kept on focus.
@@ -917,11 +924,14 @@ private fun TvButton(text: String, primary: Boolean, modifier: Modifier = Modifi
     val accentFill = if (accent) Modifier.primaryPlay(focused, pressed, Tok.pill, isTv = true, glowElevation = TvWeb.GLOW.px, lift = false) else Modifier
     Button(
         onClick = onClick,
-        modifier = modifier.returnTarget().controlLift(focused).then(accentFill).heightIn(min = TvWeb.BTN_H.px),
+        // Ring: the Play pill comes with primaryPlay; other buttons a pill, or a circle when icon-only.
+        modifier = modifier.returnTarget().controlLift(focused)
+            .then(if (accent) Modifier else Modifier.focusRing(focused, if (iconOnly) FocusTarget.IconButton else FocusTarget.Button, isTv = true))
+            .then(accentFill).heightIn(min = TvWeb.BTN_H.px),
         shape = ButtonDefaults.shape(shape = Tok.pill),
         // The one button style (Btn). Focus: white fill, dark ink, lift and
-        // shadow. `primary` (Play, Done) only orders and labels: no white fill
-        // at rest and no ring (2026-12-20).
+        // shadow, plus the ring. `primary` (Play, Done) only orders and labels:
+        // no white fill at rest (2026-12-20).
         scale = ButtonDefaults.scale(focusedScale = 1f),
         colors = if (accent) ButtonDefaults.colors(
             containerColor = Color.Transparent,
@@ -1157,7 +1167,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                                     Column(Modifier.width(epW).cardLift(focused)) {
                                         Card(
                                             onClick = { vm.playRequest(ep)?.let { nav.push(Screen.Player(it)) } },
-                                            modifier = Modifier.returnTarget().then(if (i == 0) Modifier.focusRequester(firstEpFocus) else Modifier).size(epW, epH),
+                                            modifier = Modifier.returnTarget().then(if (i == 0) Modifier.focusRequester(firstEpFocus) else Modifier).focusRing(focused, FocusTarget.Still, isTv = true, corner = TvWeb.RADIUS.px).size(epW, epH),
                                             shape = CardDefaults.shape(RADIUS),
                                             scale = CardDefaults.scale(focusedScale = 1f),
                                             border = CardDefaults.border(focusedBorder = Border.None),
@@ -1256,7 +1266,7 @@ private fun TvCastCard(c: Credit, modifier: Modifier = Modifier, onClick: () -> 
     Column(Modifier.width(size).cardLift(focused), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
-            modifier = modifier.returnTarget().size(size),
+            modifier = modifier.returnTarget().focusRing(focused, FocusTarget.Avatar, isTv = true).size(size),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
@@ -1365,7 +1375,7 @@ private fun TvBrowse(nav: Nav, initial: BrowseFilters) {
 private fun <T> TvFilterRow(label: String, opts: List<Pair<T, String>>, on: (T) -> Boolean, pick: (T) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp, modifier = Modifier.width(60.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = CHIP_ROW_PAD) {
             items(opts, key = { it.first.toString() }) { (id, name) -> TvChip(name, selected = on(id)) { pick(id) } }
         }
     }
@@ -1595,7 +1605,7 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                 val lang = SearchModel.firstLanguage(vm.languages)
                 Text("No results for “${vm.resultsFor}”", color = Tok.text, fontSize = 22f.pxSp)
                 Text("Check the spelling, try fewer words, or browse ${lang.label} titles.", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(4.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = CHIP_ROW_PAD) {
                     item(key = "browse") { TvChip("Browse", modifier = Modifier.focusRequester(browseEntry)) { nav.push(Screen.Browse(BrowseFilters(langs = listOf(lang.code)))) } }
                     items(SearchModel.trendingTerms(vm.trending, 6), key = { "try-$it" }) { term -> TvChip(term, icon = Icons.Filled.Search) { vm.onQuery(term); vm.submit(); toResults = true } }
                 }
@@ -1604,23 +1614,23 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
             SearchPhase.IDLE -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (vm.recent.isNotEmpty()) {
                     Text("Recent searches", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(4.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = CHIP_ROW_PAD) {
                         items(vm.recent, key = { it }) { r -> TvChip(r, icon = Icons.Filled.Search, modifier = if (r == vm.recent.firstOrNull()) Modifier.focusRequester(recentEntry) else Modifier) { vm.onQuery(r); vm.submit(); toResults = true } }
                         item(key = "clear") { TvChip("Clear all") { vm.clearRecent(); scope.launch { suggestEntry.focusWhenAttached() } } }
                     }
                 }
                 Text(if (terms.isNotEmpty()) "Trending searches" else "Browse instead", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(4.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = CHIP_ROW_PAD) {
                     if (terms.isNotEmpty()) items(terms, key = { "term-$it" }) { term ->
                         TvChip(term, icon = Icons.Filled.Search, modifier = if (term == terms.first()) Modifier.focusRequester(suggestEntry) else Modifier) { vm.onQuery(term); vm.submit(); toResults = true }
                     } else items(TV_SUGGEST, key = { it.first }) { (label, f) -> TvChip(label, modifier = if (label == TV_SUGGEST.first().first) Modifier.focusRequester(suggestEntry) else Modifier) { nav.push(Screen.Browse(f)) } }
                 }
             }
         }
-        // Room for the focus lift inside the grid's clip: the 1.07 card scale grows the
-        // ~395px card ~14px up, plus the 3px ring at a 3px offset, ~20px. FOCUS_PAD (24px)
-        // keeps the first row's ring off the result count; half of it did not.
-        LazyVerticalGrid(GridCells.Adaptive(CARD_W), state = grid, horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = 4.dp)) {
+        // Room for the focus lift inside the grid's clip: the 1.08 card scale grows the
+        // ~328px poster ~13px up, plus the 3px ring at a 3px offset, ~20px. FOCUS_PAD (30px)
+        // keeps the first row's ring off the result count; FOCUS_PAD_X (22px) the first column's side.
+        LazyVerticalGrid(GridCells.Adaptive(CARD_W), state = grid, horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = FOCUS_PAD_X)) {
             val full: (LazyGridItemSpanScope) -> GridItemSpan = { GridItemSpan(it.maxLineSpan) }
             val top = sections.top
             when {
@@ -1691,7 +1701,7 @@ private fun TvLangChip(label: String) {
 
 /**
  * The best match as one wide card (web components/search/TopResult.jsx). One focus
- * stop. Focus: fill, the card shadow and half the control lift (SearchModel.wideCardScale).
+ * stop. Focus: fill, the rounded-rect ring, the card shadow and half the control lift (SearchModel.wideCardScale).
  * The card hugs its content (art + a 62ch text column), as on the web.
  */
 @Composable
@@ -1702,9 +1712,12 @@ private fun TvTopResult(t: Title, modifier: Modifier = Modifier, onClick: () -> 
     val scale = SearchModel.wideCardScale(Focus.Tv)
     Surface(
         onClick = onClick,
-        modifier = modifier.returnTarget().semantics { contentDescription = listOfNotNull(t.title, t.year?.toString()).joinToString(", ") },
+        // The lift comes before the ring, so the ring scales with the card (web .search-top).
+        modifier = modifier.returnTarget().lift(focused, scale, Focus.Tv.controlMs, ControlEase)
+            .focusRing(focused, FocusTarget.TopResult, isTv = true, corner = 16f.px)
+            .semantics { contentDescription = listOfNotNull(t.title, t.year?.toString()).joinToString(", ") },
         shape = ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.RoundedCornerShape(16f.px)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = scale),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(containerColor = Tok.fill1, contentColor = Tok.text, focusedContainerColor = Tok.fill3, focusedContentColor = Tok.text, pressedContainerColor = Tok.fill2),
         border = ClickableSurfaceDefaults.border(border = Border.None, focusedBorder = Border.None),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = cardGlow),
@@ -1743,9 +1756,11 @@ private fun TvPersonTop(t: Title, modifier: Modifier, onClick: () -> Unit) {
     val focused by src.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
-        modifier = modifier.returnTarget().semantics { contentDescription = t.title },
+        modifier = modifier.returnTarget().lift(focused, SearchModel.wideCardScale(Focus.Tv), Focus.Tv.controlMs, ControlEase)
+            .focusRing(focused, FocusTarget.TopResult, isTv = true, corner = 16f.px)
+            .semantics { contentDescription = t.title },
         shape = ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.RoundedCornerShape(16f.px)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = SearchModel.wideCardScale(Focus.Tv)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(containerColor = Tok.fill1, contentColor = Tok.text, focusedContainerColor = Tok.fill3, focusedContentColor = Tok.text, pressedContainerColor = Tok.fill2),
         border = ClickableSurfaceDefaults.border(border = Border.None, focusedBorder = Border.None),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = cardGlow),
@@ -1787,8 +1802,8 @@ private fun TvGrid(nav: Nav, title: String, titles: List<Title>, empty: String) 
     Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)) {
         Text(title, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.ExtraLight), modifier = Modifier.padding(bottom = 10.dp))
         if (titles.isEmpty()) Text(empty, color = Tok.textMuted, fontSize = 22f.pxSp)
-        // Same lift room as TvSearch: FOCUS_PAD clears the ~20px card scale and ring overflow.
-        LazyVerticalGrid(GridCells.Adaptive(CARD_W), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = 4.dp)) {
+        // Same lift room as TvSearch: FOCUS_PAD / FOCUS_PAD_X clear the card scale and ring overflow.
+        LazyVerticalGrid(GridCells.Adaptive(CARD_W), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = PaddingValues(vertical = FOCUS_PAD, horizontal = FOCUS_PAD_X)) {
             items(titles, key = { it.key }) { t -> PosterCard(t) { nav.push(Screen.Detail(t.mediaType, t.tmdbId)) } }
         }
     }
@@ -1991,7 +2006,8 @@ private fun RailButton(d: RailDest, selected: Boolean, openness: Float, open: Bo
     // Web nav.css "Open rail" (2026-12-20). Collapsed: plain icons, the current
     // destination white, no circle. Open: the focused row gets one soft pill
     // behind icon and label (Btn.navFocusBg), the active page an accent bar at
-    // the left edge, the other rows dim. No ring, no scale.
+    // the left edge, the other rows dim. Focused: an inner pill ring (FocusTarget.NavRow,
+    // inside, because the rail column clips). No scale.
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(TvWeb.RAIL_ICON.px).drawWithContent {
@@ -2001,7 +2017,7 @@ private fun RailButton(d: RailDest, selected: Boolean, openness: Float, open: Bo
                 drawRoundRect(Btn.navActiveBar, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height * 0.25f),
                     size = androidx.compose.ui.geometry.Size(w, size.height * 0.5f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f))
             }
-        },
+        }.focusRing(focused, FocusTarget.NavRow, isTv = true),
         shape = ClickableSurfaceDefaults.shape(Tok.pill),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(

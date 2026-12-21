@@ -123,7 +123,9 @@ describe('primary tokens and rules', () => {
     const focus = rule(/html \.btn\.btn-play:not\(\.skel\):focus-visible,\s*html\[data-tv="true"\] \.btn\.btn-play:not\(\.skel\):focus\{([^}]*)\}/);
     expect(focus).toMatch(/background-image:var\(--btn-primary-bg-focus\)/);
     expect(focus).toMatch(/color:var\(--btn-primary-fg\)/);
-    expect(focus).toMatch(/box-shadow:var\(--btn-primary-glow\)/);
+    // The white pill ring plus the accent glow (2026-12-21).
+    expect(focus).toMatch(/box-shadow:var\(--btn-primary-ring-focus\)/);
+    expect(tokens).toMatch(/--btn-primary-ring-focus:var\(--focus-ring\),var\(--btn-primary-glow\)/);
     expect(focus).toMatch(/transform:scale\(var\(--btn-primary-scale-focus\)\)/);
     expect(buttons).toMatch(/html \.btn\.btn-play:not\(\.skel\):active\{[^}]*background-image:var\(--btn-primary-bg-pressed\)/);
   });

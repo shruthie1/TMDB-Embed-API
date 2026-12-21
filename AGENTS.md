@@ -478,7 +478,12 @@ Every UI change ships on web (desktop, phone, TV mode) AND the APK (phone,
 Fire TV) in the same change. Follow `.claude/skills/chitram-ui-change/SKILL.md`.
 Shared data lives in `web/lib/contracts/*.json`, which the APK bakes in. Tokens live in
 `web/app/tokens.css`, mirrored in `Common.kt`/`PlayerUi.kt`, with guard tests.
-Design rules: no outlines; one button style, except the primary Play gradient
+Design rules: focus is a shape-matched ring plus the existing lift, per
+component (2026-12-21; rounded rect for posters and Top 10, circle for avatars,
+pill for buttons, chips and Play, inner ring on the TV rail row); no rings at
+rest; never the default browser outline or the CSS `outline` property (web
+box-shadow `--focus-ring-*`, APK `Focus.Ring` / `Modifier.focusRing`, guarded by
+`focusTokens.test.js` and `FocusSpecTest.kt`); one button style, except the primary Play gradient
 and the player; plain nav icons; TV text as plain as desktop; panels hug their content;
 no em or en dashes in copy. D-pad: every control is reachable in visual order, Back
 closes the innermost layer first, and this is proven by key-sequence tests.

@@ -133,6 +133,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.RowScope
 import com.chitram.app.ui.common.selectedMark
+import com.chitram.app.ui.common.focusRing
+import com.chitram.app.ui.common.FocusTarget
 import com.chitram.app.ui.common.CatalogResume
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chitram.app.App
@@ -327,7 +329,7 @@ private fun reducedMotion(): Boolean {
 
 /**
  * Primary Play (BtnPrimary, web .btn-play): the accent gradient, white ink;
- * on keyboard / D-pad focus lighter stops, the 1.04 lift and an accent glow.
+ * on keyboard / D-pad focus lighter stops, the 1.04 lift, the pill ring and an accent glow.
  * Only the home hero Watch now and the details Play / Resume use it.
  */
 @Composable
@@ -1267,6 +1269,7 @@ private fun PhoneTopResult(t: Title, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp)
             .graphicsLayer { if (focused) { scaleX = scale; scaleY = scale } }
+            .focusRing(focused, FocusTarget.TopResult, isTv = false, corner = 16.dp)
             .clip(Tok.radiusLg).background(if (focused) Tok.fill3 else Tok.fill1)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
             .semantics { contentDescription = listOfNotNull(t.title, t.year?.toString()).joinToString(", ") }
@@ -1300,6 +1303,7 @@ private fun PhonePersonTop(t: Title, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp)
             .graphicsLayer { if (focused) { scaleX = scale; scaleY = scale } }
+            .focusRing(focused, FocusTarget.TopResult, isTv = false, corner = 16.dp)
             .clip(Tok.radiusLg).background(if (focused) Tok.fill3 else Tok.fill1)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
             .semantics { contentDescription = t.title }

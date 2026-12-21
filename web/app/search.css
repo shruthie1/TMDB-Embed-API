@@ -1,5 +1,6 @@
 /* Search page (2026-12-20 redesign). Tokens only; raw values live in tokens.css.
-   Rules: no outlines (focus is fill, lift and the card shadow), the one button
+   Rules: never the outline property; focus is fill or lift plus a
+   shape-matched ring (--card-ring-focus / --avatar-ring-focus), the one button
    style for chips and buttons (buttons.css), TV type at desktop weight.
    APK twin: SearchUi in ui/phone/PhoneApp.kt and ui/tv/TvApp.kt, rules in
    ui/common/SearchModel.kt. Guard: test/searchStyle.test.js. */
@@ -29,7 +30,7 @@
 html[data-tv="true"] .search-top:focus{
   outline:none;z-index:var(--z-focus);
   background-color:var(--color-fill-3);
-  box-shadow:var(--card-shadow-focus);
+  box-shadow:var(--card-ring-focus);
   transform:scale(calc(1 + (var(--focus-scale) - 1) / 2));
 }
 .search-top-art{
@@ -71,7 +72,9 @@ html[data-tv="true"] .search-top:focus{
 .search-person:focus-visible,
 html[data-tv="true"] .search-person:focus{outline:none;transform:scale(var(--card-scale-focus))}
 .search-person:focus-visible .search-person-photo,
-html[data-tv="true"] .search-person:focus .search-person-photo{box-shadow:var(--card-shadow-focus)}
+html[data-tv="true"] .search-person:focus .search-person-photo{box-shadow:var(--avatar-ring-focus)}
+.search-person:focus-visible .search-person-name,
+html[data-tv="true"] .search-person:focus .search-person-name{color:var(--color-white)}
 
 /* No results: the message, then suggestions. */
 .search-none-try{margin-top:var(--space-6);text-align:center}

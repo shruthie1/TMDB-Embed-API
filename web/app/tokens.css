@@ -78,7 +78,8 @@
 
   /* ── Buttons: one style (2026-12-20, user decision) ──
      Every button, chip, nav and menu item, player control and picker row
-     (buttons.css). No outline ring on any of them. One exception: the hero
+     (buttons.css). Focus: the white fill plus the pill ring (--btn-ring-focus),
+     never the outline property. One exception: the hero
      Play / Resume / Watch now (--btn-primary-*, below).
      APK mirror: Btn in ui/common/Common.kt (FocusSpecTest keeps them equal). */
   --btn-bg:rgb(var(--rgb-white) / .14);              /* rest */
@@ -89,13 +90,14 @@
   --btn-bg-focus-pressed:rgb(var(--rgb-white) / .82);
   --btn-fg-focus:var(--color-bg);                    /* dark text and icon on the white fill */
   --btn-scale-focus:var(--focus-scale);              /* 1.04 desktop, 1.08 TV */
-  --btn-shadow-focus:none;
+  --btn-shadow-focus:0 0 #0000;                      /* TV: --focus-glow */
   --btn-disabled-opacity:.4;
   /* Detail hero rhythm: tagline 10, meta 14, synopsis 18, buttons 20 (one step up). */
   --hero-overview-gap:var(--space-4-5);
   --hero-actions-gap:var(--space-5);
   /* Cards, posters, cast photos, episode stills on focus: lift, soft dark
-     shadow, full brightness, white title. No frame. APK: Focus.Phone/Tv. */
+     shadow, full brightness, white title, plus the shape-matched ring
+     (--card-ring-focus, below). APK: Focus.Phone/Tv, Focus.Ring. */
   --card-scale-focus:var(--focus-scale-picture);   /* 1.05 desktop, 1.08 TV */
   --card-shadow-focus:0 18px 36px -10px rgb(var(--rgb-black) / .75),0 6px 14px -6px rgb(var(--rgb-black) / .5);
   /* Top 10 rank badge (cards.css .card-rank): a small "#" beside a large
@@ -136,7 +138,8 @@
      text is 4.35:1 on the violet stop and about 1.8:1 on the cyan stop; the
      label sits left of centre, over the violet half. Focus: a lighter stop
      pair (violet luminance x1.45, cyan x1.27), the control lift and a soft
-     accent glow (blur only, no spread ring). Each state is a stop pair so the
+     accent glow, plus the white ring on focus (--btn-primary-ring-focus,
+     2026-12-21). Each state is a stop pair so the
      APK can mirror it (BtnPrimary in ui/common/Common.kt, FocusSpecTest). */
   --rgb-btn-primary-hover-from:138 108 255;
   --rgb-btn-primary-hover-to:70 222 244;
@@ -287,11 +290,34 @@
   --shadow-sm:0 2px 8px rgb(var(--rgb-black) / .35);
   --shadow-md:0 8px 24px rgb(var(--rgb-black) / .45);
   --shadow-lg:0 24px 64px rgb(var(--rgb-black) / .55);
-  /* Focus: ONE ring for every interactive element, applied in globals.css
-     ("Focus: one ring"). Shown on :focus-visible only, never on a click. */
-  --focus-ring:2px solid rgb(var(--rgb-white) / .92);
-  --focus-offset:2px;
-  --focus-glow:none;
+  /* Focus ring (2026-12-21, user feedback on APK 1.2.91: "card and person just
+     increasing size is not so highlighted on TV ... outline but dynamic to
+     component"). A shape-matched ring plus the existing lift, per component.
+     Drawn as box-shadow spread, never the outline property, so it follows each
+     component's own radius: rounded card, round avatar, pill button. A gap in
+     the page ink (--focus-ring-gap) sits between the component and the white
+     ring, a dark hairline that keeps the ring readable on bright and dark art.
+     Focus only, never at rest. 2px / offset 2px here, 3px / 3px on TV.
+     APK mirror: Focus.Ring in ui/common/Common.kt (FocusSpecTest). */
+  --focus-ring-color:rgb(var(--rgb-white));
+  --focus-ring-gap:var(--color-bg);
+  --focus-ring-w:2px;
+  --focus-ring-offset:2px;
+  --focus-ring:0 0 0 var(--focus-ring-offset) var(--focus-ring-gap),0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-w)) var(--focus-ring-color);
+  --focus-glow:0 0 #0000;                            /* TV: a soft drop shadow */
+  --focus-ring-halo:0 0 20px rgb(var(--rgb-white) / .18);  /* soft glow round a ringed picture */
+  /* Per component. Posters and Top 10 (rounded rect), avatars (circle) and
+     the search top result (rounded panel): ring, halo, the card shadow. */
+  --card-ring-focus:var(--focus-ring),var(--focus-ring-halo),var(--card-shadow-focus);
+  --avatar-ring-focus:var(--card-ring-focus);
+  /* Buttons, chips (pill), icon buttons (circle) and language tiles (rounded
+     rect, their modal pads 20px round the grid): the white fill plus the
+     ring; the dark gap separates the two whites. */
+  --btn-ring-focus:var(--focus-ring),var(--btn-shadow-focus);
+  /* Primary Play: the gradient, the white ring and the accent glow. */
+  --btn-primary-ring-focus:var(--focus-ring),var(--btn-primary-glow);
+  /* TV open rail: the focused row's pill gets an inner ring (the rail clips). */
+  --nav-ring-focus:inset 0 0 0 var(--focus-ring-w) var(--focus-ring-color);
 
   /* ── Glass ── */
   --blur-sm:blur(8px);
@@ -386,10 +412,11 @@
 
 /* TV: tokens only. 10-foot viewing needs larger type and a heavier ring. */
 [data-tv="true"]{
-  /* Focus from across a room: a clean 3px white frame and a soft drop
-     shadow. Controls invert to white instead (globals.css, "TV focus"). */
-  --focus-ring:3px solid rgb(var(--rgb-white));
-  --focus-offset:3px;
+  /* Focus from across a room: a 3px ring, 3px off the component, a softer
+     halo and a drop shadow. */
+  --focus-ring-w:3px;
+  --focus-ring-offset:3px;
+  --focus-ring-halo:0 0 28px rgb(var(--rgb-white) / .22);
   --focus-glow:0 12px 32px rgb(var(--rgb-black) / .55);
   --focus-scale:1.08;
   --focus-scale-picture:1.08;
