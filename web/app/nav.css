@@ -18,7 +18,7 @@
   /* Pages without hero art start below the wordmark; art pages run under it. */
   html:not([data-tv="true"]) body:not(:has(.page-backdrop)) main{padding-top:var(--header-h)}
 }
-html[data-tv="true"] .topbar{position:absolute;top:0;left:var(--rail-w);right:0;padding-left:var(--tv-gap);padding-right:var(--tv-gap)}
+html[data-tv="true"] .topbar{position:absolute;top:0;left:var(--rail-w);right:0;padding-left:var(--tv-gap);padding-right:var(--tv-safe-end)}
 html[data-tv="true"] .topbar .nav{display:none}
 html[data-tv="true"] .topbar::before,html[data-tv="true"] .topbar::after{display:none}
 /* The rail has Home; the wordmark is not a D-pad stop (dpad.js skips
@@ -81,8 +81,10 @@ html[data-tv="true"]{
   --rail-w:calc(var(--tv-safe-x) + var(--rail-icon) + var(--space-1));
   --rail-open-w:calc(var(--rail-w) + clamp(150px,11vw,210px));
 }
-html[data-tv="true"] main{margin-left:var(--rail-w);padding-left:var(--tv-gap);padding-right:var(--tv-gap)}
-html[data-tv="true"] .home-hero{margin-inline:calc(-1 * var(--tv-gap));padding-inline:var(--tv-gap)}
+/* Right edge: the overscan safe area (--tv-safe-end, tokens.css), as on the
+   APK (TvWeb.SAFE_X). The hero art still bleeds to both screen edges. */
+html[data-tv="true"] main{margin-left:var(--rail-w);padding-left:var(--tv-gap);padding-right:var(--tv-safe-end)}
+html[data-tv="true"] .home-hero{margin-inline:calc(-1 * var(--tv-gap)) calc(-1 * var(--tv-safe-end));padding-inline:var(--tv-gap) var(--tv-safe-end)}
 html[data-tv="true"] .rail-wrap{--rail-gutter:var(--tv-gap)}
 /* Room inside the row's scroll box for the focus frame and the lift, so the
    first and last poster are never shaved by the row's own clipping. Cards
@@ -90,6 +92,9 @@ html[data-tv="true"] .rail-wrap{--rail-gutter:var(--tv-gap)}
 html[data-tv="true"] .rail{padding-inline:var(--space-4);margin-inline:calc(-1 * var(--space-4));scroll-padding-inline:var(--space-4)}
 /* Hero art still runs to the left edge, under the rail. */
 html[data-tv="true"] .page-backdrop{left:calc(-1 * var(--rail-w))}
+/* And to the right edge, through the safe area (.hero keeps its own
+   --space-5 bleed). The home hero art bleeds through .home-hero above. */
+html[data-tv="true"] .hero .page-backdrop{right:calc(var(--space-5) - var(--tv-safe-end))}
 html[data-tv="true"] .app-nav{
   display:flex;flex-direction:column;justify-content:center;gap:var(--space-1);
   position:fixed;top:0;bottom:0;left:0;z-index:var(--z-header);

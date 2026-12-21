@@ -107,6 +107,49 @@ class SearchModelTest {
         assertNull(SearchModel.downFromTop(SearchModel.sections(listOf(t(1)))))
     }
 
+    // ---- People (2026-12-21) ----
+
+    private fun p(id: Long, name: String, rank: Int?) = SearchPerson(id, name, "/p$id.jpg", "Acting",
+        listOf(KnownTitle(10, "movie", "Baahubali"), KnownTitle(11, "movie", "Salaar")), rank)
+
+    @Test fun mergeRebuildsServerOrderFromTitlesAndRankedPeople() {
+        val merged = SearchModel.merge(listOf(t(1, name = "A"), t(2, name = "B"), t(3, name = "C")),
+            listOf(p(9, "Star", 0), p(8, "Namesake", 3), p(7, "Late", null)))
+        assertEquals(listOf("Star", "A", "B", "Namesake", "C", "Late"), merged.map { it.title })
+        val star = merged.first()
+        assertEquals("person:9", star.key)
+        assertEquals("/p9.jpg", star.poster)
+        assertEquals("Acting. Known for Baahubali, Salaar", star.overview)
+        assertEquals("Acting", SearchModel.personRole(star))
+        assertNull(SearchModel.personRole(merged[1]))
+        assertEquals(listOf("person"), SearchModel.merge(emptyList(), listOf(p(9, "Only", 0))).map { it.mediaType })
+    }
+
+    @Test fun dpadReachesPeopleGroupInVisualOrder() {
+        // prabhas: person top, his films, then the People group. Grid order (TV LazyVerticalGrid)
+        // is the visual order the D-pad walks: top, Movies label, posters, People label, people.
+        val s = SearchModel.sections(SearchModel.merge(listOf(t(2), t(3)), listOf(p(1, "Prabhas", 0), p(4, "Sreenu", 3), p(5, "Sumanth", 4))))
+        assertEquals("person:1", s.top!!.key)
+        assertEquals(listOf("Movies", "People"), s.groups.map { it.label })
+        assertEquals(SearchStop.TOP, SearchModel.downFromField(SearchPhase.RESULTS, 0, 0, s))
+        assertEquals(SearchStop.FIRST_CARD, SearchModel.downFromTop(s))
+        assertEquals("movie:2", s.firstCard!!.key)
+        assertEquals(listOf(2, 3, 5, 6), listOf("movie:2", "movie:3", "person:4", "person:5").map { SearchModel.gridIndex(s, it) })
+        // Back from a person page returns to that person's card.
+        assertEquals(6, SearchModel.gridIndex(s, "person:5"))
+        // People only: Down from the top person lands on the first person card.
+        val only = SearchModel.sections(SearchModel.merge(emptyList(), listOf(p(1, "Prabhas", 0), p(4, "Sreenu", 1))))
+        assertEquals("person:4", only.firstCard!!.key)
+    }
+
+    @Test fun searchBodyWithPeopleDecodesAndOldBodyStillDecodes() {
+        val withPeople = Api.json.decodeFromString(CatalogTitles.serializer(),
+            """{"titles":[{"tmdbId":2,"mediaType":"movie","title":"Baahubali"}],"people":[{"tmdbId":1,"mediaType":"person","title":"Prabhas","name":"Prabhas","profile":"/a.jpg","knownFor":"Acting","knownForTitles":[{"tmdbId":2,"mediaType":"movie","title":"Baahubali","year":2015}],"rank":0}],"status":"success"}""")
+        assertEquals(listOf("person:1", "movie:2"), SearchModel.merge(withPeople.titles, withPeople.people).map { it.key })
+        val old = Api.json.decodeFromString(CatalogTitles.serializer(), """{"titles":[{"tmdbId":2,"mediaType":"movie","title":"Baahubali"}]}""")
+        assertTrue(old.people.isEmpty())
+    }
+
     // ---- Tokens: same lift as web search.css ----
 
     @Test fun wideCardLiftIsHalfTheControlLiftOnBothSurfacesAndMatchesWeb() {

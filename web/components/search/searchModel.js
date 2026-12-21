@@ -14,6 +14,31 @@ export const GROUPS = [
 ];
 
 /**
+ * One ranked list from the /api/search body. `titles` holds titles in rank
+ * order; each person in `people` carries `rank`, its place in the merged
+ * order. A person without a rank goes after the titles.
+ */
+export function mergeRanked(titles = [], people = []) {
+  const ts = Array.isArray(titles) ? titles.filter(Boolean) : [];
+  const ps = (Array.isArray(people) ? people.filter(Boolean) : [])
+    .map(p => ({ ...p, mediaType: 'person', title: p.title || p.name || '' }));
+  const ranked = ps.filter(p => Number.isInteger(p.rank)).sort((a, b) => a.rank - b.rank);
+  const out = [];
+  let ti = 0;
+  while (ti < ts.length || ranked.length) {
+    if (ranked.length && (ranked[0].rank <= out.length || ti >= ts.length)) out.push(ranked.shift());
+    else out.push(ts[ti++]);
+  }
+  return [...out, ...ps.filter(p => !Number.isInteger(p.rank))];
+}
+
+/** "Acting. Known for Baahubali, Salaar": the line under a person's name. */
+export function personLine(p) {
+  const known = (p?.knownForTitles || []).map(t => t.title).filter(Boolean).slice(0, 2);
+  return [p?.knownFor, known.length ? `Known for ${known.join(', ')}` : null].filter(Boolean).join('. ');
+}
+
+/**
  * What the results area shows.
  * - idle: nothing typed (recent and trending show instead)
  * - loading: a query is typed and its answer is not in yet (includes debounce)

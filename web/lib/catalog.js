@@ -1,7 +1,7 @@
 import { searchKey, searchScore, similarity, variants, typoFixes } from './fuzzy';
 import { abortReason } from './abortReason';
 import { lookupIndex } from './searchIndex';
-import { prepQuery, prepName, matchTier, tierOf, rankCandidates, TIER } from './searchRank';
+import { prepQuery, prepName, matchTier, tierOf, rankCandidates, TIER, PERSON, isWellKnown, yearOf } from './searchRank';
 import { DEFAULT_PREFS, INDIA_PROVIDERS } from './prefs';
 import { catalogJson, catalogFetchOptions, mapCatalogDetails, noteCatalogRequest } from './catalogResult';
 
@@ -522,9 +522,19 @@ async function cinemetaSearch(query, limit = 4) {
  * search comes back thin we retry with spelling variants and rank everything
  * by how closely it matches what was actually typed.
  */
-export async function searchAll(q, { limit = 24, langs = DEFAULT_PREFS.langs } = {}) {
+export async function searchAll(q, opts = {}) {
+  return (await searchRanked(q, opts)).titles;
+}
+
+/**
+ * Titles and people in one ranking. Returns { titles, people }: titles keep
+ * the /api/search `titles` shape, and each person carries `rank`, its place
+ * in the merged order, so a client can rebuild that order (searchModel
+ * mergeRanked, APK SearchModel.merge) while older clients read titles only.
+ */
+export async function searchRanked(q, { limit = 24, langs = DEFAULT_PREFS.langs } = {}) {
   const query = q?.trim();
-  if (!query) return [];
+  if (!query) return { titles: [], people: [] };
   const scoreQuery = searchKey(query) || query;
   const pq = prepQuery(scoreQuery);
 
@@ -600,30 +610,68 @@ export async function searchAll(q, { limit = 24, langs = DEFAULT_PREFS.langs } =
     byKey.set(k, { m: { ...m, __rank: rank }, tier: Math.max(tier, prev?.tier || 0) });
   }
 
-  for (const m of personTitles(people, pq)) {
-    const k = `${m.media_type}-${m.id}`;
-    if (!byKey.has(k)) byKey.set(k, { m, tier: TIER.PERSON });
+  for (const e of personEntries(people, pq)) {
+    const k = `${e.m.media_type}-${e.m.id}`;
+    const prev = byKey.get(k);
+    // A lead person's film keeps its title tier but takes the film slot.
+    byKey.set(k, prev ? { ...prev, leadFilm: e.leadFilm } : e);
   }
 
-  return rankCandidates([...byKey.values()], { langs })
-    .slice(0, limit)
-    .map(({ m }) => fromTmdb(m));
+  let nTitles = 0, nPeople = 0;
+  const merged = rankCandidates([...byKey.values()], { langs }).filter(({ m }) =>
+    m.media_type === 'person' ? nPeople++ < PERSON.max : nTitles++ < limit);
+  const titles = [], out = [];
+  merged.forEach(({ m }, rank) => {
+    if (m.media_type === 'person') out.push({ ...fromPerson(m), rank });
+    else titles.push(fromTmdb(m));
+  });
+  return { titles, people: out };
+}
+
+/** A TMDB person as a search result: the name, photo, department and top 2 titles. */
+export function fromPerson(p) {
+  const known = [...(p.known_for || [])].filter(isTitle)
+    .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).slice(0, 2);
+  return {
+    tmdbId: p.id, mediaType: 'person', title: p.name, name: p.name,
+    profile: p.profile_path || null, knownFor: p.known_for_department || null,
+    knownForTitles: known.map(t => ({ tmdbId: t.id, mediaType: t.media_type,
+      title: t.title || t.name, year: yearOf(t) || null })),
+  };
 }
 
 /**
- * known_for titles of people whose name IS the query ("prabhas"), not a
- * partial match ("kalki" must not pull in Kalki Koechlin's films). Only
- * people with some audience, so a namesake with no profile adds nothing.
+ * People for a query, as rank entries. A person is listed when the name
+ * matches at least as a word prefix and has a photo (a bare namesake adds
+ * nothing to look at). The most famous exact-name, well-known person leads,
+ * and their best-known titles become lead films ("prabhas": Prabhas, then
+ * Baahubali, Baahubali 2, Salaar). A partial match never leads: "kalki"
+ * must not put Kalki Koechlin or her films above Kalki 2898-AD.
  */
-export function personTitles(people, pq) {
-  const out = [];
+export function personEntries(people, pq) {
+  const seen = new Set();
+  const found = [];
   for (const p of people) {
-    if ((p.popularity || 0) < 2) continue;
-    const tier = Math.max(...[p.name, p.original_name].filter(Boolean).map(n => matchTier(pq, prepName(n))), 0);
-    if (tier < TIER.COMPACT_EXACT) continue;
-    for (const t of p.known_for || []) if (isTitle(t)) out.push({ ...t, __rank: 900 });
+    if (!p?.id || seen.has(p.id)) continue;
+    seen.add(p.id);
+    const tier = Math.max(0, ...[p.name, p.original_name].filter(Boolean).map(n => matchTier(pq, prepName(n))));
+    if (tier < PERSON.minTier) continue;
+    if (!p.profile_path && !isWellKnown(p)) continue;
+    found.push({ m: { ...p, media_type: 'person' }, tier });
   }
-  return out;
+  const lead = found.filter(e => e.tier >= TIER.COMPACT_EXACT && isWellKnown(e.m))
+    .sort((a, b) => (b.m.popularity || 0) - (a.m.popularity || 0))[0];
+  if (!lead) return found;
+  lead.lead = true;
+  const films = [...(lead.m.known_for || [])].filter(isTitle)
+    .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0))
+    .map((t, i) => ({ m: { ...t, __rank: 900 }, tier: TIER.PERSON, leadFilm: i }));
+  return [...found, ...films];
+}
+
+/** known_for titles of the lead person (exact name, well known), best known first. */
+export function personTitles(people, pq) {
+  return personEntries(people, pq).filter(e => e.leadFilm != null).map(e => e.m);
 }
 
 /** Fast single title — Cinemeta when we can, TMDB otherwise. */

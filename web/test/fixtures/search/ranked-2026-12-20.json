@@ -241,7 +241,8 @@
      "originalLang": "en",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "rrr": {
    "titles": [
@@ -356,17 +357,6 @@
      "overview": null
     },
     {
-     "tmdbId": 1815167,
-     "mediaType": "movie",
-     "title": "Rrrrrrenyo",
-     "poster": null,
-     "backdrop": null,
-     "year": null,
-     "rating": 0,
-     "originalLang": "zh",
-     "overview": null
-    },
-    {
      "tmdbId": 1118722,
      "mediaType": "movie",
      "title": "RRRWGHHRW (Carabao Noises)",
@@ -375,6 +365,17 @@
      "year": 2023,
      "rating": 0,
      "originalLang": "tl",
+     "overview": null
+    },
+    {
+     "tmdbId": 1815167,
+     "mediaType": "movie",
+     "title": "Rrrrrrenyo",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "zh",
      "overview": null
     },
     {
@@ -399,7 +400,8 @@
      "originalLang": "te",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "pushpa": {
    "titles": [
@@ -426,24 +428,13 @@
      "overview": null
     },
     {
-     "tmdbId": 878470,
-     "mediaType": "movie",
-     "title": "Pushpaka Vimanam",
-     "poster": "/jd5vrm1WnNJ1ifTqajKGEJexzzI.jpg",
-     "backdrop": null,
-     "year": 2021,
-     "rating": 5.5,
-     "originalLang": "te",
-     "overview": null
-    },
-    {
      "tmdbId": 36810,
      "mediaType": "movie",
      "title": "Pushpaka Vimana",
      "poster": "/azTpDHh87L89TtEsj77bWnV08Ew.jpg",
      "backdrop": null,
      "year": 1987,
-     "rating": 7.3,
+     "rating": 7.4,
      "originalLang": "kn",
      "overview": null
     },
@@ -462,7 +453,7 @@
      "tmdbId": 463677,
      "mediaType": "movie",
      "title": "Pushpaka Vimana",
-     "poster": "/taMRVzDyXoS2IVjhLs2Vk6JKbRm.jpg",
+     "poster": "/pI7fHsIMGOJIvZEUuWZIZGfK3N2.jpg",
      "backdrop": null,
      "year": 2017,
      "rating": 8.7,
@@ -480,7 +471,8 @@
      "originalLang": "hi",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "dhootha": {
    "titles": [
@@ -495,7 +487,8 @@
      "originalLang": "te",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "inception": {
    "titles": [
@@ -642,7 +635,8 @@
      "originalLang": "en",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "baahu": {
    "titles": [
@@ -708,7 +702,7 @@
      "poster": "/rJfoyxt7FOKr7WPB6FPuffarpcn.jpg",
      "backdrop": null,
      "year": 2000,
-     "rating": 3.2,
+     "rating": 3.3,
      "originalLang": "hi",
      "overview": null
     },
@@ -741,7 +735,7 @@
      "poster": "/qUtaNBPU8qQU0x6jNq4cQ8VgC81.jpg",
      "backdrop": null,
      "year": 2022,
-     "rating": 6.6,
+     "rating": 6.7,
      "originalLang": "hi",
      "overview": null
     },
@@ -778,7 +772,8 @@
      "originalLang": "kn",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "pushpa 2": {
    "titles": [
@@ -797,21 +792,10 @@
      "tmdbId": 690957,
      "mediaType": "movie",
      "title": "Pushpa: The Rise",
-     "poster": "/h6Pd89ngvl9quPVsx3KoJlQsvk9.jpg",
+     "poster": "/4DpNRjV7ITZ1GzCvrvCk86th0w.jpg",
      "backdrop": null,
      "year": 2021,
      "rating": 6.8,
-     "originalLang": "te",
-     "overview": null
-    },
-    {
-     "tmdbId": 878470,
-     "mediaType": "movie",
-     "title": "Pushpaka Vimanam",
-     "poster": "/jd5vrm1WnNJ1ifTqajKGEJexzzI.jpg",
-     "backdrop": null,
-     "year": 2021,
-     "rating": 5.5,
      "originalLang": "te",
      "overview": null
     },
@@ -822,7 +806,7 @@
      "poster": "/azTpDHh87L89TtEsj77bWnV08Ew.jpg",
      "backdrop": null,
      "year": 1987,
-     "rating": 7.3,
+     "rating": 7.4,
      "originalLang": "kn",
      "overview": null
     },
@@ -830,14 +814,15 @@
      "tmdbId": 463677,
      "mediaType": "movie",
      "title": "Pushpaka Vimana",
-     "poster": "/taMRVzDyXoS2IVjhLs2Vk6JKbRm.jpg",
+     "poster": "/pI7fHsIMGOJIvZEUuWZIZGfK3N2.jpg",
      "backdrop": null,
      "year": 2017,
      "rating": 8.7,
      "originalLang": "kn",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "kalki": {
    "titles": [
@@ -941,17 +926,6 @@
      "overview": null
     },
     {
-     "tmdbId": 1093449,
-     "mediaType": "movie",
-     "title": "Kalki",
-     "poster": null,
-     "backdrop": null,
-     "year": null,
-     "rating": 0,
-     "originalLang": "or",
-     "overview": null
-    },
-    {
      "tmdbId": 1310969,
      "mediaType": "movie",
      "title": "Kalki 2898-AD: Part 2",
@@ -974,13 +948,24 @@
      "overview": null
     },
     {
+     "tmdbId": 1093449,
+     "mediaType": "movie",
+     "title": "Kalki",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "or",
+     "overview": null
+    },
+    {
      "tmdbId": 213635,
      "mediaType": "tv",
      "title": "Khakee: The Bihar Chapter",
      "poster": "/xvr3WrwAQMlcb00OZEos9nLekTE.jpg",
      "backdrop": null,
      "year": 2022,
-     "rating": 7.8,
+     "rating": 7.9,
      "originalLang": "hi",
      "overview": null
     },
@@ -996,17 +981,6 @@
      "overview": null
     },
     {
-     "tmdbId": 280168,
-     "mediaType": "movie",
-     "title": "Kaaki Sattai",
-     "poster": "/A8h5JQpCETjUedYiSk4blar2c3.jpg",
-     "backdrop": null,
-     "year": 2015,
-     "rating": 5.5,
-     "originalLang": "ta",
-     "overview": null
-    },
-    {
      "tmdbId": 391036,
      "mediaType": "movie",
      "title": "Kali",
@@ -1016,19 +990,9 @@
      "rating": 6.4,
      "originalLang": "ml",
      "overview": null
-    },
-    {
-     "tmdbId": 372345,
-     "mediaType": "movie",
-     "title": "Ozhivudivasathe Kali",
-     "poster": "/fttFT9kYkqvZOiDhv8IEfFnvuq1.jpg",
-     "backdrop": null,
-     "year": 2016,
-     "rating": 7.5,
-     "originalLang": "ml",
-     "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "inceptoin": {
    "titles": [
@@ -1043,7 +1007,8 @@
      "originalLang": "en",
      "overview": null
     }
-   ]
+   ],
+   "people": []
   },
   "హనుమాన్": {
    "titles": [
@@ -1090,6 +1055,170 @@
      "rating": 7.759,
      "originalLang": "hi",
      "overview": null
+    }
+   ],
+   "people": []
+  },
+  "prabhas": {
+   "titles": [
+    {
+     "tmdbId": 256040,
+     "mediaType": "movie",
+     "title": "Bāhubali: The Beginning",
+     "poster": "/9BAjt8nSSms62uOVYn1t3C3dVto.jpg",
+     "backdrop": "/e9ZEuHGHZ06AToHlfN1L7nejJ7W.jpg",
+     "year": 2015,
+     "rating": 7.573,
+     "originalLang": "te",
+     "overview": "The young Shivudu is left as a foundling in a small village by his mother. By the time he’s grown up, it has become apparent that he possesses exceptional gifts. He meets the beautiful warrior princess Avanthika and learns that her queen has been held captive for the last 25 years. Shividu sets off to rescue her, discovering his own origins in the process."
+    },
+    {
+     "tmdbId": 350312,
+     "mediaType": "movie",
+     "title": "Bāhubali 2: The Conclusion",
+     "poster": "/21sC2assImQIYCEDA84Qh9d1RsK.jpg",
+     "backdrop": "/whNjsTOUVg2lZLCKgGhnACnmV8E.jpg",
+     "year": 2017,
+     "rating": 7.508,
+     "originalLang": "te",
+     "overview": "When Mahendra, the son of Bāhubali, learns about his heritage, he begins to look for answers. His story is juxtaposed with past events that unfolded in the Mahishmati Kingdom."
+    },
+    {
+     "tmdbId": 770906,
+     "mediaType": "movie",
+     "title": "Salaar: Part 1 - Ceasefire",
+     "poster": "/nlu9WbcetNFRGXXPWITr30ob7W6.jpg",
+     "backdrop": "/IZlTgDlz5vIvhY8BTH8f0a3O4W.jpg",
+     "year": 2023,
+     "rating": 6.8,
+     "originalLang": "te",
+     "overview": "The fate of a violently contested kingdom hangs on the fraught bond between two friends-turned-foes."
+    },
+    {
+     "tmdbId": 947396,
+     "mediaType": "movie",
+     "title": "Prabhas Milan",
+     "poster": "/r0eY3wfY0rAB1rHcoTfBcZ8rcUu.jpg",
+     "backdrop": null,
+     "year": 1937,
+     "rating": 9,
+     "originalLang": "bn",
+     "overview": "A timeless tale of love and devotion, Prabhas Milan transports viewers to ancient India. Set centuries after Krishna departs from Brindavan, the film explores the longing of Radha and the celestial drama that unfolds when Krishna promises his queen, Satyabhama, a divine Parijat tree. As jealousy and divine intervention intertwine, the epic culminates in a poignant reunion between the eternal lovers, Krishna and Radha."
+    },
+    {
+     "tmdbId": 660795,
+     "mediaType": "movie",
+     "title": "Prabhas",
+     "poster": null,
+     "backdrop": null,
+     "year": null,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": "Prabhas awaits the return of Nandini, his childhood sweetheart, while rejecting proposals coming from other girls. One such rejection lands him in trouble as the girl happens to be a gangster's daughter."
+    },
+    {
+     "tmdbId": 425252,
+     "mediaType": "movie",
+     "title": "Aavu Puli Madhyalo Prabhas Pelli",
+     "poster": null,
+     "backdrop": null,
+     "year": 2016,
+     "rating": 0,
+     "originalLang": "en",
+     "overview": "Starring by: Prabhakar, A Raviteja, Ashwini Chandra Sekhar"
+    },
+    {
+     "tmdbId": 801688,
+     "mediaType": "movie",
+     "title": "Kalki 2898-AD",
+     "poster": "/rstcAnBeCkxNQjNp3YXrF6IP1tW.jpg",
+     "backdrop": "/seAIZLEq2Il2psjMUREDbSdRmbu.jpg",
+     "year": 2024,
+     "rating": 6.4,
+     "originalLang": "te",
+     "overview": "In the year 2898 AD, around 6000 years after Kurukshetra war, Ashwatthama gears up for his final battle of redemption at the sign of hope in a dystopian world and Bhairava, a wisecracking and self-interested bounty hunter, tired of the perilous life becomes the hurdle in the process."
+    },
+    {
+     "tmdbId": 1022453,
+     "mediaType": "movie",
+     "title": "The Rajasaab",
+     "poster": "/nvK6gYa4diCnQkDVN42uoYXPrdT.jpg",
+     "backdrop": "/kCwmLYy9ZMto1eMH8BI9KcVVIH2.jpg",
+     "year": 2026,
+     "rating": 4.7,
+     "originalLang": "te",
+     "overview": "Seeking his lost grandfather, a young man enters a haunted mansion and awakens a family curse powerful enough to upend both his life and reality."
+    }
+   ],
+   "people": [
+    {
+     "tmdbId": 237045,
+     "mediaType": "person",
+     "title": "Prabhas",
+     "name": "Prabhas",
+     "profile": "/u6RVP8ukgLaymeoi5VmX0JRAcCn.jpg",
+     "knownFor": "Acting",
+     "knownForTitles": [
+      {
+       "tmdbId": 256040,
+       "mediaType": "movie",
+       "title": "Bāhubali: The Beginning",
+       "year": 2015
+      },
+      {
+       "tmdbId": 350312,
+       "mediaType": "movie",
+       "title": "Bāhubali 2: The Conclusion",
+       "year": 2017
+      }
+     ],
+     "rank": 0
+    },
+    {
+     "tmdbId": 1751759,
+     "mediaType": "person",
+     "title": "Prabhas Sreenu",
+     "name": "Prabhas Sreenu",
+     "profile": "/nggCOeeye2bNm1tTodz0cgJPL2W.jpg",
+     "knownFor": "Acting",
+     "knownForTitles": [
+      {
+       "tmdbId": 1239511,
+       "mediaType": "movie",
+       "title": "Lucky Baskhar",
+       "year": 2024
+      },
+      {
+       "tmdbId": 485789,
+       "mediaType": "movie",
+       "title": "Bhaagamathie",
+       "year": 2018
+      }
+     ],
+     "rank": 7
+    },
+    {
+     "tmdbId": 4075270,
+     "mediaType": "person",
+     "title": "Sumanth Prabhas",
+     "name": "Sumanth Prabhas",
+     "profile": "/hQpDUzdNhXxAah0oJifXCZscp5O.jpg",
+     "knownFor": "Acting",
+     "knownForTitles": [
+      {
+       "tmdbId": 1610840,
+       "mediaType": "movie",
+       "title": "Godari Gattupaina",
+       "year": 2026
+      },
+      {
+       "tmdbId": 1130143,
+       "mediaType": "movie",
+       "title": "Mem Famous",
+       "year": 2023
+      }
+     ],
+     "rank": 10
     }
    ]
   }

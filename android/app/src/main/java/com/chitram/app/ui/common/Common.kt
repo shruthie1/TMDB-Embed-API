@@ -39,6 +39,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 
+/**
+ * TMDB API terms: the app shows this notice at the foot of the Languages
+ * screen (phone and TV), as web does in its languages dialog (PrefsPicker.jsx
+ * TMDB_NOTICE; web test/tmdbAttribution.test.js keeps the two equal). Text only:
+ * no official TMDB logo file could be fetched (2026-12-21).
+ */
+object Attribution {
+    const val TMDB = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+}
+
 /** Dark tokens from web/app/tokens.css. */
 object Tok {
     val bg = Color(0xFF06070C)

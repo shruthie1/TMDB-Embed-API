@@ -7,7 +7,7 @@ import { ResultGroups, GroupSkeleton } from '../../components/search/ResultGroup
 import { SearchIdle } from '../../components/search/SearchIdle';
 import { NoResults } from '../../components/search/NoResults';
 import { useTrending } from '../../components/search/useTrending';
-import { searchPhase, groupResults, trendingTerms, firstLanguage, searchBack } from '../../components/search/searchModel';
+import { searchPhase, groupResults, trendingTerms, firstLanguage, searchBack, mergeRanked } from '../../components/search/searchModel';
 import { searchTitles } from '../../lib/api';
 import { getRecent, addRecent, removeRecent, clearRecent } from '../../lib/recent';
 import { abortReason } from '../../lib/abortReason';
@@ -78,7 +78,8 @@ export default function Search() {
       // loading=true and the skeleton up for good.
       if (ctrl.signal.aborted || version !== request.current) return;
       const degraded = res.body?.status === 'degraded' || res.body?.stale;
-      setState({ loading: false, titles: res.ok ? (res.body?.titles || []) : [], done: true, resultsFor: query,
+      // People come ranked alongside titles (searchModel.mergeRanked).
+      setState({ loading: false, titles: res.ok ? mergeRanked(res.body?.titles, res.body?.people) : [], done: true, resultsFor: query,
         error: !res.ok ? 'Search is unavailable. Please try again.' : degraded ? 'Some results may be unavailable. Try again to refresh.' : null });
     }, 260);
     return () => { clearTimeout(t); ctrl.abort(abortReason('search superseded by newer query')); };

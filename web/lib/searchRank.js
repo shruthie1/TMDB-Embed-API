@@ -15,6 +15,8 @@ import { skeleton, editDistance } from './fuzzy';
  * An exact title that has a real audience still beats a prefix.
  */
 
+const pos = (x) => Math.max(0, Number(x) || 0);
+
 export const TIER = {
   EXACT: 1, COMPACT_EXACT: 0.97, SKEL_EXACT: 0.95, PREFIX: 0.9, SKEL_PREFIX: 0.88,
   WORD_PREFIX: 0.8, SKEL_WORD_PREFIX: 0.78, TYPO: 0.6, PERSON: 0.62,
@@ -23,10 +25,34 @@ export const TIER = {
 /**
  * Weights of the secondary signals, in score points (one tier step is 10).
  * cap + lang + unrated = 38 stays under the 40-point gap from EXACT to TYPO.
+ * undated: a title with no date, no votes AND popularity under 0.3 is a
+ * placeholder entry ("Prabhas", en, popularity 0.009), so an exact one drops
+ * below a prefix match (20 > 10). Announced sequels with no date keep their
+ * place: Kalki 2898-AD: Part 2 (2.67) and Jai Hanuman (0.51), 2026-12-20.
  */
+export const UNDATED_MAX_POP = 0.3;
 export const WEIGHTS = {
-  heat: 35, lang: 8, fresh: 4, cap: 22, unrated: 8, adult: 100,
+  heat: 35, lang: 8, fresh: 4, cap: 22, unrated: 8, undated: 12, adult: 100,
 };
+
+/**
+ * People. A person leads only when the query IS their name and they are well
+ * known: popularity >= 1 and a best-known title with >= 50 votes. Measured
+ * 2026-12-21: Prabhas 2.48 (Baahubali 1005 votes), Mahesh Babu 1.70 (1:
+ * Nenokkadine 110; Telugu films get few TMDB votes). Namesakes stay below:
+ * Prabhas Sreenu 0.86, Mahesh Babu P 0.36, the director Mahesh Babu 0.12.
+ */
+export const PERSON = { minPopularity: 1, minFameVotes: 50, minTier: TIER.WORD_PREFIX, max: 8 };
+
+/** Vote count of a TMDB person's best-known title. */
+export const fameVotes = (p) => Math.max(0, ...(p?.known_for || []).map(k => pos(k.vote_count)));
+
+/** Well known enough to be the top result for an exact-name query. */
+export const isWellKnown = (p) => !!p?.profile_path
+  && pos(p.popularity) >= PERSON.minPopularity && fameVotes(p) >= PERSON.minFameVotes;
+
+// Above any title: 100 * EXACT + cap + lang is the highest a title can score.
+const LEAD = 100 * TIER.EXACT + WEIGHTS.cap + WEIGHTS.lang + 10;
 
 /** Lowercase, fold diacritics, keep Unicode letters and numbers separated by one space. */
 export function norm(s) {
@@ -91,7 +117,6 @@ export function matchTier(pq, pn) {
   return 0;
 }
 
-const pos = (x) => Math.max(0, Number(x) || 0);
 
 /** New or upcoming: released this year or last year, or not out yet. */
 export function isFresh(year, now = Date.now()) {
@@ -123,11 +148,26 @@ export function rankScore({ tier, lang, votes, popularity, year, adult }, langs 
   const extra = WEIGHTS.heat * heat({ votes, popularity, year }, now) + (fresh ? WEIGHTS.fresh : 0);
   return 100 * tier + Math.min(WEIGHTS.cap, extra) + langBoost(lang, langs)
     - (!fresh && pos(votes) === 0 ? WEIGHTS.unrated : 0)
+    - (!year && pos(votes) === 0 && pos(popularity) < UNDATED_MAX_POP ? WEIGHTS.undated : 0)
     - (adult ? WEIGHTS.adult : 0);
 }
 
 /**
- * Order merged candidates [{ m, tier }] (m in TMDB /search/multi shape).
+ * Score of a person entry. The lead (exact name, well known) beats every
+ * title; their best-known films (leadFilm 0, 1, ...) come right after it.
+ * Any other person sits at the PERSON tier, below title matches, so the
+ * People group follows Movies and Shows.
+ */
+function personScore(x) {
+  if (x.lead) return LEAD;
+  if (x.leadFilm != null) return LEAD - 1 - x.leadFilm * 0.1;
+  const fame = Math.min(1, Math.log10(1 + fameVotes(x.m)) / 3.5);
+  return 100 * Math.min(x.tier, TIER.PERSON) + 10 * fame;
+}
+
+/**
+ * Order merged candidates [{ m, tier, lead?, leadFilm? }] (m in TMDB
+ * /search/multi shape, people included as media_type 'person').
  * Ties keep TMDB's own order (m.__rank). Shared by web and, through
  * /api/search, by the APK, which shows this order unchanged.
  */
@@ -136,7 +176,7 @@ export function rankCandidates(entries, { langs = [], now = Date.now() } = {}) {
     .filter(x => x.tier > 0)
     .map(x => ({
       ...x,
-      score: rankScore({ tier: x.tier, lang: x.m.original_language, votes: x.m.vote_count,
+      score: x.lead || x.leadFilm != null || x.m.media_type === 'person' ? personScore(x) : rankScore({ tier: x.tier, lang: x.m.original_language, votes: x.m.vote_count,
         popularity: x.m.popularity, year: yearOf(x.m), adult: x.m.adult === true }, langs, now),
     }))
     .sort((a, b) => (b.score - a.score) || ((a.m.__rank ?? 999) - (b.m.__rank ?? 999)));

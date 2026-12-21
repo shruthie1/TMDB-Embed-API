@@ -8,7 +8,7 @@
  *
  * Run by hand (it is never built on a request), then commit the output:
  *   node web/scripts/build-search-index.mjs
- * Measured 2026-11-15: 250 requests, ~13 s, ~2,850 titles.
+ * Measured 2026-12-21: 250 requests, 12.8 s, 2,876 titles (2026-11-15: ~2,850).
  *
  * The key comes from TMDB_V3_KEY in the environment or web/.env.local. It is
  * never printed.

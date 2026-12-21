@@ -43,6 +43,15 @@ object FailPolicy {
     fun hasDeviceTwin(provider: String?): Boolean = provider?.lowercase() in DEVICE_TWINS
 
     /**
+     * The player error as it goes into the failure reason: the error code name,
+     * plus " http NNN" when the origin answered. The VM reads "http 403/404/410"
+     * as a refused host (lib/media/deadHosts.js); a bare
+     * ERROR_CODE_IO_BAD_HTTP_STATUS said nothing about which status it was.
+     */
+    fun errorName(codeName: String, httpCode: Int?): String =
+        if (httpCode != null && httpCode in 100..599) "$codeName http $httpCode" else codeName
+
+    /**
      * `serverReplied`: the error carries an HTTP response (ERROR_CODE_IO_BAD_HTTP_STATUS,
      * InvalidResponseCodeException). A reply proves the network works, so it is
      * the source's failure, never WAIT_ONLINE, whatever the offline reading says.

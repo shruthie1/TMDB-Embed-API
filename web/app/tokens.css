@@ -398,6 +398,10 @@
   --sel-mark-h:3px;
   --sel-mark-inset:6px;
   --header-height:80px;
+  /* Overscan safe area on the right page edge: 5% of the width, 96px at
+     1920 (APK TvWeb.SAFE_X, ui/tv/TvNav.kt). Pages end here; backdrops and
+     hero art still run to the screen edge. test/tvSafeArea.test.js. */
+  --tv-safe-end:clamp(48px,5vw,96px);
   --header-pad-y:var(--space-2);
   --hero-height:70vh;
   --hero-title-size:clamp(36px,3vw,52px);

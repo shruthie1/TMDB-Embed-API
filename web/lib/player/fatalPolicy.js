@@ -12,7 +12,10 @@
  */
 export function fatalAction(data) {
   const code = data?.response?.code;
-  if (code === 403 || code === 410) return { kind: 'stale', failover: true };
+  // The reason names the status (2026-12-21): the server counts 403/404/410
+  // toward the row's host (lib/media/deadHosts.js). Prod reports said only
+  // "switch: stale" (13 MultiMovies VidBolt failures).
+  if (code === 403 || code === 410) return { kind: 'stale', failover: true, reason: `http ${code}` };
   const d = data?.details;
   if (d === 'manifestIncompatibleCodecsError') {
     return { kind: 'codecs', failover: true, reason: 'incompatible codecs',
@@ -28,7 +31,7 @@ export function fatalAction(data) {
       message: 'This server sent no video.' };
   }
   if (d === 'manifestLoadError' || d === 'manifestLoadTimeOut' || d === 'manifestParsingError') {
-    return { kind: 'unreachable', failover: true, reason: d };
+    return { kind: 'unreachable', failover: true, reason: code ? `${d} http ${code}` : d };
   }
   if (data?.message) return { kind: 'error', failover: true, reason: data.message, message: data.message };
   return { kind: 'nudge', failover: false };

@@ -51,6 +51,8 @@
 
 .lang-modal-need{font-size:var(--text-xs);color:var(--color-text-muted);margin:0 auto 0 0}
 .lang-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-4)}
+/* TMDB attribution: small and muted, below the actions (PrefsPicker.jsx). */
+.lang-modal-credit{margin:var(--space-4) 0 0;font-size:var(--text-xs);line-height:var(--lh-sm);color:var(--color-text-muted);text-align:center}
 /* Save and Cancel: the one button style (buttons.css), compact. */
 .lang-modal-actions .btn{padding:var(--space-2) var(--space-5);font-size:var(--text-sm);min-height:var(--space-10)}
 .lang-modal-actions .btn:disabled{opacity:var(--btn-disabled-opacity)}
@@ -64,3 +66,4 @@
 
 [data-tv="true"] .lang-modal{width:min(36vw,480px);padding:var(--space-6)}
 [data-tv="true"] .lang-opt{height:var(--space-14);font-size:var(--text-md)}
+[data-tv="true"] .lang-modal-credit{font-size:var(--text-sm)}

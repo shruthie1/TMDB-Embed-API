@@ -775,7 +775,8 @@ class SearchVm(
             try {
                 val found = searchApi(q, langs, refresh)
                 if (!generation.current(id)) return@launch
-                results = found.titles
+                // People come ranked beside the titles (SearchModel.merge).
+                results = SearchModel.merge(found.titles, found.people)
                 degraded = found.degraded
                 if (degraded) error = "Some search sources are unavailable. Try again."
                 resultsFor = q

@@ -18,6 +18,7 @@ const { QUALITIES: STREAM_QUALITIES, normaliseStream, normaliseStreams } = requi
 const { resolveMany } = require('./lib/media/capabilities');
 const streamHeaders = require('./lib/media/streamHeaders');
 const { verifyTopStreams, prewarmTopStreams, verifiable: verifiableRow, provenDead } = require('./lib/media/segmentVerify');
+const deadHosts = require('./lib/media/deadHosts');
 const { registerCapabilityRoutes } = require('./routes/capabilities');
 const { createProxyRoutes, processStreamsForProxy, warmPlaylists } = require('./proxy/proxyServer');
 const { routeStreams, routeFor, surfaceAllows, surfaceOf, surfaceOnDevice } = require('./lib/routing/providerRoutes');
@@ -415,6 +416,7 @@ app.post('/api/playback-report', eventsRateLimit, (req, res) => {
         source: 'manifest', detail: { by: 'device' } });
     }
     if (!r.ok) { evictReportedRow(r); lastKnownGood.evictReported(r); }
+    else deadHosts.noteReport(r);
     console.log(`[learn] playback-report ${r.ok ? 'ok' : 'fail'} ${r.type}/${r.tmdbId} s${r.season}e${r.episode} `
       + `provider=${r.provider} identity=${r.mediaIdentity ? 'yes' : 'no'} startupMs=${r.startupMs === null ? `outlier(${String(req.body && req.body.startupMs).slice(0, 12)})` : r.startupMs}`
       + `${r.langOk === null ? '' : ` langOk=${r.langOk}`}${r.noPreferred ? ' noPreferred=1 (not confirmed)' : ''}`
@@ -785,6 +787,8 @@ function memoSet(key, payload) {
 // 30 min. Other providers' rows stay in providerHitCache: a rebuild is cheap.
 // Nothing is dropped from an answer: an evicted provider is re-resolved.
 function evictReportedRow(r) {
+  // A failure that names HTTP 403/404/410 counts toward its host (lib/media/deadHosts).
+  deadHosts.noteReport(r);
   // The streams routes key a show as `series`; a report says `tv`.
   const titleKey = `${r.type === 'tv' ? 'series' : r.type}:${r.tmdbId}:${r.season || ''}:${r.episode || ''}`;
   const hit = providerHitCache.delete(`${r.provider}|${titleKey}`);
@@ -1353,14 +1357,26 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     let foundPreferred;
     let preferredFrom = null;
     const preferredFound = new Promise((r) => { foundPreferred = r; });
+    // A Telugu row from a provider whose measured plays are fast and reliable
+    // (providerPrior.good), whenever it lands. Prod 2026-12-19..21: 71 of 169
+    // Telugu first answers held the 2.5 s floor although a Telugu row was in
+    // hand at p50 +26 ms (a cached gdmirror row, no prior), so a good
+    // provider's Telugu row landing later still waited for the floor.
+    let foundGood;
+    let goodFrom = null;
+    const goodFound = new Promise((r) => { foundGood = r; });
     const primary = (name) => wantFull || (tw ? tw.wait.has(name) : isPrimary(name));
     if (earlyAnswerOn) {
-      if (gateHolds || hasPreferred(castleStreams)) { preferredFrom = GATE_PROVIDER; foundPreferred(true); }
+      if (gateHolds || hasPreferred(castleStreams)) {
+        preferredFrom = GATE_PROVIDER; foundPreferred(true);
+        if (providerPrior.good(GATE_PROVIDER)) { goodFrom = GATE_PROVIDER; foundGood(true); }
+      }
       for (const x of tasks) {
         x.p.then((r) => {
           if (!hasPreferred(r)) return;
           if (!preferredFrom) preferredFrom = x.name;
           foundPreferred(true);
+          if (!goodFrom && providerPrior.good(x.name)) { goodFrom = x.name; foundGood(true); }
         }, () => {});
       }
     }
@@ -1414,12 +1430,29 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       console.log(`[api] answer-grace tmdbId=${tmdbId} at=+${Date.now() - reqT0}ms from=${preferredFrom || '-'}`
         + ` grace=${graceMs}ms floor=${repeatHit ? 'skip-repeat' : priorGood ? 'skip-prior' : 'kept'}`);
     }
-    const graceOver = Promise.race([budgetOver, new Promise((r) => {
+    // The floor ends early once a good-prior provider's Telugu row is in hand:
+    // FIRST_ANSWER_GRACE_MS after it lands, as when it lands first.
+    let goodGrace;
+    let floorDone = false;
+    const floorHeld = teluguInHand && graceMs > FIRST_ANSWER_GRACE_MS;
+    const goodOver = floorHeld
+      ? goodFound.then(() => new Promise((r) => {
+        if (floorDone) return;
+        const at = Date.now() - reqT0;
+        goodGrace = setTimeout(() => {
+          console.log(`[api] answer-floor-cut tmdbId=${tmdbId} good=${goodFrom} landed=+${at}ms answer=+${Date.now() - reqT0}ms`);
+          r(LATE);
+        }, FIRST_ANSWER_GRACE_MS);
+      }))
+      : new Promise(() => {});
+    const graceOver = Promise.race([budgetOver, goodOver, new Promise((r) => {
       grace = setTimeout(() => r(LATE), graceMs);
     })]);
     let results = await Promise.all(tasks.map((x) =>
       Promise.race([x.p, (primary(x.name) && !teluguInHand) ? budgetOver : graceOver])));
     clearTimeout(grace);
+    clearTimeout(goodGrace);
+    floorDone = true;
     prewarmOpen = false;
     const late = tasks.filter((x, i) => results[i] === LATE);
     results = results.map((r) => (r === LATE ? [] : r));
@@ -1569,12 +1602,19 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     } catch (e) {
       console.warn(`[lkg] serve failed ${tmdbId}: ${e.message}`);
     }
+    // Byte checks the providers ran themselves (multimovies segment check)
+    // count toward their host; then rows on a host proven dead lately, with
+    // no check of their own, sink in their language group (lib/media/deadHosts).
+    deadHosts.noteRows(streams, { skipPrefix: serverUrl });
+    streams = deadHosts.annotate(streams, { skipPrefix: serverUrl, log: (m) => console.log(`[api] ${m} tmdbId=${tmdbId}`) });
     streams = sortStreamsCanonically(streams, learn);
     // Read the first bytes of the top candidates before serving them. Runs
     // before routeStreamsForBrowser, which strips the upstream headers the
     // origin needs. Failures are demoted by the re-sort, never removed.
     const verifyT0 = Date.now();
-    streams = sortStreamsCanonically(await verifyTopStreams(streams, { skipPrefix: serverUrl }), learn);
+    const verified = await verifyTopStreams(streams, { skipPrefix: serverUrl });
+    deadHosts.noteRows(verified, { skipPrefix: serverUrl });
+    streams = sortStreamsCanonically(verified, learn);
     console.log(`[api] verify-top tmdbId=${tmdbId} at=+${verifyT0 - reqT0}ms took=${Date.now() - verifyT0}ms`);
     // Keep this answer's Telugu rows (any provider) before the routing below
     // strips the upstream headers they need.

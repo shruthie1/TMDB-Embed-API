@@ -524,7 +524,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // the last source we had.
     const action = fatalAction(data);
     if (action.kind === 'stale') {
-      if (!recoverBySwitching()) resolve.load(true);
+      if (!recoverBySwitching(action.reason)) resolve.load(true);
       return;
     }
     if (!action.failover) {

@@ -1127,6 +1127,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (delivered && action == FailPolicy.Action.FAILOVER && FailPolicy.hasDeviceTwin(cur?.provider) && cur?.provider?.lowercase() !in twinTried) android.util.Log.i("Chitram", "[mm] ${cur?.provider}: VM row delivered bytes, no device re-resolve")
         if (serverReplied && (offline || isOffline())) android.util.Log.i("Chitram", "[offline] ${cur?.provider}: ${e.errorCodeName} http=${http?.responseCode} server replied, not offline -> $action")
         val why = LoadingModel.reasonFor(http?.responseCode, decoder = e.errorCode in 4000..4999)
+        // The failure report names the HTTP status ("... http 403"): the VM counts
+        // 403/404/410 toward the row's host (lib/media/deadHosts.js) and sinks the
+        // next row on a host proven dead. Prod 2026-12-17..20: 10 of 36 failures
+        // were a bare "ERROR_CODE_IO_BAD_HTTP_STATUS" (VidBolt segment 403).
+        val errName = FailPolicy.errorName(e.errorCodeName, http?.responseCode)
         if (action == FailPolicy.Action.WAIT_ONLINE) {
             android.util.Log.i("Chitram", "[offline] ${cur?.provider}: ${e.errorCodeName} while offline, waiting")
             goOffline()
@@ -1144,12 +1149,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // A pair the device cannot play: the next donor, or back to what played before. Never the donor alone.
         if (pairFailed("${e.errorCodeName}", pos)) return
         if (action == FailPolicy.Action.RERESOLVE && cur?.onDevice != null) {
-            reresolve(cur, pos, "${cur.provider}: ${e.errorCodeName}", why)
+            reresolve(cur, pos, "${cur.provider}: $errName", why)
             return
         }
-        if (cur != null && !framedThisPlay && backFromPick(cur, action, "${cur.provider}: ${e.errorCodeName}", why)) return
+        if (cur != null && !framedThisPlay && backFromPick(cur, action, "${cur.provider}: $errName", why)) return
         if (action == FailPolicy.Action.DEVICE && cur != null) {
-            toDevice(cur, pos, "${cur.provider}: ${e.errorCodeName}", why)
+            toDevice(cur, pos, "${cur.provider}: $errName", why)
             return
         }
         if (action == FailPolicy.Action.REFRESH) {
@@ -1159,7 +1164,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             resolve(refresh = true, keepProvider = current?.provider, startMs = pos)
             return
         }
-        failover("${current?.provider ?: "Source"}: ${e.errorCodeName}", pos, why)
+        failover("${current?.provider ?: "Source"}: $errName", pos, why)
     }
 
     // ---- Add <L> audio from another server (Step 2, server-fused) ----------------

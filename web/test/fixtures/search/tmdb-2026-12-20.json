@@ -1,6 +1,6 @@
 {
  "capturedAt": "2026-12-20",
- "source": "GET https://api.tmdb.org/3/search/multi?query=<q>&include_adult=false (page 1), one call per query; Cinemeta catalog search and TMDB /find for the typo query only",
+ "source": "GET https://api.tmdb.org/3/search/multi?query=<q>&include_adult=false (page 1), one call per query; Cinemeta catalog search and TMDB /find for the typo query only; \"prabhas\" added 2026-12-21T03:04Z with one call",
  "tmdb": {
   "ramayana": {
    "total_results": 25,
@@ -2744,6 +2744,782 @@
      "genre_ids": [
       10751,
       18
+     ]
+    }
+   ]
+  },
+  "prabhas": {
+   "total_results": 34,
+   "results": [
+    {
+     "adult": false,
+     "id": 237045,
+     "name": "Prabhas",
+     "original_name": "Prabhas",
+     "popularity": 2.4791,
+     "media_type": "person",
+     "gender": 2,
+     "known_for_department": "Acting",
+     "profile_path": "/u6RVP8ukgLaymeoi5VmX0JRAcCn.jpg",
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/e9ZEuHGHZ06AToHlfN1L7nejJ7W.jpg",
+       "id": 256040,
+       "title": "Bāhubali: The Beginning",
+       "original_title": "బాహుబలి:ద బిగినింగ్",
+       "overview": "The young Shivudu is left as a foundling in a small village by his mother. By the time he’s grown up, it has become apparent that he possesses exceptional gifts. He meets the beautiful warrior princess Avanthika and learns that her queen has been held captive for the last 25 years. Shividu sets off to rescue her, discovering his own origins in the process.",
+       "poster_path": "/9BAjt8nSSms62uOVYn1t3C3dVto.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        28,
+        18
+       ],
+       "popularity": 4.5346,
+       "release_date": "2015-07-09",
+       "softcore": false,
+       "video": false,
+       "vote_average": 7.573,
+       "vote_count": 1005
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/whNjsTOUVg2lZLCKgGhnACnmV8E.jpg",
+       "id": 350312,
+       "title": "Bāhubali 2: The Conclusion",
+       "original_title": "బాహుబలి 2: ది కన్ క్లూజన్",
+       "overview": "When Mahendra, the son of Bāhubali, learns about his heritage, he begins to look for answers. His story is juxtaposed with past events that unfolded in the Mahishmati Kingdom.",
+       "poster_path": "/21sC2assImQIYCEDA84Qh9d1RsK.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        28,
+        12,
+        14
+       ],
+       "popularity": 3.6481,
+       "release_date": "2017-04-27",
+       "softcore": false,
+       "video": false,
+       "vote_average": 7.508,
+       "vote_count": 920
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/IZlTgDlz5vIvhY8BTH8f0a3O4W.jpg",
+       "id": 770906,
+       "title": "Salaar: Part 1 - Ceasefire",
+       "original_title": "సలార్: పార్ట్‌ 1 – సీజ్‌ఫైర్‌",
+       "overview": "The fate of a violently contested kingdom hangs on the fraught bond between two friends-turned-foes.",
+       "poster_path": "/nlu9WbcetNFRGXXPWITr30ob7W6.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        28,
+        80,
+        18
+       ],
+       "popularity": 3.6145,
+       "release_date": "2023-12-21",
+       "softcore": false,
+       "video": false,
+       "vote_average": 6.8,
+       "vote_count": 135
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 1751759,
+     "name": "Prabhas Sreenu",
+     "original_name": "Prabhas Sreenu",
+     "popularity": 0.8641,
+     "media_type": "person",
+     "gender": 2,
+     "known_for_department": "Acting",
+     "profile_path": "/nggCOeeye2bNm1tTodz0cgJPL2W.jpg",
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/pfUXjnD8AcZU42AY5lG3B82HRje.jpg",
+       "id": 500565,
+       "title": "Krishnarjuna Yudham",
+       "original_title": "కృష్ణార్జున యుద్ధం",
+       "overview": "Krishna is the hot-blooded, aimless, flirt of a man from Chittoor whose only aim in life is to find a girl who will love him back. Continents away in Prague is his look-alike Arjun, the playboy rockstar who doesn’t have a problem bedding girls at all. But what happens that brings Krishna and Arjun together is what the film is all about.",
+       "poster_path": "/oAyQUFJuB7XikP6Qx4SzV87doKs.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        53,
+        28,
+        10749
+       ],
+       "popularity": 0.8495,
+       "release_date": "2018-04-12",
+       "softcore": false,
+       "video": false,
+       "vote_average": 5.08,
+       "vote_count": 25
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/oyHavuzigDvYly1zeEOXhTqxDCE.jpg",
+       "id": 1239511,
+       "title": "Lucky Baskhar",
+       "original_title": "లక్కీ భాస్కర్‌",
+       "overview": "A middle-class bank clerk who longs to trade stability for adventure gets more than he bargained for when he unexpectedly becomes a wealthy man.",
+       "poster_path": "/a47JQFl9L7VDa79tEvnTOJe0rPa.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        53,
+        80,
+        18
+       ],
+       "popularity": 2.4335,
+       "release_date": "2024-10-30",
+       "softcore": false,
+       "video": false,
+       "vote_average": 7.63,
+       "vote_count": 119
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/nKSklcYvr2jDFPPHVBr6zB700gq.jpg",
+       "id": 485789,
+       "title": "Bhaagamathie",
+       "original_title": "భాగమతి",
+       "overview": "Accused of murdering her husband, IAS officer Chanchala, is taken to a haunted house called Bhaaghamathie Bungalow, where police and CBI officials interrogate her to dig up dirt on a politician she had worked under. As she's left alone in the haunted house, spirits take control of her and IAS Chanchala transforms into an unrecognisable person. How this impacts her and everyone around her forms the crux of the story.",
+       "poster_path": "/quGwnd4DjXOX25aLwuuRJJ5YmlS.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        53,
+        27,
+        80
+       ],
+       "popularity": 0.3446,
+       "release_date": "2018-01-26",
+       "softcore": false,
+       "video": false,
+       "vote_average": 6.131,
+       "vote_count": 42
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 6716635,
+     "name": "Prabhas",
+     "original_name": "Prabhas",
+     "popularity": 0.0176,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Production",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/y5eb4MwDhovK1Ra7GDabyKZI3R7.jpg",
+       "id": 1859940,
+       "title": "Ladies And Gentlemen (L&G)",
+       "original_title": "Ladies And Gentlemen (L&G)",
+       "overview": "Arjun believes he has finally found true love when Geetha enters his life. As their bond grows stronger, he begins to imagine a future with her. But love isn't always what it seems, and sometimes the people we trust the most can leave us questioning everything. A story of love, emotions, trust, and the unexpected realities of relationships.",
+       "poster_path": "/ghjL5n3Y2nT6c7LcQLEY4rKzWcj.jpg",
+       "media_type": "movie",
+       "original_language": "en",
+       "genre_ids": [],
+       "popularity": 0.0104,
+       "release_date": "",
+       "softcore": false,
+       "video": false,
+       "vote_average": 0.0,
+       "vote_count": 0
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "backdrop_path": null,
+     "genre_ids": [
+      18
+     ],
+     "id": 947396,
+     "title": "Prabhas Milan",
+     "original_language": "bn",
+     "original_title": "প্রভাসমিলন",
+     "overview": "A timeless tale of love and devotion, Prabhas Milan transports viewers to ancient India. Set centuries after Krishna departs from Brindavan, the film explores the longing of Radha and the celestial drama that unfolds when Krishna promises his queen, Satyabhama, a divine Parijat tree. As jealousy and divine intervention intertwine, the epic culminates in a poignant reunion between the eternal lovers, Krishna and Radha.",
+     "popularity": 0.1948,
+     "poster_path": "/r0eY3wfY0rAB1rHcoTfBcZ8rcUu.jpg",
+     "release_date": "1937-10-09",
+     "softcore": false,
+     "video": false,
+     "vote_average": 9.0,
+     "vote_count": 1,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "backdrop_path": null,
+     "genre_ids": [],
+     "id": 660795,
+     "title": "Prabhas",
+     "original_language": "en",
+     "original_title": "Prabhas",
+     "overview": "Prabhas awaits the return of Nandini, his childhood sweetheart, while rejecting proposals coming from other girls. One such rejection lands him in trouble as the girl happens to be a gangster's daughter.",
+     "popularity": 0.0088,
+     "poster_path": null,
+     "release_date": "",
+     "softcore": false,
+     "video": false,
+     "vote_average": 0.0,
+     "vote_count": 0,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "id": 4075270,
+     "name": "Sumanth Prabhas",
+     "original_name": "Sumanth Prabhas",
+     "popularity": 0.8703,
+     "media_type": "person",
+     "gender": 2,
+     "known_for_department": "Acting",
+     "profile_path": "/hQpDUzdNhXxAah0oJifXCZscp5O.jpg",
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/1KeaFgD2u9kEpsP2xs1kXS9cTPQ.jpg",
+       "id": 1610840,
+       "title": "Godari Gattupaina",
+       "original_title": "Godari Gattupaina",
+       "overview": "In the picturesque Godavari villages, a kind-hearted auto driver and a spirited college girl fall in love, but their bond is tested by her father's expectations and unforeseen challenges.",
+       "poster_path": "/ijhuSRwHwocOfGEV9hiAnQCOdmw.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        35,
+        10749,
+        10751
+       ],
+       "popularity": 2.4219,
+       "release_date": "2026-05-08",
+       "softcore": false,
+       "video": false,
+       "vote_average": 5.611,
+       "vote_count": 9
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/wIcBlkrxccDUaE8BjnAcH3Gni9P.jpg",
+       "id": 1130143,
+       "title": "Mem Famous",
+       "original_title": "మేమ్ Famous",
+       "overview": "After a shattering event that leaves three reckless lazing youngster friends with no hope and mounting debts, the trio must finally pull up their socks and do something worthwhile despite their incompetence.",
+       "poster_path": "/nyD8twFBUkkPuqzJBt8EHOh5VNr.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        35,
+        10749
+       ],
+       "popularity": 0.7239,
+       "release_date": "2023-05-26",
+       "softcore": false,
+       "video": false,
+       "vote_average": 7.333,
+       "vote_count": 6
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/z5Lm7BZ6yZ9PY6eHEsFss6pMdhx.jpg",
+       "id": 1669281,
+       "title": "Romanchakam",
+       "original_title": "రోమాంచకం",
+       "overview": "An entrepreneur hoping to make money off romance ends up falling in love. But when she blocks him on social media, he tries to reignite their spark.",
+       "poster_path": "/p8NASLkwMuWJMzncvNViscP6hgj.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        10749,
+        35,
+        18
+       ],
+       "popularity": 1.7763,
+       "release_date": "2026-09-02",
+       "softcore": false,
+       "video": false,
+       "vote_average": 4.5,
+       "vote_count": 2
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 1174281,
+     "name": "Prabhas Bhattacharya",
+     "original_name": "Prabhas Bhattacharya",
+     "popularity": 0.018,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Lighting",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/d3RW7jRsBCHfC9QZaUF9FpzJrh8.jpg",
+       "id": 896,
+       "title": "The World of Apu",
+       "original_title": "অপুর সংসার",
+       "overview": "Apu, now a jobless ex-student dreaming vaguely of a future as a writer, is invited to join an old college friend on a trip up-country to a village wedding.",
+       "poster_path": "/6Tz1Q69o2n3Zwb0ZffzPL0nFt2T.jpg",
+       "media_type": "movie",
+       "original_language": "bn",
+       "genre_ids": [
+        18
+       ],
+       "popularity": 1.5967,
+       "release_date": "1959-05-01",
+       "softcore": false,
+       "video": false,
+       "vote_average": 8.123,
+       "vote_count": 302
+      },
+      {
+       "adult": false,
+       "backdrop_path": null,
+       "id": 664349,
+       "title": "Khelaghar",
+       "original_title": "খেলাঘর",
+       "overview": "The story starts with the scene where Goutam Chatterjee is escaping from jail. Goutam is a freedom fighter and political leader. When Goutam is escaping, he takes shelter in Ruchira Banerjee's house. Ruchira's father Rajbahadur. R. C. Banerjea is a police officer. Goutam gets away from there. In the meantime, Ruchira leaves her house because her father forces her against her wish to get married to Subir. After that, suddenly Ruchira meets Goutam again. They become friends and they move from one place to another together. And the story continues with suspense at every turn.",
+       "poster_path": "/v8e9cKdL75gyPu5pXXfOm56BQgN.jpg",
+       "media_type": "movie",
+       "original_language": "bn",
+       "genre_ids": [
+        18,
+        80
+       ],
+       "popularity": 0.2523,
+       "release_date": "1959-09-04",
+       "softcore": false,
+       "video": false,
+       "vote_average": 9.0,
+       "vote_count": 1
+      },
+      {
+       "adult": false,
+       "backdrop_path": null,
+       "id": 1077607,
+       "title": "Shree Loknath",
+       "original_title": "ଶ୍ରୀ ଲୋକନାଥ",
+       "overview": "Dr. Ajay Patanayak, a doctor by profession doesnt believe in the existing of God. His wife Basanti having no child has immense faith in God. She is also deeply attached to his brother in law Bijay. Laxmi, a neighbor has love interest with Bijay. Bijay visits Puris Sri Lokanath Temple for blessing with a hope to his sister in law gets a son. Basanti becomes pregnant and delivers a son. The happy family named the child as Lokanath after the deity. As Lokanath grows up, Bijay feels neglected by the family and leaves the house. Bijay becomes a tutor in Jaipur. In the meanwhile his love interest Laxmi marries to a Zamindar named Surya of Puri. Three year elapse, Basanti and his husband in Puri to offer oblation to Lord Sri Lokanath but they are however prevented from visiting the temple by a storm. The child Lokanath is bitten by a snake and his body is taken to cremation ground.",
+       "poster_path": "/tm2DTWeoPmgvrEwW0rRKcAC9kDe.jpg",
+       "media_type": "movie",
+       "original_language": "or",
+       "genre_ids": [
+        18
+       ],
+       "popularity": 0.3084,
+       "release_date": "1960-04-14",
+       "softcore": false,
+       "video": false,
+       "vote_average": 0.0,
+       "vote_count": 0
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 6366347,
+     "name": "Prabhas Nimmala",
+     "original_name": "Prabhas Nimmala",
+     "popularity": 0.021,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Directing",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/fCzwanhBhsQpv5SdsfzEyyzOUtg.jpg",
+       "id": 1736082,
+       "title": "Fighter Shiva",
+       "original_title": "Fighter Shiva",
+       "overview": "Village dreamer Shiva comes to Hyderabad to become a director.Rejected and desperate, he joins the drug mafia to fund his film. As he rises, violence consumes him. With cops chasing and gangsters betraying him, Shiva chooses to fight back.",
+       "poster_path": "/5hMS3qklkbhSNGd3eo4NMTasytD.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [
+        28,
+        53
+       ],
+       "popularity": 1.1409,
+       "release_date": "2025-12-19",
+       "softcore": false,
+       "video": false,
+       "vote_average": 0.0,
+       "vote_count": 0
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 6523770,
+     "name": "Prabhas Muthaiya",
+     "original_name": "Prabhas Muthaiya",
+     "popularity": 0.0104,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Writing",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/jbcRVjmHwEF2HP50crZPYzYbnIp.jpg",
+       "id": 337265,
+       "name": "Singappenne",
+       "original_name": "Singappenne",
+       "overview": "Born into a humble & rustic background troubled by familial & financial concerns, Anandhi takes it upon herself to leave home & fearlessly pursue a better life for her family. Watch her bravely face the odds of life with unwavering spirit.",
+       "poster_path": "/amB97F8YMxWi7uwFlRWqTp2cebA.jpg",
+       "media_type": "tv",
+       "original_language": "ta",
+       "genre_ids": [
+        10751,
+        18
+       ],
+       "popularity": 0.6464,
+       "first_air_date": "2023-10-09",
+       "softcore": false,
+       "vote_average": 0.0,
+       "vote_count": 0,
+       "origin_country": [
+        "IN"
+       ]
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 3827124,
+     "name": "Prabhas Chandra",
+     "original_name": "Prabhas Chandra",
+     "popularity": 0.076,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Visual Effects",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/wYZZmaMAbdH5ZXosDVP77XhIGfw.jpg",
+       "id": 46116,
+       "title": "Bratz: Super Babyz",
+       "original_title": "Bratz: Super Babyz",
+       "overview": "After visiting an amusement park, the Bratz babies encounter a potato-like alien species and accidentally obtain superpowers.",
+       "poster_path": "/79r0IkXUusTeItgFY9ezfkibHrv.jpg",
+       "media_type": "movie",
+       "original_language": "en",
+       "genre_ids": [
+        16,
+        10751,
+        878
+       ],
+       "popularity": 0.8046,
+       "release_date": "2007-10-09",
+       "softcore": false,
+       "video": false,
+       "vote_average": 6.5,
+       "vote_count": 23
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 6461164,
+     "name": "Prabhas Pradhan",
+     "original_name": "Prabhas Pradhan",
+     "popularity": 0.0,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Sound",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": null,
+       "id": 334252,
+       "name": "Adarsha Hindu Hotel",
+       "original_name": "আদর্শ হিন্দু হোটেল",
+       "overview": "Hajari, a skilled but poorly treated cook at Bechu Chakraborty’s hotel, dreams of opening an honest and well-run hotel of his own. Despite humiliation, false accusations, and financial struggles, he perseveres. With support from Kusum and Atasi, he eventually establishes a successful hotel through his hard work, honesty, and cooking skills.",
+       "poster_path": "/qIWSHf35qQ1zk402Bxcxjra7vee.jpg",
+       "media_type": "tv",
+       "original_language": "bn",
+       "genre_ids": [
+        10751,
+        18
+       ],
+       "popularity": 1.2559,
+       "first_air_date": "1989-01-01",
+       "softcore": false,
+       "vote_average": 0.0,
+       "vote_count": 0,
+       "origin_country": [
+        "IN"
+       ]
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 6742732,
+     "name": "Prabhas Adabala",
+     "original_name": "Prabhas Adabala",
+     "popularity": 0.0257,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Acting",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": null,
+       "id": 1880658,
+       "title": "Venator",
+       "original_title": "Venator",
+       "overview": "Framed for a murder he did not commit, JD finds himself caught in a story far more sinister than the one he set out to tell.",
+       "poster_path": "/y0BbQMMlShwLSECJw5EhKYUzqLH.jpg",
+       "media_type": "movie",
+       "original_language": "en",
+       "genre_ids": [],
+       "popularity": 0.4234,
+       "release_date": "",
+       "softcore": false,
+       "video": false,
+       "vote_average": 10.0,
+       "vote_count": 1
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 6349605,
+     "name": "Prabhas pullela",
+     "original_name": "Prabhas pullela",
+     "popularity": 0.0,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Sound",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": null,
+       "id": 1731987,
+       "title": "SAAYA",
+       "original_title": "SAAYA",
+       "overview": "",
+       "poster_path": "/4zXOcdgbm9kKgbq78Kq8bowXN3p.jpg",
+       "media_type": "movie",
+       "original_language": "te",
+       "genre_ids": [],
+       "popularity": 0.0698,
+       "release_date": "2020-06-14",
+       "softcore": false,
+       "video": false,
+       "vote_average": 0.0,
+       "vote_count": 0
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "id": 1309663,
+     "name": "Sathya Prabhas Pinisetty",
+     "original_name": "Sathya Prabhas Pinisetty",
+     "popularity": 0.1667,
+     "media_type": "person",
+     "gender": 0,
+     "known_for_department": "Writing",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/sJO4aicubPyqGWDVKc3D8sJIx6h.jpg",
+       "id": 264049,
+       "title": "Yagavarayinum Naa Kaakka",
+       "original_title": "யாகாவாராயினும் நா காக்க",
+       "overview": "A young man gets into a problem with a mighty don after his inebriated friends harass a girl, who happens to be the don’s daughter. When she goes missing, the don blames them for it and wants his revenge.",
+       "poster_path": "/tkaEbwZo3HdPL9wU5wdBZDipKHn.jpg",
+       "media_type": "movie",
+       "original_language": "ta",
+       "genre_ids": [
+        10749,
+        28
+       ],
+       "popularity": 0.3693,
+       "release_date": "2015-06-26",
+       "softcore": false,
+       "video": false,
+       "vote_average": 5.1,
+       "vote_count": 12
+      }
+     ]
+    },
+    {
+     "adult": false,
+     "backdrop_path": null,
+     "genre_ids": [],
+     "id": 425252,
+     "title": "Aavu Puli Madhyalo Prabhas Pelli",
+     "original_language": "en",
+     "original_title": "Aavu Puli Madhyalo Prabhas Pelli",
+     "overview": "Starring by: Prabhakar, A Raviteja, Ashwini Chandra Sekhar",
+     "popularity": 0.0503,
+     "poster_path": null,
+     "release_date": "2016-11-04",
+     "softcore": false,
+     "video": false,
+     "vote_average": 0.0,
+     "vote_count": 0,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "backdrop_path": "/seAIZLEq2Il2psjMUREDbSdRmbu.jpg",
+     "genre_ids": [
+      18,
+      28,
+      14,
+      878
+     ],
+     "id": 801688,
+     "title": "Kalki 2898-AD",
+     "original_language": "te",
+     "original_title": "కల్కి 2898-ఎ.డి",
+     "overview": "In the year 2898 AD, around 6000 years after Kurukshetra war, Ashwatthama gears up for his final battle of redemption at the sign of hope in a dystopian world and Bhairava, a wisecracking and self-interested bounty hunter, tired of the perilous life becomes the hurdle in the process.",
+     "popularity": 5.6441,
+     "poster_path": "/rstcAnBeCkxNQjNp3YXrF6IP1tW.jpg",
+     "release_date": "2024-06-26",
+     "softcore": false,
+     "video": false,
+     "vote_average": 6.4,
+     "vote_count": 226,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "backdrop_path": "/kCwmLYy9ZMto1eMH8BI9KcVVIH2.jpg",
+     "genre_ids": [
+      14,
+      27,
+      35
+     ],
+     "id": 1022453,
+     "title": "The Rajasaab",
+     "original_language": "te",
+     "original_title": "ది రాజాసాబ్",
+     "overview": "Seeking his lost grandfather, a young man enters a haunted mansion and awakens a family curse powerful enough to upend both his life and reality.",
+     "popularity": 3.4636,
+     "poster_path": "/nvK6gYa4diCnQkDVN42uoYXPrdT.jpg",
+     "release_date": "2026-01-08",
+     "softcore": false,
+     "video": false,
+     "vote_average": 4.7,
+     "vote_count": 40,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "backdrop_path": "/gRBToD4AcpWJhHQraA69CeMLNXu.jpg",
+     "genre_ids": [
+      10749,
+      18
+     ],
+     "id": 673392,
+     "title": "Radhe Shyam",
+     "original_language": "te",
+     "original_title": "రాధే శ్యామ్",
+     "overview": "Vikramaditya, a world-renowned palmist, believes love does not exist in his stars, until he meets Prerana. But when destiny tries to pull them apart, will love prevail?",
+     "popularity": 1.3831,
+     "poster_path": "/szAa23SWNIgJHsvSRyQrvyFT8ef.jpg",
+     "release_date": "2022-03-10",
+     "softcore": false,
+     "video": false,
+     "vote_average": 5.21,
+     "vote_count": 50,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "backdrop_path": "/yzu6Gb2fbC8GPxSKIn9BAHt9hFw.jpg",
+     "genre_ids": [
+      28,
+      80
+     ],
+     "id": 881903,
+     "title": "Spirit",
+     "original_language": "te",
+     "original_title": "స్పిరిట్",
+     "overview": "A disgraced, middle-class police officer adopts a ruthless approach to dismantle an international crime syndicate in order to reclaim his position and prove his worth.",
+     "popularity": 1.0364,
+     "poster_path": "/5N3e8nCYZdOyEyh1IuQDdkKF9sQ.jpg",
+     "release_date": "2027-10-29",
+     "softcore": false,
+     "video": false,
+     "vote_average": 0.0,
+     "vote_count": 0,
+     "media_type": "movie"
+    },
+    {
+     "adult": false,
+     "id": 3385323,
+     "name": "Prabhash Chandra",
+     "original_name": "Prabhash Chandra",
+     "popularity": 0.0578,
+     "media_type": "person",
+     "gender": 2,
+     "known_for_department": "Directing",
+     "profile_path": null,
+     "known_for": [
+      {
+       "adult": false,
+       "backdrop_path": "/ggNwf2ricQPM7cQXEfqCaZtNFKO.jpg",
+       "id": 920030,
+       "title": "I'm Not The River Jhelum",
+       "original_title": "मैं वो झेलम नहीं हूँ",
+       "overview": "The film shows glimpses of the life of a young girl Afeefa living in Kashmir. On the one hand, the film explores the suffocation and trauma experienced by Afeefa in her personal life and, on the other hand, the film evokes the atmosphere of perpetual uncertainty and violence in the milieu. In following the life of Afeefa the film traces her growing understanding of the forces at play in Kashmir.",
+       "poster_path": "/oIaNl60YBSZlqfUPQAIgpqadtGG.jpg",
+       "media_type": "movie",
+       "original_language": "ks",
+       "genre_ids": [],
+       "popularity": 0.3964,
+       "release_date": "2021-01-23",
+       "softcore": false,
+       "video": false,
+       "vote_average": 10.0,
+       "vote_count": 1
+      },
+      {
+       "adult": false,
+       "backdrop_path": "/q4ThsqbqtLCzm4mZZsbKjFrLjM2.jpg",
+       "id": 1390561,
+       "title": "Hearth and Home",
+       "original_title": "Alaav",
+       "overview": "Alaav, is the story of Bhaveen Gossain, a 63-year-old son, taking care of Savitri, his ailing 95-year-old mother in their home nestled in a quiet suburb of New Delhi, India. Bhaveen rarely steps out of his house as he is completely devoted to looking after his mother. From waking up in the morning until going to sleep, Bhaveen is the sole caregiver for his mother, Savitri.",
+       "poster_path": "/pRWF96GgztWUQpBSThnUBKOUPWR.jpg",
+       "media_type": "movie",
+       "original_language": "hi",
+       "genre_ids": [
+        18
+       ],
+       "popularity": 0.2422,
+       "release_date": "2025-10-30",
+       "softcore": false,
+       "video": false,
+       "vote_average": 0.0,
+       "vote_count": 0
+      }
      ]
     }
    ]

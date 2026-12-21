@@ -12,9 +12,29 @@ data class CatalogTitles(
     val stale: Boolean = false,
     val fetchedAt: Long? = null,
     val expiresAt: Long? = null,
+    /** /api/search only: people ranked beside the titles (SearchModel.merge). Other catalogs omit it. */
+    val people: List<SearchPerson> = emptyList(),
 ) {
     val degraded: Boolean get() = stale || status == "degraded"
 }
+
+/** One of a person's best-known titles, as /api/search sends it. */
+@Serializable
+data class KnownTitle(val tmdbId: Long, val mediaType: String = "movie", val title: String = "", val year: Int? = null)
+
+/**
+ * A person result from /api/search (web lib/catalog.js fromPerson). [rank] is the
+ * person's place in the merged ranked list; null sorts after the titles.
+ */
+@Serializable
+data class SearchPerson(
+    val tmdbId: Long,
+    val name: String = "",
+    val profile: String? = null,
+    val knownFor: String? = null,
+    val knownForTitles: List<KnownTitle> = emptyList(),
+    val rank: Int? = null,
+)
 
 /** Private device cache, never viewer history. Freshness belongs to each pool, not a global clock. */
 class CatalogSnapshotStore(private val kv: KeyValue, private val now: () -> Long = System::currentTimeMillis) {

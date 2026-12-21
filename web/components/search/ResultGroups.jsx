@@ -3,13 +3,14 @@ import Link from 'next/link';
 import { Card, CardSkeleton } from '../Card';
 import { poster } from '../../lib/api';
 
-/** A person result (only when the ranking sends mediaType 'person'). */
+/** A person result: a round photo and the name. Opens the person page. */
 function PersonCard({ person }) {
   const src = poster(person.poster || person.profile, 'w185');
   return (
     <Link href={`/person/${person.tmdbId}`} className="search-person focusable" data-focus="" aria-label={person.title}>
       <span className="search-person-photo">{src ? <img src={src} alt="" loading="lazy" /> : null}</span>
       <span className="search-person-name">{person.title}</span>
+      {person.knownFor && <span className="search-person-role">{person.knownFor}</span>}
     </Link>
   );
 }

@@ -74,3 +74,22 @@ test('answer grace: floor kept without a prior, skipped with a good prior or a r
     assert.equal(answerGraceMs({ ...base, elapsedMs: 3785 }), 400, 'past the floor: grace only');
     assert.equal(answerGraceMs({ ...base, teluguInHand: false, priorGood: true }), 1500, 'no Telugu: unchanged');
 });
+
+test('prior: VM copy 2026-12-21 - the faster provider leads, reliability alone does not decide', () => {
+    const rows = [
+        ...Array.from({ length: 22 }, (_, i) => ok('castletv', i < 11 ? 2000 : 2499)), ...Array.from({ length: 8 }, () => fail('castletv')),
+        ...Array.from({ length: 12 }, (_, i) => ok('netmirror', i < 6 ? 5000 : 5513)), fail('netmirror'),
+    ];
+    const p = computePriors(rows);
+    assert.ok(p.get('castletv').score > p.get('netmirror').score,
+        `castletv ${p.get('castletv').score} must outrank netmirror ${p.get('netmirror').score}`);
+});
+
+test('prior: speed spans 2-10 s', () => {
+    const { speedOf } = require('../lib/runtime/providerPrior');
+    assert.equal(speedOf(1500), 1);
+    assert.equal(speedOf(2000), 1);
+    assert.equal(speedOf(6000), 0.5);
+    assert.equal(speedOf(10000), 0);
+    assert.equal(speedOf(null), 0);
+});

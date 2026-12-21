@@ -118,7 +118,8 @@ describe('per-title session cache', () => {
 
 describe('fatal hls.js errors fail over to the next source', () => {
   it('a stale signed url switches', () => {
-    expect(fatalAction({ response: { code: 403 } })).toEqual({ kind: 'stale', failover: true });
+    expect(fatalAction({ response: { code: 403 } })).toEqual({ kind: 'stale', failover: true, reason: 'http 403' });
+    expect(fatalAction({ details: 'manifestLoadError', response: { code: 404 } }).reason).toBe('manifestLoadError http 404');
   });
   it('an unreachable manifest switches before showing an error', () => {
     expect(fatalAction({ details: 'manifestLoadError' })).toMatchObject({ kind: 'unreachable', failover: true });

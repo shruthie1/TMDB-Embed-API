@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchTier, prepName, prepQuery, rankScore, heat, TIER } from '../lib/searchRank';
+import { matchTier, prepName, prepQuery, rankScore, heat, rankCandidates, TIER } from '../lib/searchRank';
 import { lookupIndex, indexSize } from '../lib/searchIndex';
 
 const tier = (q, name) => matchTier(prepQuery(q), prepName(name));
@@ -121,8 +121,11 @@ describe('search index', () => {
   });
   // 'rrr' is not here: the local index misses it and the TMDB half of
   // searchAll supplies it (rank 1 on /api/search).
+  // Ranked as search ranks them: raw index order is popularity only, and a
+  // refresh (2026-12-21) put Kantara sixth there while it ranks third.
   it('ranks every prefix query target in the top five', () => {
-    const top5 = (q) => lookupIndex(q).slice(0, 5).map(x => x.m.title || x.m.name);
+    const top5 = (q) => rankCandidates(lookupIndex(q), { langs: ['te', 'ta', 'hi', 'ml', 'kn'] })
+      .slice(0, 5).map(x => x.m.title || x.m.name);
     for (const [q, re] of [['pu', /^Pushpa/], ['push', /^Pushpa/], ['kal', /^Kalki 2898/],
       ['dev', /^Devara/], ['sal', /^Salaar/], ['bah', /^Baahubali|^Bāhubali/],
       ['manjum', /^Manjummel/], ['kan', /^Kantara/]]) {

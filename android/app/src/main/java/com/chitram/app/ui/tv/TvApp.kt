@@ -119,6 +119,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.chitram.app.ui.common.TvScale
 import com.chitram.app.ui.common.Rank
+import com.chitram.app.ui.common.Attribution
 import com.chitram.app.ui.common.RankBadge
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1248,14 +1249,14 @@ private fun TvSection(label: String) {
 }
 
 @Composable
-private fun TvCastCard(c: Credit, onClick: () -> Unit) {
+private fun TvCastCard(c: Credit, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val size = TvWeb.PERSON.px
     Column(Modifier.width(size).cardLift(focused), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.returnTarget().size(size),
+            modifier = modifier.returnTarget().size(size),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
@@ -1641,7 +1642,7 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                                     else -> false
                                 }
                             }) {
-                            opened.value = top.key; vm.remember(); nav.push(Screen.Detail(top.mediaType, top.tmdbId))
+                            opened.value = top.key; vm.remember(); nav.push(searchTarget(top))
                         }
                     }
                     for (g in sections.groups) {
@@ -1655,8 +1656,15 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
                             val m = Modifier
                                 .then(if (t.key == opened.value) Modifier.focusRequester(openedCard) else Modifier)
                                 .then(if (t.key == sections.firstCard?.key) Modifier.focusRequester(firstGroupCard) else Modifier)
-                            PosterCard(t, m, showType = true) {
-                                opened.value = t.key; vm.remember(); nav.push(Screen.Detail(t.mediaType, t.tmdbId))
+                            // People: round photo cards in the same grid, so the D-pad
+                            // walks them in visual order like the posters above.
+                            if (g.key == "person") Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                TvCastCard(Credit(t.tmdbId, t.title, SearchModel.personRole(t), t.poster), m) {
+                                    opened.value = t.key; vm.remember(); nav.push(searchTarget(t))
+                                }
+                            }
+                            else PosterCard(t, m, showType = true) {
+                                opened.value = t.key; vm.remember(); nav.push(searchTarget(t))
                             }
                         }
                     }
@@ -1688,6 +1696,7 @@ private fun TvLangChip(label: String) {
  */
 @Composable
 private fun TvTopResult(t: Title, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (t.mediaType == "person") { TvPersonTop(t, modifier, onClick); return }
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val scale = SearchModel.wideCardScale(Focus.Tv)
@@ -1715,6 +1724,42 @@ private fun TvTopResult(t: Title, modifier: Modifier = Modifier, onClick: () -> 
                     Text(if (t.mediaType == "tv") "Series" else "Movie", color = Tok.textMuted, fontSize = 15f.pxSp)
                     t.rating?.takeIf { it > 0 }?.let { Text(String.format(java.util.Locale.US, "%.1f rating", it), color = Tok.textMuted, fontSize = 15f.pxSp) }
                 }
+                t.overview?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Tok.textSecondary, fontSize = 20f.pxSp, lineHeight = 31f.pxSp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** Where a search result opens: the person page for people, the details page for titles. */
+private fun searchTarget(t: Title): Screen =
+    if (t.mediaType == "person") Screen.Person(t.tmdbId, t.title) else Screen.Detail(t.mediaType, t.tmdbId)
+
+/** A well-known person as the top result: a round photo, the name and what they are known for. */
+@Composable
+private fun TvPersonTop(t: Title, modifier: Modifier, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        modifier = modifier.returnTarget().semantics { contentDescription = t.title },
+        shape = ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.RoundedCornerShape(16f.px)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = SearchModel.wideCardScale(Focus.Tv)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Tok.fill1, contentColor = Tok.text, focusedContainerColor = Tok.fill3, focusedContentColor = Tok.text, pressedContainerColor = Tok.fill2),
+        border = ClickableSurfaceDefaults.border(border = Border.None, focusedBorder = Border.None),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = cardGlow),
+        interactionSource = src,
+    ) {
+        Row(Modifier.padding(12f.px), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(200f.px).clip(CircleShape).background(Tok.surfaceSolid), contentAlignment = Alignment.Center) {
+                if (t.poster != null) Art(t.poster, "w185", Modifier.fillMaxSize().clip(CircleShape), t.title)
+                else Text(t.title.take(1), color = Tok.textSecondary, fontSize = 40f.pxSp)
+            }
+            Column(Modifier.padding(start = 24f.px, end = 16f.px).widthIn(max = 700f.px), verticalArrangement = Arrangement.spacedBy(8f.px)) {
+                Text("TOP RESULT", color = Tok.textMuted, fontSize = 13f.pxSp, letterSpacing = 1.sp)
+                Text(t.title, color = if (focused) Color.White else Tok.text, fontSize = 34f.pxSp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Person", color = Tok.textMuted, fontSize = 15f.pxSp)
                 t.overview?.takeIf { it.isNotBlank() }?.let {
                     Text(it, color = Tok.textSecondary, fontSize = 20f.pxSp, lineHeight = 31f.pxSp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
@@ -1776,6 +1821,8 @@ private fun TvLangs(onDone: () -> Unit) {
                 }
                 TvButton("Cancel", primary = false) { onDone() }
             }
+            // Web .lang-modal-credit on TV: --text-sm 15px, muted, centred.
+            Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 15f.pxSp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }

@@ -26,7 +26,7 @@ class SearchRankParityTest {
     private fun keys(ts: List<Title>) = ts.map { "${it.key} ${it.title}" }
 
     @Test fun apkShowsServerOrderForEveryCapturedQuery() = runBlocking {
-        assertTrue("fixture holds the captured queries", queries.size >= 10)
+        assertTrue("fixture holds the captured queries", queries.size >= 11)
         for ((q, body) in queries) {
             val server = Api.json.decodeFromString(CatalogTitles.serializer(), body.toString())
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -34,9 +34,20 @@ class SearchRankParityTest {
                 recents = RecentSearchStore(MemoryKeyValue()), scope = scope)
             try {
                 vm.onQuery(q); vm.submit(); yield()
-                assertEquals(q, keys(server.titles), keys(vm.results))
+                // Titles in server order, with each person at its server rank.
+                val expected = server.titles.map { "${it.key} ${it.title}" }.toMutableList()
+                server.people.sortedBy { it.rank }.forEach { expected.add(it.rank!!, "person:${it.tmdbId} ${it.name}") }
+                assertEquals(q, expected, keys(vm.results))
             } finally { scope.cancel() }
         }
+    }
+
+    @Test fun prabhasStarFirstThenHisFilms() {
+        val body = Api.json.decodeFromString(CatalogTitles.serializer(), queries.getValue("prabhas").toString())
+        val merged = com.chitram.app.ui.common.SearchModel.merge(body.titles, body.people)
+        assertEquals("person:237045", merged.first().key)
+        // Baahubali, Baahubali 2, Salaar right after him.
+        assertEquals(listOf("movie:256040", "movie:350312", "movie:770906"), merged.drop(1).take(3).map { it.key })
     }
 
     @Test fun ramayanaHotTitleFirst() {

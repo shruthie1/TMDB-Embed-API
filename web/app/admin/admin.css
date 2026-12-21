@@ -73,3 +73,20 @@
 .ops-primary:disabled{opacity:.5;cursor:default}
 .ops-notes{margin:0;padding-left:var(--space-4);color:var(--mid);font-size:12px;line-height:1.7}
 .ops-warn-note{color:var(--color-warn)}
+
+/* Keyboard focus (WCAG 2.4.7). globals.css removes every outline, and the
+   user rule is "no outlines anywhere", so focus uses the app's own states:
+   - text fields and selects: a brighter box and a white underline, as the
+     search field (globals.css .search-field);
+   - buttons, tabs and links: the white button fill with dark ink
+     (--btn-bg-focus / --btn-fg-focus), plus a dark underline so a focused
+     selected tab or range (already a light fill) still looks different.
+   Only :focus-visible, so a mouse click leaves nothing behind.
+   test/adminFocus.test.js. */
+.ops .st-search:focus-visible,.ops select:focus-visible,.ops textarea:focus-visible{
+  outline:none;background-color:var(--btn-bg-hover);
+  box-shadow:inset 0 calc(-1 * var(--sel-mark-h)) 0 var(--color-white)}
+.ops .st-tab:focus-visible,.ops .st-sortbtn:focus-visible,.ops .st-mini:focus-visible,
+.ops .ops-primary:focus-visible,.ops .ops-link:focus-visible{
+  outline:none;color:var(--btn-fg-focus);background:var(--btn-bg-focus);
+  box-shadow:inset 0 calc(-1 * var(--sel-mark-h)) 0 var(--sel-mark-focus);text-decoration:none}

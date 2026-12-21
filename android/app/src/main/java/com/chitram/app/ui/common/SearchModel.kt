@@ -1,6 +1,7 @@
 package com.chitram.app.ui.common
 
 import com.chitram.app.data.LanguagePrefs
+import com.chitram.app.data.SearchPerson
 import com.chitram.app.data.Title
 
 /**
@@ -43,6 +44,36 @@ object SearchModel {
             else -> SearchPhase.EMPTY
         }
     }
+
+    /**
+     * One ranked list from the /api/search body (web searchModel.mergeRanked). Titles
+     * come in rank order; each person carries its place in the merged order. A person
+     * is a Title with mediaType "person": poster = profile photo, overview = [personLine].
+     */
+    fun merge(titles: List<Title>, people: List<SearchPerson>): List<Title> {
+        val ranked = ArrayDeque(people.filter { it.rank != null }.sortedBy { it.rank })
+        val out = ArrayList<Title>(titles.size + people.size)
+        var ti = 0
+        while (ti < titles.size || ranked.isNotEmpty()) {
+            val next = ranked.firstOrNull()
+            if (next != null && (next.rank!! <= out.size || ti >= titles.size)) out += asTitle(ranked.removeFirst())
+            else out += titles[ti++]
+        }
+        people.filter { it.rank == null }.forEach { out += asTitle(it) }
+        return out
+    }
+
+    fun asTitle(p: SearchPerson) = Title(tmdbId = p.tmdbId, mediaType = "person", title = p.name, poster = p.profile, overview = personLine(p).ifEmpty { null })
+
+    /** "Acting. Known for Baahubali, Salaar": the line under a person's name (web personLine). */
+    fun personLine(p: SearchPerson): String {
+        val known = p.knownForTitles.map { it.title }.filter { it.isNotBlank() }.take(2)
+        return listOfNotNull(p.knownFor?.takeIf { it.isNotBlank() }, if (known.isNotEmpty()) "Known for ${known.joinToString(", ")}" else null).joinToString(". ")
+    }
+
+    /** The department of a person result ("Acting"), from its [personLine]; null for titles. */
+    fun personRole(t: Title): String? =
+        if (t.mediaType != "person") null else t.overview?.takeUnless { it.startsWith("Known for") }?.substringBefore(". ")
 
     /** Top result removed from its group; groups follow the rank of their best member. */
     fun sections(titles: List<Title>): SearchSections {

@@ -8,6 +8,16 @@ import { isTv } from '../lib/dpad';
 const FOCUSABLE = 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 /**
+ * TMDB API terms: apps that use the API show this notice. It sits at the foot
+ * of the languages dialog, the app's settings screen, in small muted text so
+ * it never competes with the Chitram wordmark. Same text on the APK
+ * (Attribution.TMDB in android ui/common/Common.kt, test/tmdbAttribution.test.js).
+ * Text only: TMDB's logo files could not be fetched from this network
+ * (2026-12-21), so no logo ships until an official copy is added.
+ */
+export const TMDB_NOTICE = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
+
+/**
  * Preferred languages, as a small centred dialog. Tap order is still saved
  * as rank order (rows follow it), but the UI no longer shows numbers.
  *
@@ -107,6 +117,7 @@ export function PrefsModal({ open, onClose }) {
           <button type="button" data-focus="" className="btn focusable lang-focus"
                   onClick={onClose}>Cancel</button>
         </div>
+        <p className="lang-modal-credit">{TMDB_NOTICE}</p>
       </div>
     </div>
   );

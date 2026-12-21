@@ -45,6 +45,9 @@ html[data-tv="true"] .search-top:focus{
 .search-top-meta{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);color:var(--color-text-muted);font-size:var(--text-sm)}
 .search-top-overview{margin:var(--space-1) 0 0;max-width:62ch;color:var(--color-text-secondary);font-size:var(--text-md);line-height:var(--lh-md);
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+/* Person top result: a round photo in place of the art. */
+.search-top-avatar{width:clamp(120px,12vw,200px);aspect-ratio:1;border-radius:var(--radius-pill);overflow:hidden;background-color:var(--color-surface-solid)}
+.search-top-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .search-top.is-skel .search-top-body{gap:var(--space-3);width:min(56ch,48vw)}
 .search-top.is-skel .skel-line{display:block;height:var(--text-md)}
 .search-top.is-skel .search-skel-title{height:var(--text-2xl)}
@@ -64,6 +67,7 @@ html[data-tv="true"] .search-top:focus{
 .search-person-photo{width:96px;height:96px;border-radius:var(--radius-pill);overflow:hidden;background-color:var(--color-surface-solid);transition:box-shadow var(--duration-slow) var(--ease-out)}
 .search-person-photo img{width:100%;height:100%;object-fit:cover}
 .search-person-name{font-size:var(--text-sm);color:var(--color-text-secondary);text-align:center}
+.search-person-role{margin-top:calc(-1 * var(--space-1-5));font-size:var(--text-xs);color:var(--color-text-muted);text-align:center}
 .search-person:focus-visible,
 html[data-tv="true"] .search-person:focus{outline:none;transform:scale(var(--card-scale-focus))}
 .search-person:focus-visible .search-person-photo,

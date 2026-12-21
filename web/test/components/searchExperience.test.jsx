@@ -18,10 +18,11 @@ vi.mock('../../components/Icon', () => ({ default: () => null }));
 
 import Search from '../../app/search/page';
 import { initDpad } from '../../lib/dpad';
-import { groupResults, searchPhase, searchBack, firstLanguage, trendingTerms } from '../../components/search/searchModel';
+import { groupResults, searchPhase, searchBack, firstLanguage, trendingTerms, mergeRanked, personLine } from '../../components/search/searchModel';
 
 const t = (id, title, mediaType = 'movie', extra = {}) => ({ tmdbId: id, mediaType, title, originalLang: 'te', year: 2024, ...extra });
-const answer = (titles) => ({ ok: true, body: { titles } });
+const answer = (titles, people) => ({ ok: true, body: { titles, ...(people ? { people } : {}) } });
+const pp = (id, name, rank, extra = {}) => ({ tmdbId: id, mediaType: 'person', name, title: name, profile: `/p${id}.jpg`, knownFor: 'Acting', knownForTitles: [], rank, ...extra });
 const tick = async () => act(async () => { vi.advanceTimersByTime(300); await Promise.resolve(); await Promise.resolve(); });
 const box = () => screen.getByRole('searchbox');
 // The page keeps the last query for Back from a title (module state), so each
@@ -29,6 +30,17 @@ const box = () => screen.getByRole('searchbox');
 const mount = () => { const v = render(<Search />); fireEvent.change(box(), { target: { value: '' } }); return v; };
 
 describe('searchModel', () => {
+  it('mergeRanked rebuilds the server order from titles and ranked people', () => {
+    const merged = mergeRanked([t(1, 'A'), t(2, 'B'), t(3, 'C')], [pp(9, 'Star', 0), pp(8, 'Namesake', 3), pp(7, 'Late', 99)]);
+    expect(merged.map(x => x.title)).toEqual(['Star', 'A', 'B', 'Namesake', 'C', 'Late']);
+    expect(mergeRanked([t(1, 'A')], undefined).map(x => x.title)).toEqual(['A']);
+    expect(mergeRanked([], [pp(9, 'Only', 0)]).map(x => x.mediaType)).toEqual(['person']);
+    const g = groupResults(merged);
+    expect(g.top.title).toBe('Star');
+    expect(g.groups.map(x => x.label)).toEqual(['Movies', 'People']);
+    expect(personLine({ knownFor: 'Acting', knownForTitles: [{ title: 'Baahubali' }, { title: 'Salaar' }] })).toBe('Acting. Known for Baahubali, Salaar');
+  });
+
   it('top result leaves its group; groups follow the rank of their best member', () => {
     const { top, groups } = groupResults([t(1, 'Mirzapur', 'tv'), t(2, 'Mirzapur Film'), t(3, 'Mirzapur 2', 'tv')]);
     expect(top.tmdbId).toBe(1);
@@ -169,6 +181,7 @@ describe('search page on a TV remote (real lib/dpad.js)', () => {
     const top = document.querySelector('.search-top');
     if (top) place(top, 108, 200, 1780, 360);
     [...document.querySelectorAll('.search-results a.card')].forEach((a, i) => place(a, 108 + i * 300, 640, 280, 420));
+    [...document.querySelectorAll('.search-results a.search-person')].forEach((a, i) => place(a, 108 + i * 140, 1140, 112, 140));
   };
   const focusedText = () => document.activeElement === box() ? 'FIELD' : document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent || 'BODY';
 
@@ -214,5 +227,33 @@ describe('search page on a TV remote (real lib/dpad.js)', () => {
     // Back again, in the empty field: leaves the page (the remote is never stuck).
     act(() => { press('Backspace', 8); });
     expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('a person top result opens the person page; Down reaches the People group in visual order', async () => {
+    mocks.search.mockResolvedValueOnce(answer([t(2, 'Baahubali'), t(3, 'Salaar')],
+      [pp(1, 'Prabhas', 0, { knownForTitles: [{ title: 'Baahubali' }] }), pp(4, 'Prabhas Sreenu', 3), pp(5, 'Sumanth Prabhas', 4)]));
+    mount();
+    fireEvent.change(box(), { target: { value: 'prabhas' } }); await tick();
+    layout();
+    expect(document.querySelector('.search-top').getAttribute('href')).toBe('/person/1');
+    expect(document.querySelector('.search-top').textContent).toContain('Acting. Known for Baahubali');
+    expect([...document.querySelectorAll('.search-group-label')].map(h => h.firstChild.textContent.trim())).toEqual(['Movies', 'People']);
+    box().focus();
+    press('ArrowDown');
+    expect(focusedText()).toBe('Prabhas');
+    press('ArrowDown');
+    expect(focusedText()).toBe('Baahubali');
+    // Down lands on the person under the poster (geometry), Left/Right walk the row.
+    press('ArrowDown');
+    expect(document.activeElement.closest('.search-people')).not.toBeNull();
+    press('ArrowLeft');
+    expect(focusedText()).toBe('Prabhas Sreenu');
+    press('ArrowLeft');
+    expect(focusedText()).toBe('Prabhas Sreenu');
+    press('ArrowRight');
+    expect(focusedText()).toBe('Sumanth Prabhas');
+    expect(document.activeElement.getAttribute('href')).toBe('/person/5');
+    press('ArrowUp');
+    expect(document.activeElement.getAttribute('href')).toMatch(/^\/title\/movie\//);
   });
 });

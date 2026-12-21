@@ -165,6 +165,7 @@ import com.chitram.app.ui.common.SearchBack
 import com.chitram.app.ui.common.SearchPhase
 import com.chitram.app.ui.common.SearchModel
 import com.chitram.app.ui.common.Tok
+import com.chitram.app.ui.common.Attribution
 import com.chitram.app.ui.common.Focus
 import com.chitram.app.ui.common.langName
 import com.chitram.app.ui.common.runtimeText
@@ -1106,7 +1107,11 @@ private fun PhoneSearch(nav: Nav) {
     val terms = SearchModel.trendingTerms(vm.trending)
     val langs = vm.languages
     val q = vm.query.trim()
-    val open: (Title) -> Unit = { vm.remember(); nav.open(it) }
+    // A person result opens the person page; titles open the details page.
+    val open: (Title) -> Unit = {
+        vm.remember()
+        if (it.mediaType == "person") nav.push(Screen.Person(it.tmdbId, it.title)) else nav.open(it)
+    }
     TitleGrid(header = {
         full("field") { PhoneSearchField(vm.query, vm::onQuery, field) { kb?.hide(); vm.submit() } }
         when (phase) {
@@ -1161,10 +1166,15 @@ private fun PhoneSearch(nav: Nav) {
         }
         val top = sections.top
         if (top != null && (phase == SearchPhase.RESULTS || phase == SearchPhase.ERROR)) {
-            full("top") { PhoneTopResult(top) { open(top) } }
+            full("top") { if (top.mediaType == "person") PhonePersonTop(top) { open(top) } else PhoneTopResult(top) { open(top) } }
             sections.groups.forEach { g ->
                 full("g-${g.key}") { GroupLabel(g) }
-                items(g.items, key = { "${g.key}-${it.key}" }) { t -> PosterCard(t, showType = true) { open(t) } }
+                items(g.items, key = { "${g.key}-${it.key}" }) { t ->
+                    if (g.key == "person") Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        CastCard(Credit(t.tmdbId, t.title, SearchModel.personRole(t), t.poster)) { open(t) }
+                    }
+                    else PosterCard(t, showType = true) { open(t) }
+                }
             }
         }
     }, titles = emptyList(), nav = nav)
@@ -1281,6 +1291,36 @@ private fun PhoneTopResult(t: Title, onClick: () -> Unit) {
     }
 }
 
+/** A well-known person searched by exact name: round photo, name, what they are known for. */
+@Composable
+private fun PhonePersonTop(t: Title, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val scale = SearchModel.wideCardScale(Focus.Phone)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp)
+            .graphicsLayer { if (focused) { scaleX = scale; scaleY = scale } }
+            .clip(Tok.radiusLg).background(if (focused) Tok.fill3 else Tok.fill1)
+            .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .semantics { contentDescription = t.title }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(104.dp).clip(CircleShape).background(Tok.surfaceSolid), contentAlignment = Alignment.Center) {
+            if (t.poster != null) Art(t.poster, "w185", Modifier.fillMaxSize(), t.title)
+            else Text(t.title.take(1), color = Tok.textSecondary, fontSize = 30.sp)
+        }
+        Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("TOP RESULT", color = Tok.textMuted, fontSize = 11.sp, letterSpacing = 0.9.sp)
+            Text(t.title, color = Tok.text, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("Person", color = Tok.textMuted, fontSize = 13.sp)
+            t.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = Tok.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
 @Composable
 private fun PhoneTopSkeleton() {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(Tok.radiusLg).background(Tok.fill1).padding(8.dp)) {
@@ -1325,5 +1365,7 @@ private fun PhoneLangs(onDone: () -> Unit) {
             Text(if (chosen.isEmpty()) "Done" else "Done (${chosen.size})", fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Cancel", color = Tok.textSecondary) }
+        // Web .lang-modal-credit: --text-xs, muted, centred.
+        Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
     }
 }

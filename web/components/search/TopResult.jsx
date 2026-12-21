@@ -5,6 +5,7 @@ import { poster } from '../../lib/api';
 import { intentProps } from '../../lib/prefetch';
 import { seedOnClick } from '../../lib/titleSeed';
 import { languageName } from '../../lib/subtitles';
+import { personLine } from './searchModel';
 
 /**
  * The best match as a wide card: backdrop, title, language chip, year, kind
@@ -21,7 +22,43 @@ const downToFirstPoster = (e) => {
   next.focus();
 };
 
+/**
+ * A well-known person searched by exact name ("prabhas"): a round photo, the
+ * name and what they are known for. Opens the person page. Same focus rules
+ * as the title card.
+ */
+function PersonTop({ person }) {
+  const [failed, setFailed] = useState(false);
+  const src = !failed && poster(person.profile || person.poster, 'h632');
+  const line = personLine(person);
+  return (
+    <Link
+      href={`/person/${person.tmdbId}`}
+      className="search-top is-person focusable"
+      data-focus=""
+      data-result=""
+      aria-label={person.title}
+      onKeyDown={downToFirstPoster}
+    >
+      <div className="search-top-avatar">
+        {src && <img src={src} alt="" decoding="async" onError={() => setFailed(true)} />}
+      </div>
+      <div className="search-top-body">
+        <p className="search-eyebrow">Top result</p>
+        <h2 className="search-top-title">{person.title}</h2>
+        <p className="search-top-meta"><span>Person</span></p>
+        {line && <p className="search-top-overview">{line}</p>}
+      </div>
+    </Link>
+  );
+}
+
 export function TopResult({ title }) {
+  if (title.mediaType === 'person') return <PersonTop person={title} />;
+  return <TitleTop title={title} />;
+}
+
+function TitleTop({ title }) {
   const [failed, setFailed] = useState(false);
   const art = !failed && (poster(title.backdrop, 'w780') || poster(title.poster, 'w500'));
   const wide = !!title.backdrop && !failed;
