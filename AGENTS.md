@@ -585,8 +585,10 @@ tables. Do not write OTT/prep/account tables for provider repairs.
 - Config version7, ttlSec300. VM polls cloud every60s. `/api/resolve-config`
   exposes merged public provider configuration; `/api/providers` honors its
   enabled flags while retaining an explicit local user disable.
-- Verified heals use SQLite `provider_heal_state` (schema5) and a JSON rollback
-  mirror. A fresh VM can restore from Supabase. Publisher-proven MultiMovies
+- Verified heals use SQLite `provider_heal_state` (schema5). Since 23 Dec 2026
+  the `data/provider-heals.json` mirror is no longer written. An existing file
+  is read once as a legacy import and never deleted
+  (`test/healOneCopy.test.js`). A fresh VM can restore from Supabase. Publisher-proven MultiMovies
   site changes persist with publisher/title/previous-address evidence.
 - Docker uses named `chitram-data:/app/data`; the image creates the mount point
   owned by its app user. PM2 deployment retains its existing `data/` directory.
@@ -594,6 +596,29 @@ tables. Do not write OTT/prep/account tables for provider repairs.
   reject anon/authenticated access, and only the service role can publish.
 - Current operational evidence and limitations:
   `docs/diagnostics/2026-12-07-supabase-provider-config.md`.
+
+### Repair history, problems view, shared learning (23 Dec 2026, local only)
+
+- `lib/selfheal/history.js`: one append-only row per heal change (applied,
+  replaced, expired, undone). SQLite `selfheal_history` is the cache and
+  outbox; Supabase `chitram_selfheal_history` is the shared record. Ids are
+  content hashes, so polls and replays add no duplicates. Secrets are stored
+  as `sha256:<12 hex>` only. 180 days, 2000 rows. A missing table logs one
+  line and retries after a day.
+- Admin undo (`POST /api/admin/heals/undo`) restores the previous value or the
+  seed. The undone value is refused by heals for 30 days.
+- `/admin` shows "Needs attention" (`lib/selfheal/needs.js`): state, failing
+  since, failed heals, canary fails, last error, last heal, the human action.
+  Provider pages show the repair history and the undo buttons.
+- `lib/selfheal/learningShare.js`: `selfheal_variant` and `selfheal_header`
+  copy to `chitram_selfheal_learning` once a day. Restore fills only an empty
+  local table; local rows always win.
+- `lib/selfheal/candidates.js`: `<name>.candidates` in resolve-config, tried
+  only inside a rediscover, adopted only after title proof plus a media byte
+  check. nexus lists `https://moviesnexus.fun`; vidout and insertunit have no
+  known alternative. Cineverse has no host of its own (MultiMovies hub).
+- Migration: `migrations/20261223_chitram_selfheal_history.sql`. Not applied
+  anywhere yet; rollback SQL is in its header.
 
 
 ### Applied provider snapshot — 7 December 2026

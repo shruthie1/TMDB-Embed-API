@@ -129,10 +129,13 @@ test('catalog says title not listed -> GD mirror, Cineverse and Nexus answer not
  try{
   gd._deps.read=async()=>notListed;cv._deps.read=async()=>notListed;nexus._deps.catalog=async()=>notListed;
   let fetched=0;nexus._deps.read=async()=>{fetched++;return {status:500,text:''};};
-  for(const r of [await gd.getGdMirrorStreams('857598'),await cv.getCineverseStreams('857598'),await nexus.getNexusStreams('857598')]){
+  for(const r of [await gd.getGdMirrorStreams('857598'),await cv.getCineverseStreams('857598')]){
    assert.equal(r.notListed,true);assert.equal(r.length,0);
   }
-  assert.equal(fetched,0);
+  // Nexus is keyed on the TMDB id: with no MultiMovies page it asks its own
+  // root (audit 2026-12-23, Srimathi), and a failure there is an error.
+  await assert.rejects(()=>nexus.getNexusStreams('857598'),/Nexus token HTTP 500/);
+  assert.ok(fetched>0);
   gd._deps.read=async()=>null;cv._deps.read=async()=>null;nexus._deps.catalog=async()=>null;
   await assert.rejects(()=>gd.getGdMirrorStreams('857598'),/catalog lookup unavailable/);
   await assert.rejects(()=>cv.getCineverseStreams('857598'),/catalog lookup unavailable/);

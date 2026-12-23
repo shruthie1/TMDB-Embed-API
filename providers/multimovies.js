@@ -42,6 +42,7 @@ const vidboltProtocol = require('../lib/media/vidboltProtocol');
 const mmDash = require('../lib/media/mmDash');
 const mpdHls = require('../lib/media/mpdHls');
 const languagesLater = require('../lib/media/languagesLater');
+const { audioLangOfMp4 } = require('../lib/mmhub/mp4AudioLang');
 const partialHeal = require('../lib/mmhub/partialHeal');
 const dropAccount = require('../lib/selfheal/dropAccount');
 const headerProfile = require('../lib/selfheal/headerProfile');
@@ -88,7 +89,12 @@ const _config = {
     audioTimeoutMs: 8000,
     // Cap on the first-segment check of a row (firstSegmentRefused). It runs
     // beside the audio check; a slower answer leaves the row unmarked.
-    segmentCheckMs: 1500,
+    // Was 1500: live 2026-12-23 (laptop) the dead 1641520 dracula relay
+    // master answered variant + segment 403 in 1562 ms, and 6.6 s on an
+    // earlier run; the 1500 cap called it "unknown" and the row was served
+    // unmarked (VM 22 Dec 11:14, BAD_HTTP_STATUS after 14 s on the TV).
+    // Still held to the call budget (leftNow).
+    segmentCheckMs: 5000,
     // Hard wall clock for the whole call, below the 20 s registry deadline.
     budgetMs: 15000,
     // Cap on the embed-page (bootstrap) call.
@@ -722,7 +728,8 @@ function disguisedHost(levelUrl) {
 function firstSegmentRefused(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null) {
     // The cap holds even when a fetch ignores its abort signal.
     let timer;
-    const cap = new Promise((res) => { timer = setTimeout(() => res(null), Math.max(1, capMs)); });
+    // undefined: no answer inside the cap (unknown); null: answered, not refused.
+    const cap = new Promise((res) => { timer = setTimeout(() => res(undefined), Math.max(1, capMs)); });
     const status = masterText == null ? fileStatus(masterUrl, capMs, headers, onHeaders) : segmentStatus(masterText, masterUrl, capMs, headers, onHeaders);
     return Promise.race([status, cap]).finally(() => clearTimeout(timer));
 }
@@ -945,6 +952,8 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             if (refused) {
                 row.byteCheck = { ok: false, reason: `segment http ${refused}` };
                 console.log(`[multimovies] first bytes refused for ${tmdbId}: http ${refused} (${hostOf(src.url) || '?'}), row sinks`);
+            } else if (refused === undefined) {
+                console.log(`[multimovies] first bytes unchecked for ${tmdbId}: no answer in time (${hostOf(src.url) || '?'}), row unmarked`);
             }
             console.log(`[multimovies] mp4 file ${row.quality} ${row.languages.join('/') || '?'} (${hostOf(src.url) || '?'})`);
             return row;
@@ -997,6 +1006,9 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             row.headers = healed.h;
             console.log(`[selfheal] header-heal multimovies ${hostOf(src.url) || '?'} for ${tmdbId}: row headers now ${healed.profile} (segment refused with the other profile)`);
         }
+        if (refused === undefined) {
+            console.log(`[multimovies] first segment unchecked for ${tmdbId}: no answer in time (${hostOf(src.url) || '?'}), row unmarked`);
+        }
         if (refused) {
             // Kept, never dropped: the byte check sinks it inside its language group.
             row.byteCheck = { ok: false, reason: `segment http ${refused}` };
@@ -1044,11 +1056,40 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             return { ok: false, error: e && e.name === 'TimeoutError' ? `no answer in ${_config.mpdTimeoutMs}ms` : (e && e.message) || String(e) };
         }
     };
+    // An mp4 Telugu claim has no index.mpd; its own header names the sound
+    // track's language (lib/mmhub/mp4AudioLang.js). Only a Telugu code is
+    // entered as evidence, in the same map as the MPDs; anything else (other
+    // code, no answer, moov at the end) leaves no entry, so the title keeps
+    // today's rule and labels. null: no entry.
+    const fetchMp4Lang = async (src, late = false) => {
+        const cap = Math.max(1, late ? _config.mpdTimeoutMs : Math.min(_config.mpdTimeoutMs, left()));
+        const signal = AbortSignal.timeout(cap);
+        const headers = rowHeaders(src);
+        const read = async (start, end) => {
+            const r = await fetch(src.url, { headers: { ...headers, Range: `bytes=${start}-${end}` }, signal });
+            if (r.status !== 206 && r.status !== 200) {
+                if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+                throw new Error(`HTTP ${r.status}`);
+            }
+            const buf = Buffer.from(await r.arrayBuffer());
+            return r.status === 200 ? buf.subarray(start, end + 1) : buf.subarray(0, end - start + 1);
+        };
+        const lang = await audioLangOfMp4(read);
+        const evidence = lang ? MPD_EVIDENCE[lang] || null : null;
+        console.log(`[multimovies] mp4-lang ${tmdbId} ${hostOf(src.url) || '?'} ${src.quality || '?'} listed Telugu: header ${lang || '-'}${evidence === TELUGU ? ' - proven' : ' - not proof, label unchanged'}`);
+        return evidence === TELUGU ? { ok: true, lang } : null;
+    };
+    const startEvidence = (src, k, late = false) => {
+        if (mpds.has(k) || jobs.has(k)) return;
+        const mpdUrl = mpdUrlOf(src.url);
+        if (mpdUrl) mpds.set(k, fetchMpd(mpdUrl, late));
+        else if (src.kind === 'mp4' && sourceLanguage(src) === TELUGU) mpds.set(k, fetchMp4Lang(src, late));
+    };
     let planP = null;
     const langPlan = () => planP || (planP = phaseDone.then(async () => {
         const lists = [...answers.values()].map((a) => (a && a.ok ? a.sources : []));
         const got = new Map();
-        await Promise.all([...mpds].map(async ([k, p]) => got.set(k, await p)));
+        await Promise.all([...mpds].map(async ([k, p]) => { const v = await p; if (v) got.set(k, v); }));
         const plan = mpdLanguagePlan(lists, got);
         if (plan.fallback) {
             console.log(`[multimovies] mpd-lang fallback for ${tmdbId}: ${plan.why} - last listed Telugu wins`);
@@ -1116,10 +1157,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         for (const src of a.ok ? a.sources : []) {
             const k = masterKey(src.url);
             if (!variantOf.has(k)) { variantOf.set(k, v); acct.found(1, v); }
-            if (!mpds.has(k) && !jobs.has(k)) {
-                const mpdUrl = mpdUrlOf(src.url);
-                if (mpdUrl) mpds.set(k, fetchMpd(mpdUrl));
-            }
+            startEvidence(src, k);
             if (!jobs.has(k)) jobs.set(k, masterJob(src));
         }
     })); };
@@ -1214,7 +1252,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         const base = await langPlan();
         const lists = [...[...answers.values()].map((a) => (a && a.ok ? a.sources : [])), lateSources];
         const got = new Map();
-        await Promise.all([...mpds].map(async ([k, p]) => got.set(k, await p)));
+        await Promise.all([...mpds].map(async ([k, p]) => { const v = await p; if (v) got.set(k, v); }));
         const plan = mpdLanguagePlan(lists, got);
         // No MPD evidence and this call already had a Telugu claim: the late
         // claim is not stamped (the duplicate rule), never a second guess.
@@ -1240,8 +1278,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
                 const k = masterKey(src.url);
                 if (jobs.has(k) || fresh.some((f) => masterKey(f.url) === k)) continue;
                 fresh.push(src);
-                const mpdUrl = mpdUrlOf(src.url);
-                if (mpdUrl && !mpds.has(k)) mpds.set(k, fetchMpd(mpdUrl, true));
+                startEvidence(src, k, true);
             }
             if (!fresh.length) {
                 console.log(`[multimovies] late-heal ${l} for ${tmdbId}: ${late.sources.length} source(s), none new`);

@@ -727,8 +727,12 @@ class MultiMoviesResolver(
         const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
         private const val API_TIMEOUT_MS = 10_000L
         const val MASTER_TIMEOUT_MS = 8_000L
-        /** Cap on a row's first-segment check (server segmentCheckMs). */
-        const val SEGMENT_CHECK_MS = 1_500L
+        /**
+         * Cap on a row's first-segment check (server segmentCheckMs). Was 1.5 s:
+         * 1641520 (2026-12-23) gave its 403 at 1.6 to 6.6 s, so a dead row went
+         * out unmarked and cost the viewer 14 s.
+         */
+        const val SEGMENT_CHECK_MS = 5_000L
         /**
          * Ask-phase wait from when the asks go out (server resolveStepMs). Was 5 s from the
          * call start: prod 2026-12-17..19 had 16 asks time out at it (comet 7, quantum 6);

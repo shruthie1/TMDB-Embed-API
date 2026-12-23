@@ -32,6 +32,8 @@ stub('providers/registry.js', {
 });
 // The early answer is opt-in; these tests exercise it.
 process.env.PRIMARY_PROVIDERS = 'castletv,netmirror';
+// No real byte check of cdn.example: its DNS time decided "second < 500 ms".
+stub('lib/media/segmentVerify.js', { ...require('../lib/media/segmentVerify'), verifyTopStreams: async (s) => s, prewarmTopStreams: () => [] });
 const realTmdb = require('../utils/tmdb');
 stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001' });
 

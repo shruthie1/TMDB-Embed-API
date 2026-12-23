@@ -38,6 +38,9 @@ export default {
       { source: '/api/thumbs/:path*',       destination: `${origin}/api/thumbs/:path*` },
       { source: '/m3u8-proxy',              destination: `${origin}/m3u8-proxy` },
       { source: '/ts-proxy',                destination: `${origin}/ts-proxy` },
+      // A provider's own subtitle file whose host sends no CORS header
+      // (lib/rowSubtitles.js, loadTrack `proxy`).
+      { source: '/sub-proxy',               destination: `${origin}/sub-proxy` },
       // Viewer-chosen pairing: POST /hybrid/pair fuses a video source with an
       // audio source, and the master it returns is served from /hybrid/:id/.
       // Without these the browser posted to NEXT and got a 404, so picking a

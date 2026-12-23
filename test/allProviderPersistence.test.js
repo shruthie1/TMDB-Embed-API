@@ -18,7 +18,8 @@ test('verified host/key/path/catalog producers share the durable snapshot and qu
   a.equal(doc.castletv.base.base,'https://new.example');a.equal(doc.vidrock.fields.key.value,'synthetic-public-key');
   a.equal(doc.onetouchtv.fields.iv.value,'synthetic-public-iv');a.equal(doc.vidrift.fields.moviePath.value,'/movie/{id}');
   a.equal(doc.mmhub.fields.site.evidence.publisher,'https://multimovies.wtf/');
-  a.deepEqual(JSON.parse(fs.readFileSync(process.env.UPSTREAM_BASES_FILE,'utf8')),doc);
+  // 2026-12-23: SQLite is the local copy; the JSON file is no longer written.
+  a.deepEqual(require('../utils/store').getStore().healsGet(process.env.UPSTREAM_BASES_FILE),doc);a.equal(fs.existsSync(process.env.UPSTREAM_BASES_FILE),false);
   up.dropField('vidrift','moviePath');a.equal(queue.at(-1).vidrift,undefined);a.ok(queue.at(-1).vidrock);
   const count=queue.length;up.replaceFromCloud(doc);a.equal(queue.length,count);a.equal(up.getField('vidrift','moviePath').value,'/movie/{id}');
  } finally {cloud.enqueue=enqueue;fs.rmSync(dir,{recursive:true,force:true});}

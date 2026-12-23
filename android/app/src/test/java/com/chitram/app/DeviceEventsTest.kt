@@ -120,6 +120,8 @@ class DeviceEventsTest {
         assertEquals("tv", b["dev"]!!.jsonPrimitive.content)
         assertEquals(rev, b["cfgRev"]!!.jsonPrimitive.content)
         assertEquals(1, b["events"]!!.jsonArray.size)
+        // This device clock at send: the server corrects a wrong clock with it.
+        assertEquals(t.toString(), b["sentAt"]!!.jsonPrimitive.content)
         assertEquals(0, queue.size())
         assertTrue(revSeen.isEmpty())
     }

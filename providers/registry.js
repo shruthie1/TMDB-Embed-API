@@ -379,6 +379,7 @@ function createFetchFunction(providerInfo) {
       const t0 = Date.now();
 
       let result;
+      let pending;
       if (providerInfo.name === 'showbox') {
         // Special case for Showbox with TMDB key and cookies
         const { getTmdbApiKey } = require('../utils/tmdbKey');
@@ -431,8 +432,9 @@ function createFetchFunction(providerInfo) {
         // everyone. It is a LATENCY bound, not a correctness one: a slow
         // provider's streams are dropped for this request only, and the fast
         // providers' results still reach the player.
+        pending = Promise.resolve(module[funcName](ctx.tmdbId, mediaType, ctx.season || null, ctx.episode || null));
         result = await withDeadline(
-          module[funcName](ctx.tmdbId, mediaType, ctx.season || null, ctx.episode || null),
+          pending,
           PROVIDER_DEADLINE_MS,
           providerInfo.name);
       }
@@ -443,7 +445,8 @@ function createFetchFunction(providerInfo) {
       // The aggregate route records this as a 'timeout', not an 'empty'.
       if (result === TIMED_OUT) {
         noteUpstream(providerInfo, module, 'fail', ctx, new Error(`timeout after ${PROVIDER_DEADLINE_MS}ms`));
-        const out = []; out.timedOut = true; return out;
+        // settled: how the overdue call ends, for apiServer rememberLateMiss.
+        const out = []; out.timedOut = true; out.settled = pending; return out;
       }
 
       if (!Array.isArray(result)) return [];

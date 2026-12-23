@@ -133,3 +133,21 @@ test('BigBang master has no CODECS: the page bigbangCodec (h264) gives videoCode
     assert.equal(rows[0].videoCodec, 'avc');
     assert.equal(normaliseStream(rows[0]).videoCodec, 'avc');
 });
+
+// Guard, live 2026-12-23: Srimathi 1737773 and RRR 579974 BigBang masters now
+// carry ONE rendition NAME="Original" (no LANGUAGE), the page says lang "te",
+// and the audio init (mdhd) says `eng` on both: the two 764-byte inits differ
+// in 12 bytes only, so `eng` is the packager's constant. Nothing proves the
+// audio language, so the row stays unlabelled (never Telugu from the page or
+// TMDB, never English from the init).
+test('BigBang NAME="Original" with page lang te: row stays unlabelled', () => {
+    const master = '#EXTM3U\n'
+        + '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Original",DEFAULT=YES,AUTOSELECT=YES,URI="audio_original.m3u8?cdn=s4"\n'
+        + '#EXT-X-STREAM-INF:BANDWIDTH=6282357,RESOLUTION=1920x1080,AUDIO="audio"\nvideo_1080.m3u8?cdn=s4\n';
+    const url = 'https://maple6.example.top/p/81b66675961f7405/index.m3u8?cdn=s4';
+    const row = vidrift.streamFromMaster({ server: 'BigBang', name: '', urls: [url], codec: 'h264', lang: 'te' }, master, url, 'https://embed.vidrift.net');
+    assert.deepEqual(row.languages, []);
+    assert.equal(row.audio[0].language, null);
+    const n = normaliseStream(row);
+    assert.ok(!(n.languages || []).length, `normalised languages ${JSON.stringify(n.languages)}`);
+});

@@ -163,7 +163,72 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
                 drops: safe(() => storeOf().selfhealDropsFor(key), []),
                 variants: safe(() => storeOf().selfhealVariantList(key), []),
             },
+            // What a human must do, and the repair history with the live heals.
+            problem: problemOf(p),
+            repairs: { current: currentHeals(key), history: healHistory(key, 100) },
         };
+    }
+
+    // ---- Problems and repairs (2026-12-23). No alerts: this page is the only
+    // place a provider's trouble shows (owner rule). lib/selfheal/needs.js
+    // says what a human must do; lib/selfheal/history.js is the repair history.
+    const SEVERITY_RANK = { act: 0, watch: 1, wait: 2, ok: 3, off: 4 };
+    const historyRow = (r) => ({ id: r.id, status: r.status, field: r.field, old: r.old_value, new: r.new_value,
+        how: r.how, proof: r.proof, revision: r.revision, at: r.at });
+    const healHistory = (provider, limit) => safe(() => require('../lib/selfheal/history').history().list({ provider, limit }), []).map(historyRow);
+
+    function problemOf(p) {
+        const l = safe(() => storeOf().healLedgerGet(p.name)) || {};
+        const c = safe(() => storeOf().canaryGet(p.name)) || {};
+        const b = breakerOf(p.name, now());
+        const need = safe(() => require('../lib/selfheal/needs').humanAction({ name: p.name, enabled: p.enabled, ledger: l, canary: c, breaker: b }))
+            || { severity: 'ok', state: l.state || c.state || 'unknown', action: null };
+        const last = healHistory(p.name, 1)[0] || null;
+        const failing = need.severity !== 'ok' && need.severity !== 'off';
+        return {
+            name: p.name, enabled: p.enabled, state: need.state, severity: need.severity, action: need.action,
+            // The ledger's streak start; else, for a canary-only failure, its last pass.
+            failingSince: failing ? (l.fail_since ?? (c.state && c.state !== 'ok' ? c.last_ok_at ?? null : null)) : null,
+            consecutiveFails: l.failed || 0, requestMisses: b.misses || 0,
+            canaryRuns: c.runs || 0, canaryFails: c.fails || 0, canaryState: c.state ?? null,
+            lastError: (l.last_error || c.last_error) ? String(l.last_error || c.last_error).slice(0, 300) : null,
+            lastRunAt: c.last_run_at ?? null, nextAttemptAt: l.next_allowed_at ?? null, quarantinedAt: l.quarantined_at ?? null,
+            lastHeal: last,
+        };
+    }
+
+    function heals() {
+        const providers = providerNames().map(problemOf)
+            .sort((x, y) => (SEVERITY_RANK[x.severity] ?? 9) - (SEVERITY_RANK[y.severity] ?? 9) || x.name.localeCompare(y.name));
+        return { now: now(), providers, history: healHistory(null, 50) };
+    }
+
+    // The heals live now for one provider, values redacted like the history.
+    function currentHeals(name) {
+        const { redact } = require('../lib/selfheal/history');
+        const up = require('../utils/upstreamBase');
+        const e = safe(() => up.document()[name]) || {};
+        const out = [];
+        if (e.base && e.base.base) {
+            out.push({ field: 'base', value: e.base.base, how: e.base.how || null, at: e.base.updatedAt ?? null,
+                previous: e.base.previous || null, legacy: Boolean(e.base.legacy), live: !e.base.legacy });
+        }
+        for (const [field, h] of Object.entries(e.fields || {})) {
+            if (!h) continue;
+            out.push({ field, value: redact(field, h.value), how: h.how || null, at: h.verifiedAt ?? null, expiresAt: h.expiresAt ?? null,
+                previous: h.previous ? redact(field, h.previous.value) : null, live: Boolean(safe(() => up.getField(name, field))) });
+        }
+        return out;
+    }
+
+    function healDetail(name) {
+        const key = String(name || '').toLowerCase();
+        if (!/^[a-z0-9_-]{1,40}$/.test(key)) return null;
+        const current = currentHeals(key);
+        const history = healHistory(key, 100);
+        const known = providerNames().some((p) => p.name === key);
+        if (!known && !current.length && !history.length) return null;
+        return { name: key, current, history };
     }
 
     function analytics(range) {
@@ -299,7 +364,7 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
         };
     }
 
-    return { overview, compactOverview, provider, analytics, system, healthDetail, statusDetail };
+    return { overview, compactOverview, provider, analytics, system, healthDetail, statusDetail, heals, healDetail };
 }
 
 /**
@@ -371,6 +436,35 @@ function registerAdminRoutes(app, opts = {}) {
         }
     });
     router.get('/system', (req, res) => send(res, () => admin.system()));
+    // Problems and repairs (lib/selfheal/needs.js, lib/selfheal/history.js).
+    router.get('/heals', (req, res) => send(res, () => admin.heals()));
+    router.get('/heals/:name', (req, res) => {
+        let d;
+        try { d = admin.healDetail(req.params.name); } catch (e) { return send(res, () => { throw e; }); }
+        if (!d) return res.status(404).json({ success: false, error: 'PROVIDER_NOT_FOUND' });
+        res.json(d);
+    });
+    // Undo one heal: the earlier value comes back and the undone value is
+    // refused by later heals (utils/upstreamBase.js undo). JSON only: a
+    // cross-site form cannot send application/json without a CORS preflight,
+    // and the session cookie is SameSite=Lax.
+    router.post('/heals/undo', express.json({ limit: '4kb' }), (req, res) => {
+        if (!req.is('application/json')) return res.status(415).json({ success: false, error: 'JSON_REQUIRED' });
+        const provider = String((req.body && req.body.provider) || '').toLowerCase();
+        const field = String((req.body && req.body.field) || '');
+        if (!/^[a-z0-9_-]{1,40}$/.test(provider) || !/^[A-Za-z0-9_.-]{1,60}$/.test(field)) {
+            return res.status(400).json({ success: false, error: 'BAD_REQUEST' });
+        }
+        try {
+            const r = require('../utils/upstreamBase').undo(provider, field, { by: (req.session && req.session.u) || 'admin' });
+            if (!r.ok) return res.status(404).json({ success: false, error: r.error || 'NO_HEAL' });
+            console.warn(`[admin] heal undo ${provider}.${field} by ${(req.session && req.session.u) || 'admin'}`);
+            res.json({ success: true, ...r, restored: field === 'base' ? r.restored : require('../lib/selfheal/history').redact(field, r.restored) });
+        } catch (e) {
+            console.error(`[admin] ${e && e.stack || e}`);
+            res.status(500).json({ success: false, error: 'INTERNAL_ERROR' });
+        }
+    });
     router.get('/health', (req, res) => send(res, () => admin.healthDetail()));
     router.get('/status', (req, res) => send(res, () => admin.statusDetail()));
 

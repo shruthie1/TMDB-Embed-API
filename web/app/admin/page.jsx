@@ -5,6 +5,7 @@ import StatusBadge from '../../components/admin/StatusBadge';
 import { adminFetch, AdminAuthError } from '../../lib/adminApi';
 import { startLive } from '../../lib/adminLive';
 import { useAdminData } from '../../lib/adminHooks';
+import { NeedsAttention } from '../../components/admin/Repairs';
 import {
   fmtAgo, fmtInt, fmtMB, fmtMs, fmtUptime, lastError, mergeLiveOverview, rateTone, successRate,
 } from '../../lib/adminStatus';
@@ -133,6 +134,7 @@ export default function AdminOverviewPage() {
   const [why, setWhy] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const system = useAdminData('/api/admin/system', { refreshMs: 30000 });
+  const heals = useAdminData('/api/admin/heals', { refreshMs: 30000 });
 
   useEffect(() => {
     let live = true;
@@ -171,6 +173,7 @@ export default function AdminOverviewPage() {
       </section>
       {error && <p className="st-err" role="alert">Last refresh failed: {error}</p>}
       <SystemStrip overview={overview} system={system.data} />
+      <NeedsAttention data={heals.data} error={heals.error} now={now} />
       <h2 className="ops-h2">Providers</h2>
       <ProviderTable providers={overview.providers || []} now={now} />
       <CallFeed calls={calls} mode={mode} why={why} />

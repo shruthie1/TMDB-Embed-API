@@ -98,7 +98,7 @@ data class SeasonResponse(val season: Int = 0, val episodes: List<Episode> = emp
 data class Level(val height: Int = 0, val quality: String? = null, val bandwidth: Long = 0, val codecs: String? = null, val width: Int = 0)
 
 @Serializable
-data class SubtitleRef(val url: String = "", val lang: String? = null, val id: String? = null)
+data class SubtitleRef(val url: String = "", val lang: String? = null, val id: String? = null, val label: String? = null)
 
 /**
  * One measured audio track/rendition (utils/streamSchema.js audio[]). Every field

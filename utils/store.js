@@ -826,7 +826,9 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
             play_failed_at: r.ok ? (prev.play_failed_at ?? null) : at,
             play_fail_reason: r.ok ? null : (r.reason || 'unknown'),
             play_fails: r.ok ? 0 : (prev.play_fails || 0) + 1,
-            startup_ms: r.startupMs ?? null,
+            // On a failure the clients send the time since the stream started, which
+            // mid-film is minutes: keep the last real startup.
+            startup_ms: r.ok ? (r.startupMs ?? null) : (prev.startup_ms ?? null),
             wait_ms: r.waitMs ?? prev.wait_ms ?? null,
             stall_count: r.stallCount ?? null,
             stall_ms: r.stallMs ?? null,
@@ -972,6 +974,17 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         selfhealVariantPut: (row) => b.selfhealVariantPut({ ...row, provider: lc(row.provider) }),
         selfhealHeaderGet: (host) => b.selfhealHeaderGet(lc(host)),
         selfhealHeaderPut: (row) => b.selfhealHeaderPut({ ...row, host: lc(row.host) }),
+        selfhealVariantAll: () => b.selfhealVariantAll(),
+        selfhealVariantCount: () => b.selfhealVariantCount(),
+        selfhealHeaderAll: () => b.selfhealHeaderAll(),
+        selfhealHeaderCount: () => b.selfhealHeaderCount(),
+        // repair history (lib/selfheal/history.js): local cache and outbox of Supabase chitram_selfheal_history.
+        selfhealHistoryAdd: (row) => b.selfhealHistoryAdd({ ...row, provider: lc(row.provider) }),
+        selfhealHistoryList: (opts) => b.selfhealHistoryList(opts),
+        selfhealHistoryUnpushed: (limit) => b.selfhealHistoryUnpushed(limit),
+        selfhealHistoryMarkPushed: (ids) => b.selfhealHistoryMarkPushed(ids),
+        selfhealHistoryUndone: (provider, field, since) => b.selfhealHistoryUndone(lc(provider), field, since),
+        selfhealHistoryPrune: (opts) => b.selfhealHistoryPrune(opts),
         close: () => b.close(),
     };
 }

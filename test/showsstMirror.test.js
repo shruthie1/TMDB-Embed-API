@@ -150,10 +150,16 @@ test('showsst asks the named sources in order when the default answer is null', 
     const out = await getShowsstStreams('27205', 'movie');
     assert.equal(out.length, 1);
     assert.equal(out[0].title, 'showsst · Bloodstone');
-    const api = calls.filter((c) => c.url.startsWith('https://q.vidgold.vip/')).map((c) => c.url);
+    // Source asks only: an answer without subtitles also asks /subtitles/ (2026-12-23).
+    const api = calls.filter((c) => c.url.startsWith('https://q.vidgold.vip/') && !c.url.includes('/subtitles/')).map((c) => c.url);
+    // s4 is asked alone; once it is null the others are asked together
+    // (2026-12-23: one after another a miss took 30.4 s), in the learned order.
     assert.deepEqual(api, [
         'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s4',
         'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s1',
+        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s3&vh=1',
+        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s2&vh=1',
+        'https://q.vidgold.vip/movie?id=27205&mode=json',
     ]);
 });
 
@@ -168,7 +174,7 @@ test('showsst stops at the first named source that answers and keeps the TV rout
     const { getShowsstStreams } = load();
     const out = await getShowsstStreams('1399', 'tv', 1, 2);
     assert.equal(out.length, 1);
-    assert.deepEqual(calls.filter((c) => c.url.includes('vidgold')).map((c) => c.url),
+    assert.deepEqual(calls.filter((c) => c.url.includes('vidgold') && !c.url.includes('/subtitles/')).map((c) => c.url),
         ['https://q.vidgold.vip/tv?id=1399&season=1&episode=2&mode=json&sources=s4']);
 });
 

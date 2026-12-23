@@ -42,7 +42,7 @@ test('explicit non-api hostname is discovered, pairing is pinned, saved, restore
  assert.equal(cfg.shared.snapshot().showsst.mirrors[0].api,next);
  up._reset();assert.equal(up.getBase('showsst',seed),next);assert.equal(up.getPlayer('showsst',next),player);
  assert.deepEqual(s._mirrors()[0],{api:next,player});
- const saved=JSON.parse(fs.readFileSync(process.env.UPSTREAM_BASES_FILE));saved.showsst.base.checkedAt=1;saved.showsst.base.updatedAt=1;
+ const saved=structuredClone(require('../utils/store').getStore().healsGet(process.env.UPSTREAM_BASES_FILE));saved.showsst.base.checkedAt=1;saved.showsst.base.updatedAt=1;
  fs.writeFileSync(process.env.UPSTREAM_BASES_FILE,JSON.stringify(saved));require('../utils/store').getStore().healsPut(process.env.UPSTREAM_BASES_FILE,saved);up._reset();
  assert.equal(up.getBase('showsst',seed),seed);assert.equal(up.getPlayer('showsst',next),null);
  assert.notEqual(cfg.shared.snapshot().showsst.mirrors[0].api,next);

@@ -92,8 +92,10 @@ test('a verified candidate is persisted and getBase returns it', async () => {
     assert.deepEqual(tried, ['https://mapple.rip']);
     assert.equal(up.getBase('mapple', 'https://mapple.fun'), 'https://mapple.rip');
 
-    // provider-heals.json shape (2026-11-21): { name: { base: {...}, fields? } }.
-    const saved = JSON.parse(fs.readFileSync(FILE, 'utf8')).mapple.base;
+    // Heal document shape (2026-11-21): { name: { base: {...}, fields? } }.
+    // 2026-12-23: saved in SQLite; the JSON file is no longer written.
+    const saved = require('../utils/store').getStore().healsGet(FILE).mapple.base;
+    assert.equal(fs.existsSync(FILE), false);
     assert.equal(saved.base, 'https://mapple.rip');
     assert.equal(saved.previous, 'https://mapple.fun');
     assert.equal(saved.how, 'redirect');

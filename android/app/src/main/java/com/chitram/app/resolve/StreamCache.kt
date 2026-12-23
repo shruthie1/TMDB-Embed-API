@@ -238,6 +238,8 @@ object UrlExpiry {
     /** Names read case-insensitively, as lib/urlExpiry.js does (`/gi`): CastleTV signs with `Expires=`. */
     private val PARAM = Regex("""(?:^|[?&#;])(?:e|exp|expire|expires)=(\d{9,13})(?=$|[&#;])""", RegexOption.IGNORE_CASE)
     private val TOKEN = Regex("""internal_token=v\d+\.(\d{13})(?!\d)""")
+    /** Akamai hdnts/hdntl/__token__: fields joined by `~`, or `_` on OneTouchTV (hdnts=exp=<s>_acl=.._hmac=..). */
+    private val AKAMAI = Regex("""(?:^|[?&#;])(?:hdnts|hdntl|__token__)=(?:[^&#\s]*?[~_])?exp=(\d{9,13})(?!\d)""", RegexOption.IGNORE_CASE)
     private const val MAX_PAST_MS = 30L * 24 * 60 * 60 * 1000
     private const val MAX_FUTURE_MS = 366L * 24 * 60 * 60 * 1000
 
@@ -260,6 +262,7 @@ object UrlExpiry {
             }
             PARAM.findAll(s).forEach { consider(it.groupValues[1]) }
             TOKEN.findAll(s).forEach { consider(it.groupValues[1]) }
+            AKAMAI.findAll(s).forEach { consider(it.groupValues[1]) }
         }
         cloudFrontPolicyExpiry(url)?.let { consider(it.toString()) }
         return best

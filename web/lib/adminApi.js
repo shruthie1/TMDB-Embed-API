@@ -67,6 +67,25 @@ export async function adminFetch(path, { signal } = {}) {
 }
 
 /**
+ * POST JSON to an admin action (e.g. /api/admin/heals/undo). Same 401 rule as
+ * adminFetch. The server takes application/json only, so a cross-site form
+ * cannot trigger an action.
+ */
+export async function adminPost(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  if (r.status === 401) { toLogin(); throw new AdminAuthError(); }
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.error ? `${j.error} (HTTP ${r.status})` : `HTTP ${r.status}`);
+  return j;
+}
+
+/**
  * POST /auth/login. Returns { ok, username } or { ok:false, message }.
  * The password goes in the JSON body only. It is never logged, never put in a
  * url, and never kept after this call returns.

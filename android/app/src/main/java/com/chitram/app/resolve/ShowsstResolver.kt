@@ -1,8 +1,13 @@
 package com.chitram.app.resolve
 
+import com.chitram.app.data.Api
 import com.chitram.app.data.SubtitleRef
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,6 +38,8 @@ data class DeviceRow(val resolved: Resolved, val progressive: Boolean, val quali
 class ShowsstResolver(
     client: OkHttpClient,
     private val mirrors: List<Mirror>? = null,
+    /** Serves ShowsSt's inline playlists (server lib/media/showsstManifest.js). */
+    private val playlistBase: String = Api.VM,
 ) {
     data class Mirror(val api: String, val player: String)
 
@@ -41,9 +48,9 @@ class ShowsstResolver(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Empty: showsst has no source (its real answer). Throws when every mirror failed. */
-    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, cfg: ShowsstConfig? = null): List<DeviceRow> {
+    suspend fun resolveAll(type: String, tmdbId: Long, season: Int, episode: Int, cfg: ShowsstConfig? = null): List<DeviceRow> = coroutineScope {
         // Explicit constructor mirrors are a test/embedder override; production reads the active config lease.
-        val mirrors = this.mirrors ?: cfg?.mirrors ?: MIRRORS
+        val mirrors = this@ShowsstResolver.mirrors ?: cfg?.mirrors ?: MIRRORS
         val series = type == "tv" || type == "series"
         // `season`/`episode` spelled out: `s`/`e` get {"error":"missing parameters"}.
         val base = if (series) "/tv?id=$tmdbId&season=${season.coerceAtLeast(1)}&episode=${episode.coerceAtLeast(1)}&mode=json"
@@ -67,18 +74,30 @@ class ShowsstResolver(
             }
         }
         if (body == null || mirror == null) throw StepException("showsst", (last as? StepException)?.code ?: 0, "all ${mirrors.size} mirrors failed for $tmdbId")
-        // A null from one named source says nothing about the next: ask each in
-        // turn on the mirror that answered. A later failure is logged and skipped
-        // (server parity, providers/showsst.js SOURCES).
-        for (src in SOURCES.drop(1)) {
-            if (body!!["source"] !is JsonNull) break
-            try {
-                body = ask(mirror, pathFor(src))
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                log("${mirror.api} sources=${src ?: "default"} failed for $tmdbId: ${e.message}")
+        // A null from one named source says nothing about the next. Once the
+        // first is null the rest are asked together and read in order (server
+        // parity, 2026-12-23: a missing title took 30.4 s one by one, 10.4 s
+        // together; one by one could not fit the 15 s device budget). A later
+        // failure is logged and skipped.
+        val answering = mirror
+        var variant = SOURCES.first()
+        if (body["source"] is JsonNull) {
+            val rest = SOURCES.drop(1).map { src -> src to async { runCatching { ask(answering, pathFor(src)) } } }
+            for ((src, job) in rest) {
+                val r = job.await()
+                val e = r.exceptionOrNull()
+                if (e != null) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    log("${answering.api} sources=${src ?: "default"} failed for $tmdbId: ${e.message}")
+                    continue
+                }
+                body = r.getOrThrow()
+                variant = src
+                if (body["source"] !is JsonNull) break
             }
+            rest.forEach { it.second.cancel() }
         }
+        body!!
         val source = body["source"] as? JsonObject
         val sourceUrl = source?.let { str(it, "url") }
         // Only an explicit {"source":null} is a catalogue miss (server parity,
@@ -89,11 +108,14 @@ class ShowsstResolver(
             throw ShapeDriftException(ShapeDrift("showsst", tmdbId, host,
                 if (body.containsKey("source")) "source without url" else "no source field", listOf("source.url")))
         }
-        if (source == null || sourceUrl.isNullOrBlank()) return emptyList<DeviceRow>().also { log("no source url for $tmdbId"); tally.finish(0) }
+        if (source == null || sourceUrl.isNullOrBlank()) return@coroutineScope emptyList<DeviceRow>().also { log("no source url for $tmdbId"); tally.finish(0) }
 
-        val subtitles = (body["subtitles"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            .mapNotNull { s -> (str(s, "file") ?: str(s, "url"))?.let { it to s } }
-            .mapIndexed { i, (url, s) -> SubtitleRef(url, str(s, "label") ?: str(s, "lang") ?: "Subtitle ${i + 1}", "sst-$i") }
+        // No subtitles in the answer: the player's own subtitle service has them
+        // (RRR 2026-12-23: 0 in the answer, 215 there, Telugu included). Asked
+        // while the stream is probed; the row waits at most SUBS_WAIT_MS more.
+        val own = subtitlesOf(body["subtitles"], "sst")
+        val subsPath = if (series) "/subtitles/tv/$tmdbId/${season.coerceAtLeast(1)}/${episode.coerceAtLeast(1)}" else "/subtitles/movie/$tmdbId"
+        val extra: kotlinx.coroutines.Deferred<List<SubtitleRef>>? = if (own.isEmpty()) async { runCatching { subtitlesOf(askAny(answering, subsPath), "sst-u") }.getOrDefault(emptyList()) } else null
 
         val headers = streamHeaders(mirror.player)
         val qualities = (source["qualities"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -102,9 +124,17 @@ class ShowsstResolver(
         val listedUrls = qualities.count { str(it, "url") != null }
         tally.found(if (hasQualities) listedUrls else 1)
         tally.drop("hevc", qualities.count { str(it, "url") != null && str(it, "codec") == "hevc" })
+        // The player plays `manifest` in place of `url` (Srimathi 1737773: url's
+        // segments 403, manifest's play). It is text, so the server serves it.
+        val inline = (source["manifest"] as? JsonPrimitive)?.takeIf { it.isString && !hasQualities }?.contentOrNull
+        val stated = (source["h"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        val inlineUrl = if (inline != null && usablePlaylist(inline)) {
+            val ep = if (series) "-${season.coerceAtLeast(1)}-${episode.coerceAtLeast(1)}" else ""
+            "${playlistBase.trimEnd('/')}/showsst/m/${if (series) "tv" else "movie"}-$tmdbId$ep-${variant ?: "default"}.m3u8"
+        } else null
         val variants = (if (hasQualities) qualities.filter { str(it, "url") != null && str(it, "codec") != "hevc" }
             .map { str(it, "url")!! to (str(it, "quality") ?: "Auto") }
-            else listOf(sourceUrl to if (source["manifest"] is JsonPrimitive && (source["manifest"] as JsonPrimitive).isString) "Auto" else "1080p"))
+            else listOf((inlineUrl ?: sourceUrl) to if (inline != null) tierOf(stated) ?: "Auto" else "1080p"))
             .ifEmpty { listOf(sourceUrl to "Auto") }
 
         // One probe: every variant of a source is served by the same host and kind.
@@ -112,7 +142,9 @@ class ShowsstResolver(
         val label = str(source, "label") ?: "source"
         log("got ${variants.size} stream(s) for $tmdbId ($label, $container, ${mirror.api})")
         tally.finish(variants.size)
-        return variants.mapIndexed { i, (url, quality) ->
+        val subtitles = own.ifEmpty { extra?.let { withTimeoutOrNull(SUBS_WAIT_MS) { it.await() } }.orEmpty() }
+        extra?.cancel()
+        variants.mapIndexed { i, (url, quality) ->
             DeviceRow(
                 Resolved(
                     provider = PROVIDER, label = "showsst · $label", url = url, headers = headers, segmentToken = null,
@@ -146,11 +178,19 @@ class ShowsstResolver(
         return fallback
     }
 
-    private suspend fun ask(m: Mirror, path: String): JsonObject {
+    private suspend fun ask(m: Mirror, path: String): JsonObject =
+        askAny(m, path) as? JsonObject ?: throw StepException("showsst", 200, "not a JSON object")
+
+    private suspend fun askAny(m: Mirror, path: String): JsonElement {
         val r = http.fetch(apiRequest(m, path))
         if (!r.ok) throw StepException("showsst", r.code, "HTTP ${r.code} from ${m.api}")
-        return json.parseToJsonElement(r.body) as? JsonObject ?: throw StepException("showsst", r.code, "not a JSON object")
+        return json.parseToJsonElement(r.body)
     }
+
+    private fun subtitlesOf(list: JsonElement?, prefix: String): List<SubtitleRef> =
+        (list as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .mapNotNull { s -> (str(s, "file") ?: str(s, "url"))?.let { it to s } }
+            .mapIndexed { i, (url, s) -> SubtitleRef(url, str(s, "label") ?: str(s, "display") ?: str(s, "lang") ?: "Subtitle ${i + 1}", "$prefix-$i") }
 
     private fun apiRequest(m: Mirror, path: String): Request = Request.Builder().url(m.api + path)
         .header("User-Agent", UA)
@@ -192,6 +232,20 @@ class ShowsstResolver(
         /** 1.2.67: both mirrors plus the container probe fit the 15 s device budget (2 x 5.5 s + 3.5 s). */
         internal const val STEP_TIMEOUT_MS = 5_500L
         internal const val PROBE_TIMEOUT_MS = 3_500L
+        internal const val SUBS_WAIT_MS = 500L
+        private val TIERS = listOf(2160, 1440, 1080, 720, 480, 360, 240)
+
+        /** Nearest tier, as the server's heightToTier. */
+        internal fun tierOf(height: Double?): String? = height?.takeIf { it > 0 }
+            ?.let { h -> "${TIERS.minByOrNull { kotlin.math.abs(it - h) }}p" }
+
+        /** Same test as the server's `usable`: every uri in the playlist is absolute https. */
+        internal fun usablePlaylist(text: String): Boolean {
+            if (!text.trimStart().startsWith("#EXTM3U")) return false
+            val uris = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
+            val tags = Regex("\\bURI=\"([^\"]*)\"").findAll(text).map { it.groupValues[1] }
+            return uris.isNotEmpty() && (uris.asSequence() + tags).all { it.startsWith("https://", ignoreCase = true) }
+        }
 
         /** Headers for the stream host, as providers/showsst.js streamHeaders. */
         fun streamHeaders(player: String): Map<String, String> = mapOf("User-Agent" to UA, "Referer" to "$player/", "Origin" to player)

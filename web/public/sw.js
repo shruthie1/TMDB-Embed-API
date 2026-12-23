@@ -75,6 +75,7 @@ const BYPASS_PATH_PREFIXES = [
   '/api/cron',
   '/m3u8-proxy',       // Express playlist relay
   '/ts-proxy',         // Express segment relay
+  '/sub-proxy',        // Express subtitle relay (provider hosts without CORS)
   '/hybrid',           // fused video+audio masters
   '/pts-rebase',
   '/castle-demux',

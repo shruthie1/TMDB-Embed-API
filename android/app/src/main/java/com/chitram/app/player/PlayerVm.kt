@@ -992,27 +992,23 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         judged = false
         deliveredThisPlay = false
         runtimeDone = false
-        // OpenSubtitles first (Telugu, then English), then any the provider row carries.
-        val ownSubs = PlayPolicy.sideloadable(s.subtitles).take(12)
+        // The row's own files, by language before the cap (RowSubs: Telugu, then English,
+        // a few each; no HLS playlists). With OpenSubtitles: Telugu first, then English.
+        val allSubs = RowSubs.merge(subs, RowSubs.pick(s.subtitles))
         // Client-wide subtitles choice (SubsPolicy): one decision per start, every path.
-        val subsStart = SubsPolicy.start(g.playerPrefs.subsOn, subs.size + ownSubs.size)
-        if (subsStart.blockedByViewer && (subs.isNotEmpty() || ownSubs.isNotEmpty()))
+        val subsStart = SubsPolicy.start(g.playerPrefs.subsOn, allSubs.size)
+        if (subsStart.blockedByViewer && allSubs.isNotEmpty())
             android.util.Log.i("Chitram", SubsPolicy.logLine(request?.title ?: s.id))
-        val flag = { i: Int -> if (i == subsStart.defaultIndex) C.SELECTION_FLAG_DEFAULT else 0 }
-        val external = subs.mapIndexed { i, t ->
+        val startSub = subsStart.defaultIndex?.let { RowSubs.startIndex(allSubs, subs) }
+        val flag = { i: Int -> if (i == startSub) C.SELECTION_FLAG_DEFAULT else 0 }
+        val external = allSubs.mapIndexed { i, t ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(t.url))
-                .setMimeType(MimeTypes.APPLICATION_SUBRIP).setLabel(t.label).setLanguage(t.lang).setSelectionFlags(flag(i)).build()
-        }
-        // An HLS subtitle playlist is not a caption file: never sideloaded (PlayPolicy.sideloadable).
-        val own = ownSubs.mapIndexed { i, sub ->
-            val mime = if (sub.url.contains(".srt", ignoreCase = true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                .setMimeType(mime).setLabel(sub.lang ?: "Subtitles").setLanguage(sub.lang?.lowercase()).setSelectionFlags(flag(subs.size + i)).build()
+                .setMimeType(t.mime ?: MimeTypes.APPLICATION_SUBRIP).setLabel(t.label).setLanguage(t.lang).setSelectionFlags(flag(i)).build()
         }
         val item = MediaItem.Builder()
             .setUri(s.url)
             .apply { PlayPolicy.mimeFor(s)?.let { setMimeType(it) } }
-            .setSubtitleConfigurations(external + own)
+            .setSubtitleConfigurations(external)
             .setMediaMetadata(metadata(request))
             .build()
         audioPickedFor = null

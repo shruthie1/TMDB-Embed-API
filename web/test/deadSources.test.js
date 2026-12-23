@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { failoverLanguage, markDead, nextAlive } from '../lib/player/deadSources';
+import { failoverLanguage, fileKey, markDead, nextAlive } from '../lib/player/deadSources';
 
 // GET /api/streams/movie/811941 (Devara), 2026-11-16: five CastleTV rows.
 const CASTLE = [0, 1, 2, 3, 4].map((i) => ({
@@ -114,5 +114,39 @@ describe('failover language for a generic rendition name (multimovies, vidrift N
 
   it('is null with no track language and no row language', () => {
     expect(failoverLanguage({ track, row: { languages: [] } })).toBe(null);
+  });
+});
+
+describe('a second row for a file that just failed', () => {
+  const file = (id, path, sig, over = {}) => ({ id, provider: 'multimovies', languages: ['Telugu'], quality: '1080p',
+    masterUrl: `/m3u8-proxy?url=${encodeURIComponent(`https://cdn.example/${path}.mp4?sign=${sig}`)}`, ...over });
+  const rows = [file('m-0', 'a', 1), file('m-1', 'a', 2), file('m-2', 'b', 1),
+    { id: 'v-0', provider: 'vidrift', languages: [], quality: '1080p', masterUrl: 'https://v.example/x.m3u8' }];
+
+  it('goes last, behind another file and another provider, and is never dropped', () => {
+    const dead = new Set(['m-0']);
+    const order = [];
+    for (let n = nextAlive(rows, dead, { lang: 'Telugu' }); n; n = nextAlive(rows, dead, { lang: 'Telugu' })) {
+      order.push(n.id); dead.add(n.id);
+    }
+    expect(order).toEqual(['m-2', 'v-0', 'm-1']);
+  });
+
+  // 2026-12-23: the Telugu twin sat behind a Hindi row, so a relay failure changed the language.
+  it('is still tried before a row that declares only another language', () => {
+    const hindi = file('h-0', 'c', 1, { languages: ['Hindi'] });
+    expect(nextAlive([rows[0], hindi, rows[1]], new Set(['m-0']), { lang: 'Telugu' }).id).toBe('m-1');
+  });
+
+  it('another language or quality of the file is not the failed row', () => {
+    const te = file('m-3', 'a', 3);
+    expect(nextAlive([file('m-0', 'a', 1, { languages: ['Hindi'] }), te, rows[3]], new Set(['m-0']), { lang: 'Telugu' }).id).toBe('m-3');
+    expect(fileKey(file('q', 'a', 1, { quality: '720p' }))).not.toBe(fileKey(te));
+  });
+
+  it('demux, relative and extensionless urls have no key', () => {
+    for (const masterUrl of ['https://vm.example/castle-demux/master.m3u8?job=1', '/api/x.m3u8?id=1', 'https://p.example/m/TOKEN', '', null]) {
+      expect(fileKey({ masterUrl })).toBe(null);
+    }
   });
 });

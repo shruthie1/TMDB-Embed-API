@@ -191,8 +191,11 @@ async function getDahmermoviesStreams(tmdbId, mediaType = 'movie', seasonNum = n
     // Sort 4K first
     paths.sort((a, b) => (/2160p|4k/i.test(b.text) ? 1 : 0) - (/2160p|4k/i.test(a.text) ? 1 : 0));
 
+    // Every file is a stream. A top-N cut after the 4K sort dropped the
+    // Multi-audio and Telugu releases (RRR: 2 of 7; Inception: 23 of 28,
+    // including both TELUGU files), which breaks CLAUDE.md rule 1.
     const streams = [];
-    for (const path of paths.slice(0, 5)) {
+    for (const path of paths) {
         let directUrl;
         if (path.href.startsWith('http')) {
             directUrl = path.href;

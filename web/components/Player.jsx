@@ -445,7 +445,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     setFullWaiting(false);
   }, []);
 
-  const recoverBySwitching = useCallback((reason = 'switch') => {
+  const recoverBySwitching = useCallback((reason = 'switch', { reported = false } = {}) => {
     // Already waiting for the full list: the failed row was handled once.
     if (fullWaitRef.current) return { waiting: true };
     closeAttempt(pendingReasonRef.current || reasonFromText(reason));
@@ -457,7 +457,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       forgetTitleStreams(title.mediaType, title.tmdbId, { season, episode, reason: 'row-failed' });
       // We are abandoning this source, so say why. Without this the knowledge
       // dies with the tab and the same bad source is chosen again next time.
-      reportPlayback({ ...reportCtx.current, ...reportMetrics(), ok: false, reason });
+      // `reported`: the caller already sent it (one failure is one report).
+      if (!reported) reportPlayback({ ...reportCtx.current, ...reportMetrics(), ok: false, reason });
     }
     // No alive row in the wanted language and the full list still pending:
     // wait for it (capped at FULL_WAIT_MS) instead of leaving Telugu.
@@ -516,7 +517,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // The stream is technically valid, so HLS will not raise a fatal error.
     // Treat the identity mismatch like any other dead source and use an
     // already validated alternative before asking the resolver again.
-    if (!recoverBySwitching(reason)) resolve.load(true);
+    if (!recoverBySwitching(reason, { reported: true })) resolve.load(true);
     return true;
   }, [title.runtimeMin, recoverBySwitching, reportMetrics, resolve]);
 
@@ -828,6 +829,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // measured on RRR, whose English variants span 172-180min against 187.
     runtimeMin: title.runtimeMin || 0,
     onError: setNotice,
+    // The playing row's own files (ShowsSt, Vidrift, Nexus, Insertunit,
+    // VidRock), shown beside the catalogue's; they change with the source.
+    rowSubtitles: currentRow?.subtitles,
   });
 
   /**
@@ -1500,6 +1504,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const v = videoRef.current;
     if (!v || !stream) return;
     const onWaiting = () => {
+      // Before the first frame it is the start (startupMs), not a stall.
+      if (!startedRef.current) return;
       const s = playbackStats.current;
       if (s.activeSince == null) { s.activeSince = Date.now(); s.count += 1; }
     };

@@ -287,8 +287,14 @@ function normaliseStream(raw) {
             url: s.url,
             lang: canonicalLanguage(s.lang || s.language || s.label) || s.lang || `Subtitle ${i + 1}`,
             id: s.id || `sub-${i}`,
+            // Names what `lang` cannot ("English - English (forced)").
+            ...(typeof s.label === 'string' && s.label ? { label: s.label } : {}),
         }))
         : [];
+    // Telugu, English, then the rest in upstream order: APKs up to 1.2.93 take
+    // the first 12, and a list of 215 can hold Telugu far below that.
+    const subRank = (s) => (s.lang === 'Telugu' ? 0 : s.lang === 'English' ? 1 : 2);
+    subtitles.sort((a, b) => subRank(a) - subRank(b));
 
     let quality = canonicalQuality(raw.quality, `${label} ${raw.title || ''}`);
 

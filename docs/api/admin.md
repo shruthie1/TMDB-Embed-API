@@ -103,6 +103,18 @@ title = { type, tmdbId, title, posterPath, year, plays, ok, fails, lastAt, langu
 
 `{ memory, loadavg, cpuCount, processErrors, processErrorsDetail, nodeVersion, configRevision, versions:{api,node,v8,betterSqlite3}, store, history }`. `processErrors` is the count of uncaught exceptions plus unhandled rejections.
 
+### `GET /api/admin/heals`
+
+`{ providers:[{name, enabled, severity, state, action, failingSince, consecutiveFails, requestMisses, canaryRuns, canaryFails, canaryState, lastError, lastRunAt, nextAttemptAt, quarantinedAt, lastHeal}], history:[...] }`. `severity` is `act|watch|wait|ok|off`; providers sort in that order. `history` is the last 50 repair rows.
+
+### `GET /api/admin/heals/:name`
+
+One provider: `problem`, `current` (live heals, secrets shown as `sha256:<12 hex>`) and `history`. 404 `PROVIDER_NOT_FOUND`.
+
+### `POST /api/admin/heals/undo`
+
+Body `{provider, field}` as `application/json` (else 415 `JSON_REQUIRED`). Restores the previous value or the seed and records an `undone` row. The undone value is refused by heals for 30 days. 400 `BAD_REQUEST`, 404 `NO_HEAL`.
+
 ### `GET /api/admin/live` (Server-Sent Events)
 
 - `event: overview` at connect, then every 5 s: `{now, uptimeSec, memory, totals, providers:[{name,enabled,quarantined,breakerOpen,canaryState,healState,window24h:{calls,ok,error,timeout,teluguRows,p95Ms}}]}`.

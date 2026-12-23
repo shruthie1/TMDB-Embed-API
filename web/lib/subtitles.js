@@ -10,6 +10,8 @@
  * Measured coverage: 24-99 subtitle files per title, including Indian cinema
  * (RRR 95, Baahubali 99, Pushpa 41, Kantara 33) and per-episode for series.
  */
+import { subProxyUrl } from './rowSubtitles.js';
+
 const BASE = process.env.NEXT_PUBLIC_OPENSUBS_BASE || 'https://opensubtitles-v3.strem.io';
 
 // ISO-639-2 as returned by the addon -> what a person calls it.
@@ -379,8 +381,17 @@ export function trackSpanMin(vtt) {
  * caller can try the next variant rather than showing captions that slide out
  * of sync halfway through.
  */
-export async function loadTrack(url, { signal, offsetMs = 0, runtimeMin = 0 } = {}) {
-  const r = await fetch(url, { signal });
+export async function loadTrack(url, { signal, offsetMs = 0, runtimeMin = 0, proxy = false } = {}) {
+  let r;
+  try {
+    r = await fetch(url, { signal });
+  } catch (err) {
+    // `proxy`: a provider's own subtitle host, which may send no CORS header.
+    // The browser reports that as a network TypeError (no status), so only
+    // then is the same file read again through /sub-proxy. Direct first.
+    if (!proxy || err?.name === 'AbortError' || signal?.aborted) throw err;
+    r = await fetch(subProxyUrl(url), { signal });
+  }
   if (!r.ok) throw new Error(`subtitle fetch failed: ${r.status}`);
   // Repair before parsing, so cue text and any WEBVTT header are both fixed.
   const text = fixMojibake(await r.text());
@@ -388,6 +399,9 @@ export async function loadTrack(url, { signal, offsetMs = 0, runtimeMin = 0 } = 
   vtt = stripPromoCues(vtt);
 
   const cues = (vtt.match(/-->/g) || []).length;
+  // Not a subtitle at all: some provider hosts answer a dead file with 200
+  // and a 2-byte "OK". Said apart from a song file, which does have cues.
+  if (!cues) throw new Error(`subtitle file has no cues (${text.length} bytes)`);
   // A handful of cues is a song or trailer file, not a subtitle track.
   if (cues < 20) throw new Error(`subtitle has only ${cues} cues`);
 

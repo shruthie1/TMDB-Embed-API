@@ -224,7 +224,27 @@ object PlayPolicy {
         return if (langs.isEmpty()) 1 else 2
     }
 
-    /** Every row not in [dead], in [nextAlive]'s order (PreCheck probes the first of them). */
+    private val FILE_PATH = Regex("\\.(m3u8|mp4|mkv|mpd|txt)$", RegexOption.IGNORE_CASE)
+
+    /**
+     * The file behind a row plus what it claims to be, or null when unknown: host and path
+     * of the innermost url (the query holds signatures), languages and quality. Two servers
+     * of one provider can list the same file (1737773, 2026-12-22: 4 MultiMovies rows,
+     * 2 files). A demux url names its file in the query, so it has no key. Same rule as
+     * web deadSources.fileKey.
+     */
+    fun fileKey(s: Source): String? {
+        val file = com.chitram.app.data.DeviceEvents.identity(s.url) ?: return null
+        if (file.contains("demux", true) || !FILE_PATH.containsMatchIn(file)) return null
+        val langs = s.languages.filter { it.isNotBlank() }.map { Ranking.canonLang(it) ?: it.lowercase() }.sorted()
+        return "$file|${langs.joinToString(",")}|${s.quality}"
+    }
+
+    /**
+     * Every row not in [dead], in [nextAlive]'s order (PreCheck probes the first of them).
+     * A row with the same file as a dead row comes after the others, but before any row that
+     * declares only another language.
+     */
     fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?): List<Source> {
         val h = height?.takeIf { it > 0 }
         fun langRank(s: Source): Int = langRank(s, lang)
@@ -233,10 +253,13 @@ object PlayPolicy {
             val sh = Ranking.height(s)
             return if (sh <= 0) Int.MAX_VALUE else kotlin.math.abs(sh - h)
         }
+        val deadFiles = sources.filter { it.id in dead }.mapNotNullTo(HashSet()) { fileKey(it) }
         return sources.withIndex()
             .filter { (_, s) -> s.id !in dead }
             .sortedWith(
                 compareBy<IndexedValue<Source>> { if (it.value.unsupported) 1 else 0 }
+                    .thenBy { if (langRank(it.value) == 2) 1 else 0 }
+                    .thenBy { if (deadFiles.isNotEmpty() && fileKey(it.value) in deadFiles) 1 else 0 }
                     .thenBy { langRank(it.value) }
                     // Refused bytes sink inside the language, never below another language.
                     .thenBy { if (it.value.bytesRefused) 1 else 0 }

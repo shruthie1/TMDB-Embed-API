@@ -106,14 +106,15 @@ class ShowsstOneTouchApkTest {
         serve { p -> if (p.startsWith("/tv?")) MockResponse().setBody("""{"source":null}""") else MockResponse().setResponseCode(404) }
         val rows = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("tv", 93405, 2, 3)
         assertTrue(rows.isEmpty())
-        // A null asks every named source in order, then the bare route (server parity).
-        assertEquals(listOf(
+        // A null asks every other source, together (server parity).
+        assertEquals("/tv?id=93405&season=2&episode=3&mode=json&sources=s4", seen.first().path)
+        assertEquals(setOf(
             "/tv?id=93405&season=2&episode=3&mode=json&sources=s4",
             "/tv?id=93405&season=2&episode=3&mode=json&sources=s1",
             "/tv?id=93405&season=2&episode=3&mode=json&sources=s3&vh=1",
             "/tv?id=93405&season=2&episode=3&mode=json&sources=s2&vh=1",
             "/tv?id=93405&season=2&episode=3&mode=json",
-        ), seen.map { it.path })
+        ), seen.map { it.path }.toSet())
     }
 
     // 2026-12-19 16:40Z (laptop): the bare route answered {"source":null} for
@@ -129,8 +130,36 @@ class ShowsstOneTouchApkTest {
         }
         val rows = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("movie", 27205, 0, 0)
         assertEquals("showsst · Bloodstone", rows.single().resolved.label)
-        assertEquals(listOf("/movie?id=27205&mode=json&sources=s4", "/movie?id=27205&mode=json&sources=s1"),
-            seen.map { it.path }.filter { it!!.startsWith("/movie") })
+        assertEquals("/movie?id=27205&mode=json&sources=s4", seen.first().path)
+    }
+
+    // 2026-12-23, Srimathi 1737773: segments of source.url answered 403; those in
+    // source.manifest play. The server serves that text; the device plays its url.
+    @Test fun showsstPlaysTheInlinePlaylistAndTakesTheSubtitleService() = runBlocking {
+        val list = "#EXTM3U\\n#EXTINF:10,\\nhttps://seg.example/0.ts\\n"
+        serve { p ->
+            when {
+                p.endsWith("&sources=s1") -> MockResponse().setBody("""{"subtitles":[],"source":{"label":"B","url":"$base/hls/master","h":1012,"manifest":"$list"}}""")
+                p.startsWith("/subtitles/") -> MockResponse().setBody("""[{"label":"Telugu","file":"https://subs.example/te.vtt"}]""")
+                p.startsWith("/movie") || p.startsWith("/tv") -> MockResponse().setBody("""{"source":null}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val resolver = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base)), playlistBase = "https://vm.example")
+        val movie = resolver.resolveAll("movie", 1737773, 0, 0).single()
+        assertEquals("https://vm.example/showsst/m/movie-1737773-s1.m3u8", movie.resolved.url)
+        assertFalse(movie.progressive)
+        assertEquals("1080p", movie.quality)
+        assertEquals("$base/", movie.resolved.headers["Referer"])
+        assertEquals(listOf("Telugu"), movie.resolved.subtitles.map { it.lang })
+        assertEquals("https://vm.example/showsst/m/tv-1399-1-2-s1.m3u8", resolver.resolveAll("tv", 1399, 1, 2).single().resolved.url)
+        assertTrue(seen.any { it.path == "/subtitles/tv/1399/1/2" })
+    }
+
+    @Test fun showsstPlaylistWithARelativeUriIsNotUsed() {
+        assertTrue(ShowsstResolver.usablePlaylist("#EXTM3U\n#EXTINF:1,\nhttps://a/0.ts\n"))
+        for (bad in listOf("x", "#EXTM3U\n", "#EXTM3U\n0.ts\n", "#EXTM3U\nhttp://a/0.ts\n", "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\nhttps://a/0.ts\n"))
+            assertFalse(bad, ShowsstResolver.usablePlaylist(bad))
     }
 
     @Test fun showsstFailedLaterSourceDoesNotHideTheNextAnswer() = runBlocking {

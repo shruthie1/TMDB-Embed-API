@@ -16,6 +16,7 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
   "app": "1.2.68",
   "dev": "tv",
   "cfgRev": "3f9a0c1d2e4b5a67",
+  "sentAt": 1766131205000,
   "events": [
     {"id": "6f1c...uuid", "at": 1766131200000, "kind": "play",
      "t": "movie", "tmdb": 579974, "s": 0, "e": 0,
@@ -42,6 +43,7 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
 | `app` | string | App version, max 24 chars. Optional. |
 | `dev` | string | `tv`, `mobile` or `web`. Anything else is stored as null. |
 | `cfgRev` | string | The `revision` of the resolve-config the device used. Optional. |
+| `sentAt` | int | Optional. The device clock (epoch ms) when the batch is sent. When it is more than 5 min off the server clock, every `at` is corrected by that offset. |
 | `events` | array | 1 to 50 events. |
 
 ### Every event
@@ -49,7 +51,7 @@ Request: `Content-Type: application/json`, body at most 32768 bytes.
 | Field | Type | Rule |
 |---|---|---|
 | `id` | string | Required. Random per event (UUID). 8 to 64 chars of `A-Z a-z 0-9 _ -`. Dedupe key, kept 7 days. Never per install. |
-| `at` | int | Epoch ms when it happened. Optional. Older than 7 days or more than 5 min in the future: rejected `stale`. |
+| `at` | int | Epoch ms when it happened. Optional. Corrected by `sentAt`. Still older than 7 days or more than 5 min in the future: the device clock is wrong, so the arrival time is stored. Not a number: rejected `stale`. |
 | `kind` | string | `play`, `provider` or `heal`. |
 | `appVersion` | string | Optional. The app version that recorded the event (APK `BuildConfig.VERSION_NAME`). A queued event can outlive an upgrade, so it can differ from the envelope `app`. 1 to 24 chars of `A-Z a-z 0-9 . _ + -`, starting with a letter or digit. Any other value is stored as null; the event is not rejected. |
 
@@ -126,7 +128,7 @@ Per-event `rejected[].error`:
 | `error` | When |
 |---|---|
 | `bad_event`, `bad_id` | The event is not an object, or `id` is missing or invalid. |
-| `bad_kind`, `stale` | Unknown `kind`, or `at` out of the window. |
+| `bad_kind`, `stale` | Unknown `kind`, or `at` is not a number. |
 | `bad_tmdb`, `bad_provider`, `bad_ok`, `bad_outcome`, `unsupported_field`, `bad_value` | A required field of the kind is missing or invalid. |
 | `unknown_provider` | A `provider` or `heal` event names a provider that is not in `providers/registry.js` and is not `vidbolt` (`lib/events/ingest.js` `registryProvider`). Never returned for `play`. |
 | `store_failed` | The write failed. The id is not marked seen, so a resend can land. |

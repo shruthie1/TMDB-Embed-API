@@ -27,8 +27,11 @@ object OpenSubs {
     private const val MAX_TELUGU = 3
     private const val MAX_ENGLISH = 6
 
-    /** `lang` is the ISO-639-1 code the player gets ("te", "en"). */
-    data class Track(val url: String, val lang: String, val label: String)
+    /**
+     * `lang` is the ISO-639-1 code the player gets ("te", "en"). `mime` null is SubRip,
+     * this catalogue's format; a row's own file (RowSubs) names its own.
+     */
+    data class Track(val url: String, val lang: String, val label: String, val mime: String? = null)
 
     @Serializable
     private data class Raw(

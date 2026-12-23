@@ -10,7 +10,7 @@ const { registerAuthRoutes } = require('./routes/auth');
 const path = require('path');
 const { paths: appPaths } = require('./lib/runtime/paths');
 const { metrics, recordProviderOutcome, recordProviderThrottle, throttled, breakerOpen, budgetFor, latencyEwma, requestCounter } = require('./lib/runtime/metrics');
-const { throttleSeconds } = require('./lib/mmhub/upstreamFailure');
+const { throttleSeconds, isTitleMiss } = require('./lib/mmhub/upstreamFailure');
 const { getStore, mediaIdentityOf } = require('./utils/store');
 const runtime = require('./lib/runtime/environment');
 const { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS } = require('./providers/registry');
@@ -631,7 +631,7 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
         const run = require('./lib/mmhub/resolveContext').run(name,ctx,()=>prov.fetch(ctx));
         run.catch(() => {});
         r = await Promise.race([run, new Promise((resolve) => {
-          timer = setTimeout(() => { const out = []; out.timedOut = true; resolve(out); }, budget);
+          timer = setTimeout(() => { const out = []; out.timedOut = true; out.settled = run; resolve(out); }, budget);
         })]).finally(() => clearTimeout(timer));
         if (r && r.timedOut) console.log(`[api] provider-probation ${name} cut at ${budget}ms (never succeeded)`);
       } else {
@@ -643,6 +643,7 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
         // response out of the memo and the browser cache.
         recordProviderOutcome(name, 'timeout', Date.now()-t0, 0);
         console.log(`[api] provider-unknown ${name} tmdbId=${ctx.tmdbId} reason=timeout`);
+        if (titleIsResolvable) rememberLateMiss(r.settled, { name, ck, revision, tmdbId: ctx.tmdbId });
         return { outcome: 'timeout', ms: null, streams: [], error: `timeout after ${Date.now()-t0}ms` };
       }
       const ms = Date.now()-t0;
@@ -689,10 +690,10 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
       // titleEmpty wins: a MultiMovies per-server 429 is about one title.
       const throttleS = titleEmpty ? null : throttleSeconds(e);
       if (throttleS) recordProviderThrottle(name, throttleS, String(e.message || e));
-      else recordProviderOutcome(name, 'error', Date.now()-t0, 0, titleIsResolvable && !titleEmpty, titleKey);
+      else recordProviderOutcome(name, isTitleMiss(e) ? 'empty' : 'error', Date.now()-t0, 0, titleIsResolvable && !titleEmpty, titleKey);
       if (titleEmpty) console.log(`[api] provider ${name} error is title-empty tmdbId=${ctx.tmdbId}: not counted toward breaker`);
       const h = metrics.providerHealth[name];
-      if (h) h.lastErr = String(e.message || e).slice(0, 200);
+      if (h && !isTitleMiss(e)) h.lastErr = String(e.message || e).slice(0, 200);
       return { outcome: 'error', ms: null, streams: [], error: String(e && e.message || e).slice(0, 200) };
     } finally {
       if (providerInflight.get(ck) === p) providerInflight.delete(ck);
@@ -701,6 +702,22 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
   p.configRevision = revision;
   providerInflight.set(ck, p);
   return p;
+}
+
+// A provider cut at its deadline still finishes. Only its explicit "not in my
+// catalogue" (notListed) is kept, as a normal per-title miss: 1619638
+// (2026-12-22) ShowsSt said so 1 to 12 s after the deadline, it was thrown
+// away, and every retry waited the full budget again. Rows, a plain [] or an
+// error stay unknown, so the title is asked again.
+function rememberLateMiss(settled, at) {
+  if (!settled) return;
+  Promise.resolve(settled).then((rows) => {
+    if (rows && rows.settled) return rememberLateMiss(rows.settled, at);
+    if (!Array.isArray(rows) || rows.length || rows.notListed !== true || rows.obsolete) return;
+    if (providerRevision(at.name) !== at.revision) return;
+    providerEmptyCache.set(at.ck, true);
+    console.log(`[api] late-miss ${at.name} tmdbId=${at.tmdbId}: not in its catalogue, cached empty`);
+  }, () => {});
 }
 
 // How long a browser may reuse an /api/streams response. Short enough that a
@@ -774,11 +791,14 @@ require('./lib/mmhub/partialHeal').onHealed((h) => {
     }
   }
 });
-function memoSet(key, payload) {
+// An answer without a breaker-skipped provider: short, so that provider's rows
+// are back soon after its breaker closes.
+const SKIPPED_MEMO_MS = Math.min(STREAMS_MEMO_MS, 5 * 60 * 1000);
+function memoSet(key, payload, ttlMs = STREAMS_MEMO_MS) {
   // Never cache an empty result: a transient upstream failure would otherwise
   // be pinned for the full TTL, turning one bad moment into ten dead minutes.
   if (!payload || !Array.isArray(payload.streams) || payload.streams.length === 0) return;
-  const ttl = urlExpiry.cappedTtlMs(STREAMS_MEMO_MS, payload.streams);
+  const ttl = urlExpiry.cappedTtlMs(ttlMs, payload.streams);
   if (ttl > 0) streamsMemo.set(key, payload, ttl);
 }
 // Gap 11.8: a client reports a row failed. Drop that provider's kept rows for
@@ -996,6 +1016,9 @@ require('./lib/media/castRoutes').registerCastRoutes(app);
 // MultiMovies dash-direct: HLS playlists from a signed sacdn index.mpd
 // (lib/media/mmDash.js), in place of the out-of-quota dash-hls-bridge.
 require('./lib/media/mmDash').registerMmDashRoutes(app);
+// ShowsSt playlists that arrive as text in its answer (lib/media/showsstManifest.js).
+app.use('/showsst/m', createRateLimit({ max: 60 }));
+require('./lib/media/showsstManifest').registerShowsstManifestRoutes(app);
 // The Android app's resolver override config: built-in
 // routes/resolve-config.json < remote RESOLVE_CONFIG_URL < verified heals
 // (lib/selfheal/config.js). start() fetches the remote now and every ttlSec;
@@ -1535,9 +1558,19 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // A provider still skipped by its breaker was never asked about this
     // title. Its answer is unknown, so this response must not be memoized as
     // complete for STREAMS_MEMO_MS or kept by the browser.
+    // Except with a Telugu row in hand and a provider the data shows never
+    // returns Telugu: named in providersSkipped, and the answer is kept for
+    // SKIPPED_MEMO_MS. Prod 2026-12-21..23: Nexus (0 Telugu in 73 calls) made
+    // 201 of 265 answers no-store, the memo had 0 hits, and clients sent 131
+    // ?full=1 follow-ups.
+    const quietSkips = [];
+    const teluguRow = [...castleStreams, ...(demuxed ? [normaliseStream(demuxed)] : []), ...results.flat()].some(hasPreferredLanguage);
+    const neverTelugu = skippedByBreaker.length && teluguRow && TELUGU_WAIT_ON
+      ? (tw || teluguWait.forRequest({ tmdbId, type, season, episode })).noTelugu : new Set();
     for (const name of skippedByBreaker) {
-      console.log(`[api] provider-unknown ${name} tmdbId=${tmdbId} reason=breaker-open`);
-      erroredProviders.push(name);
+      const quiet = neverTelugu.has(name);
+      console.log(`[api] provider-unknown ${name} tmdbId=${tmdbId} reason=breaker-open${quiet ? ' quiet=never-telugu' : ''}`);
+      (quiet ? quietSkips : erroredProviders).push(name);
     }
     let streams = vidrockLanguagesFromCastle([...castleStreams, ...results.flat()], tmdbId);
     // A provider can hand back a URL already past its stated expiry; it would
@@ -1682,6 +1715,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // browser must not keep this answer either (HTTP cache or the web app's
     // sessionStorage), or a short upstream blip hides that server for minutes.
     if (erroredProviders.length) payload.providerErrors = [...erroredProviders];
+    if (quietSkips.length) payload.providersSkipped = quietSkips;
     // An error from a provider the APK resolves ON DEVICE (mapple, vaplayer:
     // providerRoutes surfaceOnDevice) hides nothing from a non-web caller: the
     // APK runs that provider itself. mapple errors on almost every VM call (the
@@ -1704,7 +1738,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // A probe that landed after the tags were applied above: this answer
     // lacks them, so it is not memoised (the next request rebuilds).
     const langLanded = languagesLater.landedSince(String(tmdbId), tagsAppliedAt);
-    if (!late.length && !cacheBlockingErrors.length && !langLanded) memoSet(mk, payload);
+    if (!late.length && !cacheBlockingErrors.length && !langLanded) memoSet(mk, payload, quietSkips.length ? SKIPPED_MEMO_MS : STREAMS_MEMO_MS);
     if (erroredProviders.length > cacheBlockingErrors.length) {
       console.log(`[api] memo-ondevice-error tmdbId=${tmdbId} ignored=${erroredProviders.filter((n) => !cacheBlockingErrors.includes(n)).join(',')}`
         + ` cached=${!late.length && !cacheBlockingErrors.length}`);

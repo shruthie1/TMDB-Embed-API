@@ -1,8 +1,12 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listSubtitles, loadTrack, getSubPrefs, setSubPrefs } from '../subtitles';
 import { abortReason } from '../abortReason';
 import { getSubsOff, setSubsOff } from './subsOff';
+import { pickRowSubtitles, mergeSubtitleTracks } from '../rowSubtitles.js';
+
+// 'te' | 'en' for a menu track, catalogue (`tel`/`eng`) or row (`te`/`en`).
+const langGroup = (t) => (/^te/i.test(String(t?.lang || '')) ? 'te' : 'en');
 
 /**
  * Owns caption state: the available tracks, the chosen one, its blob url and
@@ -42,8 +46,17 @@ export function describeFailures(failures = [], tried = 0) {
                    : 'That subtitle could not be loaded.';
 }
 
-export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, onError }) {
-  const [subs, setSubs] = useState([]);
+export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, onError, rowSubtitles }) {
+  // The catalogue's list (OpenSubtitles), per title.
+  const [catalogue, setSubs] = useState([]);
+  // The playing row's own files (row.subtitles), per source. Keyed by content:
+  // the row object is rebuilt on every resolve, and a new array with the same
+  // files must not count as a source switch.
+  const rowKey = JSON.stringify((Array.isArray(rowSubtitles) ? rowSubtitles : [])
+    .map((x) => [x?.url, x?.lang, x?.label]));
+  const rowTracks = useMemo(() => pickRowSubtitles(rowSubtitles), [rowKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One menu: Telugu first, then English (rowSubtitles.js).
+  const subs = useMemo(() => mergeSubtitleTracks(catalogue, rowTracks), [catalogue, rowTracks]);
   const [currentSub, setCurrentSub] = useState(null);   // variant id | null = off
   const [subUrl, setSubUrl] = useState(null);           // blob: url for <track>
   const [prefs, setPrefsState] = useState({ scale: 1, offsetMs: 0 });
@@ -145,6 +158,13 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
    * started yet" from "switched off".
    */
   const touched = useRef(false);
+  // The id an automatic pick chose. A failure of THAT track moves on to the
+  // next one quietly; the viewer never chose it, so there is nothing to tell.
+  const autoPick = useRef(null);
+  const failedAuto = useRef(new Set());
+  // The language of the last track in use, so a source switch that drops the
+  // row's track keeps the viewer on the same language.
+  const lastLang = useRef(null);
   useEffect(() => {
     if (!subs.length) return;
     // A track list belongs to ONE title/episode. When the list is replaced -
@@ -159,6 +179,9 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
     // but not a change of title, whose tracks the viewer has never seen.
     if (touched.current && !stale) return;
     if (stale) touched.current = false;
+    // The catalogue is still on its way: a row's English picked now would keep
+    // out the catalogue's Telugu that lands a moment later.
+    if (listStatus === 'loading') { if (stale) setCurrentSub(null); return; }
     // A client-wide "off" (any title, any player) beats auto-pick. Only an
     // explicit pick of a track clears it - see subsOff.js.
     if (getSubsOff()) {
@@ -166,19 +189,38 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
       if (stale) setCurrentSub(null);
       return;
     }
-    setCurrentSub(subs[0].id);
-  }, [subs, currentSub]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A source switch took the row's track away: stay in its language.
+    const usable = subs.filter((t) => !failedAuto.current.has(t.url));
+    const same = stale && lastLang.current ? usable.find((t) => langGroup(t) === lastLang.current) : null;
+    const next = same || usable[0];
+    if (!next) { if (stale) setCurrentSub(null); return; }
+    autoPick.current = next.id;
+    setCurrentSub(next.id);
+  }, [subs, currentSub, listStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new title starts with a clean slate of failed automatic picks.
+  useEffect(() => { failedAuto.current = new Set(); }, [imdbId, season, episode]);
 
   const chooseSub = useCallback((id) => {
     touched.current = true;
+    autoPick.current = null;
     setSubsOff(!id);
     setCurrentSub(id);
   }, []);
 
+  // Reload only when the FILE changes: a source switch rebuilds `subs`, and a
+  // catalogue pick, or a row slot whose url is the same, must not flash.
+  const chosen = currentSub ? subs.find((t) => t.id === currentSub) : null;
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
+  const chosenKey = chosen ? JSON.stringify([chosen.url, chosen.alternates || [], Boolean(chosen.fromRow)]) : '';
+  if (chosen) lastLang.current = langGroup(chosen);
+
   useEffect(() => {
     if (!currentSub) { setSubUrl(null); setSubLoading(false); return; }
-    const track = subs.find(t => t.id === currentSub);
+    const track = chosenRef.current;
     if (!track) return;
+    const id = currentSub;
 
     const ac = new AbortController();
     let url = null;
@@ -198,6 +240,8 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
           const u = await loadTrack(candidate, {
             signal: ac.signal, offsetMs: prefs.offsetMs,
             runtimeMin: runtimeRef.current,
+            // A provider's own host may send no CORS header: /sub-proxy then.
+            ...(track.fromRow ? { proxy: true } : {}),
           });
           if (!alive) { URL.revokeObjectURL(u); return; }
           url = u;
@@ -208,6 +252,15 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
           if (err?.name === 'AbortError') return;
           failures.push(err?.message || 'unknown');
         }
+      }
+      if (alive && autoPick.current === id) {
+        // Chosen automatically: try the next track, say nothing.
+        failedAuto.current.add(track.url); // the file, not the slot: the next source reuses the slot
+        autoPick.current = null;
+        setSubLoading(false);
+        try { console.debug(`[subs] auto pick ${id} unusable (${failures.join('; ').slice(0, 120)}), next`); } catch { /* no console */ }
+        setCurrentSub(null);
+        return;
       }
       if (alive) {
         setSubLoading(false);
@@ -231,7 +284,7 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
       setSubLoading(false);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [currentSub, subs, prefs.offsetMs, onError]);
+  }, [currentSub, chosenKey, prefs.offsetMs, onError]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { subs, listStatus, currentSub, setCurrentSub: chooseSub, subUrl, subLoading, prefs, updatePrefs };
 }

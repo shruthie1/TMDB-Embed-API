@@ -41,7 +41,7 @@
 
 const axios = require('axios');
 const hls = require('../lib/media/hlsManifest');
-const { trackNameLanguage } = require('../utils/streamSchema');
+const { trackNameLanguage, knownLanguage } = require('../utils/streamSchema');
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) '
     + 'Chrome/124.0 Mobile Safari/537.36';
@@ -162,6 +162,52 @@ function parseEmbedMeta(html) {
         }
     }
     return null;
+}
+
+// `var subtitleTracks = [...]` -> array, or [] when the page has none.
+// RRR 2026-12-23: 69 entries {code, label, lang, url}, url relative to the
+// page host (/api/subtitles/movie/<id>/<code>, text/vtt, CORS *). Telugu is
+// code x28 with lang "": the label names it. Pure, exported.
+function parseSubtitleTracks(html) {
+    const s = String(html || '');
+    const m = /subtitleTracks\s*=\s*\[/.exec(s);
+    if (!m) return [];
+    const start = s.indexOf('[', m.index);
+    let depth = 0; let inStr = false; let esc = false;
+    for (let i = start; i < s.length; i++) {
+        const c = s[i];
+        if (inStr) {
+            if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false;
+            continue;
+        }
+        if (c === '"') inStr = true;
+        else if (c === '[') depth++;
+        else if (c === ']' && --depth === 0) {
+            try { const a = JSON.parse(s.slice(start, i + 1)); return Array.isArray(a) ? a.filter((x) => x && typeof x === 'object') : []; } catch { return []; }
+        }
+    }
+    return [];
+}
+
+// Page subtitle entries ({code, label, lang, url}: subtitleTracks and
+// embedMeta.bigbangSubtitles) -> row subtitles. Absolute against the page
+// host, VTT/SRT files only (no playlists), no url twice (`seen` is shared
+// across lists). Language: the code when known, else the label without its
+// " 2" / " · BigBang" suffix; the label stays as written.
+function pageSubtitles(list, base, prefix, seen) {
+    const out = [];
+    for (const t of Array.isArray(list) ? list : []) {
+        if (!t || typeof t.url !== 'string' || !t.url) continue;
+        let url;
+        try { url = new URL(t.url, `${base}/`).href; } catch { continue; }
+        if (!/^https?:/.test(url) || isHlsPlaylistUrl(url) || seen.has(url)) continue;
+        seen.add(url);
+        const label = String(t.label || '').trim() || null;
+        const bare = label ? label.replace(/\s*·.*$/, '').replace(/\s+\d+$/, '').trim() : '';
+        const lang = knownLanguage(t.lang) || knownLanguage(bare) || bare || (t.lang ? String(t.lang) : null) || `Subtitle ${seen.size}`;
+        out.push({ url, lang, label: label || lang, id: `${prefix}-${t.code || out.length}` });
+    }
+    return out;
 }
 
 // Page label -> language name the stream schema knows. Unknown labels pass
@@ -338,7 +384,7 @@ async function fetchPage(tmdbId, type, season, episode, deadline) {
                 if (!Array.isArray(meta.orionStreams)) throw new Error('orionStreams missing');
             }
             console.log(`[vidrift] page ${base} ${Date.now() - t0}ms`);
-            return { meta, bases: [base, ...bases.filter((b) => b !== base)] };
+            return { meta, subtitleTracks: parseSubtitleTracks(res.text), bases: [base, ...bases.filter((b) => b !== base)] };
         } catch (e) {
             const msg = e.name === 'TimeoutError' || e.name === 'AbortError' || e.code === 'ERR_CANCELED'
                 ? `no answer in ${Date.now() - t0}ms` : e.message;
@@ -436,7 +482,14 @@ async function getVidriftStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
         return row;
     });
     const seen = new Set();
-    const out = built.filter((r) => r && !seen.has(r.url) && seen.add(r.url));
+    const out = built.filter((r) => r && !seen.has(r.url) && seen.add(r.url)).map((row) => {
+        // The page's subtitle files go on every row, BigBang's on its own row,
+        // after the master's: one url once.
+        const urls = new Set((row.subtitles || []).map((x) => x.url));
+        const fromPage = pageSubtitles(page.subtitleTracks, bases[0], 'vr-page', urls);
+        const fromBigbang = bb.includes(row.url) ? pageSubtitles(meta.bigbangSubtitles, bases[0], 'vr-bb', urls) : [];
+        return { ...row, subtitles: [...(row.subtitles || []), ...fromPage, ...fromBigbang] };
+    });
     if (!out.length) throw new Error(`vidrift: every master failed for ${tmdbId}: ${failed.join('; ')}`);
     if (failed.length) {
         out.upstreamError = `vidrift master(s) failed: ${failed.join('; ')}`.slice(0, 300);
@@ -455,6 +508,8 @@ module.exports = {
     streamHeaders,
     embedUrl,
     parseEmbedMeta,
+    parseSubtitleTracks,
+    pageSubtitles,
     bigbangUrls,
     pageLanguage,
     teluguClaimWinner,

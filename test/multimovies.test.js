@@ -167,8 +167,9 @@ test('P6b: the disguised-segment check does not hold up the resolve, is cached p
     const mm = require('../providers/multimovies');
     mm._clearDisguiseCache();
     // The row's own first-segment check (segmentCheckMs) is capped apart.
+    const savedCap = mm._config.segmentCheckMs;
     mm._config.segmentCheckMs = 50;
-    t.after(() => { mm._config.segmentCheckMs = 1500; });
+    t.after(() => { mm._config.segmentCheckMs = savedCap; });
     let segHits = 0;
     stubFetch(t, [
         [/\/api\/resolve/, KRACK_API],
@@ -1095,5 +1096,30 @@ test('relay row with a playable first segment has no byteCheck mark', async (t) 
     const rows = await mm.getMultimoviesStreams('784572', 'movie');
     assert.equal(rows.length, 1);
     assert.equal(rows[0].byteCheck, undefined);
+    await mm._disguiseSettled();
+});
+
+// Live 2026-12-23, laptop, 1641520 (VM 22 Dec 11:14: BAD_HTTP_STATUS after
+// 14 s on the TV) only=dracula multi-audio master: variant headers 785 ms,
+// first URI 968 ms, segment 403 "upstream refused" at 1562 ms; an earlier
+// run took 4.7 s for the variant and 1.9 s for the segment. The 1500 ms cap
+// returned "unknown", so the dead row was served unmarked. The check runs
+// beside the audio check (up to audioTimeoutMs), so the default cap must
+// cover a relay that answers in a few seconds.
+test('a refused first segment that answers after 1.5 s still marks the row (default cap)', async (t) => {
+    const mm = require('../providers/multimovies');
+    mm._config.audioTimeoutMs = 100;
+    mm._clearDisguiseCache();
+    t.after(() => { mm._config.audioTimeoutMs = 8000; });
+    stubFetch(t, [
+        [/\/api\/resolve/, KRACK_API],
+        [/index\.m3u8/, KRACK],
+        [/track_/, '#EXTM3U\n#EXTINF:4,\na.aac\n'],
+        [/tiles\.m3u8/, () => new Promise((res) => setTimeout(() => res(new Response('#EXTM3U\n#EXTINF:4,\ns0.png\n', { status: 200 })), 1000))],
+        [/s0\.png/, () => new Promise((res) => setTimeout(() => res(new Response('{"ok":false,"error":"upstream refused","upstream":403}', { status: 403 })), 600))],
+    ]);
+    const rows = await mm.getMultimoviesStreams('1641520', 'movie');
+    assert.equal(rows.length, 1, 'never dropped');
+    assert.deepEqual(rows[0].byteCheck, { ok: false, reason: 'segment http 403' });
     await mm._disguiseSettled();
 });

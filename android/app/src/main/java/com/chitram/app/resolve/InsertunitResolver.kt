@@ -67,6 +67,7 @@ class InsertunitResolver(
         val m = get(master, step(), agent)
         if (!m.ok) throw StepException("insertunit master", m.code, "HTTP ${m.code} for $imdb")
         val row = TaggedHls.row(m.body, master, "insertunit", "Insertunit", mapOf("User-Agent" to agent))
+            ?.let { r -> subtitlesFromPage(page.body, if (tv) "tv" else "movie", season, episode, cfg?.seasonsPatterns ?: InsertunitConfig().seasonsPatterns).takeIf { it.isNotEmpty() }?.let { r.copy(subtitles = it) } ?: r }
             ?: throw StepException("insertunit master", 0, "no variants for $imdb")
         android.util.Log.i("Chitram", "[insertunit] ok $tmdbId in ${System.currentTimeMillis() - t0}ms rows=1 langs=[${TaggedHls.langsOf(row)}]")
         return listOf(row)
@@ -106,6 +107,49 @@ class InsertunitResolver(
                 if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) return url
             }
             return null
+        }
+
+        /**
+         * Subtitle names are Russian-site labels ("Рус. форсированные - 1", "Eng. full - 3").
+         * Only a known prefix names a language; any other name is kept as written
+         * (server twin providers/insertunit.js ccLanguage).
+         */
+        private val CC_LANG = mapOf("рус" to "Russian", "русский" to "Russian", "укр" to "Ukrainian", "украинский" to "Ukrainian",
+            "англ" to "English", "анг" to "English", "eng" to "English", "english" to "English", "rus" to "Russian", "ukr" to "Ukrainian")
+        internal fun ccLanguage(name: String?): String? {
+            val word = name?.trim()?.split(Regex("[\\s.,\\-]+"))?.firstOrNull()?.lowercase(java.util.Locale.ROOT).orEmpty()
+            if (word.isEmpty()) return null
+            return CC_LANG[word] ?: com.chitram.app.data.Ranking.knownLanguageName(word)
+        }
+
+        /**
+         * The page's subtitle files (server subtitlesFromPage): a movie page's player opts
+         * carry `cc: [{url, name}]`, a series episode its own `"cc": [...]`. Absolute
+         * http(s) urls only, no url twice. Empty when none.
+         */
+        fun subtitlesFromPage(html: String?, type: String, season: Int, episode: Int, seasonsPatterns: List<String> = InsertunitConfig().seasonsPatterns): List<com.chitram.app.data.SubtitleRef> {
+            val s = html ?: return emptyList()
+            var list: JsonArray? = null
+            if (type != "tv") {
+                val m = Regex("""(?:\bcc|"cc")\s*:\s*\[""").find(s)
+                if (m != null) list = arrayAt(s, s.indexOf('[', m.range.first))
+            } else {
+                outer@ for (pattern in seasonsPatterns) for (match in runCatching { Regex(pattern).findAll(s).take(3).toList() }.getOrDefault(emptyList())) {
+                    val arr = arrayAt(s, s.indexOf('[', match.range.first)) ?: continue
+                    val se = arr.mapNotNull { it as? JsonObject }.firstOrNull { num(it["season"]) == season } ?: continue
+                    val ep = (se["episodes"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.firstOrNull { num(it["episode"]) == episode } ?: continue
+                    list = ep["cc"] as? JsonArray
+                    break@outer
+                }
+            }
+            val out = mutableListOf<com.chitram.app.data.SubtitleRef>()
+            for (c in list.orEmpty().mapNotNull { it as? JsonObject }) {
+                val url = (c["url"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: continue
+                if (!(url.startsWith("https://") || url.startsWith("http://")) || out.any { it.url == url }) continue
+                val label = (c["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                out += com.chitram.app.data.SubtitleRef(url, ccLanguage(label) ?: label ?: "Subtitle ${out.size + 1}", "iu-cc-${out.size}")
+            }
+            return out
         }
 
         private fun num(e: kotlinx.serialization.json.JsonElement?): Int? = (e as? JsonPrimitive)?.contentOrNull?.toIntOrNull()

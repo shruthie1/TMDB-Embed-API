@@ -4,6 +4,7 @@ import { Skeleton } from '../../../../components/ui';
 import StatusBadge from '../../../../components/admin/StatusBadge';
 import LineChart from '../../../../components/admin/LineChart';
 import { useAdminData } from '../../../../lib/adminHooks';
+import { RepairsPanel } from '../../../../components/admin/Repairs';
 import { fmtAgo, fmtInt, fmtMs, providerStatus, rateTone, successRate, toMs } from '../../../../lib/adminStatus';
 
 const RANGES = ['1h', '24h', '7d', '30d'];
@@ -133,6 +134,8 @@ export default function AdminProviderPage({ params }) {
           </section>
         )}
       </div>
+
+      <RepairsPanel name={name} problem={p.problem} repairs={p.repairs} onChanged={detail.reload} />
 
       <section className="ops-panel">
         <h3 className="ops-h3">Recent errors</h3>

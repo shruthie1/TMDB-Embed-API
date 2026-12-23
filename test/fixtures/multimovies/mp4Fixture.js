@@ -1,0 +1,30 @@
+'use strict';
+// Synthetic ISO BMFF files for the mp4 audio-language tests.
+function box(type, ...parts) {
+    const body = Buffer.concat(parts);
+    const h = Buffer.alloc(8);
+    h.writeUInt32BE(8 + body.length, 0);
+    h.write(type, 4, 'latin1');
+    return Buffer.concat([h, body]);
+}
+function packLang(l) {
+    return ((l.charCodeAt(0) - 0x60) << 10) | ((l.charCodeAt(1) - 0x60) << 5) | (l.charCodeAt(2) - 0x60);
+}
+function trak({ handler, lang, pad = 0 }) {
+    const mdhd = Buffer.alloc(24); // version 0: flags, ctime, mtime, timescale, duration, lang, quality
+    mdhd.writeUInt32BE(1000, 12);
+    mdhd.writeUInt16BE(packLang(lang), 20);
+    const hdlr = Buffer.concat([Buffer.alloc(8), Buffer.from(handler, 'latin1'), Buffer.alloc(12), Buffer.from('Handler\0')]);
+    const stbl = box('stbl', Buffer.alloc(pad));
+    return box('trak', box('tkhd', Buffer.alloc(84)), box('mdia', box('mdhd', mdhd), box('hdlr', hdlr), box('minf', stbl)));
+}
+// A minimal ISO BMFF file: ftyp, moov (mvhd + traks), mdat.
+function buildTestMp4({ tracks, moovLast = false }) {
+    const ftyp = box('ftyp', Buffer.from('isom\0\0\x02\0isomavc1', 'latin1'));
+    const moov = box('moov', box('mvhd', Buffer.alloc(100)), ...tracks.map(trak));
+    const mdat = box('mdat', Buffer.alloc(300000));
+    return moovLast ? Buffer.concat([ftyp, mdat, moov]) : Buffer.concat([ftyp, moov, mdat]);
+}
+
+
+module.exports = { buildTestMp4 };

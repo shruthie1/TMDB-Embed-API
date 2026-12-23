@@ -86,6 +86,7 @@ describe('service worker: video is never cached or intercepted', () => {
     ['resolve bare', `${o}/api/resolve`],
     ['m3u8 proxy', `${o}/m3u8-proxy?url=https%3A%2F%2Fcdn%2Fx.m3u8`],
     ['ts proxy', `${o}/ts-proxy?url=https%3A%2F%2Fcdn%2Fx`],
+    ['sub proxy', `${o}/sub-proxy?url=https%3A%2F%2Fcdn%2Fx`],
     ['hybrid master', `${o}/hybrid/abc123/master`],
     ['pts rebase', `${o}/pts-rebase?u=x`],
     ['castle demux', `${o}/castle-demux/a/b`],

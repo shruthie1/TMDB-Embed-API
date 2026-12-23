@@ -277,9 +277,29 @@ class CastleResolver(
         fun rows(plain: String): List<Row> = (unwrap(parse(plain))["rows"] as? JsonArray).orEmpty().mapNotNull { el: JsonElement ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val id = str(o, "id") ?: str(o, "redirectId") ?: str(o, "redirectIdStr") ?: return@mapNotNull null
-            val year = (o["publishTime"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { it > 0 }
-                ?.let { ms -> java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }.get(java.util.Calendar.YEAR) }
+            val year = publishYear((o["publishTime"] as? JsonPrimitive)?.contentOrNull)
             Row(id, str(o, "title") ?: str(o, "name") ?: "", year)
+        }
+
+        private fun utcYear(ms: Long) = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }.get(java.util.Calendar.YEAR)
+        private val NUMBER = Regex("""^\d+(\.\d+)?$""")
+        private val ISO_DATE = Regex("""^(\d{4})-\d{2}-\d{2}""")
+
+        /**
+         * publishTime as a year (server castleYear): epoch ms, epoch seconds, a
+         * 4-digit year or an ISO date. Outside 1900..now+2 is unknown (null, so the
+         * title alone matches): a format change can never make every film 1970.
+         * ISO is read from its date part (minSdk 25 has no java.time).
+         */
+        fun publishYear(raw: String?, now: Long = System.currentTimeMillis()): Int? {
+            val text = raw?.trim().orEmpty()
+            val y: Int? = when {
+                text.isEmpty() -> null
+                text.length == 4 && text.all(Char::isDigit) -> text.toInt()
+                NUMBER.matches(text) -> text.toDouble().toLong().takeIf { it > 0 }?.let { n -> utcYear(if (n < 100_000_000_000L) n * 1000 else n) }
+                else -> ISO_DATE.find(text)?.groupValues?.get(1)?.toInt()
+            }
+            return y?.takeIf { it in 1900..(utcYear(now) + 2) }
         }
 
         private fun isPreview(url: String) = Regex("""/index_preview_\d+\.m3u8""", RegexOption.IGNORE_CASE).containsMatchIn(url)

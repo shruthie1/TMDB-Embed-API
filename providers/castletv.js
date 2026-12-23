@@ -450,6 +450,43 @@ function cachedVerdict(url) {
     return hit.value;
 }
 
+// One tag repeated on distinct files that Castle lists as DIFFERENT languages
+// is the packager's default, not the audio's language. Adipurush 734253 (live
+// 2026-12-23): files .../Adipurush_Telugu/, .../Adipurush_Tamil/, _Kannada,
+// _Malayalam each carry ONE AAC PID tagged `eng`, and the per-file rule shipped
+// the Telugu file as "English" (VM 12-19; Mansion 24 the same on 12-20). Such
+// a verdict is treated as "untagged": the listed real languages stay, as for
+// any untagged file. Needs two or more different listed languages that the tag
+// contradicts; a single disagreeing file (Inception's English/Tamil/"Ost",
+// tags eng/und/und) still takes its tag. `pairs` is [{ s, found }]; returns
+// the set of rows whose verdict is a default. Pure.
+function defaultTagRows(pairs) {
+    const byTag = new Map();
+    for (const p of pairs) {
+        if (!p.found || !p.found.languages || p.found.languages.length !== 1) continue;
+        const tag = p.found.languages[0];
+        const listed = listedLanguages(p.s).map((l) => knownLanguage(l)).filter(Boolean);
+        if (!listed.length || listed.includes(tag)) continue;
+        if (!byTag.has(tag)) byTag.set(tag, []);
+        byTag.get(tag).push({ s: p.s, listed: listed.join('/'), file: fileKey(p.s.url) });
+    }
+    const out = new Set();
+    for (const [tag, rows] of byTag) {
+        const langs = new Set(rows.map((r) => r.listed));
+        const files = new Set(rows.map((r) => r.file));
+        if (langs.size < 2 || files.size < 2) continue;
+        console.log(`[CastleTV] file tag ${tag} on ${files.size} files listed ${[...langs].join(', ')}: packager default, listed languages kept`);
+        for (const r of rows) out.add(r.s);
+    }
+    return out;
+}
+
+// Applies verdicts to a batch of rows of one title. Returns the changed rows.
+function applyVerdicts(pairs) {
+    const ignore = defaultTagRows(pairs);
+    return pairs.filter((p) => applyVerdict(p.s, ignore.has(p.s) ? null : p.found)).map((p) => p.s);
+}
+
 // Relabel one row from a verdict (null = no verdict). Returns true when the row changed.
 function applyVerdict(s, found) {
     const listed = listedLanguages(s);
@@ -484,7 +521,8 @@ async function readVerdict(s, get, probe) {
 
 // Blocking form (tests, background): read every file, then relabel.
 async function withFileLanguages(streams, { get = fetchText, probe = tsLang.probeSegmentLanguages } = {}) {
-    await Promise.all(streams.map(async (s) => applyVerdict(s, await readVerdict(s, get, probe))));
+    const found = await Promise.all(streams.map((s) => readVerdict(s, get, probe)));
+    applyVerdicts(streams.map((s, i) => ({ s, found: found[i] })));
     return streams;
 }
 
@@ -495,23 +533,22 @@ async function withFileLanguages(streams, { get = fetchText, probe = tsLang.prob
 // Returns the rows still to read.
 function fileLanguagesNow(streams) {
     const cold = [];
+    const pairs = [];
     for (const s of streams) {
         const v = cachedVerdict(s.url);
-        applyVerdict(s, v || null);
+        pairs.push({ s, found: v || null });
         if (v === undefined) cold.push(s);
     }
+    applyVerdicts(pairs);
     return cold;
 }
 
 function readColdFiles(cold, { get = fetchText, probe = tsLang.probeSegmentLanguages } = {}) {
     return async () => {
         const raws = cold.map((s) => ({ ...s, headers: s.headers }));
-        const changed = [];
-        await Promise.all(raws.map(async (s) => {
-            const found = await readVerdict(s, get, probe);
-            if (found && applyVerdict(s, found)) changed.push(s);
-        }));
-        return changed;
+        const found = await Promise.all(raws.map((s) => readVerdict(s, get, probe)));
+        // No verdict = nothing new to apply (the answer-time labels stand).
+        return applyVerdicts(raws.map((s, i) => ({ s, found: found[i] })).filter((p) => p.found));
     };
 }
 
@@ -568,7 +605,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         // film with a plausible-looking stream - we served "Beginning" instead
         // of "Bahubali: The Beginning" and reported the film as Tamil-only.
         // Returning nothing lets another provider win instead.
-        const match = findTitleMatch(rows, title);
+        const match = matchCastleRow(rows, title, { year, series: type === 'series' });
         if (!match) {
             // Log what WAS on offer. A bare "no match" is indistinguishable
             // from a matcher that is too strict, and telling those two apart
@@ -745,4 +782,44 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
     }
 }
 
-module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };
+// Castle rows carry publishTime (epoch ms): the release date for a film, the
+// LATEST season's date for a series (Game of Thrones row: 2019). Measured
+// 2026-12-23: "Jersey 2019" (TMDB 592898, Telugu) lists the 2022 Hindi remake
+// first, both titled "Jersey"; title-only matching served the remake.
+// Reads epoch ms, epoch seconds, a 4-digit year or an ISO date. A year outside
+// 1900..now+2 is unknown (title-only), so a format change upstream can never
+// turn every film into 1970 and Castle into "not listed" for everything.
+function castleYear(row, now = Date.now()) {
+    const v = row && row.publishTime;
+    if (v == null || v === '') return null;
+    const text = String(v).trim();
+    let y = null;
+    if (/^\d{4}$/.test(text)) y = Number(text);
+    else if (/^\d+(\.\d+)?$/.test(text)) {
+        const n = Number(text);
+        if (n > 0) y = new Date(n < 1e11 ? n * 1000 : n).getUTCFullYear();
+    } else {
+        const ms = Date.parse(text);
+        if (Number.isFinite(ms)) y = new Date(ms).getUTCFullYear();
+    }
+    return y != null && y >= 1900 && y <= new Date(now).getUTCFullYear() + 2 ? y : null;
+}
+
+// Films: exact year (or no publishTime) first, then one year either side (a
+// catalogue date can be off by one). Further off is a different film: no match,
+// so another provider wins. Series and unknown TMDB years: title only.
+// findTitleMatch's own year option is not used: when nothing has the exact year
+// it falls back to every row, which is the remake again.
+function matchCastleRow(rows, title, { year = null, series = false } = {}) {
+    const want = Number(year) || null;
+    if (series || !want) return findTitleMatch(rows, title);
+    const within = (d) => (r) => { const y = castleYear(r); return y == null || Math.abs(y - want) <= d; };
+    const hit = findTitleMatch(rows.filter(within(0)), title) || findTitleMatch(rows.filter(within(1)), title);
+    if (!hit) {
+        const far = findTitleMatch(rows, title);
+        if (far) console.log(`[CastleTV] year-mismatch "${title}" (${want}): "${far.title || far.name}" is ${castleYear(far)} - skipping`);
+    }
+    return hit || null;
+}
+
+module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { matchCastleRow, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };

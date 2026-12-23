@@ -43,6 +43,9 @@ Do not duplicate `AGENTS.md` content here; update it there instead.
    same piece of work, with mirrored tokens and guard tests. Use the
    `chitram-ui-change` skill. One surface only = not done.
 
+9. **A provider or playback fix is checked from the VM, the web and the APK,**
+   and played. Use the `chitram-provider-check` skill.
+
 ## Working style
 
 - Measure before deciding, and put the numbers in the answer.

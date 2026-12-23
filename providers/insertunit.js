@@ -125,9 +125,44 @@ function masterFromPage(html, type, season = null, episode = null, override = nu
     return url && /^https?:\/\//.test(url) ? url : null;
 }
 
+// Subtitle names are Russian-site labels: "Рус. форсированные - 1",
+// "Eng. full - 3". Only a known prefix names a language; any other name is
+// kept as written (never a guessed language).
+const CC_LANG = { 'рус': 'Russian', 'русский': 'Russian', 'укр': 'Ukrainian', 'украинский': 'Ukrainian', 'англ': 'English', 'анг': 'English', 'eng': 'English', 'english': 'English', 'rus': 'Russian', 'ukr': 'Ukrainian' };
+function ccLanguage(name) {
+    const word = String(name || '').trim().split(/[\s.,\-]+/)[0].toLowerCase();
+    return CC_LANG[word] || require('../utils/streamSchema').knownLanguage(word) || null;
+}
+
+/**
+ * Pure: the page's subtitle files. A movie page's player opts carry
+ * `cc: [{url, name}]`; a series episode carries `"cc": [...]` of its own.
+ * Absolute http(s) urls only, no url twice. [] when none.
+ */
+function subtitlesFromPage(html, type, season = null, episode = null, override = null) {
+    const s = String(html || '');
+    let list = null;
+    if (type !== 'tv') {
+        const m = /(?:\bcc|"cc")\s*:\s*\[/.exec(s);
+        list = m ? arrayAt(s, s.indexOf('[', m.index)) : null;
+    } else {
+        const seasons = seasonsFromPage(s, patterns(override));
+        const se = Array.isArray(seasons) && seasons.find((x) => x && Number(x.season) === Number(season));
+        const ep = se && Array.isArray(se.episodes) && se.episodes.find((x) => x && Number(x.episode) === Number(episode));
+        list = ep ? ep.cc : null;
+    }
+    const out = [];
+    for (const c of Array.isArray(list) ? list : []) {
+        if (!c || typeof c.url !== 'string' || !/^https?:\/\//.test(c.url) || out.some((x) => x.url === c.url)) continue;
+        const label = String(c.name || '').trim() || null;
+        out.push({ url: c.url, lang: ccLanguage(label) || label || `Subtitle ${out.length + 1}`, label: label || `Subtitle ${out.length + 1}`, id: `iu-cc-${out.length}` });
+    }
+    return out;
+}
+
 /** Pure: the row for a fetched master. */
-function rowFromMaster(masterText, masterUrl, agent = UA) {
-    return tagged.rowFromMaster(masterText, masterUrl, { provider: 'insertunit', display: 'Insertunit', headers: { 'User-Agent': agent } });
+function rowFromMaster(masterText, masterUrl, agent = UA, subtitles = []) {
+    return tagged.rowFromMaster(masterText, masterUrl, { provider: 'insertunit', display: 'Insertunit', headers: { 'User-Agent': agent }, subtitles });
 }
 
 async function getInsertunitStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
@@ -166,7 +201,7 @@ async function getInsertunitStreams(tmdbId, mediaType = 'movie', seasonNum = nul
     }
     const master = await _deps.fetchText(masterUrl, { 'User-Agent': config.userAgent }, left());
     if (!(master.status >= 200 && master.status < 300)) throw new Error(`insertunit: master HTTP ${master.status} for ${imdb}`);
-    const row = rowFromMaster(master.text, masterUrl, config.userAgent);
+    const row = rowFromMaster(master.text, masterUrl, config.userAgent, subtitlesFromPage(page.text, type, seasonNum, episodeNum, config));
     if (!row) throw new Error(`insertunit: master without variants for ${imdb}`);
     if (type === 'movie') {
         const runtime = await _deps.runtimeMinutes(tmdbId).catch(() => null);
@@ -190,6 +225,7 @@ module.exports = {
     UA,
     embedUrl,
     masterFromPage,
+    subtitlesFromPage,
     rowFromMaster,
     _config,
     _deps,

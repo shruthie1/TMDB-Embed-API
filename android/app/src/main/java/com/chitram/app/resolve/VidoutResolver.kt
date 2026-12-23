@@ -1,5 +1,8 @@
 package com.chitram.app.resolve
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,17 +46,15 @@ class VidoutResolver(
         fun step() = minOf(stepMs, limit - (System.currentTimeMillis() - t0))
         val cat = get(if (tv) "$catalogue/tv/$tmdbId/S$season.json" else "$catalogue/movie/$tmdbId", mapOf("User-Agent" to agent), step())
         if (cat.code == 404) {
-            android.util.Log.i("Chitram", "[vidout] not-in-catalogue $type $tmdbId")
-            return emptyList()
+            android.util.Log.i("Chitram", "[vidout] not-in-catalogue hls/ $type $tmdbId - trying ${EXTRA_FOLDERS.joinToString()}")
+            return fromExtraFolders(catalogue, agent, tv, tmdbId, season, episode, ::step, t0)
         }
         if (!cat.ok) throw StepException("vidout catalogue", cat.code, "HTTP ${cat.code} for $tmdbId")
-        val value = if (!tv) cat.body else runCatching {
-            ((Json.parseToJsonElement(cat.body) as? JsonObject)?.get(episode.toString()) as? JsonPrimitive)?.contentOrNull
-        }.getOrNull()
+        val value = entryOf(cat.body, tv, episode)
         val master = usableLink(value)
         if (master == null) {
-            android.util.Log.i("Chitram", "[vidout] no direct master for $type $tmdbId")
-            return emptyList()
+            android.util.Log.i("Chitram", "[vidout] no direct master in hls/ for $type $tmdbId - trying ${EXTRA_FOLDERS.joinToString()}")
+            return fromExtraFolders(catalogue, agent, tv, tmdbId, season, episode, ::step, t0)
         }
         val m = get(master, headers, step())
         if (!m.ok) throw StepException("vidout master", m.code, "HTTP ${m.code} for $tmdbId")
@@ -61,6 +62,56 @@ class VidoutResolver(
             ?: throw StepException("vidout master", 0, "no variants for $tmdbId")
         android.util.Log.i("Chitram", "[vidout] ok $tmdbId in ${System.currentTimeMillis() - t0}ms rows=1 langs=[${TaggedHls.langsOf(row)}]")
         return listOf(row)
+    }
+
+    /**
+     * hls/ has no usable link: orion, bigbang, kisskh in that order (the order
+     * vidout.pages.dev plays them). Catalogue reads run in parallel. Rows carry
+     * only a User-Agent: orion playlists 403 any Referer or foreign Origin,
+     * bigbang masters 404 a foreign Origin (live, 2026-12-23). With no row, any
+     * failed read or dead master is an outage (throw), never "not listed".
+     */
+    private suspend fun fromExtraFolders(catalogue: String, agent: String, tv: Boolean, tmdbId: Long, season: Int, episode: Int, step: () -> Long, t0: Long): List<Resolved> {
+        val folders = EXTRA_FOLDERS.mapNotNull { f -> folderBase(catalogue, f)?.let { f to it } }
+        val ua = mapOf("User-Agent" to agent)
+        val reads = coroutineScope {
+            folders.map { (_, b) ->
+                async { runCatching { get(if (tv) "$b/tv/$tmdbId/S$season.json" else "$b/movie/$tmdbId", ua, step()) } }
+            }.awaitAll()
+        }
+        val failures = mutableListOf<String>()
+        var lastCode = 0
+        // A link that is there but not playable is a drop (DropBook, server
+        // dropAccount): no row then reads dropped-all, not "not in catalogue".
+        val tally = DropBook.Tally("vidout")
+        for ((i, pair) in folders.withIndex()) {
+            val folder = pair.first
+            val cat = reads[i].getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; failures.add("$folder catalogue ${it.message}"); null } ?: continue
+            if (cat.code == 404) continue
+            if (!cat.ok) { failures.add("$folder catalogue HTTP ${cat.code}"); lastCode = cat.code; continue }
+            val value = entryOf(cat.body, tv, episode)
+            if (value.isNullOrBlank()) continue
+            tally.found()
+            val why = extraDropReason(value)
+            if (why != null) {
+                android.util.Log.i("Chitram", "[vidout] $folder link not playable for $tmdbId ($why) - dropped")
+                tally.drop(why)
+                continue
+            }
+            val master = usableLink(value)!!
+            val m = runCatching { get(master, ua, step()) }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; failures.add("$folder master ${it.message}"); tally.drop("network"); null } ?: continue
+            if (!m.ok) { failures.add("$folder master HTTP ${m.code}"); lastCode = m.code; tally.drop("master-http"); continue }
+            val row = TaggedHls.row(m.body, master, "vidout", "VIDOUT", ua)
+            if (row == null) { failures.add("$folder master without variants"); tally.drop("no-variants"); continue }
+            tally.finish(1)
+            android.util.Log.i("Chitram", "[vidout] ok $tmdbId via $folder in ${System.currentTimeMillis() - t0}ms rows=1 langs=[${TaggedHls.langsOf(row)}]")
+            return listOf(row)
+        }
+        val account = tally.finish(0)
+        if (failures.isNotEmpty()) throw StepException("vidout extra", lastCode, "no hls/ link and ${failures.joinToString("; ")} for $tmdbId")
+        if (account.found > 0) return emptyList()
+        android.util.Log.i("Chitram", "[vidout] not-in-catalogue $tmdbId (hls, ${folders.joinToString { it.first }})")
+        return emptyList()
     }
 
     private suspend fun get(url: String, headers: Map<String, String>, ms: Long): Reply {
@@ -82,6 +133,35 @@ class VidoutResolver(
         const val STEP_MS = 6_000L
         private val DIRECT = Regex("""^https?://\S+$""")
         private val PLAYER = Regex("""/(e|v|embed)/[a-z0-9]+$""", RegexOption.IGNORE_CASE)
+
+        /** The catalogue's other stream folders, in vidout.pages.dev's order (server EXTRA_FOLDERS). */
+        val EXTRA_FOLDERS = listOf("orion", "bigbang", "kisskh")
+        private val HLS_BASE = Regex("/hls/?$")
+        private val API_KEY = Regex("(^|&)api_key=", RegexOption.IGNORE_CASE)
+
+        /** The folder next to hls/, or null when the base is not .../hls (server folderBase). */
+        fun folderBase(catalogue: String, folder: String): String? =
+            if (HLS_BASE.containsMatchIn(catalogue)) catalogue.replace(HLS_BASE, "/$folder") else null
+
+        /**
+         * An extra folder's value if it is an HLS master we can play (server
+         * extraLink). api_key links (orion movies) are skipped: every child
+         * playlist is 403 without the key and nothing re-appends it. .mp4 is not a master.
+         */
+        fun extraLink(value: String?): String? = if (extraDropReason(value) == null) usableLink(value) else null
+
+        /** Why an extra link is not used, or null when playable (server extraDropReason). */
+        fun extraDropReason(value: String?): String? {
+            val link = usableLink(value) ?: return "shape"
+            val uri = runCatching { java.net.URI(link) }.getOrNull() ?: return "shape"
+            if (uri.rawQuery?.let { API_KEY.containsMatchIn(it) } == true) return "policy"
+            if (!(uri.rawPath ?: "").endsWith(".m3u8", ignoreCase = true)) return "unsupported-kind"
+            return null
+        }
+
+        internal fun entryOf(body: String, tv: Boolean, episode: Int): String? = if (!tv) body else runCatching {
+            ((Json.parseToJsonElement(body) as? JsonObject)?.get(episode.toString()) as? JsonPrimitive)?.contentOrNull
+        }.getOrNull()
 
         /** The catalogue value if it is a direct master url, else null (server usableLink). */
         fun usableLink(value: String?): String? {

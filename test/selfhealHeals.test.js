@@ -5,8 +5,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// Task 2: data/provider-heals.json holds host AND field heals; the legacy
+// Task 2: the heal document holds host AND field heals; the legacy
 // data/provider-bases.json is read once when the new file is absent.
+// 2026-12-23 (one copy fewer): the document lives in SQLite (namespace = the
+// file path); data/provider-heals.json is no longer written, only imported.
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heals-'));
 const FILE = path.join(dir, 'provider-heals.json');
@@ -16,6 +18,8 @@ delete process.env.RESOLVE_CONFIG_URL;
 
 const up = require('../utils/upstreamBase');
 const config = require('../lib/selfheal/config');
+// The saved heal document: SQLite provider_heal_state (the JSON file is no longer written).
+const savedDoc = () => require('../utils/store').getStore().healsGet(process.env.UPSTREAM_BASES_FILE) || {};
 
 function captureLogs() {
     const lines = [];
@@ -46,7 +50,8 @@ test('(a) legacy provider-bases.json: held (not served) until verified, saved in
     assert.strictEqual(up.allFields().castletv, undefined);
     assert.ok(logs.lines.some((l) => l.startsWith('[upstream] heals legacy-import 1')), logs.lines.join('\n'));
     up.setField('vidrock', 'key', 'f'.repeat(64), 'bundle');
-    const saved = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+    const saved = savedDoc();
+    assert.strictEqual(fs.existsSync(FILE), false);
     assert.strictEqual(saved.castletv.base.base, 'https://castle.new');
     assert.strictEqual(saved.castletv.base.legacy, true);
     assert.strictEqual(saved.vidrock.fields.key.value, 'f'.repeat(64));
@@ -80,7 +85,7 @@ test('I4 legacy host that fails its first validation is dropped', async () => {
     } finally { logs.restore(); }
     assert.strictEqual(up.getBase('castletv', 'https://api.hlowb.com'), 'https://api.hlowb.com');
     assert.strictEqual(up.legacyPending('castletv'), false);
-    assert.strictEqual(JSON.parse(fs.readFileSync(FILE, 'utf8')).castletv, undefined);
+    assert.strictEqual(savedDoc().castletv, undefined);
     assert.ok(logs.lines.some((l) => l.startsWith('[upstream] heals legacy-drop castletv https://castle.new')), logs.lines.join('\n'));
 });
 
@@ -121,17 +126,21 @@ test('dropField removes the heal from memory, disk and config', () => {
     assert.ok(logs.lines.some((l) => l.startsWith('[upstream] heal-drop vaplayer.streamDataApiUrl')), logs.lines.join('\n'));
 });
 
-test('(d) unwritable dir: setField returns false, value held in memory, one warning', () => {
-    const blocker = path.join(dir, 'blocker');
-    fs.writeFileSync(blocker, 'x');
-    process.env.UPSTREAM_BASES_FILE = path.join(blocker, 'sub', 'provider-heals.json');
+test('(d) unwritable store: setField returns false, value held in memory, one warning', () => {
+    const stores = require('../utils/store');
+    const real = stores.openStore(':memory:');
+    stores._setStore({ ...real, healsGet: () => null, healsPut: () => { throw new Error('disk I/O error'); } });
     up._reset();
     const logs = captureLogs();
     let ok;
-    try { ok = up.setField('onetouchtv', 'key', 'k'.repeat(32), 'bundle'); } finally { logs.restore(); }
+    try {
+        ok = up.setField('onetouchtv', 'key', 'k'.repeat(32), 'bundle');
+        up.setField('onetouchtv', 'iv', 'i'.repeat(32), 'bundle');
+    } finally { logs.restore(); }
     assert.strictEqual(ok, false);
     assert.strictEqual(up.getField('onetouchtv', 'key').value, 'k'.repeat(32));
-    assert.strictEqual(logs.lines.filter((l) => l.startsWith('[upstream] could not write')).length, 1, logs.lines.join('\n'));
+    assert.strictEqual(logs.lines.filter((l) => l.startsWith('[upstream] DB write failed')).length, 1, logs.lines.join('\n'));
+    assert.strictEqual(fs.existsSync(FILE), false);
 });
 
 test('I4 registry: first use of a provider with a legacy host runs its verify once (no title proof: dropped)', async () => {

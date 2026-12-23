@@ -105,7 +105,8 @@ object TitleMatch {
 
     /**
      * The row that is the same title, or null. First the strict server passes
-     * on the title ([strict], findTitleMatch). Then, only among rows whose year
+     * on the title ([strict], findTitleMatch); with a [year], exact-year rows
+     * first, then within one (Castle's matchCastleRow). Then, only among rows whose year
      * is within one of [year] (when both are known): the [alternates] (original
      * title) through the strict passes, then a [compact] compare, then a [fold]
      * compare, for the title and each alternate. Shorter than 4 letters never
@@ -119,8 +120,15 @@ object TitleMatch {
         getYear: (T) -> Int? = { null },
         getTitle: (T) -> String,
     ): T? {
-        strict(rows, title, getTitle)?.let { return it }
         val near = rows.filter { r -> val y = getYear(r); year == null || y == null || kotlin.math.abs(y - year) <= 1 }
+        // With a year, the strict pass is year-gated too: exact year (or none)
+        // first, then one either side. Castle "Jersey 2019" lists the 2022
+        // remake first under the same title (live, 2026-12-23).
+        if (year == null) strict(rows, title, getTitle)?.let { return it }
+        else {
+            strict(rows.filter { r -> getYear(r).let { y -> y == null || y == year } }, title, getTitle)?.let { return it }
+            strict(near, title, getTitle)?.let { return it }
+        }
         if (near.isEmpty()) return null
         val names = (listOf(title) + alternates).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         for (n in names.drop(1)) strict(near, n, getTitle)?.let { return it }

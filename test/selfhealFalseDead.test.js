@@ -151,11 +151,14 @@ test('B4 showsst asks s3 and s2 (with vh=1) when s4 and s1 are null, and learns 
     const rows = await ss.getShowsstStreams('27205', 'movie');
     assert.equal(rows.length, 1);
     assert.equal(rows[0].variant, 's3');
-    const api = calls.filter((u) => /vidgold/.test(u));
+    const api = calls.filter((u) => /vidgold/.test(u) && !u.includes('/subtitles/'));
     assert.deepEqual(api, [
         'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s4',
         'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s1',
         'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s3&vh=1',
+        // Asked together with s1 and s3 once s4 is null (2026-12-23).
+        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s2&vh=1',
+        'https://q.vidgold.vip/movie?id=27205&mode=json',
     ]);
     const book = ss._variants();
     const s4 = book.list('showsst').find((r) => r.variant === 's4');

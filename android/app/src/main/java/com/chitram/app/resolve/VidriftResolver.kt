@@ -89,6 +89,8 @@ class VidriftResolver(
         // Page: first host whose page carries embedMeta with an orionStreams array or a BigBang master.
         val errors = mutableListOf<String>()
         var page: Pair<String, JsonObject>? = null
+        // The page's `var subtitleTracks = [...]` (server twin fetchPage).
+        var pageTracks: List<JsonObject> = emptyList()
         // A host whose page has a stream field this resolver does not read (self-heal signal).
         var drift: ShapeDrift? = null
         var lastCode = 0
@@ -118,7 +120,7 @@ class VidriftResolver(
                                 drift = drift ?: ShapeDrift("vidrift", tmdbId, base, "unparsed stream field", unread)
                                 "page shape changed: ${unread.joinToString(",")}"
                             }
-                            bigbang.isNotEmpty() || streams is JsonArray -> { page = base to meta; null }
+                            bigbang.isNotEmpty() || streams is JsonArray -> { page = base to meta; pageTracks = parseSubtitleTracks(r.body); null }
                             streams is kotlinx.serialization.json.JsonNull -> { nullHosts++; "orionStreams null" }
                             else -> {
                                 drift = drift ?: ShapeDrift("vidrift", tmdbId, base, "orionStreams missing", listOf("orionStreams"))
@@ -195,7 +197,16 @@ class VidriftResolver(
         }
         val results = jobs.map { it.await() }
         val seen = HashSet<String>()
-        val rows = results.filterIsInstance<Resolved>().filter { seen.add(it.url) }
+        // The page's subtitle files on every row, BigBang's on its own row, after
+        // the master's: one url once (server twin getVidriftStreams).
+        val bigbangList = (meta["bigbangSubtitles"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val bigbangMasters = bigbangUrls(meta)
+        val rows = results.filterIsInstance<Resolved>().filter { seen.add(it.url) }.map { row ->
+            val urls = row.subtitles.map { it.url }.toMutableSet()
+            val fromPage = pageSubtitles(pageTracks, pageBase, "vr-page", urls)
+            val fromBigbang = if (row.url in bigbangMasters) pageSubtitles(bigbangList, pageBase, "vr-bb", urls) else emptyList()
+            if (fromPage.isEmpty() && fromBigbang.isEmpty()) row else row.copy(subtitles = row.subtitles + fromPage + fromBigbang)
+        }
         val failed = results.filterIsInstance<String>()
         if (rows.isEmpty()) throw StepException("vidrift master", 0, "every master failed for $tmdbId: ${failed.joinToString("; ")}")
         if (failed.isNotEmpty()) android.util.Log.i("Chitram", "[vidrift] ${failed.size} master(s) dropped for $tmdbId: ${failed.joinToString("; ")}")
@@ -374,6 +385,55 @@ class VidriftResolver(
 
         private val ORION_ID = Regex("""/orion/([0-9a-f]{16,})/""", RegexOption.IGNORE_CASE)
         private val HLS_PLAYLIST = Regex("""\.m3u8?(?=$|[?#&\s])""", RegexOption.IGNORE_CASE)
+
+        /**
+         * `var subtitleTracks = [...]` -> its entries, or empty (server parseSubtitleTracks).
+         * RRR 2026-12-23: 69 {code, label, lang, url}, url relative to the page host
+         * (text/vtt, CORS *); Telugu is code x28 with lang "": the label names it.
+         */
+        internal fun parseSubtitleTracks(html: String?): List<JsonObject> {
+            val s = html ?: return emptyList()
+            val m = Regex("""subtitleTracks\s*=\s*\[""").find(s) ?: return emptyList()
+            val start = s.indexOf('[', m.range.first)
+            var depth = 0; var inStr = false; var esc = false
+            for (i in start until s.length) {
+                val c = s[i]
+                if (inStr) {
+                    if (esc) esc = false else if (c == '\\') esc = true else if (c == '"') inStr = false
+                    continue
+                }
+                when (c) {
+                    '"' -> inStr = true
+                    '[' -> depth++
+                    ']' -> if (--depth == 0) return runCatching { (Json.parseToJsonElement(s.substring(start, i + 1)) as? JsonArray)?.mapNotNull { it as? JsonObject } }.getOrNull().orEmpty()
+                }
+            }
+            return emptyList()
+        }
+
+        /**
+         * Page subtitle entries (subtitleTracks, embedMeta.bigbangSubtitles) -> refs
+         * (server pageSubtitles): absolute against the page host, no playlists, no url
+         * twice ([seen] is shared). Language: the code when known, else the label
+         * without its " 2" / " · BigBang" suffix.
+         */
+        internal fun pageSubtitles(list: List<JsonObject>, base: String, prefix: String, seen: MutableSet<String>): List<SubtitleRef> {
+            val out = mutableListOf<SubtitleRef>()
+            for (t in list) {
+                val raw = str(t, "url")?.takeIf { it.isNotEmpty() } ?: continue
+                val url = resolveAgainst("$base/", raw) ?: continue
+                if (!(url.startsWith("https://") || url.startsWith("http://"))) continue
+                if (HLS_PLAYLIST.containsMatchIn(url + " " + runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault(""))) continue
+                if (!seen.add(url)) continue
+                val label = str(t, "label")?.trim()?.takeIf { it.isNotEmpty() }
+                val bare = label?.replace(Regex("\\s*·.*$"), "")?.replace(Regex("\\s+\\d+$"), "")?.trim().orEmpty()
+                val code = str(t, "lang")?.trim()?.takeIf { it.isNotEmpty() }
+                val lang = com.chitram.app.data.Ranking.knownLanguageName(code) ?: com.chitram.app.data.Ranking.knownLanguageName(bare)
+                    ?: bare.ifEmpty { null } ?: code ?: "Subtitle ${seen.size}"
+                out += SubtitleRef(url, lang, "$prefix-${str(t, "code") ?: out.size}")
+            }
+            return out
+        }
 
         /** Stable row id: the orion id (same on both hosts), else the multimovies master hash. */
         internal fun rowKey(url: String) = "vidrift-" + (ORION_ID.find(url)?.groupValues?.get(1)?.lowercase() ?: MultiMoviesResolver.masterKey(url))

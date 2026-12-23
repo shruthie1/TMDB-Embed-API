@@ -33,7 +33,7 @@ test('schema: envelope errors are whole-batch 400s', () => {
 
 test('schema: a bad event is rejected alone, the rest pass', () => {
     const r = parseBatch(batch([play(), play({ id: 'x' }), play({ id: uid(3), tmdb: 'abc' }),
-        play({ id: uid(4), at: NOW - 8 * 86400000 }), { id: uid(5), kind: 'zzz' }]), { now: NOW });
+        play({ id: uid(4), at: 'x' }), { id: uid(5), kind: 'zzz' }]), { now: NOW });
     assert.strictEqual(r.items.length, 5);
     assert.ok(r.items[0].event);
     assert.deepStrictEqual(r.items.slice(1).map((x) => x.error), ['bad_id', 'bad_tmdb', 'stale', 'bad_kind']);
@@ -235,7 +235,7 @@ test('ingest: failed plays, failed device resolvers and rejection reasons each g
     ingest(parseBatch(batch([
         play({ provider: 'hubcloud', ok: false, reason: 'hubcloud: ERROR_CODE_IO_BAD_HTTP_STATUS at https://neopulse.vip/range/SECRET.html', resolvePath: 'device' }),
         { id: uid(2), at: NOW - 1000, kind: 'provider', provider: 'hubcloud', outcome: 'error', ms: 900, note: 'Player v2 proof of work not found', t: 'movie', tmdb: 656908 },
-        play({ id: uid(3), at: NOW - 8 * 86400000 }),
+        play({ id: uid(3), at: 'x' }),
     ]), { now: NOW }), { ip: '1.1.1.9' });
     const fail = lines.find((l) => l.includes('[events] play-fail'));
     assert.ok(fail, lines.join('\n'));

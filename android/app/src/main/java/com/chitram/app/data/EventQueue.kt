@@ -306,6 +306,8 @@ class EventSender(
         app?.let { put("app", it.take(24)) }
         dev?.let { put("dev", it) }
         cfgRev()?.let { put("cfgRev", it) }
+        // This clock at send: a TV clock can be wrong, and the server corrects `at` by the offset.
+        put("sentAt", now())
         put("events", JsonArray(batch))
     }.toString()
 

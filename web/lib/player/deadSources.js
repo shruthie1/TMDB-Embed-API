@@ -33,7 +33,31 @@ export function qualityHeight(q) {
 }
 
 /**
- * The playable row to fail over to, or null. Never a dead row.
+ * The file behind a row plus what it claims to be, or null when unknown: host
+ * and path of the innermost url (the query holds signatures), languages and
+ * quality. Two servers of one provider can list the same file (1737773,
+ * 2026-12-22: 4 MultiMovies rows, 2 files). A demux url names its file in the
+ * query, so it has no key. Same rule as the APK's PlayPolicy.fileKey.
+ */
+export function fileKey(s) {
+  let url = s?.masterUrl;
+  for (let i = 0; i < 3 && url; i += 1) {
+    let u;
+    try { u = new URL(url, 'http://local.invalid'); } catch { return null; }
+    const inner = u.searchParams.get('url');
+    if (inner && /^https?:/i.test(inner)) { url = inner; continue; }
+    if (u.hostname === 'local.invalid' || /demux/i.test(u.pathname)
+      || !/\.(m3u8|mp4|mkv|mpd|txt)$/i.test(u.pathname)) return null;
+    const langs = (Array.isArray(s.languages) ? s.languages : []).filter(Boolean).map(langKey).sort();
+    return [u.hostname.toLowerCase() + u.pathname, langs.join(','), s.quality || ''].join('|');
+  }
+  return null;
+}
+
+/**
+ * The playable row to fail over to, or null. Never a dead row. A row with the
+ * same file as a dead row comes after the others, but before any row that
+ * declares only another language.
  *
  * A failover must not change the spoken language. Providers differ in audio
  * for one title (RRR, movie/579974), so the first alive row in list order can
@@ -63,11 +87,12 @@ export function nextAlive(sources = [], dead = new Set(), { lang = null, height 
     const sh = qualityHeight(s.quality);
     return sh == null ? Infinity : Math.abs(sh - h);
   };
+  const deadFiles = new Set((sources || []).filter((s) => dead.has(deadKey(s))).map(fileKey).filter(Boolean));
   const ranked = (sources || [])
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s?.masterUrl && !dead.has(deadKey(s)))
-    .map((r) => ({ ...r, l: langRank(r.s), d: dist(r.s) }))
-    .sort((a, b) => a.l - b.l || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);
+    .map((r) => ({ ...r, l: langRank(r.s), d: dist(r.s), f: deadFiles.size && deadFiles.has(fileKey(r.s)) ? 1 : 0 }))
+    .sort((a, b) => (a.l === 2) - (b.l === 2) || a.f - b.f || a.l - b.l || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);
   return ranked.length ? ranked[0].s : null;
 }
 

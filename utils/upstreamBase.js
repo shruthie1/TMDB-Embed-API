@@ -16,13 +16,15 @@
 // `totally-not-a-squatter.example` as the live base before verify existed.
 //
 // State: Supabase holds the shared record; SQLite provider_heal_state is the
-// synchronous local cache/outbox. data/provider-heals.json
-// is a compatibility/rollback mirror. Existing JSON is imported once. Both hold (hosts and, since
-// 2026-11-21, key/token/path fields; legacy data/provider-bases.json is read
-// once when absent) so a heal survives a
-// restart. The file is optional. Missing file or dir = seeds only. The VM
-// deploy (scripts/deploy-vm.sh) stages a copy of the live dir, so the file
-// carries over; a fresh Docker image starts with seeds and heals again.
+// synchronous local cache/outbox (hosts and, since 2026-11-21, key/token/path
+// fields), so a heal survives a restart. A fresh VM restores from Supabase.
+//
+// data/provider-heals.json (2026-12-23, "one copy fewer"): no longer written.
+// It was a third copy. test/healOneCopy.test.js proves the restore from
+// Supabase on an empty SQLite and from SQLite with Supabase down without it.
+// An existing file is still read ONCE, as a legacy import, when SQLite holds
+// no heals; it is never deleted. Legacy data/provider-bases.json is read once
+// when neither exists (held until verified, review I4).
 
 const fs = require('fs');
 const path = require('path');
@@ -68,6 +70,13 @@ const running = new Map();
 const persistedCheck = new Map();
 let defaultDeps = {}; // test seam: fetch, budgetMs, timeoutMs
 const healLedger = () => require('../lib/selfheal/ledger').ledger();
+// Repair history (lib/selfheal/history.js). Every call is guarded: history
+// never blocks or fails a heal or a resolve.
+const healHistory = () => require('../lib/selfheal/history').history();
+function noteHistory(e) { try { return healHistory().record(e); } catch { return null; } }
+function undoneBlocked(name, field, value) { try { return healHistory().blocked(name, field, value); } catch { return false; } }
+const HOST_PROOF = 'own resolve + title proof';
+const sameValue = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 
 const isBaseEntry = (v) => v && typeof v.base === 'string' && /^https?:\/\//.test(v.base);
 
@@ -139,31 +148,24 @@ function replaceFromCloud(doc) {
     try { if (!save()) throw new Error('Could not persist cloud provider config locally'); } finally { suppressCloud = false; }
 }
 let warnedWrite = false;
+// True when the SQLite cache took the document (the store's own namespace is
+// still the file path). The in-memory store counts: it is the configured store
+// under tests and the documented fallback; Supabase restores it on restart.
+// False only when the write threw; in memory still holds the heal.
 function save() {
-    const file = filePath();
     publish();
     if (!suppressCloud) {
         try { require('../lib/selfheal/cloudConfig').enqueue(serialise()); }
         catch (e) { console.warn('[upstream] cloud outbox write failed; local snapshot retained'); }
     }
-    let dbSaved = false;
     try {
-        const store = require('./store').getStore();
-        store.healsPut(filePath(), serialise());
-        dbSaved = !store.inMemoryOnly && store.file !== ':memory:';
-    } catch (e) { console.warn(`[upstream] DB write failed; retaining file mirror: ${e.message}`); }
-    try {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        const tmp = `${file}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(serialise(), null, 2));
-        fs.renameSync(tmp, file);
+        require('./store').getStore().healsPut(filePath(), serialise());
         warnedWrite = false;
         return true;
     } catch (e) {
-        // In memory still holds the heal for this process. Warn once per streak.
-        if (!warnedWrite) console.warn(`[upstream] could not write ${file}: ${e.message}`);
+        if (!warnedWrite) console.warn(`[upstream] DB write failed; heal kept in memory and in the cloud outbox: ${e.message}`);
         warnedWrite = true;
-        return dbSaved;
+        return false;
     }
 }
 
@@ -208,15 +210,35 @@ function currentRemote(name, field) {
  */
 function setField(name, field, value, how, over, options = {}) {
     load();
+    // An admin undid this value recently (lib/selfheal/history.js BLOCK_MS):
+    // a heal may not put it straight back.
+    if (undoneBlocked(name, field, value)) {
+        console.warn(`[upstream] heal-refused ${name}.${field} via ${how || 'unknown'} (value was undone by an admin)`);
+        return false;
+    }
     fieldHeals[name] = fieldHeals[name] || {};
-    fieldHeals[name][field] = {
+    const prior = fieldHeals[name][field];
+    const live = fieldFresh(prior) ? prior : null;
+    const remoteOver = over === undefined ? currentRemote(name, field) : over;
+    const now = Date.now();
+    const next = {
         value, how: how || 'unknown',
-        over: over === undefined ? currentRemote(name, field) : over,
-        verifiedAt: Date.now(),
-        ...(options.ttlMs ? { expiresAt: Date.now() + Math.max(1000, Math.min(TTL_MS, options.ttlMs)) } : {}),
+        over: remoteOver,
+        verifiedAt: now,
+        ...(options.ttlMs ? { expiresAt: now + Math.max(1000, Math.min(TTL_MS, options.ttlMs)) } : {}),
         ...(options.evidence ? { evidence: options.evidence } : {}),
     };
+    // The heal this one replaces, one level deep, so an admin undo can restore it.
+    if (live && !sameValue(live.value, value)) { const { previous: _p, ...keep } = live; next.previous = keep; }
+    else if (live && live.previous) next.previous = live.previous;
+    fieldHeals[name][field] = next;
     console.warn(`[upstream] heal-set ${name}.${field} via ${how || 'unknown'}`);
+    // A re-verify of the same value is not a new event.
+    if (!live || !sameValue(live.value, value)) {
+        const proof = options.evidence ? JSON.stringify(options.evidence) : `verified via ${how || 'unknown'}`;
+        if (live) noteHistory({ provider: name, field, status: 'replaced', oldValue: live.value, newValue: value, how: 'newer-heal', key: live.verifiedAt });
+        noteHistory({ provider: name, field, status: 'applied', oldValue: live ? live.value : remoteOver, newValue: value, how: how || 'unknown', proof, key: now });
+    }
     return save();
 }
 
@@ -233,13 +255,64 @@ function getField(name, field) {
     return fieldFresh(f) ? { ...f } : null;
 }
 
-function dropField(name, field) {
+function dropField(name, field, reason = 'dropped') {
     load();
     if (!fieldHeals[name] || !fieldHeals[name][field]) return false;
+    const gone = fieldHeals[name][field];
+    if (reason === 'remote-edit') {
+        noteHistory({ provider: name, field, status: 'replaced', oldValue: gone.value, newValue: currentRemote(name, field), how: 'remote-edit', key: gone.verifiedAt });
+    }
     delete fieldHeals[name][field];
     if (!Object.keys(fieldHeals[name]).length) delete fieldHeals[name];
     console.warn(`[upstream] heal-drop ${name}.${field}`);
     return save();
+}
+
+/**
+ * Admin undo (routes/admin.js POST /api/admin/heals/undo). Restores the value
+ * the heal replaced: the earlier heal when one is kept and still fresh, else
+ * the seed / remote / built-in value. The undone value is recorded, and
+ * setField / rediscover refuse it for history BLOCK_MS.
+ * field 'base' is the host heal. Returns { ok, restored } or { ok:false, error }.
+ */
+function undo(name, field, { by = 'admin' } = {}) {
+    load();
+    name = String(name || '').toLowerCase();
+    field = String(field || '');
+    const how = `undo by ${String(by).slice(0, 40)}`;
+    if (field === 'base') {
+        const e = entries[name];
+        if (!e || !e.base) return { ok: false, error: 'NO_HEAL' };
+        const bad = strip(e.base);
+        const seed = strip(e.seed || lastSeed.get(name) || '');
+        const prev = strip(e.previous || '');
+        const now = Date.now();
+        if (prev && prev !== seed && prev !== bad) {
+            entries[name] = { base: prev, previous: seed || null, how: 'undo', seed: e.seed, updatedAt: now, checkedAt: now };
+        } else {
+            delete entries[name];
+        }
+        const restored = prev && prev !== bad ? prev : seed || null;
+        noteHistory({ provider: name, field, status: 'undone', oldValue: bad, newValue: restored, how, key: now, at: now });
+        console.warn(`[upstream] heal-undo ${name}.base ${bad} -> ${restored || 'seed'} (${how})`);
+        save();
+        if (restored) notifyHostApplied(name, restored, bad);
+        return { ok: true, field, undone: bad, restored };
+    }
+    const h = fieldHeals[name] && fieldHeals[name][field];
+    if (!h) return { ok: false, error: 'NO_HEAL' };
+    const now = Date.now();
+    const back = h.previous && fieldFresh(h.previous) && !sameValue(h.previous.value, h.value) ? h.previous : null;
+    if (back) fieldHeals[name][field] = { ...back };
+    else {
+        delete fieldHeals[name][field];
+        if (!Object.keys(fieldHeals[name]).length) delete fieldHeals[name];
+    }
+    const restored = back ? back.value : (h.over === undefined ? null : h.over);
+    noteHistory({ provider: name, field, status: 'undone', oldValue: h.value, newValue: restored, how, key: now, at: now });
+    console.warn(`[upstream] heal-undo ${name}.${field} (${how})`);
+    save();
+    return { ok: true, field, restored };
 }
 
 function isFresh(e, now = Date.now()) {
@@ -288,10 +361,12 @@ function verifyLegacy(name, verify, budgetMs) {
                 delete e.legacy;
                 e.checkedAt = Date.now();
                 console.warn(`[upstream] heals legacy-adopt ${name} ${base}`);
+                noteHistory({ provider: name, field: 'base', status: 'applied', oldValue: e.seed || null, newValue: base, how: 'legacy-import', proof: HOST_PROOF, key: e.updatedAt });
                 notifyHostApplied(name, base, lastSeed.get(name));
             } else {
                 delete load()[name];
                 console.warn(`[upstream] heals legacy-drop ${name} ${base}${r.timedOut ? ' (verify timed out)' : ''}`);
+                noteHistory({ provider: name, field: 'base', status: 'expired', oldValue: base, newValue: e.seed || null, how: 'legacy-verify-failed', key: e.updatedAt });
             }
             save();
             return r.ok;
@@ -510,6 +585,11 @@ async function rediscover(name, opts = {}, callDeps = {}) {
         const u = strip(url);
         if (!u || seen.has(u)) return;
         seen.add(u);
+        // An admin undid this host recently: never adopt it straight back.
+        if (undoneBlocked(name, 'base', u)) {
+            console.warn(`[upstream] ${name}: skip ${u} (${how}): undone by an admin`);
+            return;
+        }
         const player = how === 'player-bundle' ? new URL(from).origin
             : e && strip(e.base) === u ? e.player : undefined;
         candidates.push({ url: u, how, from, ...(player ? { player } : {}) });
@@ -558,10 +638,18 @@ async function rediscover(name, opts = {}, callDeps = {}) {
                 continue;
             }
             const now = Date.now();
+            const was = load()[name];
             if (c.url === seed && !c.player) {
                 delete load()[name];
             } else {
                 load()[name] = { base: c.url, previous: current, how: c.how, seed, updatedAt: now, checkedAt: now, ...(c.player ? { player: c.player } : {}) };
+            }
+            if (was && was.base && strip(was.base) !== c.url) {
+                noteHistory({ provider: name, field: 'base', status: 'replaced', oldValue: strip(was.base), newValue: c.url, how: 'newer-heal', key: was.updatedAt });
+            }
+            if (!was || strip(was.base) !== c.url) {
+                noteHistory({ provider: name, field: 'base', status: 'applied', oldValue: current, newValue: c.url, how: c.how,
+                    proof: `${HOST_PROOF}${opts.proofNote ? ` + ${opts.proofNote}` : ''}`, key: now });
             }
             save();
             streak.set(name, 0);
@@ -638,11 +726,12 @@ function _reset() {
     entries = null; fieldHeals = {}; defaultDeps = {}; warnedWrite = false;
     streak.clear(); lastSeed.clear(); running.clear(); persistedCheck.clear(); legacyRuns.clear();
     require('../lib/selfheal/ledger')._clear();
+    try { require('../lib/selfheal/history')._reset(); } catch { /* not loaded */ }
 }
 
 module.exports = {
     getBase, isHealed, withBase, pinned, noteOk, noteFail, failStreak, legacyPending, verifyLegacy,
-    setField, getField, dropField, allFields, document, replaceFromCloud,
+    setField, getField, dropField, undo, allFields, document, replaceFromCloud,
     rediscover, triggerRediscover, pending, verifyCapped, onHostApplied,
     getPlayer, followRedirect, apiHostsFromPlayer, slugHostFromAggregator,
     FAIL_STREAK, TTL_MS, COOLDOWN_MS, VERIFY_BUDGET_MS, _reset, _setDeps,

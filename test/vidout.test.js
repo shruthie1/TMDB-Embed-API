@@ -30,6 +30,8 @@ function stub({ link = P2_URL, ghStatus = 200, master = P2_MASTER, minutes = 200
     vo._deps.runtimeMinutes = async () => runtime;
     vo._deps.fetchText = async (url, headers) => {
         calls.push({ url, headers });
+        // Only hls/ is stubbed here; orion/bigbang/kisskh: test/vidoutExtraSources.test.js.
+        if (url.startsWith('https://raw.githubusercontent.com/') && !url.includes('/main/hls/')) return { status: 404, text: '404: Not Found' };
         if (url.startsWith('https://raw.githubusercontent.com/')) return { status: ghStatus, text: typeof link === 'string' ? `${link}\n` : JSON.stringify(link) };
         if (url.endsWith('/master.txt')) return { status: 200, text: master };
         if (/index-.*\.txt$/.test(url)) return { status: 200, text: variant(minutes) };

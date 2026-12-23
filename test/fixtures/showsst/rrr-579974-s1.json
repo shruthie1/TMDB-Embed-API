@@ -1,0 +1,16 @@
+{
+ "_note": "Captured 2026-12-23 ~05:54Z from https://q.vidgold.vip (Origin https://vidqueen.st), laptop. meta dropped; lists trimmed. sources=s1: Bloodstone answers with no subtitles.",
+ "hx": {
+  "v3.infinix.st": 11,
+  "frame.surrealviews.com": 0,
+  "focus.surrealviews.com": 1,
+  "aura.surrealviews.com": 2
+ },
+ "subtitles": [],
+ "source": {
+  "source": "s1",
+  "label": "Bloodstone",
+  "url": "https://v3.infinix.st/api?d=6Kl-IYN_o3YnK97fnyklXTnjOA1CUJvf0BecwjhhyBH1-EyJx64jObHCMvy_kEkYbF-lw49Bqbi4SUz47d-j00rBDyCEXwn3IhqMONknqF71GGbTvcqoteY44Diabggky281rrQW2PVVsuHmi_qZZF9W4jVqTy6TVaEJ&token=REDACTED",
+  "manifest": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXTINF:10.000000,\nhttps://v3.infinix.st/api?d=b6ZGeQaicG1VJbr_0C97tEP8utB0UyU6qbBynvkIhiG9Ul8Gtl2ENjRJ6sYOaPsFXSh5HQtj4VGkhcV23MDmBKHcyNfxfTat0q6uw-euKUzS24Z9iHUihlyvljDhRlLC1a7DY3tK0dV7J0M0ruXgIqTqtOPCyWxpXeYppQ&seg=seg00000.png\n#EXTINF:10.000000,\n"
+ }
+}

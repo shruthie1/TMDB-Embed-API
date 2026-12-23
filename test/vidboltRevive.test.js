@@ -160,3 +160,74 @@ test('mpdLanguagePlan: mp4 quality siblings of the Telugu winner keep Telugu; ot
     assert.equal(hlsPlan.sources.get(mm.masterKey('https://a.test/1.m3u8')).drop, true);
     assert.equal(hlsPlan.sources.get(mm.masterKey('https://a.test/2.m3u8')).language, 'Telugu');
 });
+
+// 2026-12-23. Every atlas Telugu file is a bcdnt mp4 with no MPD, so the
+// title always fell back to "last listed Telugu wins" (VM 22 Dec: 1737773,
+// 656908, 1641520 "mpd-lang fallback ... no mpd for Telugu claim"). The file's
+// own header names its audio language (Srimathi 480p: sound track mdhd "tel").
+// A Telugu claim whose sound track says "tel" is proven; it is not dropped
+// as a duplicate.
+const { buildTestMp4 } = require('./fixtures/multimovies/mp4Fixture');
+const MP4_TE_1080B = 'https://bcdnt.example/bt/te1080b.mp4?sign=d&t=1';
+function rangeServe(files) {
+    return (u, o) => {
+        const buf = files[u.split('?')[0]];
+        if (!buf) return null;
+        const h = (o && o.headers) || {};
+        const m = /bytes=(\d+)-(\d*)/.exec(h.Range || h.range || '');
+        if (!m) return new Response(buf, { status: 200 });
+        const s = Number(m[1]);
+        const e = Math.min(buf.length - 1, m[2] ? Number(m[2]) : buf.length - 1);
+        return new Response(buf.subarray(s, e + 1), { status: 206, headers: { 'content-range': `bytes ${s}-${e}/${buf.length}` } });
+    };
+}
+const twoTe = { server: 'atlas', noReferrer: true, sources: [
+    { url: MP4_TE_1080, kind: 'mp4', quality: '1080p', language: 'Telugu' },
+    { url: MP4_TE_1080B, kind: 'mp4', quality: '1080p', language: 'Telugu' },
+    { url: MP4_HI_1080, kind: 'mp4', quality: '1080p', language: 'Hindi' }] };
+
+test('mp4 Telugu claims proven by their sound track (mdhd tel) all keep Telugu: no fallback', async (t) => {
+    const mm = setup(t, ['atlas']);
+    const tel = buildTestMp4({ tracks: [{ handler: 'vide', lang: 'tel', pad: 100000 }, { handler: 'soun', lang: 'tel' }] });
+    const serve = rangeServe({
+        'https://bcdnt.example/cms/te1080.mp4': tel,
+        'https://bcdnt.example/bt/te1080b.mp4': tel,
+        'https://bcdnt.example/cms/hi1080.mp4': buildTestMp4({ tracks: [{ handler: 'vide', lang: 'hin' }, { handler: 'soun', lang: 'hin' }] }),
+    });
+    const calls = stubFetch(t, (u, o) => {
+        if (/\/api\/resolve/.test(u)) return new Response(body(twoTe), { status: 200 });
+        if (/vidbolt\.xyz\/movie\//.test(u)) return '<html></html>';
+        return serve(u, o);
+    });
+    const rows = await mm.getMultimoviesStreams('1737773', 'movie');
+    assert.equal(rows.length, 3);
+    assert.deepEqual(rows.find((r) => r.url === MP4_TE_1080).languages, ['Telugu']);
+    assert.deepEqual(rows.find((r) => r.url === MP4_TE_1080B).languages, ['Telugu']);
+    assert.deepEqual(rows.find((r) => r.url === MP4_HI_1080).languages, ['Hindi']);
+    // Header reads go out with the row's own headers (no Referer: bcdnt 429s one).
+    for (const c of calls.filter((x) => /bcdnt\.example/.test(x.url))) assert.equal(c.headers.Referer, undefined);
+});
+
+test('mp4 Telugu claim whose header does not say tel keeps today\'s rule and its label', async (t) => {
+    const mm = setup(t, ['atlas']);
+    const serve = rangeServe({
+        // One proven, one tagged Tamil: not proof either way, so the title
+        // stays on the fallback rule (the present labels), never a new drop.
+        'https://bcdnt.example/cms/te1080.mp4': buildTestMp4({ tracks: [{ handler: 'vide', lang: 'tel' }, { handler: 'soun', lang: 'tel' }] }),
+        'https://bcdnt.example/bt/te1080b.mp4': buildTestMp4({ tracks: [{ handler: 'vide', lang: 'tam' }, { handler: 'soun', lang: 'tam' }] }),
+        'https://bcdnt.example/cms/hi1080.mp4': buildTestMp4({ tracks: [{ handler: 'soun', lang: 'hin' }] }),
+    });
+    stubFetch(t, (u, o) => {
+        if (/\/api\/resolve/.test(u)) return new Response(body(twoTe), { status: 200 });
+        if (/vidbolt\.xyz\/movie\//.test(u)) return '<html></html>';
+        return serve(u, o);
+    });
+    const rows = await mm.getMultimoviesStreams('1737774', 'movie');
+    assert.equal(rows.length, 3, 'never dropped');
+    const plan = mm.mpdLanguagePlan([twoTe.sources], new Map());
+    for (const src of twoTe.sources) {
+        const d = plan.sources.get(mm.masterKey(src.url));
+        const row = rows.find((r) => r.url === src.url);
+        assert.deepEqual(row.languages, d.drop ? [] : [d.language], src.url);
+    }
+});

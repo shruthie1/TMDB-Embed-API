@@ -366,3 +366,117 @@ test('bytes proven playable still replace a provider refusal', async () => {
     const out = await sv.verifyTopStreams(list, { fetchImpl: f, attemptMs: 1000, budgetMs: 2000 });
     assert.equal(out[0].byteCheck.ok, true);
 });
+
+// Vidrock Nova, RRR 579974 (laptop, 2026-12-23): every rung's playlist has
+// 2223 segments. A few are real TS behind a PNG header (1080p seg 0, 360p seg 1);
+// 30 of 30 sampled every 75 segments were this 72 B 1x1 WebP, the same bytes on
+// 6 reads 3 s apart. A check of the first segment alone passes the 1080p rung.
+const NOVA_WEBP = require('fs').readFileSync(require('path').join(__dirname, 'fixtures/vidrock/nova-placeholder-72b.webp'));
+const pngWrappedTs = () => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(56, 0), tsBytes()]);
+const playlist = (n, name = (i) => `s${i}.ts`) => `#EXTM3U\n#EXT-X-TARGETDURATION:6\n${Array.from({ length: n }, (_, i) => `#EXTINF:5,\n${name(i)}\n`).join('')}#EXT-X-ENDLIST\n`;
+
+test('Nova: real first segment, 72 B WebP in the middle -> proven dead', async () => {
+    const f = fakeFetch({
+        'https://nova/v.m3u8': { body: playlist(9) },
+        'https://nova/s0.ts': { body: pngWrappedTs(), ct: 'image/png' },
+        'https://nova/s4.ts': { body: NOVA_WEBP, ct: 'image/webp' },
+    });
+    const v = await sv.verifyOne({ url: 'https://nova/v.m3u8', container: 'hls' }, { fetchImpl: f });
+    assert.equal(v.ok, false, JSON.stringify(v));
+    assert.equal(v.reason, 'middle segment short 72b');
+    assert.equal(sv.provenDead(v), true, 'sinks in rank like a dead first segment');
+});
+
+test('a good stream: middle segment real too -> ok, read in parallel with the first', async () => {
+    const log = [];
+    const f = fakeFetch({
+        'https://good/v.m3u8': { body: playlist(9) },
+        'https://good/s0.ts': { body: tsBytes(), delayMs: 300 },
+        'https://good/s4.ts': { body: tsBytes(), delayMs: 300 },
+    }, log);
+    const t = Date.now();
+    const v = await sv.verifyOne({ url: 'https://good/v.m3u8' }, { fetchImpl: f });
+    const ms = Date.now() - t;
+    assert.equal(v.ok, true, JSON.stringify(v));
+    assert.ok(ms < 500, `first and middle overlap, took ${ms} ms`);
+    assert.equal(log.find((l) => l.url === 'https://good/s4.ts').headers.Range, 'bytes=0-4095');
+});
+
+test('middle segment timeout, network error, 403/404/5xx: inconclusive, first verdict stands', async () => {
+    const cases = {
+        timeout: { delayMs: 5000 },
+        network: { throw: 'ECONNRESET' },
+        403: { status: 403 }, 404: { status: 404 }, 502: { status: 502 },
+    };
+    for (const [k, mid] of Object.entries(cases)) {
+        sv.clearVerifyCache();
+        const f = fakeFetch({
+            'https://m/v.m3u8': { body: playlist(9) },
+            'https://m/s0.ts': { body: tsBytes() },
+            'https://m/s4.ts': mid,
+        });
+        const t = Date.now();
+        const v = await sv.verifyOne({ url: 'https://m/v.m3u8' }, { fetchImpl: f, attemptMs: 400 });
+        assert.equal(v.ok, true, `${k}: ${JSON.stringify(v)}`);
+        assert.ok(Date.now() - t < 1000, `${k}: within the attempt cap`);
+    }
+});
+
+test('a dead first segment still fails as before; a short playlist reads no middle', async () => {
+    const log = [];
+    const f = fakeFetch({
+        'https://d1/v.m3u8': { body: playlist(9) },
+        'https://d1/s0.ts': { body: NOVA_WEBP },
+        'https://d1/s4.ts': { body: tsBytes() },
+        'https://d2/v.m3u8': { body: playlist(2) },
+        'https://d2/s0.ts': { body: tsBytes() },
+    }, log);
+    const dead = await sv.verifyOne({ url: 'https://d1/v.m3u8' }, { fetchImpl: f });
+    assert.deepEqual(dead, { ok: false, reason: 'segment short 72b' });
+    const two = await sv.verifyOne({ url: 'https://d2/v.m3u8' }, { fetchImpl: f });
+    assert.equal(two.ok, true);
+    assert.equal(log.filter((l) => l.url.startsWith('https://d2/')).length, 2, 'playlist + first segment only');
+});
+
+test('fMP4: init + middle moof fragment pass', async () => {
+    const moof = Buffer.alloc(4096, 0); moof.writeUInt32BE(4096, 0); moof.write('moof', 4, 'latin1');
+    const f = fakeFetch({
+        'https://f/v.m3u8': { body: playlist(9, (i) => `s${i}.m4s`).replace('#EXT-X-TARGETDURATION:6\n', '#EXT-X-TARGETDURATION:6\n#EXT-X-MAP:URI="init.mp4"\n') },
+        'https://f/init.mp4': { body: mp4Bytes() },
+        'https://f/s4.m4s': { body: moof },
+    });
+    const v = await sv.verifyOne({ url: 'https://f/v.m3u8' }, { fetchImpl: f });
+    assert.equal(v.ok, true, JSON.stringify(v));
+});
+
+test('a slow middle read waits at most the grace; a late placeholder verdict reaches the cache', async () => {
+    const f = fakeFetch({
+        'https://slow/v.m3u8': { body: playlist(9) },
+        'https://slow/s0.ts': { body: tsBytes() },
+        'https://slow/s4.ts': { body: NOVA_WEBP, delayMs: 600 },
+    });
+    const row = { url: 'https://slow/v.m3u8' };
+    const t = Date.now();
+    const first = await sv.cachedVerify(row, { fetchImpl: f, middleGraceMs: 100 });
+    assert.ok(Date.now() - t < 400, `answer did not wait for the middle: ${Date.now() - t} ms`);
+    assert.equal(first.ok, true);
+    assert.equal(JSON.stringify(first), JSON.stringify({ ok: true, reason: null, container: 'ts', finiteDurationSeconds: 45 }), 'later is not serialised');
+    const full = await first.later;
+    assert.deepEqual({ ...full }, { ok: false, reason: 'middle segment short 72b' });
+    const again = await sv.cachedVerify(row, { fetchImpl: () => { throw new Error('no refetch'); } });
+    assert.equal(again.reason, 'middle segment short 72b', 'the next read sees the middle verdict');
+});
+
+// Our own routes are skipped (castle demux, hybrid start work), except the
+// text playlists over upstream segments: /mm/hls/ and /showsst/m/
+// (lib/media/showsstManifest.js). Without the exception a dead ShowsSt
+// playlist was never byte-checked.
+test('verifiable: own routes skipped except /mm/hls/ and /showsst/m/', () => {
+    const base = 'http://127.0.0.1:8787';
+    assert.equal(sv.verifiable({ url: `${base}/showsst/m/movie-1737773-s1.m3u8` }, base), true);
+    assert.equal(sv.verifiable({ url: `${base}/showsst/m/tv-1737773-1-2-default.m3u8` }, `${base}/`), true);
+    assert.equal(sv.verifiable({ url: `${base}/mm/hls/x.m3u8` }, base), true);
+    assert.equal(sv.verifiable({ url: `${base}/castle/demux/x.m3u8` }, base), false);
+    assert.equal(sv.verifiable({ url: `${base}/showsst/other/x.m3u8` }, base), false);
+    assert.equal(sv.verifiable({ url: 'https://cdn.example/x.m3u8' }, base), true);
+});

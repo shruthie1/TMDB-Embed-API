@@ -4,6 +4,54 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Skill `chitram-provider-check`: checks streams as the VM, web and APK ask for them.
+- **Self-heal keeps a history and one copy.** Each repair is stored in SQLite and
+  synced to Supabase (`migrations/20261223_chitram_selfheal_history.sql`, applied by
+  hand). The admin page lists repairs, what needs attention, and an undo. An undone
+  value is refused for 30 days.
+- **Learned variants and header rules are copied to Supabase daily,** for a new VM.
+- **Nexus heals its host** from `nexus.candidates`, after a title and byte check.
+
+### Fixed
+
+- **Plays from a device with a wrong clock are counted.** `/api/events` rejected
+  them as `stale`. It now corrects the time (`sentAt` from the APK, else the
+  arrival time) and logs the offset as `clock=`.
+- **Title 404s from OneTouchTV and HubCloud count as empty, not error,** in the
+  provider metrics.
+- **Repeat opens use the streams cache again.** With a Telugu row in hand, a
+  breaker-skipped provider that never returns Telugu no longer makes the answer
+  `no-store`. It is named in `providersSkipped`, and the answer is kept 5 min.
+- **A title a slow provider does not have is not waited for twice.** A "not in
+  my catalogue" that lands after the provider deadline is kept for 3 min.
+- **Failover does not pick the same dead file again** (web and APK). A row with
+  the same file as a failed row goes last. It is never dropped.
+- **Nexus plays again.** It now lists one MP4 per audio track. Each track is a row,
+  read from the file CDN with the site's Referer.
+- **CastleTV keeps Telugu labels.** One tag on files listed as different languages
+  is the packager's default (Adipurush `eng`), so the listed languages stay.
+- **Dead VidBolt rows are marked before Play.** The first-segment check waits 5 s,
+  not 1.5 s (server and APK). A `tel` tag in the MP4 header proves a Telugu row.
+- **ShowsSt answers a miss in about 11 s, not 30 s.** Sources are asked together
+  once the first has no answer, inside a 15 s budget.
+- **DahmerMovies (off) keeps every file,** not the top 5.
+- **ShowsSt plays titles whose files answered 403.** The API's inline playlist is
+  served from `GET /showsst/m/...`. Deploy the server before the APK. Quality and
+  subtitles come from the API too.
+- **Failover tries another Telugu source before a Hindi-only one** (web and APK).
+- **CastleTV matches the year.** VIDOUT adds the orion, bigbang and kisskh folders.
+- **Signed Akamai links expire on time** in the cache (`hdnts`, `hdntl`).
+- **Nexus asks its own site when MultiMovies has no page** (Srimathi).
+- **Row subtitles list Telugu, then English, first,** so older APKs find them too.
+- **The playing server's own subtitles are offered** (web and APK): Telugu, then
+  English, 3 each, chosen before the cap. Vidrift, Insertunit and VidRock rows now
+  carry them. The APK starts on a checked catalogue file when there is one.
+- **Vidrock drops placeholder servers.** The byte check also reads a middle segment.
+- **Web play reports.** A failure is reported once, buffering before the first
+  frame is not counted, and a failed play keeps the last good startup time.
+
 ### Released
 
 - **APK 1.2.86 (versionCode 99) (2026-12-20).** Ships HEAD 60afa86:

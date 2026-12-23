@@ -72,7 +72,10 @@ class SelfhealDropAccountApkTest {
         val rows = ShowsstResolver(OkHttpClient(), listOf(ShowsstResolver.Mirror(base, base))).resolveAll("movie", 27205, 0, 0)
         assertEquals("showsst · Ruby", rows.single().resolved.label)
         val asked = server.requestCount.let { (0 until it).map { server.takeRequest().path!! } }.filter { it.startsWith("/movie") }
-        assertEquals(listOf("/movie?id=27205&mode=json&sources=s4", "/movie?id=27205&mode=json&sources=s1", "/movie?id=27205&mode=json&sources=s3&vh=1"), asked)
+        // s4 alone first; the others are asked together (2026-12-23), so their order is free.
+        assertEquals("/movie?id=27205&mode=json&sources=s4", asked.first())
+        assertTrue("$asked", "/movie?id=27205&mode=json&sources=s3&vh=1" in asked)
+        assertTrue("$asked", asked.none { it.endsWith("sources=s3") || it.endsWith("sources=s2") })
         val d = DropBook.take("showsst")!!
         assertEquals(2, d.found)
         assertEquals(1, d.kept)

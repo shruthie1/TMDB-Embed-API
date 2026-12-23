@@ -38,6 +38,7 @@ const { createDecipheriv } = require('crypto');
 const hls = require('../lib/media/hlsManifest');
 const tsLang = require('../lib/media/tsLanguages');
 const languagesLater = require('../lib/media/languagesLater');
+const { createDropAccount, attach, record: recordDrops } = require('../lib/selfheal/dropAccount');
 const { canonicalLanguage } = require('../utils/streamSchema');
 
 const API_BASE = 'https://vidrock.net';
@@ -72,9 +73,62 @@ function streamKey() {
     return /^[0-9a-f]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : STREAM_KEY;
 }
 const API_TIMEOUT_MS = 10000;
+// Vidrock's own subtitle service, as its player calls it (vidrock.net bundle
+// index-luXK8qtp.js, 2026-12-23): /v1/movie/<id>, /v1/tv/<id>/<s>/<e>, an array
+// of {label, file}; CORS *, no headers needed. RRR 579974: 96 files, labels
+// "English", "English2", "English Hi4", one "Telugu" (a song, 36 cues). The
+// same bundle also reads /v2 (7 files for RRR, no Telugu). Asked beside the
+// api call, waited for at most SUBS_WAIT_MS after the rows are ready.
+const SUBS_BASE = 'https://sub.vdrk.site';
+const SUBS_TIMEOUT_MS = 8000;
+const SUBS_WAIT_MS = 500;
+function subtitlesPath(type, id, seasonNum, episodeNum) {
+    return type === 'tv' ? `/v1/tv/${id}/${seasonNum || 1}/${episodeNum || 1}` : `/v1/movie/${id}`;
+}
+// {label, file} -> row subtitles {url, lang, label, id}. `lang` is the label
+// without its copy number or " Hi" (hearing impaired) tag: "English Hi4" ->
+// "English". Absolute http(s) files only, no playlists, no url twice.
+function parseSubtitles(list) {
+    const out = [];
+    for (const s of Array.isArray(list) ? list : []) {
+        const url = s && typeof (s.file || s.url) === 'string' ? (s.file || s.url).trim() : '';
+        if (!/^https?:\/\//i.test(url) || /\.m3u8?(?=$|[?#])/i.test(url) || out.some((x) => x.url === url)) continue;
+        const label = String(s.label || s.language || '').trim() || null;
+        const lang = (label || '').replace(/\d+$/, '').replace(/\s+(hi|sdh|cc)$/i, '').trim() || label || `Subtitle ${out.length + 1}`;
+        out.push({ url, lang, label: label || lang, id: `vr-sub-${out.length}` });
+    }
+    return out;
+}
+
 const MASTER_TIMEOUT_MS = 8000;
 const MASTER_RETRY_DELAY_MS = 500;
-const _deps = { runtimeMinutes: (id) => require('../lib/selfheal/proof').runtimeMinutes(id) };
+// verifyBytes: the shared byte check (lib/media/segmentVerify.js, first and
+// middle segment, 2.5 s cap). cachedVerify keys its verdict by URL, so the
+// aggregate's verifyTopStreams reuses it for free.
+const _deps = {
+    runtimeMinutes: (id) => require('../lib/selfheal/proof').runtimeMinutes(id),
+    verifyBytes: (row) => require('../lib/media/segmentVerify').cachedVerify(row),
+    fetchSubs: (url) => fetch(url, { signal: AbortSignal.timeout(SUBS_TIMEOUT_MS) }),
+};
+
+// What a byte-check verdict does to a row.
+// - A segment, first or middle, under 1 KB ('short'): 'drop'. No media
+//   segment fits in it. RRR 579974 (laptop, 2026-12-23): Nova 30 of 30
+//   sampled segments are a 72 B 1x1 WebP (6 reads 3 s apart, same bytes),
+//   Astra a 70 B PNG. No audio or video is behind them: nothing is lost.
+// - HTML or text in place of a segment (can be a throttle page), or a first
+//   segment refused with 403/404/410 (the provenDead rule): 'mark', the row
+//   stays and sinks in its language group.
+// - Anything else (timeout, network, 5xx, a master/variant status that our
+//   own master read with its retry already beat): no verdict, row unchanged.
+function byteVerdict(v) {
+    if (!v || v.ok !== false) return null;
+    const reason = String(v.reason || '');
+    if (/^(middle )?segment short\b/.test(reason)) return 'drop';
+    if (/^(middle )?segment (html|text)\b/.test(reason)) return 'mark';
+    if (/^segment http \d{3}\b/.test(reason) && require('../lib/media/segmentVerify').provenDead(v)) return 'mark';
+    return null;
+}
 
 // base64url ciphertext -> plaintext URL. AES-256-GCM with the tag checked
 // (self-heal Task 6): a wrong key throws "unable to authenticate data", which
@@ -195,20 +249,45 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     console.log(`[vidrock] Fetching streams for TMDB ID: ${id}, Type: ${type}`);
     const path = type === 'tv' ? `tv/${id}/${seasonNum || 1}/${episodeNum || 1}` : `movie/${id}`;
 
+    // Subtitles: asked now, beside the api call. Never thrown, never cached
+    // here; a failure is no subtitles on the row and one log line.
+    const subsPath = subtitlesPath(type, id, seasonNum, episodeNum);
+    const subsP = Promise.resolve()
+        .then(() => _deps.fetchSubs(`${SUBS_BASE}${subsPath}`))
+        .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return parseSubtitles(await r.json());
+        })
+        .catch((e) => { console.log(`[vidrock] subtitles ${subsPath}: none (${e.message})`); return []; });
+
     // Transport error / non-2xx: unknown, thrown so it is not cached as empty.
     const res = await fetch(`${apiBase()}/api/${path}`, { headers: headers(), signal: AbortSignal.timeout(API_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`vidrock: api HTTP ${res.status} for ${id}`);
     const body = await res.json().catch(() => null);
-    if (!body || typeof body !== 'object' || body.error) {
-        console.log(`[vidrock] api answered no servers for ${id}`);
-        return [];
-    }
-    const entries = Object.keys(body)
-        .map((name) => ({ name, entry: body[name] }))
-        .filter((x) => x.entry && typeof x.entry === 'object' && x.entry.url);
+    // Drop account (lib/selfheal/dropAccount.js): what the api listed, what
+    // we kept, and why the rest went. A dropped-all answer (our parser) is no breaker miss
+    // and is not cached empty.
+    const acct = createDropAccount('vidrock', { tmdbId: id });
+    const finish = (rows) => attach(rows, recordDrops(acct.summary(rows)));
+    const isObj = body && typeof body === 'object' && !Array.isArray(body);
+    const servers = isObj && !body.error
+        ? Object.keys(body).map((name) => ({ name, entry: body[name] }))
+            .filter((x) => x.entry && typeof x.entry === 'object' && typeof x.entry.url === 'string')
+        : [];
+    const entries = servers.filter((x) => x.entry.url);
     if (!entries.length) {
-        console.log(`[vidrock] every server empty for ${id}`);
-        return [];
+        // The api's own "no source" reply (2026-12-23, ids 999999999 and
+        // 1384528): every key a named server with url "". Only that is a
+        // clean miss. An error field, an array, non-JSON or entries without a
+        // string url are a shape we do not know: accounted, not a miss.
+        if (servers.length && servers.length === Object.keys(body).length) {
+            console.log(`[vidrock] every server empty for ${id}`);
+            return [];
+        }
+        console.log(`[vidrock] api reply shape unknown for ${id}: ${isObj ? `keys=${Object.keys(body).slice(0, 5).join(',') || '-'}` : (Array.isArray(body) ? 'array' : 'not JSON')}`);
+        acct.found(1, 'api');
+        acct.drop('shape', 'api');
+        return finish([]);
     }
 
     // Every entry failing the GCM tag means the key is wrong, not "no
@@ -221,6 +300,7 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
         .then(() => _deps.runtimeMinutes(String(id))).catch(() => null));
     const transient = []; // masters dropped on a 5xx, timeout or network error
     const rows = await Promise.all(entries.map(async ({ name, entry }) => {
+        acct.found(1, name);
         let url;
         try {
             url = decryptStreamUrl(entry.url);
@@ -233,6 +313,11 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             console.log(`[vidrock] ${name}: decrypted value is not a URL, dropped`);
             return null;
         }
+        // Started beside the master read: it costs only the time it runs
+        // past the master. Its own errors are no verdict.
+        const bytes = Promise.resolve()
+            .then(() => _deps.verifyBytes({ url, headers: headers(), container: 'hls', provider: 'vidrock' }))
+            .catch(() => null);
         try {
             const get = () => fetch(url, { headers: headers(), signal: AbortSignal.timeout(MASTER_TIMEOUT_MS) });
             let r = await get();
@@ -256,6 +341,23 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             }
             const now = segmentLanguagesNow(streamFromMaster(name, entry, url, text), text, url);
             const row = now.row;
+            if (row) {
+                // A middle-segment verdict past the check's grace is still
+                // worth the wait here: this answer is cached for 30 min.
+                let v = await bytes;
+                if (v && v.later) v = await v.later.catch(() => v);
+                const verdict = byteVerdict(v);
+                if (verdict === 'drop') {
+                    acct.drop('placeholder', name);
+                    console.log(`[vidrock] ${name}: placeholder bytes (${v.reason}), dropped`);
+                    return null;
+                }
+                if (verdict === 'mark') {
+                    row.byteCheck = { ok: false, reason: v.reason };
+                    console.log(`[vidrock] ${name}: ${v.reason}, kept and sinks`);
+                }
+            }
+            if (row) acct.keep(row, name);
             if (now.cold) cold.push({ row, text, url });
             if (!row) {
                 const kind = /^\s*</.test(text) ? 'html' : (!text.trim() ? 'empty' : (/^#EXTM3U/.test(text.trim()) ? 'playlist-no-segments' : 'other'));
@@ -267,7 +369,9 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             // A 5xx, timeout or network error is a blip, not the title's
             // truth: the answer is partial and must not be cached as complete
             // (11-24: 80 answers cached 30 min after Atlas/Orion 502s).
-            if (!(e.status >= 400 && e.status < 500)) transient.push(`${name}: ${e.message}`);
+            const refused = e.status >= 400 && e.status < 500;
+            acct.drop(refused ? 'master-http' : 'master-unreadable', name);
+            if (!refused) transient.push(`${name}: ${e.message}`);
             return null;
         }
     }));
@@ -280,14 +384,26 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     console.log(`[vidrock] Got ${out.length} stream(s) for ${id} from ${entries.length} server(s)`
         + (cold.length ? `; ${cold.length} PMT probe(s) in background` : ''));
     // Explicitly wrong content for this title is not a provider-wide outage.
+    // Placeholder segments are not: on every server they can be a CDN-wide
+    // fault, so they go to the drop account (refused), never notListed.
     if (!out.length && shortRows === entries.length) out.notListed = true;
     const sent = cold.filter((c) => out.includes(c.row));
     if (sent.length) languagesLater.later('vidrock', id, probeColdRows(sent));
+    if (out.length) {
+        let timer;
+        const subs = await Promise.race([subsP, new Promise((r) => { timer = setTimeout(() => r(null), Number(process.env.VIDROCK_SUBS_WAIT_MS) || SUBS_WAIT_MS); })])
+            .finally(() => clearTimeout(timer));
+        if (subs === null) console.log(`[vidrock] ${id} subtitles: ${subsPath} not answered within the wait`);
+        else if (subs.length) {
+            for (const r of out) r.subtitles = subs.map((x) => ({ ...x }));
+            console.log(`[vidrock] ${id} subtitles: ${subs.length} from ${subsPath}`);
+        }
+    }
     if (transient.length) {
         console.log(`[vidrock] partial ${id}: ${transient.length} master(s) dropped on upstream error`);
         out.upstreamError = `master(s) dropped: ${transient.join('; ')}`.slice(0, 300);
     }
-    return out;
+    return finish(out);
 }
 
 // Task 6: what the key heal run needs from vidrock. One API GET for a fresh
@@ -308,4 +424,4 @@ function keyHeal(fetchFn) {
     };
 }
 
-module.exports = { _deps, getVidrockStreams, decryptStreamUrl, streamFromMaster, withSegmentLanguages, segmentLanguagesNow, probeColdRows, tierOf, HEADERS, CONFIG_DEFAULTS, UPSTREAM, _internal: { apiBase, headers, streamKey }, keyHeal };
+module.exports = { _deps, byteVerdict, parseSubtitles, subtitlesPath, getVidrockStreams, decryptStreamUrl, streamFromMaster, withSegmentLanguages, segmentLanguagesNow, probeColdRows, tierOf, HEADERS, CONFIG_DEFAULTS, UPSTREAM, _internal: { apiBase, headers, streamKey }, keyHeal };

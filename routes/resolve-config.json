@@ -275,7 +275,10 @@
     "enabled": true
   },
   "nexus": {
-    "enabled": true
+    "enabled": true,
+    "candidates": [
+      "https://moviesnexus.fun"
+    ]
   },
   "hubcloud": {
     "enabled": true,
