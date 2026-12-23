@@ -7,15 +7,16 @@ const up=require('../utils/upstreamBase'),cloud=require('../lib/selfheal/cloudCo
 test('verified host/key/path/catalog producers share the durable snapshot and queue; drops and cloud restore preserve siblings',async()=>{
  const enqueue=cloud.enqueue,queue=[];cloud.enqueue=doc=>queue.push(structuredClone(doc));
  try {
-  const result=await up.rediscover('castletv',{seed:'https://old.example',verify:async u=>u==='https://new.example'},
-   {fetch:async()=>({status:301,headers:{get:k=>k==='location'?'https://new.example':null}})});
-  a.equal(result.applied,'https://new.example');
+  // A redirect is a candidate only to a same-brand sibling (lib/selfheal/redirectMove.js).
+  const result=await up.rediscover('castletv',{seed:'https://castle.com',verify:async u=>u==='https://castle.net'},
+   {fetch:async()=>({status:301,headers:{get:k=>k==='location'?'https://castle.net':null}})});
+  a.equal(result.applied,'https://castle.net');
   up.setField('vidrock','key','synthetic-public-key','bundle');
   up.setField('onetouchtv','iv','synthetic-public-iv','bundle');
   up.setField('vidrift','moviePath','/movie/{id}','titlepage');
   up.setField('mmhub','site','https://m1.multimovies.bar','publisher',undefined,{evidence:{publisher:'https://multimovies.wtf/'}});
   const doc=queue.at(-1);
-  a.equal(doc.castletv.base.base,'https://new.example');a.equal(doc.vidrock.fields.key.value,'synthetic-public-key');
+  a.equal(doc.castletv.base.base,'https://castle.net');a.equal(doc.vidrock.fields.key.value,'synthetic-public-key');
   a.equal(doc.onetouchtv.fields.iv.value,'synthetic-public-iv');a.equal(doc.vidrift.fields.moviePath.value,'/movie/{id}');
   a.equal(doc.mmhub.fields.site.evidence.publisher,'https://multimovies.wtf/');
   // 2026-12-23: SQLite is the local copy; the JSON file is no longer written.

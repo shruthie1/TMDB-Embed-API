@@ -39,8 +39,12 @@ internal class HubcloudCooldownSkip : StepException("hubcloud", 429, "Upstream r
 class HubcloudResolver(
     client: OkHttpClient,
     private val base: String = ORIGIN,
+    /** RedirectMove.candidate; tests stand a localhost port in for a same-brand sibling. */
+    private val moveRule: (String, Int, String?) -> RedirectMove.Move? = RedirectMove::candidate,
     private val nowNanos: () -> Long = System::nanoTime,
 ) {
+    /** A proven player-host move: configured origin -> new origin. In memory; the server serves its own heal as hubcloud.base. */
+    @Volatile private var moved: Pair<String, String>? = null
     private val cooldowns = LinkedHashMap<String, Long>()
     /** player.js `pa_q`: a host whose master failed is skipped for 12 h; the last host that worked goes first. */
     private val badHosts = LinkedHashMap<String, Long>()
@@ -90,13 +94,14 @@ class HubcloudResolver(
         val deadline = System.nanoTime() + cap * 1_000_000
         val accepted = ConcurrentLinkedQueue<Resolved>()
         val result = withTimeoutOrNull(cap) {
-            val origin = originOf(base) ?: throw StepException(PROVIDER, 0, "Invalid player origin")
-            if (!safeUrl(origin, this@HubcloudResolver.base)) throw StepException(PROVIDER, 0, "Unsupported player origin")
+            val configured = originOf(base) ?: throw StepException(PROVIDER, 0, "Invalid player origin")
+            if (!safeUrl(configured, this@HubcloudResolver.base)) throw StepException(PROVIDER, 0, "Unsupported player origin")
+            var origin = moved?.takeIf { it.first == configured }?.second ?: configured
             val series = type == "tv" || type == "series"
             if (series && (season <= 0 || episode <= 0)) return@withTimeoutOrNull emptyList()
             if (!series && imdbId?.matches(Regex("tt[0-9]+")) != true) throw HubcloudMetadataSkip()
             val path = if (series) "/series/tmdb-tv-$tmdbId/s-$season/ep-$episode?embed=1" else "/watch/$imdbId?embed=1"
-            val headers = mapOf("User-Agent" to userAgent, "Referer" to "$origin/", "Origin" to origin)
+            var headers = mapOf("User-Agent" to userAgent, "Referer" to "$origin/", "Origin" to origin)
             val response = read(origin + path, headers, this@HubcloudResolver.base, pageOrigin = origin)
             if (response.code == 404) return@withTimeoutOrNull emptyList()
             if (response.code == 429) throw throttled(response, "Player page")
@@ -110,6 +115,13 @@ class HubcloudResolver(
                 (!series && imdbId != null && text(item, "imdb_id") != imdbId) ||
                 (series && ((item["season"] as? JsonPrimitive)?.intOrNull != season || (item["episode"] as? JsonPrimitive)?.intOrNull != episode)))
                 throw StepException(PROVIDER, 0, "Player title or episode identity mismatch")
+            // The identity proof passed on a redirect candidate: use it for this call, with its own
+            // Referer/Origin. It is kept for later calls only once a source plays (review 2026-12-24).
+            val movedTo = response.movedTo
+            movedTo?.let { to ->
+                origin = to
+                headers = headers + mapOf("Referer" to "$to/", "Origin" to to)
+            }
             val key = sealKey(response.body)
             val streams = (payload["streams"] as? JsonArray)?.mapNotNull { it as? JsonObject }
                 ?: throw StepException(PROVIDER, 0, "Player stream list unavailable")
@@ -172,6 +184,7 @@ class HubcloudResolver(
                 if (error is StepException) throw error
                 throw StepException(PROVIDER, 0, "No readable media versions").apply { if (error != null) initCause(error) }
             }
+            if (rows.isNotEmpty()) movedTo?.let { moved = configured to it }
             rows.map { if (attempts.any { a -> a.failed }) it.copy(incomplete = true) else it }
         }
         // Only our own deadline may retain completed versions; viewer cancellation propagates.
@@ -234,41 +247,82 @@ class HubcloudResolver(
         return ProviderThrottled(PROVIDER, seconds * 1000, "$what HTTP 429, retry in ${seconds}s")
     }
 
-    private data class Document(val reply: Reply, val url: String) {
+    private data class Document(val reply: Reply, val url: String, val movedTo: String? = null) {
         val body get() = reply.body
         val code get() = reply.code
         val ok get() = reply.ok
     }
 
+    private suspend fun fetchRetryingReset(request: Request, retries: Int): Reply {
+        var left = retries
+        while (true) {
+            try { return http.fetch(request) } catch (error: java.io.IOException) {
+                if (left-- <= 0 || error.message?.contains("reset", ignoreCase = true) != true) throw error
+                kotlinx.coroutines.delay(100)
+            }
+        }
+    }
+
     private suspend fun read(url: String, headers: Map<String, String>, testBase: String, pageOrigin: String? = null): Document {
         var next = url
-        val owner = headers["Origin"].orEmpty()
+        var sent = headers
+        var owner = headers["Origin"].orEmpty()
+        var allowed = pageOrigin
+        var movedTo: String? = null
         repeat(3) { hop ->
             if (synchronized(cooldowns) { (cooldowns[owner] ?: Long.MIN_VALUE) > nowNanos() }) throw HubcloudCooldownSkip()
             if (!safeUrl(next, testBase)) throw StepException(PROVIDER, 0, "Unsupported request URL")
-            if (pageOrigin != null && originOf(next) != pageOrigin) throw StepException(PROVIDER, 0, "Player page redirected outside origin")
-            val reply = http.fetch(Request.Builder().url(next).apply { headers.forEach { (key, value) -> header(key, value) } }.build())
+            if (allowed != null && originOf(next) != allowed) throw StepException(PROVIDER, 0, "Player page redirected outside origin")
+            val request = Request.Builder().url(next).apply { sent.forEach { (key, value) -> header(key, value) } }.build()
+            // The player host resets some connections before it answers (VM 2026-12-23,
+            // hdplay4u.tv); the server retries the player page the same way (providers/hubcloud.js).
+            val reply = fetchRetryingReset(request, if (pageOrigin != null) PAGE_RESET_RETRIES else 0)
             if (reply.code == 429) {
                 val seconds = retrySeconds(reply.headers["Retry-After"], reply.headers["Date"])
                 synchronized(cooldowns) {
-                    cooldowns.remove(owner)
-                    if (cooldowns.size >= 8) cooldowns.remove(cooldowns.keys.first())
-                    cooldowns[owner] = nowNanos() + seconds * 1_000_000_000L
+                    // A moved player host's 429 is the provider's too (review 2026-12-24).
+                    for (o in setOf(owner, headers["Origin"].orEmpty())) {
+                        cooldowns.remove(o)
+                        if (cooldowns.size >= 8) cooldowns.remove(cooldowns.keys.first())
+                        cooldowns[o] = nowNanos() + seconds * 1_000_000_000L
+                    }
                 }
             }
-            if (reply.code !in 300..399) return Document(reply, next)
+            if (reply.code !in 300..399) return Document(reply, next, movedTo)
             if (hop == 2) throw StepException(PROVIDER, reply.code, "Redirect limit reached")
-            next = reply.location()?.let { resolveAgainst(next, it) }
+            val location = reply.location()
+            val target = location?.let { resolveAgainst(next, it) }
                 ?: throw StepException(PROVIDER, reply.code, "Redirect destination unavailable")
+            // The player page's own move (hdplay4u.tv -> hdplay4u.net, 2026-12-23): a same-brand
+            // sibling on the same path is a candidate for ONE hop; the caller adopts it only after
+            // the title proof. Anything else is refused and named.
+            if (allowed != null && originOf(target) != allowed) {
+                val m = moveRule(next, reply.code, location)
+                val why = when {
+                    m == null -> null
+                    m.origin != null && movedTo != null -> m.copy(origin = null, refused = "second hop")
+                    else -> m
+                }
+                if (why == null || why.origin == null) throw StepException(PROVIDER, reply.code,
+                    "Player page redirected outside origin" + (why?.let { ": " + RedirectMove.describe(it) } ?: ""))
+                movedTo = why.origin
+                allowed = why.origin
+                // Only the candidate's own Referer/Origin go to it.
+                sent = headers + mapOf("Referer" to "${why.origin}/", "Origin" to why.origin)
+                owner = why.origin
+            }
+            next = target
         }
         throw StepException(PROVIDER, 0, "Request unavailable")
     }
 
     companion object {
         const val PROVIDER = "hubcloud"
-        const val ORIGIN = "https://hdplay4u.tv"
+        /** hdplay4u.tv answers 301 to this host since 2026-12-23 (measured from the VM). */
+        const val ORIGIN = "https://hdplay4u.net"
         const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val BUDGET_MS = 12_000L
+        private const val PAGE_RESET_RETRIES = 3
         private const val MAX_BYTES = 1024L * 1024L
         private const val MAX_STREAMS = 8
         /**

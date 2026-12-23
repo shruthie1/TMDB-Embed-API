@@ -16,6 +16,24 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **HubCloud, GD mirror and Cineverse work again after two sites moved**
+  (server, web, APK). On 2026-12-23 `m1.multimovies.bar` moved with a 301 to
+  `m1.multimovies.living`, and `hdplay4u.tv` moved to `hdplay4u.net`. The
+  defaults now name the new hosts. The old hosts stay in the allow-lists, so
+  cached rows with a `.tv` Referer keep playing.
+- **A moved upstream heals itself, after the title proof** (server, APK).
+  A 301/302/307/308 from the configured base is now a candidate only: https,
+  a public host, the same path, one hop, and the same brand with another TLD
+  or subdomain. The provider's own title-ID proof must pass before the host is
+  used. The move is stored only after a source plays there, for the normal
+  7-day heal TTL, renewed while in use, with one history row. Admin can undo
+  it, and an undone host is not used again for 30 days. A provider whose
+  upstream moved is not quarantined for it. A different brand is never followed: admin shows
+  "moved to <host>, needs approval". Shared helper:
+  `lib/selfheal/redirectMove.js`, Kotlin twin `RedirectMove.kt`.
+- **A reset on the HubCloud player page is tried again** (server, APK). The host
+  resets some connections before it answers, which hid the move.
+
 - **A cached VidRock Atlas or Astra link no longer outlives its master**
   (server). Their `ngcloud.app` masters state no expiry but answer 404 about
   50 min after the link appears, and the api repeats the dead link for 4 to

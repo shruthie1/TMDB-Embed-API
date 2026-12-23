@@ -3,16 +3,24 @@ const page = require('../lib/mmhub/page');
 const player = require('../lib/mmhub/hubcloudPage');
 const { fetchPublic, publicBase } = require('../lib/mmhub/publishedSources');
 const { quotaError } = require('../lib/mmhub/upstreamFailure');
+const redirectMove = require('../lib/selfheal/redirectMove');
 const { rowFromMaster, runtimeCheck } = require('../lib/media/taggedHlsRow');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // sealSecrets: the v2 seal secret, first is current, the rest are fallbacks
 // (contract shared with the APK and the self-heal job; lib/mmhub/hubcloudV2.js).
-const CONFIG_DEFAULTS = Object.freeze({ enabled: true, base: 'https://hdplay4u.tv', budgetMs: 12000,
+const CONFIG_DEFAULTS = Object.freeze({ enabled: true, base: 'https://hdplay4u.net', budgetMs: 12000,
     sealSecrets: Object.freeze(['f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926']) });
 const MAX_BUDGET_MS = 16000;
+const PAGE_RESET_RETRIES = 3;
 const _deps = { catalog: page.read, read: fetchPublic,
     runtimeMinutes: id => require('../lib/selfheal/proof').runtimeMinutes(id), now: Date.now,
+    // A proven redirect move of the player host (hdplay4u.tv -> hdplay4u.net,
+    // 2026-12-23): stored through upstreamBase with the normal 7-day heal TTL
+    // (repair history, admin undo). false: an admin undid that value.
+    persistBase: (base, evidence) => redirectMove.store('hubcloud', 'base', base, evidence),
+    // Renews a stored move in use past half its life; no new history row.
+    renewBase: (base) => redirectMove.renew('hubcloud', 'base', base),
     config: () => {
         const settings = require('../lib/selfheal/config');
         return Object.fromEntries(Object.entries(CONFIG_DEFAULTS).map(([key, fallback]) => [key, settings.cfg('hubcloud', key, fallback)]));
@@ -85,7 +93,7 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
     // Read one configuration snapshot for this call; a later call gets the new approved base.
     const config = _deps.config();
     if (config.enabled === false) return notListed();
-    const origin = publicBase(config.base);
+    let origin = publicBase(config.base);
     if (!origin) throw new Error('HubCloud configured base is not a public HTTPS origin');
     const budget = Number(config.budgetMs);
     const budgetMs = Number.isFinite(budget) ? Math.max(1000, Math.min(MAX_BUDGET_MS, budget)) : CONFIG_DEFAULTS.budgetMs;
@@ -105,27 +113,71 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
     const rows = [];
     let partial = false;
     let mismatched = 0;
+    let moved = null;
+    let previous = null;
+    // Rows played: store a proven move (false when an admin undid it), else
+    // renew a stored move in use. Runs once per call.
+    let kept = null;
+    const keep = () => {
+        if (kept !== null) return kept;
+        kept = true;
+        try {
+            if (moved && previous) {
+                kept = _deps.persistBase(origin, { redirect: redirectMove.describe(previous, moved), tmdbId: ctx.tmdbId, previous }) !== false;
+                console.warn(kept ? `[hubcloud] player host moved ${previous} -> ${origin} (title ${ctx.tmdbId} proven)`
+                    : `[hubcloud] player host move ${previous} -> ${origin} refused: the value was undone by an admin`);
+            } else _deps.renewBase(origin);
+        } catch (error) { console.warn(`[hubcloud] move ${previous || origin} not stored: ${error.message}`); }
+        return kept;
+    };
     try {
         active(signal);
-        const catalog = await _deps.catalog(ctx, { signal });
+        let siteError = null;
+        const catalog = await _deps.catalog(ctx, { signal, onSiteFailure: (e) => { siteError = e; } });
         active(signal);
-        if (!catalog) throw new Error('HubCloud catalog lookup unavailable');
+        if (!catalog) throw new Error(`HubCloud catalog lookup unavailable${siteError ? `: ${siteError.message}` : ''}`);
         if (catalog.notListed) return notListed();
         const server = catalog.servers?.find(s => /^hubcloud$/i.test(s.name));
         if (!server) return notListed();
-        // A catalog label cannot approve a host. It must match this call's configured base.
-        if (new URL(server.url).origin !== origin) throw new Error('HubCloud player host not supported');
-        const headers = { 'User-Agent': UA, Referer: `${origin}/`, Origin: origin };
+        // A catalog label cannot approve a host. It must be this call's
+        // configured base, or that base's same-brand sibling (the catalog
+        // still names hdplay4u.tv after the move): then the same path is read
+        // on the configured base.
+        const listed = new URL(server.url);
+        if (listed.origin !== origin) {
+            const sibling = redirectMove.candidate(server.url, 301, origin + listed.pathname + listed.search);
+            if (!sibling || !sibling.origin) throw new Error('HubCloud player host not supported');
+        }
+        const pageUrl = origin + listed.pathname + listed.search;
+        let headers = { 'User-Agent': UA, Referer: `${origin}/`, Origin: origin };
+        // The configured base's own 301/302/307/308 to a same-brand sibling,
+        // same path, one hop: a candidate until the player page proves the
+        // title there (player.parse identity), then adopted.
         const read = async (url, sameOrigin = false) => {
             const visited = new Set();
             for (let redirects = 0; redirects <= 2; redirects++) {
                 active(signal);
                 const target = player.publicUrl(url);
-                if (!target || (sameOrigin && new URL(target).origin !== origin)) throw new Error('HubCloud untrusted redirect');
+                if (target && sameOrigin && new URL(target).origin !== (moved ? moved.origin : origin)) {
+                    throw new Error(`HubCloud untrusted redirect: HTTP 301 moved to ${new URL(target).hostname}, needs approval`);
+                }
+                if (!target) throw new Error('HubCloud untrusted redirect');
                 const parsedUrl = new URL(target); parsedUrl.hash = ''; url = parsedUrl.href;
                 if (visited.has(url)) throw new Error('HubCloud redirect cycle');
                 visited.add(url);
-                const response = await _deps.read(url, { signal, headers, maxBytes: 1024 * 1024 });
+                const options = { signal, headers: sameOrigin && moved ? moved.headers : headers, maxBytes: 1024 * 1024 };
+                let response;
+                // The player host resets some connections before it answers
+                // (VM 2026-12-23: hdplay4u.tv, like m1.multimovies.bar). Only a
+                // reset on the player page is tried again, inside the budget.
+                for (let left = sameOrigin ? PAGE_RESET_RETRIES : 0; ; left--) {
+                    try { response = await _deps.read(url, options); break; }
+                    catch (error) {
+                        if (!left || (error?.code || error?.cause?.code) !== 'ECONNRESET' || signal.aborted) throw error;
+                        await new Promise((r) => setTimeout(r, 100));
+                        active(signal);
+                    }
+                }
                 active(signal);
                 const quota = quotaError(response, 'HubCloud');
                 if (quota) {
@@ -134,15 +186,30 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
                     // that host's: it is skipped like a failed host (badHosts),
                     // and HubCloud keeps serving (review 2026-12-19 finding 3).
                     const from = new URL(url).origin;
-                    if (from === origin) {
-                        if (!limitedUntil.has(origin) && limitedUntil.size >= 32) limitedUntil.delete(limitedUntil.keys().next().value);
-                        limitedUntil.set(origin, Math.max(limitedUntil.get(origin) || 0, _deps.now() + Math.min(86400, quota.retryAfter) * 1000));
+                    // The moved player host is this provider's too (review 2026-12-24).
+                    if (from === origin || (moved && from === moved.origin)) {
+                        for (const o of new Set([origin, from])) {
+                            if (!limitedUntil.has(o) && limitedUntil.size >= 32) limitedUntil.delete(limitedUntil.keys().next().value);
+                            limitedUntil.set(o, Math.max(limitedUntil.get(o) || 0, _deps.now() + Math.min(86400, quota.retryAfter) * 1000));
+                        }
                         quota.throttleScope = 'provider';
                     } else {
                         markBad(from, Math.min(86400, quota.retryAfter) * 1000);
                         quota.host = from;
                     }
                     throw quota;
+                }
+                if (sameOrigin && response.status >= 300 && response.status < 400
+                    && (!response.location || new URL(response.location, url).origin !== new URL(url).origin)) {
+                    const c = redirectMove.candidate(url, response.status, response.location);
+                    if (!c || !c.origin || moved) {
+                        const why = c && c.origin ? { ...c, refused: 'second hop' } : c;
+                        throw new Error(`HubCloud untrusted redirect: ${why ? redirectMove.describe(url, why) : `HTTP ${response.status}`}`);
+                    }
+                    // Only the candidate's own Referer/Origin go to it: nothing of the old host's.
+                    moved = { ...c, headers: { 'User-Agent': UA, Referer: `${c.origin}/`, Origin: c.origin } };
+                    url = new URL(response.location, url).href;
+                    continue;
                 }
                 if (response.status >= 300 && response.status < 400 && response.location) {
                     if (redirects === 2) throw new Error('HubCloud redirect limit');
@@ -160,8 +227,11 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
             }
             throw new Error('HubCloud redirect limit');
         };
-        const body = await read(server.url, true);
+        const body = await read(pageUrl, true);
         const parsed = player.parse(body.text, ctx, { secrets: config.sealSecrets, signal, deadline: Date.now() + budgetMs });
+        // The identity proof passed on the new host: use it for this call. It
+        // is stored only once a source plays there (keep(), review 2026-12-24).
+        if (moved) { previous = origin; origin = moved.origin; headers = moved.headers; }
         partial = parsed.incomplete;
         let runtime = parsed.runtimeMinutes;
         if (ctx.type === 'movie') {
@@ -202,12 +272,13 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
         if (!rows.length && hostQuota) throw hostQuota;
         if (!rows.length && mismatched && !partial) return notListed();
         if (!rows.length) throw new Error('HubCloud has no verified playable source');
+        if (!keep()) throw new Error(`HubCloud move to ${new URL(origin).hostname} refused: the value was undone by an admin`);
         if (partial) rows.upstreamError = 'Some HubCloud streams were unavailable';
         return rows;
     } catch (error) {
         // An owner cancellation always wins. A deadline can retain rows already verified.
         if (options.signal?.aborted) throw options.signal.reason || error;
-        if (rows.length && controller.signal.aborted) return Object.assign(rows, { upstreamError: 'HubCloud lookup incomplete' });
+        if (rows.length && controller.signal.aborted && keep()) return Object.assign(rows, { upstreamError: 'HubCloud lookup incomplete' });
         throw error;
     } finally { clearTimeout(timeout); }
 }

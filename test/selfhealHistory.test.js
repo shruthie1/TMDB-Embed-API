@@ -100,27 +100,27 @@ test('undo a field heal with no earlier heal drops it, so the remote/built-in va
 test('undo a host heal restores the previous host and rediscover skips the undone host', async () => {
     const { store, up, restore } = fresh();
     try {
-        up.getBase('vidrift', 'https://seed.example');
+        up.getBase('vidrift', 'https://seed.com');
         const moved = (to) => ({ fetch: async () => ({ status: 301, headers: { get: (k) => (k === 'location' ? to : null) } }) });
-        const first = await up.rediscover('vidrift', { seed: 'https://seed.example', verify: async () => true }, moved('https://bad.example'));
-        a.equal(first.applied, 'https://bad.example');
-        a.equal(up.getBase('vidrift', 'https://seed.example'), 'https://bad.example');
+        const first = await up.rediscover('vidrift', { seed: 'https://seed.com', verify: async () => true }, moved('https://seed.net'));
+        a.equal(first.applied, 'https://seed.net');
+        a.equal(up.getBase('vidrift', 'https://seed.com'), 'https://seed.net');
         const applied = store.selfhealHistoryList({ provider: 'vidrift' }).find((x) => x.status === 'applied');
         a.equal(applied.field, 'base');
-        a.equal(applied.new_value, 'https://bad.example');
+        a.equal(applied.new_value, 'https://seed.net');
         a.match(applied.proof, /title/);
         const evicted = [];
         const off = up.onHostApplied((n, to, from) => evicted.push([n, to, from]));
         const r = up.undo('vidrift', 'base');
         off();
         a.equal(r.ok, true);
-        a.equal(r.restored, 'https://seed.example');
-        a.equal(up.getBase('vidrift', 'https://seed.example'), 'https://seed.example');
-        a.deepEqual(evicted, [['vidrift', 'https://seed.example', 'https://bad.example']]);
+        a.equal(r.restored, 'https://seed.com');
+        a.equal(up.getBase('vidrift', 'https://seed.com'), 'https://seed.com');
+        a.deepEqual(evicted, [['vidrift', 'https://seed.com', 'https://seed.net']]);
         // The seed fails; the only candidate is the undone host: not adopted.
-        const again = await up.rediscover('vidrift', { seed: 'https://seed.example', verify: async () => true }, moved('https://bad.example'));
+        const again = await up.rediscover('vidrift', { seed: 'https://seed.com', verify: async () => true }, moved('https://seed.net'));
         a.equal(again.applied, null);
-        a.equal(up.getBase('vidrift', 'https://seed.example'), 'https://seed.example');
+        a.equal(up.getBase('vidrift', 'https://seed.com'), 'https://seed.com');
     } finally { restore(); store.close(); }
 });
 
@@ -253,4 +253,178 @@ test('names fit the Supabase limits, and a refused push logs once', async () => 
     a.equal(sent[0].provider.length, 40);
     a.equal(sent[0].field.length, 60);
     a.equal(lines.filter((l) => /push failed: HTTP 400/.test(l)).length, 1);
+});
+
+// 2026-12-23 VM: the stored cloud config (provider_heal_state
+// chitram-supabase-config) pins mmhub.site m1.multimovies.bar and hubcloud.base
+// hdplay4u.tv, and wins over routes/resolve-config.json. A proven redirect move
+// is a heal, which wins over the cloud value, and writes one history row each.
+test('a proven redirect move overrides a cloud-pinned old host and writes one history row', async () => {
+    const { store, up, restore } = fresh();
+    const config = require('../lib/selfheal/config');
+    const page = require('../lib/mmhub/page');
+    const hub = require('../providers/hubcloud');
+    const saved = { ...hub._deps };
+    const version = require('../routes/resolve-config.json').version;
+    config.shared.setCloud({ version, mmhub: { site: 'https://m1.multimovies.bar' }, hubcloud: { base: 'https://hdplay4u.tv' } });
+    try {
+        a.equal(config.cfg('mmhub', 'site', null), 'https://m1.multimovies.bar');
+        a.equal(config.cfg('hubcloud', 'base', null), 'https://hdplay4u.tv');
+        page._reset();
+        const watch = 'const watchConfig = {"initialServers":[{"name":"HubCloud","url":"https:\\/\\/hdplay4u.tv\\/watch\\/tt8178634?embed=1"},{"name":"Vidrift","url":"https:\\/\\/embed.vidrift.net\\/embed\\/movie\\/579974"}]};';
+        const fetch = async (url) => {
+            const u = new URL(url);
+            if (u.host === 'm1.multimovies.bar') return new Response('', { status: 301, headers: { Location: `https://m1.multimovies.living${u.pathname}${u.search}` } });
+            if (u.pathname === '/api/search') return Response.json({ results: [{ url: '/movie/rrr-10105' }] });
+            return new Response(watch);
+        };
+        const r = await page.read({ tmdbId: '579974', type: 'movie' }, { fetch, details: async () => ({ title: 'RRR' }), log: () => {} });
+        a.equal(r.site, 'https://m1.multimovies.living');
+        a.equal(config.cfg('mmhub', 'site', null), 'https://m1.multimovies.living');
+        const mm = store.selfhealHistoryList({ provider: 'mmhub' }).filter((x) => x.status === 'applied');
+        a.equal(mm.length, 1);
+        a.equal(mm[0].new_value, 'https://m1.multimovies.living');
+        a.equal(mm[0].how, 'redirect');
+
+        const KEY = 'k';
+        const sealed = (v) => 'pa!~' + Buffer.from(v).map((b, i) => b ^ KEY.charCodeAt(i % KEY.length)).toString('base64url');
+        const html = `<script>window.__PA_SEAL_KEY__="${KEY}";window.__PA_PLAY__=${JSON.stringify({ ok: true, item: { tmdb_id: 579974, imdb_id: 'tt8178634', runtime_minutes: 150 },
+            streams: [{ m3u8_url: sealed('https://cdn.example/master.m3u8') }] })};</script>`;
+        hub._reset();
+        hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/watch/tt8178634?embed=1' }] });
+        hub._deps.runtimeMinutes = async () => 150;
+        hub._deps.read = async (url) => {
+            const u = new URL(url);
+            if (u.host === 'hdplay4u.tv') return { status: 301, text: '', location: `https://hdplay4u.net${u.pathname}${u.search}` };
+            if (u.host === 'hdplay4u.net') return { status: 200, text: html };
+            return { status: 200, text: url.includes('master') ? '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="te",NAME="Telugu",URI="te.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,AUDIO="a"\n720.m3u8\n' : '#EXTM3U\n#EXTINF:9000,\ns.ts\n#EXT-X-ENDLIST\n' };
+        };
+        a.equal((await hub.getHubcloudStreams('579974')).length, 1);
+        a.equal(config.cfg('hubcloud', 'base', null), 'https://hdplay4u.net');
+        // The APK reads hubcloud.base from /api/resolve-config: it gets the healed host.
+        a.equal(config.snapshot().hubcloud.base, 'https://hdplay4u.net');
+        const hc = store.selfhealHistoryList({ provider: 'hubcloud' }).filter((x) => x.status === 'applied');
+        a.equal(hc.length, 1);
+        a.equal(hc[0].new_value, 'https://hdplay4u.net');
+        // The next call goes straight to the new host: no second history row.
+        a.equal((await hub.getHubcloudStreams('579974')).length, 1);
+        a.equal(store.selfhealHistoryList({ provider: 'hubcloud' }).filter((x) => x.status === 'applied').length, 1);
+    } finally {
+        Object.assign(hub._deps, saved); hub._reset(); page._reset();
+        config.shared.setCloud(null); restore(); store.close();
+    }
+});
+
+// Review 2026-12-24 findings 1, 4, 5: a proven redirect move lives the normal
+// 7-day TTL and is renewed by use; admin undo of hubcloud.base works; an
+// undone value is not served or re-accepted.
+function moveFixture() {
+    const page = require('../lib/mmhub/page');
+    const hub = require('../providers/hubcloud');
+    const discovery = require('../lib/mmhub/siteDiscovery');
+    const saved = { ...hub._deps };
+    const watch = 'const watchConfig = {"initialServers":[{"name":"HubCloud","url":"https:\\/\\/hdplay4u.tv\\/watch\\/tt8178634?embed=1"},{"name":"Vidrift","url":"https:\\/\\/embed.vidrift.net\\/embed\\/movie\\/579974"}]};';
+    const fetch = async (url) => {
+        const u = new URL(url);
+        if (u.host === 'multimovies.wtf') throw Object.assign(new Error('getaddrinfo ENOTFOUND multimovies.wtf'), { code: 'ENOTFOUND' });
+        if (u.host === 'm1.multimovies.bar') return new Response('', { status: 301, headers: { Location: `https://m1.multimovies.living${u.pathname}${u.search}` } });
+        if (u.pathname === '/api/search') return Response.json({ results: [{ url: '/movie/rrr-10105' }] });
+        return new Response(watch);
+    };
+    const mm = (extra = {}) => page.read({ tmdbId: '579974', type: 'movie', ...extra }, { fetch, details: async () => ({ title: 'RRR' }), log: () => {} });
+    const KEY = 'k';
+    const sealed = (v) => 'pa!~' + Buffer.from(v).map((b, i) => b ^ KEY.charCodeAt(i % KEY.length)).toString('base64url');
+    const html = `<script>window.__PA_SEAL_KEY__="${KEY}";window.__PA_PLAY__=${JSON.stringify({ ok: true, item: { tmdb_id: 579974, imdb_id: 'tt8178634', runtime_minutes: 150 },
+        streams: [{ m3u8_url: sealed('https://cdn.example/master.m3u8') }] })};</script>`;
+    hub._reset();
+    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/watch/tt8178634?embed=1' }] });
+    hub._deps.runtimeMinutes = async () => 150;
+    hub._deps.read = async (url) => {
+        const u = new URL(url);
+        if (u.host === 'hdplay4u.tv') return { status: 301, text: '', location: `https://hdplay4u.net${u.pathname}${u.search}` };
+        if (u.host === 'hdplay4u.net') return { status: 200, text: html };
+        return { status: 200, text: url.includes('master') ? '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="te",NAME="Telugu",URI="te.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,AUDIO="a"\n720.m3u8\n' : '#EXTM3U\n#EXTINF:9000,\ns.ts\n#EXT-X-ENDLIST\n' };
+    };
+    page._reset(); discovery._reset();
+    // The config mirror of the heals (lib/selfheal/config.js) outlives up._reset.
+    require('../lib/selfheal/config').setHeals({});
+    return { page, hub, discovery, mm, restore: () => { Object.assign(hub._deps, saved); hub._reset(); page._reset(); discovery._reset(); } };
+}
+
+test('a proven redirect move lives 7 days, is renewed by use past half life, and adds no history row', async () => {
+    const { store, up, restore } = fresh();
+    const config = require('../lib/selfheal/config');
+    const version = require('../routes/resolve-config.json').version;
+    config.shared.setCloud({ version, mmhub: { site: 'https://m1.multimovies.bar' }, hubcloud: { base: 'https://hdplay4u.tv' } });
+    const f = moveFixture();
+    const real = Date.now;
+    let offset = 0;
+    Date.now = () => real() + offset;
+    const DAY = 24 * 3600 * 1000;
+    try {
+        a.equal((await f.mm()).site, 'https://m1.multimovies.living');
+        a.equal((await f.hub.getHubcloudStreams('579974')).length, 1);
+        for (const [name, field] of [['mmhub', 'site'], ['hubcloud', 'base']]) {
+            const h = up.getField(name, field);
+            a.ok(h.expiresAt - Date.now() > 6 * DAY, `${name}.${field} lease ${(h.expiresAt - Date.now()) / 3600000} h`);
+        }
+        // Past the old 6 h lease the stored and in-memory views both still say moved.
+        offset = 7 * 3600 * 1000;
+        f.page._reset();
+        a.equal(config.cfg('mmhub', 'site', null), 'https://m1.multimovies.living');
+        a.equal(config.cfg('hubcloud', 'base', null), 'https://hdplay4u.net');
+        // 4 days on (under half life left): a successful read renews it.
+        offset = 4 * DAY;
+        f.page._reset();
+        a.equal((await f.mm({ imdbId: 'tt8178634' })).site, 'https://m1.multimovies.living');
+        a.equal((await f.hub.getHubcloudStreams('579974')).length, 1);
+        for (const [name, field] of [['mmhub', 'site'], ['hubcloud', 'base']]) {
+            a.ok(up.getField(name, field).expiresAt - Date.now() > 6 * DAY, `${name}.${field} renewed`);
+            a.equal(up.getField(name, field).how, 'redirect');
+            a.equal(store.selfhealHistoryList({ provider: name }).filter((x) => x.status === 'applied').length, 1);
+        }
+    } finally {
+        Date.now = real;
+        f.restore(); config.shared.setCloud(null); restore(); store.close();
+    }
+});
+
+test('admin undo of a moved hubcloud.base restores the old host; the next redirect is not re-accepted or served', async () => {
+    const { store, up, restore } = fresh();
+    const config = require('../lib/selfheal/config');
+    const version = require('../routes/resolve-config.json').version;
+    config.shared.setCloud({ version, mmhub: { site: 'https://m1.multimovies.bar' }, hubcloud: { base: 'https://hdplay4u.tv' } });
+    const f = moveFixture();
+    try {
+        a.equal((await f.hub.getHubcloudStreams('579974')).length, 1);
+        a.equal(config.cfg('hubcloud', 'base', null), 'https://hdplay4u.net');
+        const u = up.undo('hubcloud', 'base');
+        a.equal(u.ok, true, JSON.stringify(u));
+        a.equal(u.restored, 'https://hdplay4u.tv');
+        a.equal(config.cfg('hubcloud', 'base', null), 'https://hdplay4u.tv');
+        await a.rejects(f.hub.getHubcloudStreams('579974'), /undone/);
+        a.equal(up.getField('hubcloud', 'base'), null);
+        a.equal(store.selfhealHistoryList({ provider: 'hubcloud' }).filter((x) => x.status === 'applied').length, 1);
+    } finally {
+        f.restore(); config.shared.setCloud(null); restore(); store.close();
+    }
+});
+
+test('an undone mmhub site is not accepted in memory or served by the next redirect', async () => {
+    const { store, up, restore } = fresh();
+    const config = require('../lib/selfheal/config');
+    const version = require('../routes/resolve-config.json').version;
+    config.shared.setCloud({ version, mmhub: { site: 'https://m1.multimovies.bar' } });
+    const f = moveFixture();
+    try {
+        a.equal((await f.mm()).site, 'https://m1.multimovies.living');
+        a.equal(up.undo('mmhub', 'site').ok, true);
+        f.page._reset(); f.discovery._reset();
+        const again = await f.mm({ imdbId: 'tt8178634' });
+        a.ok(!(again && again.site === 'https://m1.multimovies.living'), 'the undone host is not served');
+        a.equal(f.discovery.active('https://m1.multimovies.bar'), 'https://m1.multimovies.bar');
+        a.equal(config.cfg('mmhub', 'site', null), 'https://m1.multimovies.bar');
+    } finally {
+        f.restore(); config.shared.setCloud(null); restore(); store.close();
+    }
 });

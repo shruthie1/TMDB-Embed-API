@@ -53,13 +53,19 @@ test('a corrupt state file is ignored, not fatal', () => {
     assert.equal(up.getBase('mapple', 'https://mapple.fun'), 'https://mapple.fun');
 });
 
-test('followRedirect only counts a 3xx to a different host', async () => {
+// 2026-12-23 (lib/selfheal/redirectMove.js): only a same-brand sibling on the
+// same path is a candidate; a different brand or path is refused and named.
+test('followRedirect only counts a 3xx to a same-brand sibling host', async () => {
     const f = fakeFetch({
+        'HEAD https://brand.com': res(301, { location: 'https://brand.net/' }),
         'HEAD https://old.example': res(301, { location: 'https://new.example/watch' }),
         'HEAD https://same.example': res(302, { location: '/home' }),
         'HEAD https://ok.example': res(200),
     });
-    assert.equal(await up.followRedirect('https://old.example', { fetch: f }), 'https://new.example');
+    assert.equal(await up.followRedirect('https://brand.com', { fetch: f }), 'https://brand.net');
+    const refused = [];
+    assert.equal(await up.followRedirect('https://old.example', { fetch: f, onRefused: (t) => refused.push(t) }), null);
+    assert.deepEqual(refused, ['HTTP 301 moved to new.example, needs approval (different path)']);
     assert.equal(await up.followRedirect('https://same.example', { fetch: f }), null);
     assert.equal(await up.followRedirect('https://ok.example', { fetch: f }), null);
     assert.equal(await up.followRedirect('https://dead.example', { fetch: f }), null);
@@ -67,10 +73,10 @@ test('followRedirect only counts a 3xx to a different host', async () => {
 
 test('followRedirect retries with GET when HEAD is rejected', async () => {
     const f = fakeFetch({
-        'HEAD https://nohead.example': res(405),
-        'GET https://nohead.example': res(301, { location: 'https://moved.example/' }),
+        'HEAD https://nohead.com': res(405),
+        'GET https://nohead.com': res(301, { location: 'https://nohead.org/' }),
     });
-    assert.equal(await up.followRedirect('https://nohead.example', { fetch: f }), 'https://moved.example');
+    assert.equal(await up.followRedirect('https://nohead.com', { fetch: f }), 'https://nohead.org');
 });
 
 test('apiHostsFromPlayer reads the api host out of a same-origin bundle', async () => {
@@ -108,13 +114,13 @@ test('a verified candidate is persisted and getBase returns it', async () => {
 });
 
 test('nothing is applied when verify rejects, throws, or times out', async () => {
-    const f = fakeFetch({ 'HEAD https://seed.example': res(301, { location: 'https://squatter.example/' }) });
+    const f = fakeFetch({ 'HEAD https://seed.com': res(301, { location: 'https://seed.net/' }) });
     for (const verify of [async () => false, async () => { throw new Error('boom'); }, () => new Promise(() => {})]) {
         up._reset();
-        const out = await up.rediscover('castletv', { seed: 'https://seed.example', verify }, { fetch: f, budgetMs: 50 });
+        const out = await up.rediscover('castletv', { seed: 'https://seed.com', verify }, { fetch: f, budgetMs: 50 });
         assert.equal(out.applied, null);
-        assert.equal(out.candidates[0].url, 'https://squatter.example');
-        assert.equal(up.getBase('castletv', 'https://seed.example'), 'https://seed.example');
+        assert.equal(out.candidates[0].url, 'https://seed.net');
+        assert.equal(up.getBase('castletv', 'https://seed.com'), 'https://seed.com');
     }
     assert.equal(fs.existsSync(FILE), false);
 });
@@ -165,7 +171,7 @@ test('registry: a failure streak heals showsst onto the host its old api redirec
     global.fetch = async (url) => {
         const host = new URL(url).hostname;
         hits.push(host);
-        if (host === 'api.vidfresh.example') return new Response(JSON.stringify(BODY), { status: 200 });
+        if (host === 'api.vidgold.site') return new Response(JSON.stringify(BODY), { status: 200 });
         if (host === 'frame.example') return new Response(MP4_HEAD, { status: 206, headers: { 'content-type': 'video/mp4' } });
         throw new Error(`getaddrinfo ENOTFOUND ${host}`);
     };
@@ -173,7 +179,7 @@ test('registry: a failure streak heals showsst onto the host its old api redirec
     // 148 min). The heal run reads the MP4 row's mvhd duration.
     const mvhd = Buffer.alloc(32);
     mvhd.write('mvhd', 0); mvhd.writeUInt32BE(1000, 16); mvhd.writeUInt32BE(148 * 60 * 1000, 20);
-    const redirects = fakeFetch({ 'HEAD https://q.vidgold.vip': res(301, { location: 'https://api.vidfresh.example/' }) });
+    const redirects = fakeFetch({ 'HEAD https://q.vidgold.vip': res(301, { location: 'https://api.vidgold.site/' }) });
     const proof = require('../lib/selfheal/proof');
     proof._setDeps({
         getDetails: async () => ({ runtime: 148 }),
@@ -195,13 +201,13 @@ test('registry: a failure streak heals showsst onto the host its old api redirec
         const job = up.pending('showsst');
         assert.ok(job, 'streak started a background rediscover');
         const out = await job;
-        assert.equal(out.applied, 'https://api.vidfresh.example');
-        assert.equal(up.getBase('showsst', 'https://q.vidgold.vip'), 'https://api.vidfresh.example');
+        assert.equal(out.applied, 'https://api.vidgold.site');
+        assert.equal(up.getBase('showsst', 'https://q.vidgold.vip'), 'https://api.vidgold.site');
 
         hits.length = 0;
         const streams = await p.fetch(ctx);
         assert.ok(streams.length > 0);
-        assert.equal(hits[0], 'api.vidfresh.example', `healed host tried first: ${hits.join(',')}`);
+        assert.equal(hits[0], 'api.vidgold.site', `healed host tried first: ${hits.join(',')}`);
         assert.equal(up.failStreak('showsst'), 0);
     } finally {
         global.fetch = realFetch;

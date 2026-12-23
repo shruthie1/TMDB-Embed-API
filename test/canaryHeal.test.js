@@ -181,3 +181,19 @@ test('Telugu still checked: TE rows keep telugu_ok', async () => {
     await s.canary.tick();
     assert.equal(s.store.canaryGet('vidrift').telugu_ok, 1);
 });
+
+// Review 2026-12-24 finding 6: a provider with no heal path (hubcloud,
+// gdmirror, cineverse read the mmhub site) whose upstream moved is never
+// quarantined for it; the admin page still says "moved".
+test('a moved upstream with no heal path is not quarantined', async () => {
+    const s = setup([provider('gdmirror', new Error('GD mirror: catalog lookup unavailable: HTTP 301 moved to m1.multimovies.living'))]);
+    for (let i = 0; i < QUARANTINE_AFTER + 2; i++) {
+        const due = s.store.canaryGet('gdmirror')?.next_due_at;
+        if (due) s.advance(due - s.now());
+        assert.equal(await s.canary.tick(), 'gdmirror');
+    }
+    assert.equal(s.ledger.isQuarantined('gdmirror'), false);
+    const { humanAction } = require('../lib/selfheal/needs');
+    const row = { name: 'gdmirror', enabled: true, ledger: s.ledger.get('gdmirror'), canary: s.store.canaryGet('gdmirror') };
+    assert.match(humanAction(row).action, /moved to m1\.multimovies\.living/);
+});

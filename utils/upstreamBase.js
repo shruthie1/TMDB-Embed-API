@@ -280,7 +280,9 @@ function undo(name, field, { by = 'admin' } = {}) {
     name = String(name || '').toLowerCase();
     field = String(field || '');
     const how = `undo by ${String(by).slice(0, 40)}`;
-    if (field === 'base') {
+    // A host moved by a proven redirect (hubcloud.base) is a field heal, not
+    // a host heal: undo it on the field branch (review 2026-12-24).
+    if (field === 'base' && !(fieldHeals[name] && fieldHeals[name].base)) {
         const e = entries[name];
         if (!e || !e.base) return { ok: false, error: 'NO_HEAL' };
         const bad = strip(e.base);
@@ -448,8 +450,11 @@ function fetchImpl(deps) {
 }
 
 /**
- * Where did this host redirect us to? Only a 3xx whose Location is on a
- * DIFFERENT host counts; a same-host redirect says nothing about a move.
+ * Where did this host redirect us to? Only a 301/302/307/308 to a same-brand
+ * sibling on the same path counts (lib/selfheal/redirectMove.js): a candidate,
+ * which rediscover adopts only after the provider's own verify. Any other
+ * redirect is refused, logged and handed to `deps.onRefused(text)` as
+ * "moved to <host>, needs approval". One hop: the candidate is not probed.
  */
 async function followRedirect(origin, deps = {}) {
     const f = fetchImpl(deps);
@@ -465,9 +470,14 @@ async function followRedirect(origin, deps = {}) {
         if (res.status >= 400) res = await once('GET');
         const loc = res.headers.get('location');
         if (!loc || res.status < 300 || res.status >= 400) return null;
-        const to = new URL(String(loc), origin);
-        if (to.host === new URL(origin).host) return null;
-        return `${to.protocol}//${to.host}`;
+        const move = require('../lib/selfheal/redirectMove');
+        const c = move.candidate(origin, res.status, loc);
+        if (!c) return null;
+        if (c.origin) return c.origin;
+        const text = move.describe(origin, c);
+        console.warn(`[upstream] ${deps.name || new URL(origin).host}: ${text}`);
+        if (typeof deps.onRefused === 'function') deps.onRefused(text);
+        return null;
     } catch { return null; }
 }
 
@@ -595,16 +605,18 @@ async function rediscover(name, opts = {}, callDeps = {}) {
         candidates.push({ url: u, how, from, ...(player ? { player } : {}) });
     };
 
+    let refused = null;
+    const probe = { ...deps, name, onRefused: (text) => { refused = refused || text; } };
     for (const origin of [current, seed]) {
         if (!origin) continue;
-        const via = await followRedirect(origin, deps);
+        const via = await followRedirect(origin, probe);
         if (via) add(via, 'redirect', origin);
     }
     const players = [];
     if (opts.player) {
         players.push(strip(opts.player));
         // The player itself may have moved too.
-        const moved = await followRedirect(opts.player, deps);
+        const moved = await followRedirect(opts.player, probe);
         if (moved) players.push(moved);
     }
     for (const p of players) {
@@ -622,10 +634,10 @@ async function rediscover(name, opts = {}, callDeps = {}) {
     const trails = Array.isArray(opts.trails) ? opts.trails : [];
     if (!candidates.length && !trails.length) {
         console.warn(`[upstream] ${name}: no candidate host found from ${current}`);
-        return { applied: null, previous: current, candidates };
+        return { applied: null, previous: current, candidates, ...(refused ? { moved: refused } : {}) };
     }
     if (candidates.length) console.warn(`[upstream] ${name}: candidates ${candidates.map((c) => `${c.url} (${c.how})`).join(', ')}`);
-    if (typeof opts.verify !== 'function') return { applied: null, previous: current, candidates };
+    if (typeof opts.verify !== 'function') return { applied: null, previous: current, candidates, ...(refused ? { moved: refused } : {}) };
 
     const budget = deps.budgetMs || VERIFY_BUDGET_MS;
     const ctx = { fetch: fetchImpl(deps), name };
@@ -678,7 +690,7 @@ async function rediscover(name, opts = {}, callDeps = {}) {
         if (!candidates.length) console.warn(`[upstream] ${name}: no candidate host found from ${current}`);
         else console.warn(`[upstream] ${name}: no candidate passed verification`);
     }
-    return { applied, previous: current, candidates };
+    return { applied, previous: current, candidates, ...(refused && !applied ? { moved: refused } : {}) };
 }
 
 /**
@@ -698,7 +710,9 @@ function triggerRediscover(name, opts, deps) {
                 const c = (r.candidates || []).find((x) => x.url === r.applied);
                 ledger.recordApplied(name, { how: c ? `host:${c.how}` : 'host' });
             } else {
-                ledger.recordFail(name, { kind: 'host', result: r && r.candidates && r.candidates.length ? 'none' : 'no-candidate' });
+                // A refused redirect is shown on the admin page as "moved to <host>, needs approval".
+                ledger.recordFail(name, { kind: 'host', result: r && r.candidates && r.candidates.length ? 'none' : 'no-candidate',
+                    ...(r && r.moved ? { error: r.moved } : {}) });
                 // A failed run starts a fresh streak; the next run waits for
                 // both the streak and the back-off.
                 streak.set(name, 0);

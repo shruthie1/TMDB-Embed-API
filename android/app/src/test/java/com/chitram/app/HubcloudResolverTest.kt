@@ -1,6 +1,8 @@
 package com.chitram.app
 
 import com.chitram.app.resolve.HubcloudResolver
+import com.chitram.app.resolve.RedirectMove
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.chitram.app.resolve.ResolveConfig
 import com.chitram.app.resolve.StepException
 import com.chitram.app.resolve.SelfImposedSkip
@@ -176,9 +178,136 @@ class HubcloudResolverTest {
         pageLocation = "https://elsewhere.example/watch/tt39390582"
         val error = runCatching { resolve() }.exceptionOrNull()
         assertTrue(error is StepException && error.message!!.contains("outside origin"))
+        // A different brand is named and never requested (server classify.js reads it as moved).
+        assertTrue(error!!.message!!, error.message!!.contains("moved to elsewhere.example, needs approval"))
         assertEquals(1, requests.size)
         pageLocation = null
         assertEquals(1, resolve().size)
+    }
+
+    /**
+     * hdplay4u.tv -> hdplay4u.net (2026-12-23): the configured base's own redirect is a candidate (the
+     * localhost fixture stands in for the same-brand rule, tested in RedirectMoveTest), one hop, adopted
+     * only after the page proves the title there, then reused with the new Referer/Origin.
+     */
+    private class Moved(val pageBody: (String) -> String, val secondHop: String? = null) {
+        val server = MockWebServer()
+        val base = server.url("").toString().trimEnd('/')
+        val seen = CopyOnWriteArrayList<RecordedRequest>()
+        init {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    seen += request
+                    val path = request.requestUrl!!.encodedPath
+                    if (path.startsWith("/watch/")) {
+                        secondHop?.let { return MockResponse().setResponseCode(301).setHeader("Location", it + request.path) }
+                        return MockResponse().setBody(pageBody(base))
+                    }
+                    if (path.endsWith("master.m3u8")) return MockResponse().setBody(
+                        "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Telugu\",LANGUAGE=\"te\",URI=\"te.m3u8\"\n" +
+                            "#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x536,AUDIO=\"a\"\nv.m3u8")
+                    return MockResponse().setBody("#EXTM3U\n#EXTINF:9000,\na.ts\n#EXT-X-ENDLIST\n")
+                }
+            }
+        }
+    }
+    /** Any other localhost port counts as a sibling here; everything else uses the real rule. */
+    private fun localRule(): (String, Int, String?) -> RedirectMove.Move? = { from, status, location ->
+        val to = location?.let { from.toHttpUrlOrNull()?.resolve(it) }
+        val f = from.toHttpUrlOrNull()
+        if (to != null && f != null && status in setOf(301, 302, 307, 308) && to.host == f.host && to.port != f.port && to.encodedPath == f.encodedPath)
+            RedirectMove.Move("${to.host}:${to.port}", status, origin = "http://${to.host}:${to.port}")
+        else RedirectMove.candidate(from, status, location)
+    }
+
+    @Test fun sameBrandMoveIsFollowedOnceProvenThenReusedWithItsOwnReferer() = runBlocking {
+        val moved = Moved({ b -> page(urls = listOf("$b/a/master.m3u8")) })
+        try {
+            val r = HubcloudResolver(client, base, localRule()) { clockNanos }
+            pageLocation = "${moved.base}/watch/tt39390582?embed=1"
+            val row = r.resolveAll("movie", 1709391, "tt39390582", 0, 0).single()
+            assertEquals("${moved.base}/", row.headers["Referer"])
+            assertEquals(moved.base, row.headers["Origin"])
+            // The candidate got its own Referer, never the old host's.
+            assertEquals("${moved.base}/", moved.seen.first().getHeader("Referer"))
+            val oldPages = requests.count { it.requestUrl!!.encodedPath.startsWith("/watch/") }
+            assertEquals(1, oldPages)
+            // Adopted: the next resolve goes straight to the new host.
+            assertEquals(1, r.resolveAll("movie", 1709391, "tt39390582", 0, 0).size)
+            assertEquals(oldPages, requests.count { it.requestUrl!!.encodedPath.startsWith("/watch/") })
+        } finally { moved.server.shutdown() }
+    }
+
+    @Test fun movedHostThatFailsTheTitleProofIsNotAdopted() = runBlocking {
+        val moved = Moved({ b -> page(id = 1, urls = listOf("$b/a/master.m3u8")) })
+        try {
+            val r = HubcloudResolver(client, base, localRule()) { clockNanos }
+            pageLocation = "${moved.base}/watch/tt39390582?embed=1"
+            val error = runCatching { r.resolveAll("movie", 1709391, "tt39390582", 0, 0) }.exceptionOrNull()
+            assertTrue(error?.message ?: "none", error is StepException && error.message!!.contains("identity"))
+            assertEquals(1, moved.seen.size)
+            // Not adopted: the next resolve asks the configured base again.
+            pageLocation = null
+            assertEquals(1, r.resolveAll("movie", 1709391, "tt39390582", 0, 0).size)
+            assertEquals(2, requests.count { it.requestUrl!!.encodedPath.startsWith("/watch/") })
+        } finally { moved.server.shutdown() }
+    }
+
+    @Test fun aSecondHopIsNeverFollowed() = runBlocking {
+        val third = MockWebServer()
+        val moved = Moved({ b -> page(urls = listOf("$b/a/master.m3u8")) }, secondHop = third.url("").toString().trimEnd('/'))
+        try {
+            val r = HubcloudResolver(client, base, localRule()) { clockNanos }
+            pageLocation = "${moved.base}/watch/tt39390582?embed=1"
+            val error = runCatching { r.resolveAll("movie", 1709391, "tt39390582", 0, 0) }.exceptionOrNull()
+            assertTrue(error?.message ?: "none", error is StepException && error.message!!.contains("needs approval (second hop)"))
+            assertEquals(0, third.requestCount)
+        } finally { moved.server.shutdown(); third.shutdown() }
+    }
+
+    @Test fun noRedirectMakesNoExtraRequest() = runBlocking {
+        val r = HubcloudResolver(client, base, localRule()) { clockNanos }
+        assertEquals(1, r.resolveAll("movie", 1709391, "tt39390582", 0, 0).size)
+        assertEquals(1, requests.count { it.requestUrl!!.encodedPath.startsWith("/watch/") })
+    }
+
+    // Review 2026-12-24 finding 2: a move is kept only once a source played there.
+    @Test fun movedHostWithNoPlayableSourceIsNotAdopted() = runBlocking {
+        val moved = Moved({ b -> page(urls = listOf("$b/a/media.m3u8")) })
+        try {
+            val r = HubcloudResolver(client, base, localRule()) { clockNanos }
+            pageLocation = "${moved.base}/watch/tt39390582?embed=1"
+            assertTrue(runCatching { r.resolveAll("movie", 1709391, "tt39390582", 0, 0) }.exceptionOrNull() is StepException)
+            pageLocation = null
+            assertEquals(1, r.resolveAll("movie", 1709391, "tt39390582", 0, 0).size)
+            // Not adopted: the second resolve asked the configured base again.
+            assertEquals(2, requests.count { it.requestUrl!!.encodedPath.startsWith("/watch/") })
+        } finally { moved.server.shutdown() }
+    }
+
+    // The server retries a reset on the player page (providers/hubcloud.js); so does the APK.
+    @Test fun aResetOnThePlayerPageIsTriedAgainOtherErrorsAreNot() = runBlocking {
+        var resets = 0
+        val flaky = client.newBuilder().addInterceptor { chain ->
+            if (chain.request().url.encodedPath.startsWith("/watch/")) {
+                if (++resets < 3) throw java.net.SocketException("Connection reset")
+            }
+            chain.proceed(chain.request())
+        }.build()
+        val r = HubcloudResolver(flaky, base) { clockNanos }
+        assertEquals(1, r.resolveAll("movie", 1709391, "tt39390582", 0, 0).size)
+        assertEquals(3, resets)
+        var tries = 0
+        val dead = client.newBuilder().addInterceptor { chain ->
+            if (chain.request().url.encodedPath.startsWith("/watch/")) { tries++; throw java.net.UnknownHostException("hdplay4u.example") }
+            chain.proceed(chain.request())
+        }.build()
+        assertNotNull(runCatching { HubcloudResolver(dead, base) { clockNanos }.resolveAll("movie", 1709391, "tt39390582", 0, 0) }.exceptionOrNull())
+        assertEquals(1, tries)
+    }
+
+    @Test fun defaultOriginIsTheMovedHost() {
+        assertEquals("https://hdplay4u.net", HubcloudResolver.ORIGIN)
     }
 
     @Test fun privateAndExecutableMediaUrlsAreRejectedBeforeAnyMediaRequest() = runBlocking {

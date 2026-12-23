@@ -6,8 +6,10 @@ async function getGdMirrorStreams(tmdbId,mediaType='movie',season=null,episode=n
  if(mediaType!=='movie'&&!(season&&episode))return Object.assign([],{notListed:true});
  const signal=AbortSignal.timeout(16000);
  const ctx={tmdbId:String(tmdbId),type:mediaType==='movie'?'movie':'tv',season,episode};
- const catalog=await _deps.read(ctx,{signal});
- if(!catalog)throw new Error('GD mirror: catalog lookup unavailable');
+ let siteError=null;
+ const catalog=await _deps.read(ctx,{signal,onSiteFailure:e=>{siteError=e;}});
+ // The site's reason (e.g. "HTTP 301 moved to <host>") reaches the admin page.
+ if(!catalog)throw new Error(`GD mirror: catalog lookup unavailable${siteError?`: ${siteError.message}`:''}`);
  const server=catalog.servers.find(s=>/^gd mirror$/i.test(s.name));
  if(!server){
   // Prod 2026-12-19: 7 runs said only "returned 0 streams". Name the empty.

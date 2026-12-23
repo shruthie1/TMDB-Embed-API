@@ -24,7 +24,7 @@ const media = seconds => `#EXTM3U\n#EXTINF:${seconds},\ns.ts\n#EXT-X-ENDLIST\n`;
 let calls, settings;
 beforeEach(() => {
     calls = [];
-    settings = { ...hub.CONFIG_DEFAULTS };
+    settings = { ...hub.CONFIG_DEFAULTS, base: 'https://hdplay4u.tv' }; // fixtures use the old host; the move has its own tests (redirectMoveProviders)
     hub._reset();
     hub._deps.config = () => ({ ...settings });
     hub._deps.catalog = async () => goodCatalog;
@@ -269,7 +269,7 @@ test('quota cooldown belongs to its approved origin, not a later configured base
     hub._deps.read = async url => { reads++; return { status: 200, text: url.startsWith('https://approved.example/') ? html() : url.includes('master') ? master : media(9000) }; };
     assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
     const afterNewBase = reads;
-    settings.base = hub.CONFIG_DEFAULTS.base;
+    settings.base = 'https://hdplay4u.tv';
     hub._deps.catalog = async () => goodCatalog;
     await assert.rejects(hub.getHubcloudStreams('1709391'), /cooldown/);
     assert.equal(reads, afterNewBase);
@@ -516,4 +516,41 @@ test('all hosts failing marks the source partial, not a crash', async () => {
     useV2(url => url.includes('/range/tok.js') ? { status: 500, text: '' } : null);
     await assert.rejects(hub.getHubcloudStreams('1709391'), /no verified playable source/);
     assert.equal(calls.filter(c => c.url.includes('/range/tok.js')).length, 3);
+});
+
+// VM 2026-12-23 19:09 and 19:25 UTC: hdplay4u.tv resets some connections before
+// it answers (like m1.multimovies.bar, lib/mmhub/page.js get()), and the next try
+// works. One reset failed the whole title, and blocked the 301 move to .net.
+test('a reset on the player page is tried again; other errors are not', async () => {
+    let tries = 0;
+    const normal = hub._deps.read;
+    hub._deps.read = async (url, options) => {
+        if (url.startsWith('https://hdplay4u.tv/') && ++tries < 3) throw Object.assign(new Error('request to x failed, reason: read ECONNRESET'), { code: 'ECONNRESET' });
+        return normal(url, options);
+    };
+    assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
+    assert.equal(tries, 3);
+    tries = 0;
+    hub._deps.read = async () => { tries++; throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }); };
+    await assert.rejects(hub.getHubcloudStreams('1709391'), /ENOTFOUND/);
+    assert.equal(tries, 1);
+});
+
+// Review 2026-12-24: one test on the shipped default (hdplay4u.net). The
+// catalog still lists hdplay4u.tv (VM 2026-12-23); the page is read on .net
+// with the .net Referer, and .tv is never asked.
+test('the default base is hdplay4u.net and a catalog naming .tv is read there', async () => {
+    settings = { ...hub.CONFIG_DEFAULTS };
+    assert.equal(settings.base, 'https://hdplay4u.net');
+    hub._deps.read = async (url, options) => {
+        calls.push({ url, options });
+        if (url.startsWith('https://hdplay4u.net/')) return { status: 200, text: html() };
+        if (url.startsWith('https://hdplay4u.tv/')) throw new Error('old host asked');
+        return { status: 200, text: url.includes('master.m3u8') ? master : media(9000) };
+    };
+    const rows = await hub.getHubcloudStreams('1709391');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].headers.Referer, 'https://hdplay4u.net/');
+    assert.ok(calls.some((c) => c.url.startsWith('https://hdplay4u.net/watch/')));
+    assert.ok(calls.every((c) => c.options.headers.Referer === 'https://hdplay4u.net/'));
 });

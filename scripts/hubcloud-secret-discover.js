@@ -34,7 +34,7 @@
 
 const crypto = require('crypto');
 
-const DEFAULT_URL = 'https://hdplay4u.tv/watch/tt39390582?embed=1';
+const DEFAULT_URL = 'https://hdplay4u.net/watch/tt39390582?embed=1'; // hdplay4u.tv 301s here since 2026-12-23
 const HEX64 = /^[0-9a-f]{64}$/i;
 const MAX_SECRETS = 8; // matches the served cap in lib/selfheal/config.js snapshot()
 const PAGE_TIMEOUT_MS = 45000;

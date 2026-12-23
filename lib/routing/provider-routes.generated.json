@@ -45,7 +45,7 @@
     "hubcloud": {
       "web": "proxy",
       "apk": "direct",
-      "proxyReason": "web: every layer (master, variant, audio, segment) 302s to google.com unless Referer is hdplay4u.tv (2026-12-20); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV.",
+      "proxyReason": "web: the media hosts need a player Referer: master, variant and segment answered 200 with Referer hdplay4u.net or hdplay4u.tv, and the master with no Referer answered 302 to google.com (VM 2026-12-23, host moved to .net); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV.",
       "checkedAt": "2026-12-19"
     },
     "insertunit": {

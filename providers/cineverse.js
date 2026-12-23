@@ -6,8 +6,10 @@ async function getCineverseStreams(tmdbId,mediaType='movie',season=null,episode=
  if(mediaType!=='movie'&&!(season&&episode))return Object.assign([],{notListed:true});
  const signal=AbortSignal.timeout(16000);
  const ctx={tmdbId:String(tmdbId),type:mediaType==='movie'?'movie':'tv',season,episode};
- const catalog=await _deps.read(ctx,{signal});
- if(!catalog)throw new Error('Cineverse: catalog lookup unavailable');
+ let siteError=null;
+ const catalog=await _deps.read(ctx,{signal,onSiteFailure:e=>{siteError=e;}});
+ // The site's reason (e.g. "HTTP 301 moved to <host>") reaches the admin page.
+ if(!catalog)throw new Error(`Cineverse: catalog lookup unavailable${siteError?`: ${siteError.message}`:''}`);
  const server=catalog.servers.find(s=>/^cineverse$/i.test(s.name));
  if(!server)return Object.assign([],{notListed:true});
  return _deps.resolveLinked(server.url,ctx,{provider:'cineverse',display:'Cineverse',signal});

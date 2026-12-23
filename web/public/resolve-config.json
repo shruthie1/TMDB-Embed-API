@@ -191,7 +191,7 @@
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
   },
   "mmhub": {
-    "site": "https://m1.multimovies.bar",
+    "site": "https://m1.multimovies.living",
     "searchPath": "/search?q={q}",
     "episodePath": "/season/{s}/episode/{e}",
     "titleLinkPatterns": [
@@ -235,6 +235,7 @@
       {
         "name": "^hubcloud$",
         "hosts": [
+          "hdplay4u.net",
           "hdplay4u.tv"
         ],
         "extractor": "hubcloud"
@@ -280,11 +281,11 @@
   "hubcloud": {
     "enabled": true,
     "prewarm": false,
-    "base": "https://hdplay4u.tv",
+    "base": "https://hdplay4u.net",
     "budgetMs": 12000,
     "sealSecrets": [
       "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
     ]
   },
-  "revision": "0837f6ceaf12c152"
+  "revision": "75b92bfaac811b39"
 }
