@@ -152,6 +152,12 @@ data class RawStream(
     val route: RawRoute? = null,
     /** Server byte check of the row (providers/multimovies.js firstSegmentRefused): ok=false sinks it. */
     val byteCheck: RawByteCheck? = null,
+    /**
+     * Server lib/media/guessDemotion.js: "guess-failed" (a Telugu label that is a
+     * guess and failed 2+ times on this title) or "untagged-ok" (an untagged row
+     * that played or passed its byte check). Read by [Ranking.tier].
+     */
+    val langRank: String? = null,
     /** Seek-bar thumbnails `{vtt, sprite?, headers}` (docs/api/thumbnails.md). Read as JSON so an odd value never fails the parse. */
     val thumbnails: kotlinx.serialization.json.JsonElement? = null,
 )

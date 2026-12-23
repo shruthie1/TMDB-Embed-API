@@ -144,7 +144,7 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
    * The blob url is revoked when replaced, or the player leaks one per switch.
    */
   /**
-   * Turn on the best English track as soon as one is known.
+   * Turn on the first track (Telugu first, then English) as soon as one is known.
    *
    * `listSubtitles` already ranks by reliability - release match, download
    * count, and a runtime check that rejects a file cut for a different

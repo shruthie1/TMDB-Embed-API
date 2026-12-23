@@ -79,9 +79,14 @@ export function nextAlive(sources = [], dead = new Set(), { lang = null, height 
   const langRank = (s) => {
     if (!want) return 0;
     const langs = (Array.isArray(s.languages) ? s.languages : []).filter(Boolean);
-    if (langs.some((l) => langKey(l) === want)) return 0;
+    // A Telugu guess that failed twice on this title (server langRank) is
+    // not counted as carrying it: it ranks with the untagged rows.
+    if (langs.some((l) => langKey(l) === want)) return s.langRank === 'guess-failed' ? 1 : 0;
     return langs.length ? 2 : 1;
   };
+  // Inside rank 1: untagged-ok, then the failed guess, then plain untagged
+  // (server lib/media/guessDemotion.js, APK PlayPolicy.ordered).
+  const labelOrder = (r) => (r.l !== 1 ? 0 : r.s.langRank === 'untagged-ok' ? 0 : r.s.langRank === 'guess-failed' ? 1 : 2);
   const dist = (s) => {
     if (h == null) return 0;
     const sh = qualityHeight(s.quality);
@@ -92,7 +97,7 @@ export function nextAlive(sources = [], dead = new Set(), { lang = null, height 
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s?.masterUrl && !dead.has(deadKey(s)))
     .map((r) => ({ ...r, l: langRank(r.s), d: dist(r.s), f: deadFiles.size && deadFiles.has(fileKey(r.s)) ? 1 : 0 }))
-    .sort((a, b) => (a.l === 2) - (b.l === 2) || a.f - b.f || a.l - b.l || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);
+    .sort((a, b) => (a.l === 2) - (b.l === 2) || a.f - b.f || a.l - b.l || labelOrder(a) - labelOrder(b) || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);
   return ranked.length ? ranked[0].s : null;
 }
 

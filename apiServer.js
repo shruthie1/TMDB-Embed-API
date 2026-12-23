@@ -18,6 +18,7 @@ const { QUALITIES: STREAM_QUALITIES, normaliseStream, normaliseStreams } = requi
 const { resolveMany } = require('./lib/media/capabilities');
 const streamHeaders = require('./lib/media/streamHeaders');
 const { verifyTopStreams, prewarmTopStreams, verifiable: verifiableRow, provenDead } = require('./lib/media/segmentVerify');
+const guessRank = require('./lib/media/guessDemotion');
 const deadHosts = require('./lib/media/deadHosts');
 const { registerCapabilityRoutes } = require('./routes/capabilities');
 const { createProxyRoutes, processStreamsForProxy, warmPlaylists } = require('./proxy/proxyServer');
@@ -917,6 +918,10 @@ function learnedFacts(s, idx, ewmaCache) {
     && /^runtime mismatch/i.test(String(st.play_fail_reason || '')));
   const startup = st && st.played_ok_at && !st.play_fails ? st.startup_ms : null;
   return {
+    // For lib/media/guessDemotion.js: failures since the last success, and a
+    // play with no failure since.
+    fails: st ? (st.play_fails || 0) : 0,
+    playedOk: Boolean(st && st.played_ok_at && !st.play_fails),
     sink: st && (st.play_fails >= 2 || runtimeBad) ? 1 : 0,
     degraded: mmRanking.isDegraded(provider) ? 1 : 0,
     unconfirmed: st && st.played_ok_at && !runtimeBad ? 0 : 1,
@@ -967,11 +972,21 @@ function vidrockLanguagesFromCastle(streams, tmdbId) {
 function sortStreamsCanonically(streams, learn = null) {
   const idx = learnedIndex(learn);
   const ewmaCache = new Map();
-  return streams
-    .map((s, i) => ({ s, i, l: learnedFacts(s, idx, ewmaCache) }))
+  const entries = streams.map((s, i) => ({ s, i, l: learnedFacts(s, idx, ewmaCache) }));
+  // A failed Telugu GUESS goes below a working untagged row, above every
+  // other language (lib/media/guessDemotion.js). Groups: Telugu 0,
+  // untagged-ok 1, guess-failed 2, the rest 3. No label: as before.
+  const ranks = guessRank.guessDemotion(entries.map((e) => e.s), entries.map((e) => e.l), SORT_PREFERRED_LANGUAGE);
+  const group = (e) => (ranks[e.i] === guessRank.UNTAGGED_OK ? 1 : ranks[e.i] === guessRank.GUESS_FAILED ? 2
+    : hasPreferredLanguage(e.s) ? 0 : 3);
+  if (ranks.includes(guessRank.GUESS_FAILED) && learn) {
+    const names = (k) => entries.filter((e) => ranks[e.i] === k).map((e) => e.s.provider).join(',');
+    console.log(`[rank] guess-failed tmdbId=${learn.tmdbId} rows=${names(guessRank.GUESS_FAILED)} below untagged-ok=${names(guessRank.UNTAGGED_OK)}`);
+  }
+  return entries
     .sort((a, b) => {
-      const pa = hasPreferredLanguage(a.s) ? 0 : 1;
-      const pb = hasPreferredLanguage(b.s) ? 0 : 1;
+      const pa = group(a);
+      const pb = group(b);
       if (pa !== pb) return pa - pb;
       // Proven dead bytes (lib/media/segmentVerify.js provenDead) sink inside
       // their language group. Never across it, and never out of the list.
@@ -989,7 +1004,8 @@ function sortStreamsCanonically(streams, learn = null) {
       if (qa !== qb) return qa - qb;
       return a.i - b.i; // stable tie-break: preserve original arrival order
     })
-    .map(({ s }) => s);
+    // langRank tells the web and the APK (their tiers); an old one is removed.
+    .map(({ s, i }) => guessRank.withLangRank(s, ranks[i]));
 }
 
 

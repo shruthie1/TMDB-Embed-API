@@ -59,11 +59,6 @@ export const languageName = (code) => {
   return NAMES[SHORT[base]] || NAMES[base] || raw.toUpperCase();
 };
 
-// The household's languages first, then English, then everything else. A list
-// of 99 files is useless if Telugu is buried at position 60.
-// The catalogue tags English under several codes; treat them as one language.
-const ENGLISH = new Set(['eng', 'en', 'eng-us', 'eng-gb']);
-
 // A subtitle split across discs covers HALF a film, and one timed to a
 // camcorder or telecine recording follows a different edit. Both are only
 // detectable after downloading - by which point the viewer has already clicked
@@ -90,13 +85,14 @@ export function isWrongCut(sub = {}) {
 }
 
 /**
- * Describe an English variant in words a viewer can choose between.
+ * Describe a variant in words a viewer can choose between: "English (Blu-ray)",
+ * "Telugu · alternate 1". Same labels as the APK (OpenSubs.kt variantLabel).
  *
  * The release name is the only metadata the catalogue gives, and it is exactly
  * what determines whether the timing lines up: a file cut for a 25fps Hindi
  * WEB-DL drifts against a 24fps Blu-ray of the same film.
  */
-function variantLabel(s, index) {
+function variantLabel(s, language, index) {
   const name = `${s.subtitleFileName || ''} ${s.movieReleaseName || ''}`;
   const src = /blu-?ray|bdrip|brrip/i.test(name) ? 'Blu-ray'
             : /web-?dl|webrip|amzn|nf\b|zee5|hotstar/i.test(name) ? 'WEB-DL'
@@ -115,8 +111,8 @@ function variantLabel(s, index) {
             : /720p/i.test(name) ? '720p' : null;
   const bits = [cut, src || res, hi].filter(Boolean);
   return bits.length
-    ? `English (${bits.join(' · ')})`
-    : (index === 0 ? 'English' : `English · alternate ${index}`);
+    ? `${language} (${bits.join(' · ')})`
+    : (index === 0 ? language : `${language} · alternate ${index}`);
 }
 
 /**
@@ -159,12 +155,96 @@ function reliability(s, runtimeMin) {
 }
 
 /**
- * English caption tracks for a title, best first.
+ * Languages the catalogue list offers, in menu order, with their caps: the
+ * APK's rule (OpenSubs.kt TELUGU/ENGLISH, MAX_TELUGU/MAX_ENGLISH), guarded by
+ * web/test/subtitleLanguages.test.js. Up to 2026-12-23 the web listed English
+ * only ("the household reads English", 2026-09-24); the APK has put Telugu
+ * first since 1.2.1 (owner rule), and the row's own files already did here.
+ */
+export const SUB_LANGUAGES = [
+  { name: 'Telugu', codes: ['tel', 'te'], max: 3 },
+  { name: 'English', codes: ['eng', 'en', 'eng-us', 'eng-gb'], max: 6 },
+];
+/** Files read per language beyond its cap, so a rejected file leaves room for the next. */
+export const SUB_SPARE = 6;
+const READ_TIMEOUT_MS = 4000;
+const CUE_START = /(\d{2,}):(\d{2}):(\d{2})[.,]\d{3}\s*-->/g;
+
+/**
+ * Whether a downloaded file is this film (OpenSubs.fitsFilm): under 20 cues is
+ * a song or trailer, and a LATEST cue short of 88% of the runtime was cut for
+ * another film or release. Baahubali 2 (167 min): a file tagged Telugu holds
+ * Power Rangers text and ends at 112 min.
+ */
+export function fitsFilm(text, runtimeMin) {
+  let cues = 0;
+  let span = 0;
+  for (const m of String(text || '').matchAll(CUE_START)) {
+    cues += 1;
+    const mins = Number(m[1]) * 60 + Number(m[2]);
+    if (mins > span) span = mins;
+  }
+  if (cues < 20) return false;
+  return !runtimeMin || runtimeMin <= 0 || span === 0 || span >= runtimeMin * 0.88;
+}
+
+// One language's files, best first. A song or trailer file is not the film
+// (RRR's only Telugu file is a song): a score of -100 or less is dropped.
+function ranked(all, codes, runtimeMin) {
+  return all
+    // Drop what the listing already condemns, so the menu offers only files
+    // that can plausibly play. Anything subtler is caught after download.
+    .filter((s) => s?.url && codes.includes(String(s.lang || '').toLowerCase()) && !isWrongCut(s))
+    .map((s) => ({ raw: s, score: reliability(s, runtimeMin) }))
+    .filter((x) => x.score > -100)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.raw);
+}
+
+// De-duplicate on the label so the menu never shows the same description
+// twice; the loser stays as a fallback for that entry.
+function labelled(files, language, max) {
+  const out = [];
+  for (const raw of files) {
+    const label = variantLabel(raw, language, out.length);
+    const existing = out.find((o) => o.name === label);
+    if (existing) { existing.alternates.push(raw.url); continue; }
+    if (out.length >= max) break;
+    out.push({
+      // `id` identifies the VARIANT, not the language: keying on the code
+      // alone made every entry collide (duplicate React keys).
+      id: `${raw.lang}:${out.length}`,
+      lang: raw.lang, name: label, url: raw.url,
+      release: raw.movieReleaseName || raw.subtitleFileName || null,
+      alternates: [],
+    });
+  }
+  return out;
+}
+
+// The file's text, or null when it cannot be read in time: unknown is not wrong.
+async function readFile(url, signal) {
+  const ac = new AbortController();
+  const stop = () => ac.abort();
+  signal?.addEventListener?.('abort', stop, { once: true });
+  const timer = setTimeout(stop, READ_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { signal: ac.signal });
+    return r.ok ? await r.text() : null;
+  } catch { return null; } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.('abort', stop);
+  }
+}
+
+/**
+ * Caption tracks for a title: Telugu first (up to 3), then English (up to 6),
+ * best first inside each. Other languages are not offered: the catalogue
+ * returns up to 30, and a long list nobody selects is noise.
  *
- * English only, by choice: the catalogue returns up to 30 languages and the
- * household reads English subtitles, so a long list of languages nobody
- * selects is noise. What matters instead is picking WHICH English file, since
- * they are cut for different releases and a mismatched one drifts.
+ * Each candidate is read first and dropped when fitsFilm says it is not this
+ * film, as the APK does (OpenSubs.pickVerified). A file that cannot be read
+ * keeps its place; loadTrack checks it again when it is picked.
  *
  * @param {number} [runtimeMin] the film's runtime, used to sanity-check timing
  */
@@ -184,31 +264,17 @@ export async function listSubtitles({ imdbId, season = 0, episode = 0,
     data = await r.json();
   } catch { return []; }
 
-  const eng = (data?.subtitles || [])
-    // Drop what the listing already condemns, so the menu offers only files
-    // that can plausibly play. Anything subtler is caught after download.
-    .filter(s => s.url && ENGLISH.has(s.lang) && !isWrongCut(s))
-    .map(s => ({ raw: s, score: reliability(s, runtimeMin) }))
-    .sort((a, b) => b.score - a.score);
-
-  // De-duplicate on the label so the menu never shows the same description
-  // twice; the loser stays as a fallback for that entry.
-  const out = [];
-  eng.forEach(({ raw }, i) => {
-    const label = variantLabel(raw, out.length);
-    const existing = out.find(o => o.name === label);
-    if (existing) { existing.alternates.push(raw.url); return; }
-    out.push({
-      // `id` identifies the VARIANT, not the language. Every entry here is
-      // English, so keying on the language code made all of them collide:
-      // duplicate React keys, and picking any row selected the first.
-      id: `${raw.lang}:${out.length}`,
-      lang: raw.lang, name: label, url: raw.url,
-      release: raw.movieReleaseName || raw.subtitleFileName || null,
-      alternates: [],
-    });
-  });
-  return out.slice(0, 6);   // six is already more choice than anyone wants
+  const all = Array.isArray(data?.subtitles) ? data.subtitles : [];
+  const lists = SUB_LANGUAGES.map((l) => ranked(all, l.codes, runtimeMin).slice(0, l.max + SUB_SPARE));
+  const urls = [...new Set(lists.flat().map((s) => s.url))];
+  const texts = new Map(await Promise.all(urls.map(async (u) => [u, await readFile(u, signal)])));
+  if (signal?.aborted) return [];
+  const fits = (s) => { const t = texts.get(s.url); return t == null || fitsFilm(t, runtimeMin); };
+  const dropped = urls.filter((u) => texts.get(u) != null && !fitsFilm(texts.get(u), runtimeMin)).length;
+  if (dropped) {
+    try { console.debug(`[subs] ${dropped} file(s) not this film (cues or span vs ${runtimeMin}m)`); } catch { /* no console */ }
+  }
+  return SUB_LANGUAGES.flatMap((l, i) => labelled(lists[i].filter(fits), l.name, l.max));
 }
 
 /**

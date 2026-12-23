@@ -73,6 +73,8 @@ data class Source(
     val audio: List<RawAudio> = emptyList(),
     /** Seek-bar thumbnails (docs/api/thumbnails.md); null when the row has none. */
     val thumbnails: Thumbnails? = null,
+    /** [Ranking.GUESS_FAILED], [Ranking.UNTAGGED_OK] or null (server guessDemotion.js). */
+    val langRank: String? = null,
 )
 
 /** Answers "can this device decode this video codec family?" null = unknown. */
@@ -354,6 +356,7 @@ object Ranking {
             directUrl = direct?.first,
             directHeaders = direct?.second.orEmpty(),
             thumbnails = Thumbnails.from(s.thumbnails),
+            langRank = s.langRank?.takeIf { it == GUESS_FAILED || it == UNTAGGED_OK },
         )
     }
 
@@ -375,20 +378,32 @@ object Ranking {
 
     fun tier(s: Source, preferred: String): Int {
         val playable = if (s.selectableAudio) s.audioLanguages ?: s.languages else s.languages
-        val pref = playable.any { sameLanguage(it, preferred) }
+        // A Telugu label that is a guess and failed twice on this title is not
+        // counted as the language; the row keeps its label (web sourceTier).
+        val pref = playable.any { sameLanguage(it, preferred) } && s.langRank != GUESS_FAILED
         return when {
             s.hybrid -> 0
             pref && s.selectableAudio -> 1
             pref -> 2
+            s.langRank != null -> 3
             s.selectableAudio -> 3
             else -> 4
         }
     }
 
+    /** Server labels (lib/media/guessDemotion.js); same strings in web backend.js. */
+    const val UNTAGGED_OK = "untagged-ok"
+    const val GUESS_FAILED = "guess-failed"
+
+    /** Inside tier 3: working untagged rows, then the failed guess, then the rest. */
+    fun langRankOrder(s: Source): Int = when (s.langRank) { UNTAGGED_OK -> 0; GUESS_FAILED -> 1; else -> 2 }
+
     fun rank(sources: List<Source>, preferred: String): List<Source> =
         sources.sortedWith(
             compareBy<Source> { if (it.unsupported) 1 else 0 }
                 .thenBy { tier(it, preferred) }
+                // Another language never rises above a failed guess (web rankSources).
+                .thenBy { langRankOrder(it) }
                 // A row whose bytes were refused sinks inside its tier (server: "row sinks").
                 .thenBy { if (it.bytesRefused) 1 else 0 }
                 // Same tier: on-device vaplayer goes after mapple and the backend
@@ -463,7 +478,10 @@ object Ranking {
         // (O.M 1384528: REFRESH pinned multimovies and played the dead VidBolt row again).
         fun part(rows: List<Source>): List<Source> = order(rows).let { o -> o.filterNot { it.bytesRefused } + o.filter { it.bytesRefused } }
         val (inLang, other) = ok.partition { tier(it, preferred) <= 2 }
-        return part(inLang) + part(other) + last
+        // Labelled rows (untagged-ok, guess-failed) keep the ranked order: a pin
+        // or an audio menu never lifts another language over them.
+        val (held, rest) = other.partition { it.langRank != null }
+        return part(inLang) + held + part(rest) + last
     }
 
     fun fromResponse(r: StreamsResponse, preferred: String, codecs: CodecSupport, pin: String? = null, extra: List<Source> = emptyList(), manual: Boolean = false): List<Source> =

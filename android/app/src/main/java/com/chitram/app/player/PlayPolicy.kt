@@ -216,11 +216,15 @@ object PlayPolicy {
         }
     }
 
-    /** 0: the row carries [lang]; 1: no language tag; 2: another language. [lang] blank: 0. */
+    /**
+     * 0: the row carries [lang]; 1: no language tag; 2: another language. [lang] blank: 0.
+     * A guess of [lang] that failed twice on this title (server langRank "guess-failed")
+     * is not counted as carrying it: 1, with the untagged rows (web deadSources.nextAlive).
+     */
     fun langRank(s: Source, lang: String?): Int {
         if (lang?.trim().isNullOrEmpty()) return 0
         val langs = s.languages.filter { it.isNotBlank() }
-        if (langs.any { Ranking.sameLanguage(it, lang) }) return 0
+        if (langs.any { Ranking.sameLanguage(it, lang) }) return if (s.langRank == Ranking.GUESS_FAILED) 1 else 0
         return if (langs.isEmpty()) 1 else 2
     }
 
@@ -261,6 +265,8 @@ object PlayPolicy {
                     .thenBy { if (langRank(it.value) == 2) 1 else 0 }
                     .thenBy { if (deadFiles.isNotEmpty() && fileKey(it.value) in deadFiles) 1 else 0 }
                     .thenBy { langRank(it.value) }
+                    // Inside rank 1: untagged-ok, then the failed guess, then plain untagged.
+                    .thenBy { if (langRank(it.value) == 1) Ranking.langRankOrder(it.value) else 0 }
                     // Refused bytes sink inside the language, never below another language.
                     .thenBy { if (it.value.bytesRefused) 1 else 0 }
                     .thenBy { dist(it.value) }

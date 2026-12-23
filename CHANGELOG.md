@@ -16,6 +16,24 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A cached VidRock Atlas or Astra link no longer outlives its master**
+  (server). Their `ngcloud.app` masters state no expiry but answer 404 about
+  50 min after the link appears, and the api repeats the dead link for 4 to
+  12 min (VM watch, RRR 579974, 2026-12-23). `lib/urlExpiry` remembers when
+  each such link was first seen and ends every cache entry holding it 45 min
+  later; the row itself is never dropped on that guess.
+
+- **A failed Telugu guess no longer stays above a working untagged row** (web,
+  APK, server). A row labelled Telugu only by a page or name, which failed 2 or
+  more times on that title with no success since, now ranks below an untagged
+  row that played or passed its byte check, and above every other language.
+  Tagged and Castle-listed Telugu rows never move; nothing is dropped
+  (`lib/media/guessDemotion.js`, `langRank`; Srimathi 1737773).
+- **Web subtitles list Telugu first** (up to 3), then English (up to 6), as the
+  APK does. Song, trailer and wrong-cut files are dropped by the listing and by
+  cue count and span, so RRR's Telugu song file is never picked.
+- **A reset MultiMovies connection is tried again** (up to 3 times). One reset
+  used to fail HubCloud, Cineverse and GDMirror together for that title.
 - **Plays from a device with a wrong clock are counted.** `/api/events` rejected
   them as `stale`. It now corrects the time (`sentAt` from the APK, else the
   arrival time) and logs the offset as `clock=`.

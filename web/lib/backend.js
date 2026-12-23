@@ -265,6 +265,14 @@ function isHls(s) {
   return /\.m3u8(\?|$)/i.test(u) || /m3u8-proxy|[?&]url=[^&]*m3u8/i.test(u);
 }
 
+// Server labels (lib/media/guessDemotion.js); same strings in APK Ranking.kt.
+const UNTAGGED_OK = 'untagged-ok';
+const GUESS_FAILED = 'guess-failed';
+const LANG_RANKS = new Set([UNTAGGED_OK, GUESS_FAILED]);
+// Inside tier 3: the working untagged rows, then the failed guess, then the
+// rest. Another language never rises above the guess.
+const langRankOrder = (s) => (s.langRank === UNTAGGED_OK ? 0 : s.langRank === GUESS_FAILED ? 1 : 2);
+
 export function toSource(s, i = 0) {
   if (!s || !s.url) return null;
   const languages = Array.isArray(s.languages) ? s.languages : [];
@@ -310,6 +318,9 @@ export function toSource(s, i = 0) {
     audioTagsOnly: Boolean(s.audioTagsOnly),
     // 'ts-pmt': languages read from the segment's PMT tags (muxed TS, isMuxedSource).
     languageSource: s.languageSource || null,
+    // The server's call on a failed Telugu GUESS (lib/media/guessDemotion.js):
+    // 'guess-failed' leaves the Telugu tiers, 'untagged-ok' goes just above it.
+    langRank: LANG_RANKS.has(s.langRank) ? s.langRank : null,
     // True only when the manifest really carries selectable renditions, so the
     // Audio menu is not offered on a stream that cannot switch.
     selectableAudio: Boolean(s.selectableAudio),
@@ -370,10 +381,13 @@ export function sourceHeight(s) {
  * working stream in the wrong language is still worse than a smaller correct one.
  */
 export function sourceTier(s) {
-  const preferred = (s.languages || []).includes(PREFERRED_LANGUAGE);
+  // A Telugu label that is a guess and failed twice on this title is not
+  // counted as Telugu; the row keeps its label (server guessDemotion.js).
+  const preferred = (s.languages || []).includes(PREFERRED_LANGUAGE) && s.langRank !== GUESS_FAILED;
   if (s.hybrid) return 0;
   if (preferred && s.selectableAudio) return 1;
   if (preferred) return 2;
+  if (s.langRank) return 3;
   if (s.selectableAudio) return 3;
   return 4;
 }
@@ -387,6 +401,8 @@ export function rankSources(sources) {
     if (u !== 0) return u;
     const t = tier(a) - tier(b);
     if (t !== 0) return t;
+    const g = langRankOrder(a) - langRankOrder(b);
+    if (g !== 0) return g;
     // A progressive source has no ladder and no audio menu, so within a tier
     // it loses to an HLS one of the same height.
     const p = (a.progressive ? 1 : 0) - (b.progressive ? 1 : 0);
