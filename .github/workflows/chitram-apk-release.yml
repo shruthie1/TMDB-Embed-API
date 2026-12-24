@@ -1,0 +1,89 @@
+# Uploads each committed releases/android/Chitram-<version>.apk as an asset of
+# ONE fixed GitHub release, tag `chitram-apk`, so the download base never moves:
+#   https://github.com/<owner>/<repo>/releases/download/chitram-apk/Chitram-<version>.apk
+# The in-app updater manifest stays on the VM (AGENTS.md "In-app updates");
+# scripts/publish-apk.sh points it here only after the VM has downloaded the
+# asset and matched its size and sha256.
+#
+# - An asset that exists is never replaced: same bytes are skipped, different
+#   bytes fail the run.
+# - The release is a prerelease and never "Latest", so the repo's release
+#   badge and /releases/latest do not show the Android build as the API release.
+# - The tag is created by GITHUB_TOKEN, which never triggers other workflows,
+#   and `chitram-apk` does not match docker-publish.yml's `v*` tag filter.
+name: Chitram APK release assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'releases/android/*.apk'
+      - '.github/workflows/chitram-apk-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chitram-apk-release
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: chitram-apk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Create the fixed release if missing
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG exists"
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Chitram Android APKs (in-app updater)" \
+              --notes "Signed Chitram Android APKs, one asset per version, for the in-app updater. Not a release of the TMDB Embed API. Assets are added by .github/workflows/chitram-apk-release.yml and never replaced."
+          fi
+
+      - name: Upload new APKs, refuse changed ones
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          mkdir -p "$RUNNER_TEMP/check"
+          uploaded=0; same=0
+          for f in releases/android/Chitram-*.apk; do
+            name="$(basename "$f")"
+            if ! [[ "$name" =~ ^Chitram-[0-9]+\.[0-9]+\.[0-9]+\.apk$ ]]; then
+              echo "skip $name: not Chitram-<d.d.d>.apk"; continue
+            fi
+            want="$(sha256sum "$f" | cut -d' ' -f1)"
+            if grep -qxF "$name" <<<"$existing"; then
+              rm -f "$RUNNER_TEMP/check/$name"
+              gh release download "$TAG" --pattern "$name" --dir "$RUNNER_TEMP/check"
+              got="$(sha256sum "$RUNNER_TEMP/check/$name" | cut -d' ' -f1)"
+              if [ "$got" != "$want" ]; then
+                echo "::error file=$f::$name on release $TAG has sha256 $got, the commit has $want. Assets are never replaced: bump the version instead."
+                exit 1
+              fi
+              echo "same  $name $want"; same=$((same + 1))
+              continue
+            fi
+            # No --clobber: a concurrent upload of the same name fails instead of replacing.
+            gh release upload "$TAG" "$f"
+            rm -f "$RUNNER_TEMP/check/$name"
+            gh release download "$TAG" --pattern "$name" --dir "$RUNNER_TEMP/check"
+            got="$(sha256sum "$RUNNER_TEMP/check/$name" | cut -d' ' -f1)"
+            [ "$got" = "$want" ] || { echo "::error file=$f::uploaded $name reads back as $got, not $want"; exit 1; }
+            echo "added $name $want $(stat -c %s "$f") bytes"; uploaded=$((uploaded + 1))
+          done
+          echo "uploaded $uploaded, already present $same" | tee -a "$GITHUB_STEP_SUMMARY"
