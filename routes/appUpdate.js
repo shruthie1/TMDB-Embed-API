@@ -3,10 +3,13 @@
 // In-app updates for the Chitram APK (AGENTS.md "In-app updates").
 //
 // GET /api/app/latest                 the published release, or 404 NO_RELEASE
-// GET /api/app/apk/<version>.apk      the APK, with Content-Length and Range
-// GET /api/app/apk/latest(.apk)       the APK the manifest names
+// GET /api/app/apk/<version>.apk      302 to the GitHub release asset
+// GET /api/app/apk/latest(.apk)       302 to the asset the manifest names
 //
-// Files and manifest: lib/appRelease/releases.js. Published by scripts/publish-apk.sh.
+// The VM sends no APK bytes: the manifest stays here, the file is on GitHub.
+// CHITRAM_APK_SOURCE=vm streams the local file instead (rollback only), with
+// Content-Length and Range. Files and manifest: lib/appRelease/releases.js.
+// Published by scripts/publish-apk.sh.
 
 const fs = require('fs');
 const { publicBase } = require('../lib/runtime/publicBase');
@@ -24,6 +27,14 @@ function registerAppUpdateRoutes(app, { dir = () => rel.releasesDir() } = {}) {
 
     app.get('/api/app/apk/:file', (req, res) => {
         const d = dir();
+        const latest = req.params.file.startsWith('latest');
+        if (rel.apkSource() !== 'vm') {
+            const version = rel.apkVersion(req.params.file, latest ? rel.readManifest(d) : null);
+            if (!version) return res.status(404).json({ error: 'NO_SUCH_APK' });
+            // Short cache: a switch of release or of source shows within minutes.
+            res.set('Cache-Control', latest ? 'no-cache' : 'public, max-age=300');
+            return res.redirect(302, rel.apkUrl(version, ''));
+        }
         const file = rel.resolveApk(d, req.params.file, rel.readManifest(d));
         if (!file) return res.status(404).json({ error: 'NO_SUCH_APK' });
         fs.stat(file.path, (err, st) => {
@@ -37,7 +48,7 @@ function registerAppUpdateRoutes(app, { dir = () => rel.releasesDir() } = {}) {
                 headers: {
                     'Content-Type': APK_TYPE,
                     'Content-Disposition': `attachment; filename="${rel.apkName(file.version)}"`,
-                    'Cache-Control': req.params.file.startsWith('latest') ? 'no-cache, no-transform' : 'public, max-age=86400, no-transform',
+                    'Cache-Control': latest ? 'no-cache, no-transform' : 'public, max-age=86400, no-transform',
                 },
             }, (e) => {
                 if (e && !res.headersSent) res.status(e.status || 500).json({ error: 'SEND_FAILED' });

@@ -465,31 +465,81 @@ build. After every deploy run
 `vercel alias set <new-deployment-url> chtrm2.vercel.app` and confirm with
 `vercel inspect chtrm2.vercel.app`.
 
-## In-app updates (2026-12-21)
+## In-app updates (2026-12-21; APKs on GitHub Releases 2026-12-24)
 
 Any user updates the APK from inside the app. No Play Store, no third party.
+The VM keeps only the manifest; the APK bytes come from GitHub, so the VM is
+no download bottleneck.
 
 - Server (`routes/appUpdate.js`, `lib/appRelease/releases.js`):
   `GET /api/app/latest` returns `{versionCode, versionName, sha256, size, url,
-  minSupported, notes, certSha256}`, or 404 `{"error":"NO_RELEASE"}`.
-  `GET /api/app/apk/<version>.apk` and `/api/app/apk/latest` stream the file with
-  Content-Length and Range. Only `latest` and `d.d.d` names resolve.
-- Files live outside the code dir, so deploys keep them and backups skip them:
-  `CHITRAM_RELEASES_DIR`, default the code dir's sibling `chitram-releases`
-  (VM: `/root/chitram-releases/manifest.json` + `Chitram-<v>.apk`).
-- `url` is absolute. `CHITRAM_APK_BASE_URL` moves the file to a CDN (Vercel
-  static, a bucket behind Cloudflare) with no app change. The VM stays the
-  manifest source and the default host. The app follows `url` and checks
-  sha256 and the signing cert whatever the host.
-- Publish: `scripts/publish-apk.sh --dry-run` (local checks only), then without
-  `--dry-run` (VM write, needs the owner's go-ahead). It checks package,
-  version, the pinned cert `54d3b357...0ee3` and refuses a downgrade, uploads
-  over sshpass (Keychain `tmdb-vm1-ssh`), verifies sha256 on the VM, and writes
-  the manifest last. `--min-supported N` forces the prompt for builds below N.
-  The API must be deployed with `routes/appUpdate.js` before the public check passes.
+  minSupported, notes, certSha256}`, or 404 `{"error":"NO_RELEASE"}`. `url` is
+  `https://github.com/shruthie1/TMDB-Embed-API/releases/download/chitram-apk/Chitram-<v>.apk`.
+  `GET /api/app/apk/<version>.apk` (cache 5 min) and `/api/app/apk/latest`
+  (no-cache) answer 302 to that url, so old links and the web link keep
+  working with no APK bytes from the VM. Only `latest` and `d.d.d` names resolve.
+  `CHITRAM_APK_BASE_URL` overrides the base. `CHITRAM_APK_SOURCE=vm` is the
+  explicit rollback: url and route go back to streaming
+  `<releases dir>/Chitram-<v>.apk` from the VM with Range. Any other value
+  stays on GitHub and logs a warning. Never a silent fallback.
+- Manifest lives outside the code dir, so deploys keep it: `CHITRAM_RELEASES_DIR`,
+  default the code dir's sibling `chitram-releases` (VM:
+  `/root/chitram-releases/manifest.json`). APKs up to 1.2.97 are also there
+  from the old flow; newer ones are not copied.
+- GitHub side (`.github/workflows/chitram-apk-release.yml`): a push to `main`
+  that changes `releases/android/*.apk` (or the workflow file), or a manual
+  run, uploads every committed `Chitram-<d.d.d>.apk` to ONE prerelease, tag
+  `chitram-apk`, never marked Latest. Same bytes are skipped; different bytes
+  for an existing name fail the run (bump the version, never replace). Only
+  `GITHUB_TOKEN` with `contents: write`; checkout pinned by SHA; uploads with
+  `gh`. A tag made by `GITHUB_TOKEN` triggers no workflow, and `chitram-apk`
+  does not match docker-publish's `v*` filter.
+- Publish (`scripts/publish-apk.sh`, VM side `lib/appRelease/publish-remote.sh`):
+  1. Build, copy to `releases/android/Chitram-<v>.apk`, commit, push to `main`.
+  2. `scripts/publish-apk.sh --dry-run`: package, version, pinned cert
+     `54d3b357...0ee3`. No VM contact.
+  3. `scripts/publish-apk.sh` (VM write, owner's go-ahead). Only the manifest
+     goes over ssh (Keychain `tmdb-vm1-ssh`). On the VM it checks the live
+     `/api/app/apk/<v>.apk` answers 302 to the asset (exit 7 if not), polls
+     GitHub up to `--wait` s (default 900, every 20 s; exit 6), downloads
+     anonymously and compares size and sha256 with the local file (exit 4),
+     refuses a downgrade without `--force` (exit 5), then swaps the manifest.
+     The check runs on the VM because the laptop's network intercepts TLS.
+     `--min-supported N` forces the prompt for builds below N.
+- Rollback:
+  - Release: `scripts/publish-apk.sh --version <older> --force`. Every
+    committed version is an asset, so this is a manifest swap. Takes effect
+    on the next app check (12 h throttle, or "App updates" in Settings).
+    This only stops the bad version spreading: the app never installs a lower
+    versionCode, so phones already on it need a NEW higher version with the
+    old code (roll forward).
+  - Host: set `CHITRAM_APK_SOURCE=vm` in the VM env, restart the API. Only
+    APKs present in `/root/chitram-releases` are served (1.2.97 and older);
+    copy a newer one there by hand first, or its download 404s.
+- Why Releases, not raw.githubusercontent.com: GitHub documents "no limit on
+  the total size of a release, nor bandwidth usage", 2 GiB per file, 1000
+  assets per release
+  (https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
+  raw.githubusercontent.com has unauthenticated per-IP rate limits that GitHub
+  tightened without publishing numbers
+  (https://github.blog/changelog/2025-05-08-updated-rate-limits-for-unauthenticated-requests/),
+  and raw serves whatever the branch holds, so a force push changes bytes
+  under a fixed URL. A release asset is never replaced by the workflow.
+  If the repo turns on GitHub "immutable releases", new assets cannot be
+  added to `chitram-apk`: keep it off or move to one release per version.
+- Measured 2026-12-24: a public release asset (`cli/cli` v2.63.2) answers
+  `github.com` 302 to `release-assets.githubusercontent.com` (signed URL,
+  expires in about 1 h), which answers `Range: bytes=0-99` with 206,
+  `content-range: bytes 0-99/1856`, `content-length: 100`.
+  `ApkRedirectTest` pins that the app's client (`Api.buildClient`) follows
+  VM 302, github 302, asset host, keeps Range across the cross-host hop, and
+  needs no Content-Disposition. No app change was needed.
+  First real run (8fd2a9f): 14 assets in under 153 s; the VM fetched 1.2.97
+  in 1.4 s, 2954087 bytes, sha256 equal to the committed file.
 - App (`android/.../update/`): checks `Api.VM + /api/app/latest` on launch at
   most once per 12 h (every launch while a `minSupported` update is pending),
-  plus "Check for updates" on the Languages screen (phone and TV). The prompt
+  plus the "App updates" row in Settings (phone and TV; a dot on the Settings
+  tab marks a waiting update). The prompt
   never shows while the player is open. Download goes to `cache/updates`,
   resumes with Range, then must match sha256, the same package, exactly the
   advertised versionCode (newer than installed), and the installed app's
@@ -508,8 +558,10 @@ Any user updates the APK from inside the app. No Play Store, no third party.
   in-app update: open Chitram once, press HOME; if still blank, run
   `python3 android/install-apk.py --serial <serial>` or the two `am broadcast`
   lines in `android/branding/firetv-packaging.md`, then restart the TV. No root.
-- Web: the languages dialog shows "Get the Android app" (`/api/app/apk/latest`,
-  rewritten by `web/next.config.mjs`) on Android browsers only, not in TV mode.
+- Web: Settings shows "Get the Android app" (`/api/app/apk/latest`,
+  rewritten by `web/next.config.mjs`; Next 14.2.15's own rewrite passes
+  the 302 on, measured locally; UNVERIFIED on Vercel) on
+  Android browsers only, not in TV mode.
 
 ## Other ruled-out items
 
