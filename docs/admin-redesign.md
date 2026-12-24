@@ -85,6 +85,8 @@ The four pages were built in parallel, then made one product by a single owner. 
 
 - One rule for tones and words (`lib/adminStatus`): success 60% or more Good, 25% or more Low, else Failing; a fail rate over 5% Raised, over 20% High.
 - A provider with no canary and under 25% success reads "Low success"; no canary and no calls reads "Not checked".
+- Health is judged on errors and timeouts, never on empty answers (the provider does not have the title). From 5 calls: 25% failed reads "Many errors", 50% "Calls failing". 0 found in 20 or more calls reads "Finds nothing".
+- "No Telugu" needs both: the canary found none and real calls found none in 24 h.
 - One percent format: `fmtPctValue` (one decimal, `.0` dropped). Success is kept unrounded until shown.
 - One fetch hook: `useAdminData` keys data by path (no old range shown under a new one), stays loading through an aborted request, and returns `updatedAt`.
 - Charts: an all-zero series shows the empty text, and y-axis labels never repeat (`axisTicks`).

@@ -23,7 +23,8 @@ function columns(now) {
     { key: 'calls', label: 'Calls', align: 'num', render: (r) => (r.calls == null ? <None /> : fmtCount(r.calls)) },
     { key: 'rate', label: 'Success', align: 'num', sortValue: (r) => r.rate,
       render: (r) => (r.rate == null ? <None>{r.calls === 0 ? 'No calls' : 'No data'}</None> : (
-        <span className="con-ov-rate"><b>{fmtPctValue(r.rate)}</b><span className="con-muted">{fmtCount(r.ok)} of {fmtCount(r.calls)}</span></span>
+        <span className="con-ov-rate"><b>{fmtPctValue(r.rate)}</b><span className="con-muted">{fmtCount(r.ok)} of {fmtCount(r.calls)}</span>
+          {r.calls - r.ok - r.failed > 0 && <span className="con-muted">{fmtCount(r.calls - r.ok - r.failed)} no match</span>}</span>
       )) },
     { key: 'p50', label: 'p50', align: 'num', phone: 'hide', render: (r) => fmtDuration(r.p50) ?? <None /> },
     { key: 'p95', label: 'p95', align: 'num', render: (r) => fmtDuration(r.p95) ?? <None /> },
@@ -34,7 +35,7 @@ function columns(now) {
           <span className="con-ov-err-text con-mono" title={r.lastError}>{r.lastError}</span>
           {r.lastErrorAt != null && <span className="con-muted" title={fmtIST(r.lastErrorAt, { date: true }) || undefined}>Canary run {now != null ? fmtRelative(r.lastErrorAt, now) : fmtIST(r.lastErrorAt)}</span>}
         </span>
-      ) : <None>{r.lastError === undefined ? 'No data' : 'None'}</None>) },
+      ) : <None>{r.failed > 0 ? `${fmtCount(r.failed)} failed calls, no text kept` : r.lastError === undefined ? 'No data' : 'None'}</None>) },
   ];
 }
 

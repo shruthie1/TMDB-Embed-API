@@ -27,7 +27,7 @@ export default function OverviewTiles({ overview, overviewError, plays, ts7d, no
   const tsLoading = isPending(ts7d);
 
   const rate = tot?.rate ?? null;
-  const rTone = successTone(rate);
+  const rTone = successTone(rate, tot);
   const fTone = failTone(pf?.failRate ?? null);
   const p95Hint = lc && lc.current != null ? 'Median hour, all providers' : 'No calls in the last 24 hours';
 

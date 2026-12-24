@@ -10,7 +10,7 @@
  *   /timeseries   { step (s), points: [{ ts, calls, ok, empty, error, timeout, teluguRows, p50Ms, p95Ms }] }
  */
 import { fmtCount, fmtPctValue, fmtRelative } from '../../../lib/adminFormat';
-import { failTone, providerStatus, successRate, toMs } from '../../../lib/adminStatus';
+import { failTone, failedCalls, providerStatus, successRate, toMs } from '../../../lib/adminStatus';
 
 const HOUR = 3600000;
 const DAY = 86400000;
@@ -98,6 +98,8 @@ export function providerRows(providers) {
       calls: w ? num(w.calls) : null,
       ok: w ? num(w.ok) : null,
       rate: w ? successRate({ calls: num(w.calls), ok: num(w.ok) }) : null,
+      // From the live counts: the live event does not send `empty`.
+      failed: w ? failedCalls(w) : null,
       p50: w ? num(w.p50Ms) : null,
       p95: w ? num(w.p95Ms) : null,
       telugu: w ? num(w.teluguRows) : null,

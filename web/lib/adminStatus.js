@@ -14,10 +14,26 @@
 const canaryKind = (c = {}) => (c.state == null || c.state === 'ok' ? null : String(c.state));
 
 /**
+ * A call ends ok, empty, error or timeout. Empty means the provider answered
+ * and does not have the title, so it is not a failure. Health is judged on
+ * errors and timeouts only, from 5 calls up.
+ */
+export const FAILED_WARN = 0.25;
+export const FAILED_BAD = 0.5;
+const MIN_CALLS = 5;
+const MIN_CALLS_NOTHING = 20;
+export const failedCalls = (w) => (w?.error || 0) + (w?.timeout || 0);
+/** Failed calls / calls (0..1), or null when there are too few calls to judge. */
+export function failedShare(w) {
+  return w?.calls >= MIN_CALLS ? failedCalls(w) / w.calls : null;
+}
+const nothingFound = (w) => w?.calls >= MIN_CALLS_NOTHING && !(w.ok > 0);
+
+/**
  * One badge per provider. The first rule that matches wins, worst first:
  * disabled, quarantined, breaker open, healing, throttled, canary failing
- * (with its kind), heal failing/drift, canary passing without Telugu, not yet
- * checked, healthy. `reasons` lists every rule that matched, so the row can
+ * (with its kind), heal failing/drift, real calls failing, nothing found, no
+ * Telugu from canary or calls, not yet checked, healthy. `reasons` lists every rule that matched, so the row can
  * say why without opening the detail page.
  */
 export function providerStatus(p = {}) {
@@ -35,7 +51,14 @@ export function providerStatus(p = {}) {
   if (hs === 'throttled') reasons.push('heal throttled');
   if (kind) reasons.push(`canary: ${kind}`);
   if (hs === 'failing' || hs === 'drift') reasons.push(`heal: ${hs}`);
-  if (canary.teluguOk === false) reasons.push('canary found no Telugu');
+  // The canary only asks for its own test titles. Telugu rows from real calls outrank it.
+  const noTelugu = canary.teluguOk === false && !(p.window24h?.teluguRows > 0);
+  if (canary.teluguOk === false) reasons.push(noTelugu ? 'canary found no Telugu' : 'canary test titles had no Telugu, real calls did');
+  const failed = failedCalls(p.window24h);
+  const share = failedShare(p.window24h);
+  if (share >= FAILED_WARN) reasons.push(`${failed} of ${p.window24h.calls} calls failed`);
+  const findsNothing = nothingFound(p.window24h);
+  if (findsNothing) reasons.push(`0 of ${p.window24h.calls} calls found streams`);
 
   if (p.enabled === false) return { tone: 'off', label: 'Disabled', reasons };
   if (quarantined) return { tone: 'bad', label: 'Quarantined', reasons };
@@ -44,7 +67,10 @@ export function providerStatus(p = {}) {
   if (hs === 'throttled') return { tone: 'warn', label: 'Throttled', reasons };
   if (kind) return { tone: 'warn', label: `Canary: ${kind}`, reasons };
   if (hs === 'failing' || hs === 'drift') return { tone: 'warn', label: `Heal: ${hs}`, reasons };
-  if (canary.teluguOk === false) return { tone: 'warn', label: 'No Telugu', reasons };
+  if (share >= FAILED_BAD) return { tone: 'bad', label: 'Calls failing', reasons };
+  if (share >= FAILED_WARN) return { tone: 'warn', label: 'Many errors', reasons };
+  if (findsNothing) return { tone: 'warn', label: 'Finds nothing', reasons };
+  if (noTelugu) return { tone: 'warn', label: 'No Telugu', reasons };
   // No canary run and no calls in 24 h: nothing says it works.
   if (canary.state == null && !(p.window24h?.calls > 0)) return { tone: 'off', label: 'Not checked', reasons };
   // No canary run, and calls alone do not show it works (under 25% found streams).
@@ -95,10 +121,13 @@ export function successRate(w) {
 /**
  * One set of words and cut-offs for every admin page (never colour alone).
  * Provider success, in percent: 60 or more Good, 25 or more Low, else Failing.
+ * With the outcome counts, a low rate made of missing titles is not a fault.
  */
-export function successTone(pct) {
+export function successTone(pct, w) {
   if (pct == null || !Number.isFinite(Number(pct))) return null;
   if (pct >= 60) return { tone: 'ok', label: 'Good' };
+  const share = failedShare(w);
+  if (share != null && share < FAILED_WARN && !nothingFound(w)) return { tone: 'off', label: 'Mostly no match' };
   if (pct >= 25) return { tone: 'warn', label: 'Low' };
   return { tone: 'bad', label: 'Failing' };
 }

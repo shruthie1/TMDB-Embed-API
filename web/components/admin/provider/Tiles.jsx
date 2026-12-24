@@ -23,7 +23,7 @@ export default function Tiles({ d, points7d, step7d, loading }) {
   const pts = d.timeseries;
   const cmp = previousDay(points7d, step7d);
   const pct = successPct(w);
-  const tone = successTone(pct);
+  const tone = successTone(pct, w);
   const b = d.breaker;
   const calls = w ? w.calls : null;
   // No change line under a missing value: "No data" alone says it.
