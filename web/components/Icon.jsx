@@ -45,6 +45,17 @@ const P = {
   // at 17px and matches the 1.5px-stroke set.
   settings:   { d: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3'
                    + 'M13 5v4M7 10v4M13 15v4' },
+  // Gear: the Settings tab (2026-12-24 spec). The sliders above stay for the
+  // player's options menu, so the two never share a glyph.
+  gear:       { d: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08'
+                   + 'a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51'
+                   + 'a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08'
+                   + 'a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18'
+                   + 'a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39'
+                   + 'a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09'
+                   + 'a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25'
+                   + 'a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
+                circle: [12, 12, 3] },
   // Quality and audio now sit in the control row as their own buttons, so they
   // need their own glyphs. A missing name renders an EMPTY button (see the
   // seek-back note above), so these must exist before PlayerControls asks.

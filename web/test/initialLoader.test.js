@@ -72,7 +72,10 @@ describe('manual recovery uses the validated ladder', () => {
     expect(sw).toMatch(/reportFailure\(\{ \.\.\.reportCtx\.current, \.\.\.reportMetrics\(\), ok: false/);
     const fatal = src.slice(src.indexOf('const onFatal'), src.indexOf('const onFatal') + 2600);
     expect(fatal).toMatch(/fatalAction\(data\)/);
-    expect(fatal).toMatch(/recoverBySwitching\(action\.reason\)/);
+    // The start hedge (RACE-SPEC-V2.md rule 5) may run the failover later,
+    // so onFatal calls recoverBySwitching through its ref, with `prefer`.
+    expect(fatal).toMatch(/const recover = \(reason, opts\) => \(recoverBySwitchingRef\.current \|\| recoverBySwitching\)\(reason, opts\)/);
+    expect(fatal).toMatch(/recover\(action\.reason, \{ prefer \}\)/);
     const policy = readFileSync(fileURLToPath(new URL('../lib/player/fatalPolicy.js', import.meta.url)), 'utf8');
     expect(policy).toMatch(/incompatible codecs/);
   });

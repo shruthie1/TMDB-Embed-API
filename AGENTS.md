@@ -560,7 +560,7 @@ no download bottleneck.
   lines in `android/branding/firetv-packaging.md`, then restart the TV. No root.
 - Web: Settings shows "Get the Android app" (`/api/app/apk/latest`,
   rewritten by `web/next.config.mjs`; Next 14.2.15's own rewrite passes
-  the 302 on, measured locally; UNVERIFIED on Vercel) on
+  the 302 on, verified live on Vercel 2026-12-24) on
   Android browsers only, not in TV mode.
 
 ## Other ruled-out items

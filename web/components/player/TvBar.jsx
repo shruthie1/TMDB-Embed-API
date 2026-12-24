@@ -5,6 +5,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { audioOptions } from '../../lib/player/audioOptions';
 import { Copy } from '../../lib/player/loadingModel';
 import { addAudioLanguages } from './addAudioJourney';
+import { menuLanguages } from '../../lib/player/menuOrder';
+import { languageSummary } from '../../lib/player/languageSummary';
+import { LanguageLine, languageLineText } from './MenuRow';
+import { audioLanguageOrder } from '../../lib/player/useHls';
+import { PREFERRED_LANGUAGE } from '../../lib/backend';
+import { getPrefs } from '../../lib/prefs';
 
 /**
  * Source and quality controls for a TV, rendered OUTSIDE the video element.
@@ -33,16 +39,28 @@ const IDLE_MS = 6000;
  *  it, but it must still end - a bar that never hides covers the film. */
 const HOLD_MS = 10000;
 
-const sourceMeta = (source) => {
+const sourceMeta = (source, lead = null) => {
   // Language and quality FIRST, because a provider that ships one stream per
   // language renders as several buttons with the same provider name: 628241
   // showed five identical "CastleTV" buttons with nothing to choose between
   // them. These are what actually distinguish one row entry from the next.
-  const langs = (source.languages || []).join('/');
-  const bits = [langs, source.quality, source.best, source.codecs?.video, source.incomplete && 'More sources pending'];
+  // At most three language names, no "+N" (lib/player/languageSummary.js);
+  // the button's accessible name lists every language (sourceA11y).
+  const summary = languageSummary(menuLanguages([source]), { lead, preferred: PREFERRED_LANGUAGE, order: audioLanguageOrder(null, getPrefs().langs) });
+  const bits = [source.quality, source.best, source.codecs?.video, source.incomplete && 'More sources pending'];
   if ((source.audioTracks?.length || 0) > 1) bits.push(`${source.audioTracks.length} audio`);
-  return bits.filter(Boolean).join(' · ');
+  return { summary, rest: bits.filter(Boolean).join(' · ') };
 };
+
+/** The provider, then its languages, then the rest, on one line: only the
+ *  names give way (player.css .tvbar-oneline). */
+const sourceLine = (source, lead) => {
+  const { summary, rest } = sourceMeta(source, lead);
+  return { before: source.provider || '', summary, after: rest ? ` · ${rest}` : '' };
+};
+const SourceLabel = ({ source, lead }) => <LanguageLine {...sourceLine(source, lead)} />;
+/** The button's text plus every language when some are not drawn (CLAUDE.md rule 1). */
+const sourceA11y = (source, lead) => languageLineText(sourceLine(source, lead)) || undefined;
 
 // Which stream is playing, by IDENTITY not by provider name. Comparing on
 // `provider` marked every CastleTV button as selected at once, so the row
@@ -196,6 +214,10 @@ export default function TvBar({
   // never attaches and audioTracks is always [], sibling single-language
   // sources. Reused rather than reimplemented so the TV and the custom player
   // can never disagree about which languages exist.
+  // The language playing or picked: first on each Server button's language list.
+  const playingLanguage = useMemo(() => playingAudioLanguage({ audioTracks, currentAudio, wantLang,
+    row: audioSources?.find?.((s) => s.id === currentSourceId) || sources.find((s) => s.id === currentSourceId) }),
+  [audioTracks, currentAudio, wantLang, audioSources, sources, currentSourceId]);
   const audio = useMemo(
     () => {
       const base = audioOptions({ audioTracks, currentAudio, sources, currentSourceId });
@@ -254,11 +276,12 @@ export default function TvBar({
             // five buttons under one key and React warned it may omit some.
             // `id` is the stream identity the rest of the player already uses.
             <button key={s.id ?? s.provider} type="button"
-                    className={`tvbar-btn focusable ${isCurrent(s, currentSourceId, currentSource) ? 'on' : ''}${refreshSources?.running ? ' dim' : ''}`}
+                    className={`tvbar-btn tvbar-oneline focusable ${isCurrent(s, currentSourceId, currentSource) ? 'on' : ''}${refreshSources?.running ? ' dim' : ''}`}
                     data-focus=""
                     aria-pressed={isCurrent(s, currentSourceId, currentSource)}
+                    aria-label={sourceA11y(s, playingLanguage)}
                     onClick={() => { onPickSource?.(s); rearm.current(); }}>
-              {s.provider}{sourceMeta(s) ? ` · ${sourceMeta(s)}` : ''}
+              <SourceLabel source={s} lead={playingLanguage} />
             </button>
           ))}
           {sources.some(s => s.incomplete) && onCheckSources && (

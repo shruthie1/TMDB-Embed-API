@@ -3,11 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // Points at lib/backend.js, the adapter for this repo's API. Same
 // signature as Chitram's resolveStreamLive, so this file is otherwise
 // unchanged from the original.
-import { resolveLive as resolveStreamLive } from '../backend';
+import { resolveLive as resolveStreamLive, sinkLengthSuspect } from '../backend';
 import { getLastProvider } from '../lastProvider';
 import { oneTouchRowsCached } from '../clientPrewarm';
 import { keepPlayingRow } from './refreshModel';
 import { streamFromRow } from './directRoute';
+import { clearSegments } from './segmentCache';
+import { hedgeRows, runHedge, raceMark, clearRaceMarks } from './startRace';
 
 // The VM failed or found nothing: OneTouchTV resolved in this browser. Rows a
 // details-page prewarm already kept (30 min) cost no request; a prewarm still
@@ -165,8 +167,17 @@ function keptTags(prev, entry) {
   return out;
 }
 
-export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
+// `raceRef.current` (Player.jsx): { enabled, dead, picked, runtimeMin,
+// mediaType, onSwitch, hedge? }. With it the first list starts the start
+// hedge (startRace.js runHedge, RACE-SPEC-V2.md) beside the head, which plays
+// at once. `onSwitch(row)` moves the player (Player.jsx switchSource).
+// `hedge` is for tests.
+export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtimeRef = null, raceRef = null }) {
   const [stream, setStream] = useState(null);
+  // The server says another film has this name (answer sameNameFilm). It may
+  // come only with the ?full=1 answer; once true it holds for the title
+  // (lib/player/lengthFacts.js strictLength).
+  const [sameNameFilm, setSameNameFilm] = useState(false);
   const [sources, setSources] = useState([]);
   const [currentSource, setCurrentSource] = useState(null);
   // The provider NAME is ambiguous once a provider returns several streams, so
@@ -188,6 +199,20 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
   // SERVICE_PROBE). The loading screen says so instead of "Finding sources".
   const [serviceDown, setServiceDown] = useState(false);
   const cancelRef = useRef(null);
+  // The start hedge in flight: { token, cancel, hedge, headId }. A new load,
+  // a pick or an unmount cancels it, and its late result is ignored by token.
+  const raceRun = useRef({ token: 0, cancel: null, hedge: null, headId: null });
+  const raceResults = useRef(new Map());
+  // RACE-SPEC-V2.md rule 7: the hedge moves the player at most once per
+  // title; a reload of the same title does not hedge again.
+  const hedgeUsed = useRef(false);
+  const cancelRace = useCallback(() => {
+    raceRun.current.token += 1;
+    try { raceRun.current.cancel?.(); } catch { /* already over */ }
+    raceRun.current.cancel = null;
+    raceRun.current.hedge = null;
+    raceRun.current.headId = null;
+  }, []);
 
   // A tv resolve needs to know WHICH episode. The effect below fires as soon as
   // the player mounts, and for a series `season`/`episode` are still 0 at that
@@ -223,6 +248,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     // "Refresh sources" after a failure: its answer replaces the old rows.
     if (prefetched) setSources([]);
     cancelRef.current?.();
+    cancelRace();
 
     cancelRef.current = resolveStreamLive(mediaType, tmdbId, {
       season, episode,
@@ -230,6 +256,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
       refresh,
       prefetched,
       clientFallback: browserFallback,
+      // The film's runtime (Player.jsx firstPickRuntimeRef), read at load time.
+      runtimeMin: runtimeRef?.current ?? null,
       onEvent: (e) => {
         // Every validated provider is switchable: the event carries its own
         // masterUrl, so switching never costs a re-resolve.
@@ -268,9 +296,52 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
       onDone: (d) => {
         setServiceDown(false);
         setStage(2);
-        setStream(streamFromRow(d) ?? d);
-        setCurrentSource(d.provider ?? null);
-        setCurrentSourceId(d.id ?? null);
+        const play = (row) => {
+          setStream(streamFromRow(row) ?? row);
+          setCurrentSource(row.provider ?? null);
+          setCurrentSourceId(row.id ?? null);
+        };
+        // The head plays at once (RACE-SPEC-V2.md). The start hedge watches
+        // it: with no media bytes at HEDGE_START_MS the next rows of its
+        // language are probed, and the player moves once to a proven row.
+        const ctx = raceRef?.current;
+        const list = Array.isArray(d.sources) ? d.sources : [];
+        cancelRace();
+        raceResults.current = new Map();
+        play(d);
+        const plan = ctx?.enabled && !hedgeUsed.current
+          ? hedgeRows(list, { head: d, dead: ctx.dead || new Set(), picked: Boolean(ctx.picked) }) : null;
+        if (plan?.rows?.length) {
+          const token = raceRun.current.token;
+          const live = () => raceRun.current.token === token;
+          const mark = (results) => { raceResults.current = results; setSources((prev) => raceMark(prev, results)); };
+          const say = (line) => { try { console.info(line); } catch { /* log only */ } };
+          const h = (ctx.hedge || runHedge)({ head: d, rows: plan.rows, runtimeMin: ctx.runtimeMin ?? null,
+            mediaType: ctx.mediaType ?? mediaType, strict: Boolean(d.sameNameFilm),
+            onResult: (results) => { if (live()) mark(new Map(results)); },
+            onSwitch: ({ winner, results, line }) => {
+              if (!live() || !winner) return;
+              hedgeUsed.current = true;
+              mark(new Map(results));
+              say(line);
+              raceRun.current.hedge = null;
+              if (ctx.onSwitch) ctx.onSwitch(winner);
+              else play(winner);
+            },
+            onEnd: ({ results, line }) => {
+              if (!live()) return;
+              mark(new Map(results));
+              say(line);
+              raceRun.current.hedge = null;
+            },
+          });
+          raceRun.current.cancel = h.cancel;
+          raceRun.current.hedge = h;
+          raceRun.current.headId = d.id ?? null;
+        } else if (plan?.why && ctx?.enabled) {
+          try { console.info(`[race] hedge none why=${plan.why}`); } catch { /* log only */ }
+        }
+        if (d.sameNameFilm) setSameNameFilm(true);
         // `done` carries everything validated so far, including on a cache hit
         // where no per-provider events fire at all. Merge, do not replace.
         if (Array.isArray(d.sources) && d.sources.length) {
@@ -283,7 +354,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
               if (at === -1) merged.push(entry);
               else merged[at] = { ...merged[at], ...entry };
             }
-            return merged;
+            return sinkLengthSuspect(clearRaceMarks(merged));
           });
         }
         if (d.cached) setSourcesPending(false);
@@ -292,7 +363,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
       // onDone. Never touches `stream` here. A Telugu row that lands while a
       // non-Telugu row plays is switched to once by the player
       // (lib/player/lateTelugu.js, Player.jsx), not by this hook.
-      onMore: (more) => {
+      onMore: (more, facts = {}) => {
+        if (facts.sameNameFilm) setSameNameFilm(true);
         setSources(prev => {
           const merged = [...prev];
           // toSource mints ids by index in EACH answer, so the full list
@@ -311,7 +383,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
               merged.push({ ...entry, id });
             } else merged[at] = { ...merged[at], ...entry, ...keptTags(merged[at], entry), id: merged[at].id ?? entry.id };
           }
-          return merged;
+          // Rows appended here land after a lengthSuspect row: sink it again.
+          return sinkLengthSuspect(merged);
         });
         setSourcesPending(false);
       },
@@ -328,8 +401,11 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
   // cleanup then closed the EventSource the re-run had just opened, so no
   // message ever arrived and the progress log stayed empty.
   useEffect(() => {
+    setSameNameFilm(false);
+    hedgeUsed.current = false;
     load();
-    return () => { cancelRef.current?.(); cancelRef.current = null; };
+    // A new title or leaving the player frees the hedge's kept segments.
+    return () => { cancelRef.current?.(); cancelRef.current = null; cancelRace(); clearSegments(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaType, tmdbId, season, episode, ready]);
 
@@ -337,6 +413,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
   /** Switch to an already-validated source. No re-resolve: we hold the url. */
   const switchSource = useCallback((src) => {
     if (!src?.masterUrl) return null;
+    // A pick (or any switch) ends a start race; its late result is ignored.
+    cancelRace();
     // A switch carries an ALREADY-resolved url, so there is no resolve leg to
     // count - but it is still a fresh wait for the viewer. Stamping here keeps
     // a switch from being measured against the original press, which would
@@ -408,15 +486,49 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0 }) {
     setSourcesPending(false);
   }, []);
 
+  /** This play's start-race verdict for a row: 'proven', 'refused', 'unknown', 'slow', or null. */
+  const raceVerdict = useCallback((id) => {
+    const r = raceResults.current.get(id);
+    if (!r) return null;
+    return r.verdict === 'proven' && r.length === 'mismatch' ? 'refused' : r.verdict;
+  }, []);
+
+  /** The playing row got real media (useHls onMediaBytes): the hedge stands down for the head. */
+  const hedgeHeadBytes = useCallback((id) => {
+    const r = raceRun.current;
+    if (r.hedge && id != null && id === r.headId) r.hedge.headBytes();
+  }, []);
+
+  /**
+   * The playing row failed outright. The head's hedge takes it when it can:
+   * `cont(row | null)` is called with the best proven row (at once, or on the
+   * first proof) or null after RACE_MAX_MS, for the caller's failover. False:
+   * not the hedge's, fail over now.
+   */
+  const hedgeHeadFailed = useCallback((id, cont) => {
+    const r = raceRun.current;
+    if (!r.hedge || id == null || id !== r.headId) return false;
+    const token = r.token;
+    return r.hedge.headFailed((winner, out = {}) => {
+      if (raceRun.current.token !== token) return;
+      raceRun.current.hedge = null;
+      if (out.results) { raceResults.current = new Map(out.results); setSources((prev) => raceMark(prev, out.results)); }
+      if (out.line) { try { console.info(out.line); } catch { /* log only */ } }
+      if (winner) hedgeUsed.current = true;
+      cont?.(winner || null);
+    }) === true;
+  }, []);
+
   /** The search gave up (45 s, no rows): drop the request so a late answer
    *  cannot start playback under the end card. Try again calls load(). */
   const stop = useCallback((reason) => {
-    cancelRef.current?.(); cancelRef.current = null;
+    cancelRef.current?.(); cancelRef.current = null; cancelRace();
     setSourcesPending(false);
     setError(reason);
   }, []);
 
   return { stream, sources, currentSource, currentSourceId, sourcesPending, morePending, log, stage, error, providers, refreshing, serviceDown,
+           sameNameFilm,
            mergeSources, replaceSource, replaceSources, requestedAt,
-           load, switchSource, setError, stop };
+           load, switchSource, setError, stop, raceVerdict, hedgeHeadBytes, hedgeHeadFailed };
 }

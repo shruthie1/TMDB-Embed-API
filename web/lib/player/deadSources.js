@@ -92,12 +92,18 @@ export function nextAlive(sources = [], dead = new Set(), { lang = null, height 
     const sh = qualityHeight(s.quality);
     return sh == null ? Infinity : Math.abs(sh - h);
   };
+  // Start hedge (startRace.js raceMark), this play only: inside one language
+  // rank a proven row goes first and a refused row last; the rest keep order.
+  // A row the server's byte check refused (toSource bytesRefused) is last too.
+  const raceRank = (r) => (r.s.race === 'proven' ? 0 : (r.s.race === 'refused' || r.s.bytesRefused) ? 2 : 1);
   const deadFiles = new Set((sources || []).filter((s) => dead.has(deadKey(s))).map(fileKey).filter(Boolean));
   const ranked = (sources || [])
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s?.masterUrl && !dead.has(deadKey(s)))
     .map((r) => ({ ...r, l: langRank(r.s), d: dist(r.s), f: deadFiles.size && deadFiles.has(fileKey(r.s)) ? 1 : 0 }))
-    .sort((a, b) => (a.l === 2) - (b.l === 2) || a.f - b.f || a.l - b.l || labelOrder(a) - labelOrder(b) || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);
+    // A lengthSuspect row (server) comes after every other row, any language.
+    .sort((a, b) => (a.s.lengthSuspect ? 1 : 0) - (b.s.lengthSuspect ? 1 : 0)
+      || (a.l === 2) - (b.l === 2) || a.f - b.f || a.l - b.l || labelOrder(a) - labelOrder(b) || raceRank(a) - raceRank(b) || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);
   return ranked.length ? ranked[0].s : null;
 }
 

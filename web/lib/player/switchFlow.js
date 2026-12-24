@@ -1,6 +1,7 @@
 import { languageCandidates } from './languageSources';
 import { PREFERRED_LANGUAGE } from '../backend';
 import { markDead, nextAlive } from './deadSources';
+import { PROVEN_NO_FRAME_MS } from './startRace';
 
 /**
  * One SOURCE switch, from the click to a decoded frame or a verdict of dead.
@@ -84,8 +85,16 @@ export function beginSourceSwitch({ target, label, at = 0, ctx = {}, streamKey =
  * differs from the one at begin once the new stream is attached. `frames` is
  * true once the new stream fired `playing` or reached readyState >= 3.
  */
-export function tickSourceSwitch(state, { streamKey, frames = false, alive = false, direct = false, lastProgressAt = 0, now = Date.now() }) {
+// `proven`: the target was PROVEN in the start race and is not the last
+// playable row (caller decides). It is left at PROVEN_NO_FRAME_MS after it
+// attached with no frame, bytes or not (RACE-SPEC.md, no repeats).
+// `held`: the viewer paused, or play() was refused (autoplay blocked; iOS
+// native HLS loads nothing until play). That time does not count toward any
+// verdict here: the clock start moves forward by the held interval.
+export function tickSourceSwitch(state, { streamKey, frames = false, alive = false, direct = false, lastProgressAt = 0, now = Date.now(), proven = false, held = false }) {
   if (!state) return { state: null, verdict: 'wait' };
+  const last = state.tickAt ?? now;
+  state = held ? { ...state, startedAt: state.startedAt + (now - last), tickAt: now } : { ...state, tickAt: now };
   const attached = streamKey !== state.streamKey;
   const next = attached && state.phase === 'requested' ? { ...state, phase: 'loading' } : state;
   if (attached && frames) return { state: null, verdict: 'landed' };
@@ -96,6 +105,7 @@ export function tickSourceSwitch(state, { streamKey, frames = false, alive = fal
   // (useHls, DIRECT_FIRST_FRAME_MS) moves it to the proxied url and the clock is
   // re-armed then, so the no-life rule must not kill it first (re-review I-A).
   const flowing = attached && bytesFlowing({ since: state.startedAt, lastProgressAt, now });
+  if (proven && attached && elapsed >= PROVEN_NO_FRAME_MS) return { state: null, verdict: 'dead' };
   if (elapsed >= (flowing ? SWITCH_FLOWING_MAX_MS : SWITCH_HARD_MS) || (attached && !direct && elapsed >= SWITCH_NO_LIFE_MS && !alive && !flowing)) {
     return { state: null, verdict: 'dead' };
   }

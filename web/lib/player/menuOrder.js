@@ -4,8 +4,10 @@ import { heightOf } from './trackChoices';
 const telugu = value => audioLanguageKey(languageFromTrackName(value) || value) === 'telugu';
 export const menuLanguages = sources => [...new Set(sources.flatMap(sourceAudioLanguages))]
   .sort((a,b) => Number(telugu(b)) - Number(telugu(a)));
+// A lengthSuspect row (server) is listed last, still pickable (APK Ranking.menuOrder).
 export const orderMenuChoices = choices => [...choices].sort((a,b) =>
-  Number(Boolean(a.unsupported)) - Number(Boolean(b.unsupported))
+  Number(Boolean(a.source?.lengthSuspect)) - Number(Boolean(b.source?.lengthSuspect))
+  || Number(Boolean(a.unsupported)) - Number(Boolean(b.unsupported))
   || Number(menuLanguages([b.source]).some(telugu)) - Number(menuLanguages([a.source]).some(telugu))
   || (heightOf(b.source) || b.height || 0) - (heightOf(a.source) || a.height || 0)
   || Number(Boolean(a.source?.progressive)) - Number(Boolean(b.source?.progressive)));

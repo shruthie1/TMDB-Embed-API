@@ -1,0 +1,41 @@
+/* Settings and its inner Languages screen (app/settings, PrefsPicker.jsx).
+   Tokens only (tokens.css). Rows: label, value, chevron; 56px or taller, one
+   line each, the value ellipsizes. Focus is the shared rounded-rect ring
+   (--focus-ring), drawn with box-shadow, no lift: rows sit in a list. */
+.settings{padding-top:var(--space-1);max-width:640px}
+.settings-head{display:flex;align-items:center;gap:var(--space-3);margin:0 0 var(--space-5)}
+.settings-group{margin:0 0 var(--space-6)}
+.settings-group-label{
+  margin:0 0 var(--space-2);font-family:inherit;font-size:var(--text-sm);line-height:var(--lh-sm);
+  font-weight:var(--weight-medium);color:var(--color-text-muted);
+}
+.settings-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-2)}
+.settings-row{
+  display:flex;align-items:center;gap:var(--space-3);min-height:var(--space-14);padding:0 var(--space-4);
+  border-radius:var(--radius-md);background-color:var(--color-fill-1);
+  color:var(--color-text-primary);font-size:var(--text-md);text-decoration:none;
+  transition:background-color var(--duration-fast) var(--ease-standard);
+}
+.settings-row:hover{background-color:var(--color-fill-2)}
+.settings-row-label{flex:none;white-space:nowrap}
+.settings-row-value{flex:1 1 auto;min-width:0;text-align:right;color:var(--color-text-muted);font-size:var(--text-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.settings-row-chevron{flex:none;margin-left:auto;color:var(--color-text-muted)}
+.settings-row-value+.settings-row-chevron{margin-left:0}
+html .settings-row.focusable:focus-visible,
+html[data-tv="true"] .settings-row.focusable:focus{
+  transform:none;background-color:var(--color-fill-3);box-shadow:var(--focus-ring);
+}
+/* TMDB attribution: small and muted at the foot (was in the languages dialog). */
+.settings-credit{margin:var(--space-8) 0 0;font-size:var(--text-xs);line-height:var(--lh-sm);color:var(--color-text-muted)}
+
+/* Languages: a round Back before the title (TV uses the remote's Back). */
+.settings-back{flex:none;min-width:var(--space-11);min-height:var(--space-11);border-radius:var(--radius-pill)}
+html[data-tv="true"] .settings-back{display:none}
+.lang-screen .settings-head{max-width:480px}
+.lang-screen .lang-modal-count{margin-left:auto}
+.lang-screen .lang-options{max-width:480px}
+.lang-screen .lang-modal-actions{justify-content:flex-start;max-width:480px}
+
+html[data-tv="true"] .settings-row{min-height:var(--space-16);font-size:var(--text-lg)}
+html[data-tv="true"] .settings-row-value{font-size:var(--text-md)}
+html[data-tv="true"] .settings-credit{font-size:var(--text-sm)}

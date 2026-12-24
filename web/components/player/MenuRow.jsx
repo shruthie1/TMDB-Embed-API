@@ -21,9 +21,16 @@ import Icon from '../Icon';
  *
  * The whole row is one <button>, so the label, the gap and the meta all
  * activate it - there is no dead zone by construction.
+ *
+ * `oneLine` (server cards only, 2026-12-24): the meta line never wraps; only
+ * its `.pmenu-langs` part gives way, with an ellipsis (player.css). Other
+ * menus keep the wrapping line, so audio names and notes are read in full.
+ * `a11y` (server cards): the meta line as text plus every language; the row's
+ * accessible name becomes "<label>. <a11y>", so nothing the card hides is lost.
  */
-const MenuRow = ({ label, meta, selected, loading, dim, onClick }) => (
+const MenuRow = ({ label, meta, a11y, selected, loading, dim, oneLine, onClick }) => (
   <button type="button" role="menuitemradio" aria-checked={Boolean(selected)}
+          aria-label={a11y ? `${label}. ${a11y}` : undefined}
           aria-current={selected ? 'true' : undefined}
           aria-busy={loading || undefined}
           className={`pmenu-item focusable ${selected ? 'on' : ''}${dim ? ' dim' : ''}`} data-focus=""
@@ -35,9 +42,29 @@ const MenuRow = ({ label, meta, selected, loading, dim, onClick }) => (
     <span className="pmenu-copy">
       <span className="pmenu-text">{label}</span>
       {loading ? <span className="pmenu-meta">Loading…</span>
-        : meta && <span className="pmenu-meta">{meta}</span>}
+        : meta && <span className={oneLine ? 'pmenu-meta pmenu-oneline' : 'pmenu-meta'}>{meta}</span>}
     </span>
   </button>
 );
+
+/**
+ * A server card's meta line in parts, for the one-line layout: `before`
+ * (count, quality, provider) and `after` (quality, notes) are .pmenu-fixed and
+ * never shrink; the names are .pmenu-langs and give way with an ellipsis only
+ * when even three names cannot fit. No visible "+N" (2026-12-24, user: "keep
+ * it compact slim"). The full list is the names' hover title and, through
+ * `languageLineText`, the row's accessible name (CLAUDE.md rule 1).
+ */
+export const LanguageLine = ({ before = '', summary, after = '' }) => (
+  <>
+    {before && <span className="pmenu-fixed">{summary.shownText ? `${before} · ` : before}</span>}
+    {summary.shownText && <span className="pmenu-langs" title={summary.more > 0 ? summary.all.join(', ') : undefined}>{summary.shownText}</span>}
+    {after && <span className="pmenu-fixed">{after}</span>}
+  </>
+);
+
+/** The same line as text, plus every language when some are not drawn; '' when nothing is hidden. */
+export const languageLineText = ({ before = '', summary, after = '' }) => (summary.more > 0
+  ? `${[before, summary.shownText].filter(Boolean).join(' · ')}${after}. ${summary.label}` : '');
 
 export default MenuRow;

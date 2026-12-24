@@ -22,7 +22,8 @@ const firstAction = (root) => root?.querySelector(RESULT) || root?.querySelector
 // became "vara" (measured on chtrm2, 2026-11-20). This runs with the server
 // HTML, records what the input holds, and the page adopts it on mount.
 // In-tab navigation state; no persistent viewer identifier or third-party history.
-let savedSearch = { q: '', href: null };
+// browse: Browse all was opened from here, so Back lands on it again.
+let savedSearch = { q: '', href: null, browse: false };
 
 const EARLY_INPUT_KEY = '__chitramEarlySearch';
 const EARLY_INPUT_SCRIPT = `(function(){var k='${EARLY_INPUT_KEY}';function r(e){var t=e.target;if(t&&t.classList&&t.classList.contains('search-input'))window[k]=t.value}document.addEventListener('input',r,true);window[k+'Off']=function(){document.removeEventListener('input',r,true)}})()`;
@@ -51,7 +52,10 @@ export default function Search() {
     const initial = typeof early === 'string' && early ? early : savedSearch.q;
     if (initial) setQ(initial);
     restoreHref.current = savedSearch.href;
-    if (!restoreHref.current) inputRef.current?.focus();
+    const browseAll = savedSearch.browse && !initial ? pageRef.current?.querySelector('.search-browse-all') : null;
+    savedSearch.browse = false;
+    if (browseAll) browseAll.focus({ focusVisible: true });
+    else if (!restoreHref.current) inputRef.current?.focus();
     setRecent(getRecent());
     setLangs(effectiveLangs(getPrefs()));
     const onSave = () => { setPrefsRev(n => n + 1); setLangs(effectiveLangs(getPrefs())); };
@@ -185,6 +189,7 @@ export default function Search() {
 
       {phase === 'idle' && (
         <SearchIdle recent={recent} onPick={pick} onRemove={drop}
+          onBrowse={() => { savedSearch.browse = true; }}
           onClearAll={() => { clearRecent(); setRecent([]); }}
           trending={trending}
           trendingLabel={langs.length === 1 ? `Trending in ${lang.label}` : 'Trending now'} />

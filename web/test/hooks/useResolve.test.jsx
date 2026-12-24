@@ -11,6 +11,7 @@ vi.mock('../../lib/backend', () => ({
   playableUrl: (u) => u,
   proxiedSegment: (u) => u,
   resolveLive: (type, id, opts) => { emit.fn = opts; return () => {}; },
+  sinkLengthSuspect: (list) => list,
 }));
 
 const { useResolve, describe: describeEvent, bestLabel } =

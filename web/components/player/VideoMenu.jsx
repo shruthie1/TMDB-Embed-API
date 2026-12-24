@@ -2,9 +2,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { menuLanguages, orderMenuChoices } from '../../lib/player/menuOrder';
 import Icon from '../Icon';
-import MenuRow from './MenuRow';
+import MenuRow, { LanguageLine, languageLineText } from './MenuRow';
 import PlayerMenu from './PlayerMenu';
 import { videoIdOf, videoLabels } from '../../lib/player/trackChoices';
+import { languageSummary } from '../../lib/player/languageSummary';
+import { audioLanguageOrder } from '../../lib/player/useHls';
+import { PREFERRED_LANGUAGE } from '../../lib/backend';
+import { getPrefs } from '../../lib/prefs';
 
 /**
  * Server, as its own control, beside Audio.
@@ -43,6 +47,8 @@ export default function VideoMenu({
   provider: providerProp, onProvider,
   // "Refresh sources" (useRefreshSources): the list's first row.
   refresh = null,
+  // The language playing or picked (PlayerControls playingLanguage): first on every row's language line.
+  lead = null,
 }) {
   // The drilled provider can be owned by the parent (PlayerControls), so the
   // player's Back goes up one level before it closes the sheet (APK back()).
@@ -101,12 +107,30 @@ export default function VideoMenu({
   const isNetmirror = provider?.toLowerCase() === 'netmirror';
   const providerRows = groups.get(provider) || [];
   const goBack = () => { setFocusLabel(provider); setProvider(null); };
+  // At most three languages, no "+N" (lib/player/languageSummary.js, APK
+  // LanguageSummary). 2026-12-24: 27 languages grew one row to six lines on a
+  // phone. The row's accessible name lists every language, and the Audio menu
+  // still offers all of them (CLAUDE.md rule 1). One line (player.css
+  // .pmenu-oneline): only .pmenu-langs gives way, with an ellipsis; the count,
+  // quality and any note (.pmenu-fixed) stay whole.
+  const order = audioLanguageOrder(null, getPrefs().langs);
+  const summarize = sources => languageSummary(menuLanguages(sources), { lead, preferred: PREFERRED_LANGUAGE, order });
+  // { meta, a11y }: what the card draws, and its text with every language.
+  const languageMeta = (before, summary, after = []) => {
+    const line = { before: before.filter(Boolean).join(' · '), summary, after: after.filter(Boolean).map(a => ` · ${a}`).join('') };
+    return { meta: <LanguageLine {...line} />, a11y: languageLineText(line) };
+  };
   const describe = rows => {
-    const languages = menuLanguages(rows.filter(c => !c.unsupported && !c.source?.unsupported).map(c => c.source)).join(', ');
-    // APK serverItems: count · every language (never cut: an unlisted language is
-    // invisible to the viewer, CLAUDE.md rule 1); NetMirror before a check says so.
-    if (!rows.length) return 'Check streams on demand';
-    return [rows.length === 1 && rows[0].embed ? maxOf(rows[0]) : streamCount(rows.length), languages, rows.some(c => c.source?.incomplete) ? 'More streams pending' : ''].filter(Boolean).join(' · ');
+    // APK serverItems: count · languages; NetMirror before a check says so.
+    if (!rows.length) return { meta: 'Check streams on demand' };
+    const summary = summarize(rows.filter(c => !c.unsupported && !c.source?.unsupported).map(c => c.source));
+    return languageMeta([rows.length === 1 && rows[0].embed ? maxOf(rows[0]) : streamCount(rows.length)], summary, [rows.some(c => c.source?.incomplete) ? 'More streams pending' : '']);
+  };
+  const rowMeta = c => {
+    if (c.embed) return { meta: [c.source?.netmirrorCatalog, maxOf(c)].filter(Boolean).join(' · ') };
+    const summary = summarize([c.source]);
+    return summary.all.length ? languageMeta([c.source?.netmirrorCatalog, maxOf(c)].filter(Boolean), summary)
+      : { meta: [c.source?.netmirrorCatalog, maxOf(c), 'Unknown audio'].filter(Boolean).join(' · ') };
   };
 
   return (
@@ -139,12 +163,12 @@ export default function VideoMenu({
             </button>
           )}
           {!provider && [...groups].map(([name, rows]) => (
-            <MenuRow key={name} label={name} meta={describe(rows)} dim={refresh?.running} selected={rows.some(c => choices.indexOf(c) === selectedIndex)}
+            <MenuRow key={name} label={name} {...describe(rows)} oneLine dim={refresh?.running} selected={rows.some(c => choices.indexOf(c) === selectedIndex)}
               onClick={() => { if (rows.length === 1 && rows[0].embed) { if (choices.indexOf(rows[0]) === selectedIndex) onToggle?.(); else onPick?.(rows[0]); } else { setFocusLabel(null); setProvider(name); if (!rows.length && name.toLowerCase() === 'netmirror') onCheckSources?.(); } }} />
           ))}
           {provider && providerRows.map(c => {
             const i = choices.indexOf(c);
-            return <MenuRow key={`${c.id}-${i}`} label={c.source?.serverLabel || labels[i]} meta={[c.source?.netmirrorCatalog, maxOf(c), c.embed ? '' : (menuLanguages([c.source]).join(', ') || 'Unknown audio')].filter(Boolean).join(' · ')} selected={i === selectedIndex} dim={c.unsupported || refresh?.running}
+            return <MenuRow key={`${c.id}-${i}`} label={c.source?.serverLabel || labels[i]} {...rowMeta(c)} oneLine selected={i === selectedIndex} dim={c.unsupported || refresh?.running}
               // APK A2: the playing row only closes the sheet.
               onClick={() => (i === selectedIndex ? onToggle?.() : onPick?.(c))} />;
           })}

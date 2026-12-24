@@ -94,3 +94,39 @@ describe('timeout -> auto-advance', () => {
     expect(advanceNotice('VaPlayer', 'B', true)).toBe("VaPlayer won't play on this device. Trying B.");
   });
 });
+
+// Review 2026-12-24: autoplay blocked, or the viewer paused. A proven winner
+// with no frame in 10 s, or any row at the 20 s cap, was judged dead and
+// reported while nothing could play. Time while held does not count. iOS
+// native HLS loads nothing until play.
+describe('held time does not count (paused, or play() refused)', () => {
+  const run = (ticks) => {
+    let s = begin(); let r = null;
+    for (const [now, opts] of ticks) { r = tickSourceSwitch(s, { streamKey: NEW, now, ...opts }); if (r.verdict !== 'wait') return r; s = r.state; }
+    return r;
+  };
+  const every = (from, to, opts) => { const out = []; for (let t = from; t <= to; t += 500) out.push([t, opts]); return out; };
+
+  it('a proven winner held from the start is not dead at 10 s, nor at 60 s', () => {
+    const r = run(every(500, 60000, { proven: true, alive: true, held: true }));
+    expect(r.verdict).toBe('wait');
+  });
+
+  it('the 20 s cap does not run while held', () => {
+    const r = run(every(500, 60000, { alive: true, held: true }));
+    expect(r.verdict).toBe('wait');
+  });
+
+  it('the clock resumes on play: a proven row is dead 10 s of unheld time later', () => {
+    const held = every(500, 30000, { proven: true, alive: true, held: true });
+    const before = run([...held, ...every(30500, 39000, { proven: true, alive: true })]);
+    expect(before.verdict).toBe('wait');
+    const after = run([...held, ...every(30500, 41000, { proven: true, alive: true })]);
+    expect(after.verdict).toBe('dead');
+  });
+
+  it('not held: the proven rule still fires at 10 s', () => {
+    const r = run(every(500, 10500, { proven: true, alive: true }));
+    expect(r.verdict).toBe('dead');
+  });
+});

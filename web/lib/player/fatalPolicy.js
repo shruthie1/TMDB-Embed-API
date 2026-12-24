@@ -44,6 +44,15 @@ export function fatalAction(data) {
  * row before the first frame fail the row. Subtitle fragments and unknown
  * sizes do not count; a real fragment ends the run. Fires once.
  */
+/**
+ * A fatal from a stream that is no longer the current row (the start hedge
+ * switched rows; the old hls instance lives until teardown). It must not blame
+ * the new row, so the player drops it. Unknown on either side: not old.
+ */
+export function fatalFromOldSource(src, currentId) {
+  return Boolean(src?.id != null && currentId != null && src.id !== currentId);
+}
+
 export const BAD_SEGMENT_BYTES = 1024;
 export const BAD_SEGMENT_COUNT = 3;
 

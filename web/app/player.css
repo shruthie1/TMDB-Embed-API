@@ -158,13 +158,26 @@ html[data-tv="true"]:root .player :is(.pmenu-item,.ov-load-row.focusable):focus{
 html[data-tv="true"]:root .player :is(.pmenu-item,.ov-load-row.focusable):focus *{color:inherit}
 :root .player .pmenu-marker{flex:0 0 var(--player-check);width:var(--player-check);display:grid;place-items:center;color:var(--player-fg)}
 :root .player .pmenu-marker svg{width:var(--player-check);height:var(--player-check)}
-/* Two lines: the name, then every language and the quality. The second line
-   wraps and is never cut: an audio language must not be hidden (Rule 1). */
+/* Two lines: the name, then the quality and languages. A Servers row names at
+   most three languages, no "+N" (lib/player/languageSummary.js), and stays
+   on one line (.pmenu-oneline below). Other menus wrap rather than cut. */
 :root .player .pmenu-copy{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 auto;min-width:0}
 :root .player .pmenu-text{white-space:normal;overflow:visible;text-overflow:clip;color:inherit}
 :root .player .pmenu-meta{margin:0;white-space:normal;overflow:visible;text-overflow:clip;max-width:none;
   font-size:var(--player-row-meta-font);color:var(--player-fg-muted);font-weight:var(--weight-regular)}
 :root .player .pmenu-item.dim{opacity:.55}
+/* Server cards (provider rows, the rows inside a provider, the TV Server
+   button): ONE meta line, never taller (2026-12-24, user: "only a single
+   line", overflow hidden). Only the language names give way, with an
+   ellipsis, and only when three names cannot fit; count, quality and notes
+   stay whole. No visible "+N" (user: "keep it compact slim"). Every language
+   is in the row's aria-label and the Audio menu (CLAUDE.md rule 1). Other
+   menus keep the wrapping line above. No :is(): Fire TV Silk can be Chrome 70. */
+:root .player .pmenu-copy .pmenu-meta.pmenu-oneline{display:flex;align-items:baseline;white-space:nowrap;overflow:hidden;max-width:100%}
+html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta.pmenu-oneline{display:flex}
+:root .player .tvbar-btn.tvbar-oneline{display:flex;align-items:baseline;white-space:nowrap;overflow:hidden;max-width:100%}
+:root .player .pmenu-oneline .pmenu-langs, :root .player .tvbar-oneline .pmenu-langs{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root .player .pmenu-oneline .pmenu-fixed, :root .player .tvbar-oneline .pmenu-fixed{flex:none;white-space:pre}
 
 /* Settings sheet controls (size, sync, reset): plain text, soft focus. */
 :root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset,.pmenu-chip,.pmenu-tag-btn){

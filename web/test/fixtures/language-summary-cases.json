@@ -1,0 +1,309 @@
+{
+ "about": "Servers row language line: at most 3 names, no visible +N; every language stays in the accessible label. Order: lead, preferred (Telugu), Hindi, English, the viewer's order, the row's order. Run by web/test/components/languageSummary.test.jsx and android LanguageSummaryTest.kt (2026-12-24).",
+ "max": 3,
+ "cases": [
+  {
+   "name": "27 languages, nothing playing",
+   "languages": [
+    "Telugu",
+    "Czech",
+    "Danish",
+    "German",
+    "English",
+    "Spanish",
+    "Finnish",
+    "French",
+    "Hebrew",
+    "Hindi",
+    "Croatian",
+    "Hungarian",
+    "Indonesian",
+    "Italian",
+    "Japanese",
+    "Korean",
+    "Malay",
+    "Norwegian",
+    "Dutch",
+    "Polish",
+    "Portuguese",
+    "Romanian",
+    "Swedish",
+    "Tamil",
+    "Thai",
+    "Turkish",
+    "Ukrainian"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Telugu, Hindi, English",
+   "more": 24,
+   "count": 27
+  },
+  {
+   "name": "27 languages, English playing",
+   "languages": [
+    "Telugu",
+    "Czech",
+    "Danish",
+    "German",
+    "English",
+    "Spanish",
+    "Finnish",
+    "French",
+    "Hebrew",
+    "Hindi",
+    "Croatian",
+    "Hungarian",
+    "Indonesian",
+    "Italian",
+    "Japanese",
+    "Korean",
+    "Malay",
+    "Norwegian",
+    "Dutch",
+    "Polish",
+    "Portuguese",
+    "Romanian",
+    "Swedish",
+    "Tamil",
+    "Thai",
+    "Turkish",
+    "Ukrainian"
+   ],
+   "lead": "English",
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "English, Telugu, Hindi",
+   "more": 24,
+   "count": 27
+  },
+  {
+   "name": "1 language",
+   "languages": [
+    "Hindi"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Hindi",
+   "more": 0,
+   "count": 1
+  },
+  {
+   "name": "exactly 3: no +N",
+   "languages": [
+    "English",
+    "Tamil",
+    "Telugu"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Telugu, English, Tamil",
+   "more": 0,
+   "count": 3
+  },
+  {
+   "name": "4 languages: +1",
+   "languages": [
+    "English",
+    "Tamil",
+    "Telugu",
+    "Hindi"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Telugu, Hindi, English",
+   "more": 1,
+   "count": 4
+  },
+  {
+   "name": "playing language not on the row",
+   "languages": [
+    "Hindi",
+    "English"
+   ],
+   "lead": "Kannada",
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Hindi, English",
+   "more": 0,
+   "count": 2
+  },
+  {
+   "name": "same language twice in different spellings",
+   "languages": [
+    "Telugu",
+    "TELUGU",
+    "English"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Telugu, English",
+   "more": 0,
+   "count": 2
+  },
+  {
+   "name": "viewer prefers Tamil, Telugu not saved",
+   "languages": [
+    "Hindi",
+    "Tamil",
+    "English",
+    "Telugu"
+   ],
+   "lead": null,
+   "preferred": "Tamil",
+   "order": [
+    "Tamil",
+    "Hindi"
+   ],
+   "text": "Tamil, Hindi, English",
+   "more": 1,
+   "count": 4
+  },
+  {
+   "name": "placeholders are not languages",
+   "languages": [
+    "Telugu",
+    "Unknown",
+    "und",
+    "Track 2"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Telugu",
+   "more": 0,
+   "count": 1
+  },
+  {
+   "name": "no Telugu or Hindi: English, then the viewer's order, then the row's",
+   "languages": [
+    "Malay",
+    "Tamil",
+    "English",
+    "Kannada"
+   ],
+   "lead": null,
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "English, Tamil, Kannada",
+   "more": 1,
+   "count": 4
+  },
+  {
+   "name": "Hindi picked: Hindi, Telugu, English",
+   "languages": [
+    "English",
+    "Tamil",
+    "Hindi",
+    "Telugu",
+    "Malay"
+   ],
+   "lead": "Hindi",
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "Hindi, Telugu, English",
+   "more": 2,
+   "count": 5
+  },
+  {
+   "name": "no languages",
+   "languages": [],
+   "lead": "Telugu",
+   "preferred": "Telugu",
+   "order": [
+    "Telugu",
+    "Tamil",
+    "Hindi",
+    "Malayalam",
+    "Kannada"
+   ],
+   "text": "",
+   "more": 0,
+   "count": 0
+  }
+ ],
+ "leoRow": {
+  "fixture": "player-preview/leo.json",
+  "row": 0,
+  "lead": "Telugu",
+  "preferred": "Telugu",
+  "order": [
+   "Telugu",
+   "Tamil",
+   "Hindi",
+   "Malayalam",
+   "Kannada"
+  ],
+  "text": "Telugu, Hindi, English",
+  "count": 27
+ },
+ "fixed": [
+  "Hindi",
+  "English"
+ ]
+}

@@ -3,6 +3,7 @@ import './tokens.css';
 import './globals.css';
 import './tv-compact.css';
 import './prefs-modal.css';
+import './settings.css';
 import './nav.css';
 import './cards.css';
 import './buttons.css';

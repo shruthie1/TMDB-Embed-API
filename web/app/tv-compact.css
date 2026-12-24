@@ -97,8 +97,6 @@ html[data-tv="true"] .person b{font-size:19px}
 html[data-tv="true"] .person span{font-size:17px}
 html[data-tv="true"] .ep-body b{font-size:24px}
 html[data-tv="true"] .ep-meta,html[data-tv="true"] .ep-body p{font-size:19px}
-html[data-tv="true"] .lang-modal{width:min(760px,90vw);padding:var(--space-8)}
-html[data-tv="true"] .lang-modal-title{font-size:34px}
 html[data-tv="true"] .lang-modal-hint,html[data-tv="true"] .lang-modal-need,html[data-tv="true"] .lang-modal-count{font-size:20px}
 html[data-tv="true"] .lang-opt{font-size:24px;min-height:68px}
 html[data-tv="true"] .lang-modal-actions .btn{font-size:22px;min-height:60px;padding-inline:var(--space-7)}

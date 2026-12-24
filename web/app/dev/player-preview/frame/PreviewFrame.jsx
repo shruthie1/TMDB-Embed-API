@@ -18,8 +18,9 @@ import om from '../../../../test/fixtures/player-preview/om.json';
 import rrr from '../../../../test/fixtures/player-preview/rrr.json';
 import inception from '../../../../test/fixtures/player-preview/inception.json';
 import dhootha from '../../../../test/fixtures/player-preview/dhootha.json';
+import leo from '../../../../test/fixtures/player-preview/leo.json';
 
-const FIXTURES = { om, rrr, inception, dhootha };
+const FIXTURES = { om, rrr, inception, dhootha, leo };
 const HLS = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
 const noop = () => {};
 

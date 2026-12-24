@@ -111,10 +111,39 @@ describe('player style', () => {
     const tv = panels.find((p) => p.sel.startsWith('html[data-tv="true"]'));
     expect(tv.sel).toContain('.pctl'); // beats globals.css `html[data-tv] .pctl .pmenu-sheet`
   });
-  it('the meta line (audio languages) is never cut', () => {
-    const meta = all.filter((r) => r.sel.includes('.pmenu-meta'));
+  it('the meta line (audio languages) is never cut, outside server cards', () => {
+    const meta = all.filter((r) => r.sel.includes('.pmenu-meta') && !r.sel.includes('oneline'));
     expect(meta.some((r) => decl(r.body, '-webkit-line-clamp') === 'unset')).toBe(true);
     for (const r of meta) expect(decl(r.body, 'text-overflow') ?? 'clip').toBe('clip');
+  });
+  // 2026-12-24, user: server cards show "only a single line", overflow hidden.
+  // Only the language names give way (ellipsis); count, quality and notes
+  // stay. No visible "+N"; every language stays in the row's aria-label and
+  // the Audio menu (rule 1).
+  it('server cards: one meta line, only the names shrink', () => {
+    const find = (sel) => all.find((r) => r.sel === sel);
+    for (const box of [':root .player .pmenu-copy .pmenu-meta.pmenu-oneline', ':root .player .tvbar-btn.tvbar-oneline']) {
+      const r = find(box);
+      expect(r, box).toBeTruthy();
+      expect(decl(r.body, 'display')).toBe('flex');
+      expect(decl(r.body, 'white-space')).toBe('nowrap');
+      expect(decl(r.body, 'overflow')).toBe('hidden');
+      expect(decl(r.body, 'max-width')).toBe('100%');
+    }
+    const tv = find('html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta.pmenu-oneline');
+    expect(decl(tv.body, 'display')).toBe('flex');
+    // No :is() here: Fire TV Silk can be Chrome 70 (globals.css .tvbar-add).
+    const both = (part) => all.find((r) => r.sel === `:root .player .pmenu-oneline ${part}, :root .player .tvbar-oneline ${part}`);
+    const langs = both('.pmenu-langs');
+    expect(decl(langs.body, 'min-width')).toBe('0');
+    expect(decl(langs.body, 'overflow')).toBe('hidden');
+    expect(decl(langs.body, 'text-overflow')).toBe('ellipsis');
+    expect(decl(langs.body, 'flex')).toBe('0 1 auto');
+    for (const part of ['.pmenu-fixed']) {
+      const fixed = both(part);
+      expect(decl(fixed.body, 'flex'), part).toBe('none');
+      expect(decl(fixed.body, 'white-space'), part).toBe('pre');
+    }
   });
   it('no close X in a TV panel: Back is the remote key', () => {
     const r = all.find((x) => x.sel.startsWith('html[data-tv="true"]') && x.sel.includes('[aria-label^="Close"]'));

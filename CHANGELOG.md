@@ -20,6 +20,21 @@ All notable changes to this project will be documented in this file.
   value is refused for 30 days.
 - **Learned variants and header rules are copied to Supabase daily,** for a new VM.
 - **Nexus heals its host** from `nexus.candidates`, after a title and byte check.
+- **Hedged start** (web). The first row plays at once. No media bytes after 800 ms:
+  up to two other rows of the same language are checked beside it. Still none at
+  2500 ms: the player moves once, to a row that has proven it sends video. A row that
+  sends data but no picture is left after 6 segments or 10 s and not repeated. Headless
+  Chrome, list to first frame: Naa Wife Missing 13.8 to 1.0 s, a first row that never
+  answers 15.7 to 3.2 s (one cold run 5.1 s), Leo and RRR unchanged. Checking rows
+  before play was tried and dropped: it cost healthy films 1.2 to 2.0 s.
+- **Settings tab** (web). Four tabs; Languages now sits inside Settings.
+- **Film length rule in two steps** (web). Under 0.6 of the runtime is rejected; 0.6 to
+  0.82 plays with a note and gives way to a full copy. Same-name films stay strict.
+
+### Changed
+
+- **Server cards take one line** (web): at most three languages, the playing one, then
+  Telugu, Hindi, English. The Audio menu and screen readers keep the full list.
 
 ### Fixed
 

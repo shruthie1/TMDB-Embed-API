@@ -37,7 +37,8 @@ export function lateTeluguTarget({ sources = [], playingId = null, positionS = 0
   if (!(Number(positionS) < LATE_SWITCH_WINDOW_S)) return null;
   const playing = sources.find((s) => s.id === playingId);
   if (!playing || preferredState(playing) !== false) return null;
-  const candidates = sources.filter((s) => s.id !== playingId && s.masterUrl && !s.unsupported
+  // A lengthSuspect row (server) never replaces a playing row by itself.
+  const candidates = sources.filter((s) => s.id !== playingId && s.masterUrl && !s.unsupported && !s.lengthSuspect
     && sourceTier(s) <= 2 && !dead.has(deadKey(s)));
   return rankSources(candidates)[0] || null;
 }

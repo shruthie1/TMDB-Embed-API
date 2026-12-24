@@ -2,41 +2,33 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import Icon from './Icon';
-import PrefsButton from './PrefsPicker';
-
-// Search first: on a TV rail it is the top item, as in Netflix and Hotstar.
-// The phone tab bar puts Home first with CSS `order` (see nav.css).
-const ITEMS = [
-  { href: '/search', label: 'Search', icon: 'search' },
-  { href: '/', label: 'Home', icon: 'home' },
-  { href: '/browse', label: 'Browse', icon: 'filters' },
-  { href: '/list', label: 'My list', icon: 'bookmark' },
-];
-
-const isActive = (path, href) => (href === '/' ? path === '/' : path.startsWith(href));
+import { NAV_TABS, TV_TAB_ORDER, navActive } from '../lib/settings';
 
 /**
  * Navigation for TV and phone (nav.css). Desktop keeps TopNav instead.
  *   - TV: a left icon rail that opens to icon + label when focus enters it.
- *   - Phone: a bottom tab bar.
- * TopNav's language button owns the first-visit picker, so this one does not
- * open it a second time.
+ *     Rail order is TV_TAB_ORDER: Search first, as in Netflix and Hotstar.
+ *   - Phone: a bottom tab bar. CSS `order` puts Home first (nav.css), which
+ *     gives NAV_TABS order: Home, Search, My list, Settings.
+ * Browse is not a tab: Search opens it, and the Search tab stays lit there.
  */
 export function AppNav() {
   const path = usePathname();
   return (
     <nav className="app-nav" aria-label="Primary" data-nav="" data-focus-group="">
-      {ITEMS.map(i => (
-        <Link key={i.href} href={i.href} data-focus=""
-              className={`app-nav-item focusable${isActive(path, i.href) ? ' on' : ''}`}
-              data-home={i.href === '/' ? '' : undefined}
-              aria-label={i.label}
-              aria-current={isActive(path, i.href) ? 'page' : undefined}>
-          <Icon name={i.icon} size={22} />
-          <span className="app-nav-label">{i.label}</span>
-        </Link>
-      ))}
-      <PrefsButton className="app-nav-item" iconSize={22} />
+      {TV_TAB_ORDER.map(i => {
+        const on = navActive(path, i.href);
+        return (
+          <Link key={i.href} href={i.href} data-focus=""
+                className={`app-nav-item focusable${on ? ' on' : ''}`}
+                data-home={i.href === '/' ? '' : undefined}
+                aria-label={i.label}
+                aria-current={on ? 'page' : undefined}>
+            <Icon name={i.icon} size={22} />
+            <span className="app-nav-label">{i.label}</span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -46,16 +38,18 @@ export function TopNav() {
   const path = usePathname();
   return (
     <nav className="nav" aria-label="Primary" data-focus-group="">
-      {ITEMS.filter(i => i.href !== '/').map(i => (
-        <Link key={i.href} href={i.href} data-focus=""
-              className={`nav-link focusable ${isActive(path, i.href) ? 'on' : ''}`}
-              aria-label={i.label}
-              aria-current={isActive(path, i.href) ? 'page' : undefined}>
-          <Icon name={i.icon} size={15} />
-          <span>{i.label}</span>
-        </Link>
-      ))}
-      <PrefsButton />
+      {NAV_TABS.map(i => {
+        const on = navActive(path, i.href);
+        return (
+          <Link key={i.href} href={i.href} data-focus=""
+                className={`nav-link focusable ${on ? 'on' : ''}`}
+                aria-label={i.label}
+                aria-current={on ? 'page' : undefined}>
+            <Icon name={i.icon} size={15} />
+            <span>{i.label}</span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }

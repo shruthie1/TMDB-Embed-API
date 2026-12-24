@@ -7,7 +7,7 @@ export const SURFACES = {
   desktop: { w: 1440, h: 900, label: 'Desktop' },
   tv: { w: 1920, h: 1080, label: 'TV' },
 };
-const TITLES = { om: 'O.M', rrr: 'RRR', inception: 'Inception', dhootha: 'Dhootha S1E1 (series)' };
+const TITLES = { om: 'O.M', rrr: 'RRR', inception: 'Inception', dhootha: 'Dhootha S1E1 (series)', leo: 'Leo (27 languages)' };
 const STATES = {
   controls: 'Controls visible (playing)', paused: 'Paused', loading: 'Loading source list',
   settings: 'Settings panel', audio: 'Audio panel', subtitles: 'Subtitles panel', quality: 'Quality panel',

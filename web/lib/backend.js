@@ -27,6 +27,7 @@
 // point a local UI at a remote backend.
 import { abortReason } from './abortReason';
 import { isUnsupported } from './player/codecSupport';
+import { preferFullLength } from './player/lengthFacts';
 import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, PARTIAL_CACHE_TTL_MS } from './streamCache';
 import { clearPlaylists } from './player/playlistCache';
 import { rowThumbnails } from './player/seekThumbs';
@@ -341,7 +342,25 @@ export function toSource(s, i = 0) {
     videoCodec: s.videoCodec || null,
     codecString: typeof s.codecs === 'string' ? s.codecs : null,
     unsupported: isUnsupported({ videoCodec: s.videoCodec, codecString: s.codecs }),
+    // The row's measured length in seconds (server), null when unknown
+    // (lib/player/lengthFacts.js). lengthSuspect: the server doubts the
+    // length; the row sorts below every other row (rankSources) but stays
+    // pickable in Servers.
+    durationSec: Number.isFinite(Number(s.durationSec)) && Number(s.durationSec) > 0 ? Number(s.durationSec) : null,
+    lengthSuspect: s.lengthSuspect === true,
+    // The server's byte check refused this row's first segment with HTTP 403,
+    // 404 or 410 (lib/media/segmentVerify.js; APK Ranking.refusedBy). It is
+    // kept and pickable, but never probed by the start hedge and tried last
+    // inside its language (deadSources.nextAlive). A timeout proves nothing.
+    bytesRefused: bytesRefusedBy(s.byteCheck),
   };
+}
+
+const REFUSED_CODES = new Set([403, 404, 410]);
+function bytesRefusedBy(check) {
+  if (!check || check.ok !== false) return false;
+  const m = String(check.reason || '').match(/\bhttp (\d{3})\b/);
+  return Boolean(m && REFUSED_CODES.has(Number(m[1])));
 }
 
 /** Pixel height of a source's best level, for ranking. 0 when unknown. */
@@ -395,6 +414,10 @@ export function sourceTier(s) {
 export function rankSources(sources) {
   const tier = sourceTier;
   return [...sources].sort((a, b) => {
+    // A row the server marks lengthSuspect goes below every other row,
+    // across language groups (APK Ranking.rank). Kept, still pickable.
+    const l = (a.lengthSuspect ? 1 : 0) - (b.lengthSuspect ? 1 : 0);
+    if (l !== 0) return l;
     // A row this browser cannot decode loses to every row it can, whatever
     // its tier: a black picture in the right language is not a result.
     const u = (a.unsupported ? 1 : 0) - (b.unsupported ? 1 : 0);
@@ -440,6 +463,17 @@ export function endpoint(type, id, { season, episode, provider, refresh, capabil
 const APK_ONLY = /^(mapple|vaplayer)\b/i;
 
 /** Keep partial catalog coverage visible instead of turning it into a complete source list. */
+/** Stable: lengthSuspect rows move to the end, every row kept (useResolve merges). */
+export function sinkLengthSuspect(list) {
+  if (!Array.isArray(list) || !list.some((s) => s?.lengthSuspect)) return list;
+  return [...list.filter((s) => !s?.lengthSuspect), ...list.filter((s) => s?.lengthSuspect)];
+}
+
+/** Answer-level facts: sameNameFilm (another film of this name within a year). */
+export function answerFacts(d) {
+  return { sameNameFilm: d?.sameNameFilm === true };
+}
+
 export function sourcesFromResponse(d) {
   const pending = Boolean(d?.partial || d?.providerError)
     || (Array.isArray(d?.providerErrors) && d.providerErrors.some((p) => String(p).toLowerCase() === 'netmirror'));
@@ -493,7 +527,7 @@ export function applyLastProvider(sources, provider, key = '') {
   // (2026-12-19): a remembered Russian-only insertunit row jumped the Hindi
   // rows; a pin older than the Player.jsx remember rule can still say so.
   const at = sources.findIndex((s) => String(s.provider).toLowerCase() === want
-    && !s.unsupported && sourceTier(s) === sourceTier(top) && sourceTier(s) <= 2);
+    && !s.unsupported && !s.lengthSuspect && sourceTier(s) === sourceTier(top) && sourceTier(s) <= 2);
   const log = (what) => { try { console.info(`[last] ${key} provider=${provider} ${what}`); } catch { /* never breaks play */ } };
   if (at < 0) {
     const mine = sources.filter((s) => String(s.provider).toLowerCase() === want);
@@ -526,6 +560,9 @@ export function resolveLive(type, id, {
   onMorePending = null,
   // An answer "Refresh sources" already fetched: used as is, no request.
   prefetched = null,
+  // The film's runtime: a known-short first row gives way to a known
+  // full-length row of its language (lib/player/lengthFacts.js).
+  runtimeMin = null,
 } = {}) {
   const ac = new AbortController();
   let settled = false;
@@ -597,6 +634,7 @@ export function resolveLive(type, id, {
       // Honour the remembered provider by ORDER (P8). See applyLastProvider:
       // the language choice always wins over the remembered provider.
       sources = applyLastProvider(sources, provider, cacheKey(type, id, season, episode));
+      sources = preferFullLength(sources, runtimeMin);
 
       // Report per provider from what actually came back. The backend also
       // returns providerTimings, so these numbers are measured, not guessed.
@@ -617,7 +655,7 @@ export function resolveLive(type, id, {
       settled = true;
       stopProbe();
       if (!sources.length) { failOrFallback(new Error('No playable source found.')); return; }
-      onDone?.({ ...sources[0], sources });
+      onDone?.({ ...sources[0], sources, ...answerFacts(d) });
       // A partial answer went out while slower providers were still running
       // (backend PRIMARY_PROVIDERS). Ask once more for the complete list; the
       // backend joins those running calls rather than starting them again.
@@ -632,7 +670,9 @@ export function resolveLive(type, id, {
           .then((full) => {
             if (ac.signal.aborted) return;
             const more = sourcesFromResponse(full);
-            if (more.length) onMore(more);
+            // sameNameFilm may come only with the full answer: passed on
+            // even when it adds no row.
+            if (more.length || answerFacts(full).sameNameFilm) onMore(more, answerFacts(full));
           })
           .catch(() => { /* the first list stands */ })
           .finally(() => { if (!ac.signal.aborted) onMorePending?.(false); });

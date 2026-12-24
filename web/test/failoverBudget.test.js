@@ -124,6 +124,9 @@ describe('the budget after a real play', () => {
   });
 
   it('Player resets the budget on a real play', () => {
-    expect(player.match(/realPlay\(\{ playedEnough: playedEnoughRef\.current, confirmed: reportedRef\.current, mismatch: runtimeMismatchRef\.current \}\)/g)).toHaveLength(2);
+    // One gate (afterRealPlay), reached from the confirmation and from the 10 s timer.
+    expect(player.match(/realPlay\(\{ playedEnough: playedEnoughRef\.current, confirmed: reportedRef\.current, mismatch: runtimeMismatchRef\.current \}\)/g)).toHaveLength(1);
+    expect(player.match(/afterRealPlay\(\);/g)).toHaveLength(2);
+    expect(player).toMatch(/const afterRealPlay = useCallback\(\(\) => \{\n    if \(!realPlay\([^\n]*\)\) return false;\n    failoverBudgetRef\.current\.reset\(\);/);
   });
 });

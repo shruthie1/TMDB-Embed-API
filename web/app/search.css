@@ -10,6 +10,26 @@
 .search-page .chip svg{flex:none;opacity:.7}
 .search-block .row-head{margin-bottom:var(--space-3)}
 
+/* Browse all: the first row of the empty state, a settings-style row (label,
+   one-line hint, chevron). Browse is no longer a tab (2026-12-24 spec). */
+.search-browse-all{
+  display:flex;align-items:center;gap:var(--space-3);min-height:var(--space-16);padding:var(--space-2) var(--space-4);
+  border-radius:var(--radius-md);background-color:var(--color-fill-1);
+  color:var(--color-text-primary);text-decoration:none;max-width:640px;
+  transition:background-color var(--duration-fast) var(--ease-standard);
+}
+.search-browse-all:hover{background-color:var(--color-fill-2)}
+.search-browse-all-ico,.search-browse-all-chevron{flex:none;color:var(--color-text-muted)}
+.search-browse-all-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:var(--space-0-5)}
+.search-browse-all-title{font-size:var(--text-md);font-weight:var(--weight-medium);white-space:nowrap}
+.search-browse-all-sub{font-size:var(--text-sm);color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html .search-browse-all.focusable:focus-visible,
+html[data-tv="true"] .search-browse-all.focusable:focus{
+  transform:none;background-color:var(--color-fill-3);box-shadow:var(--focus-ring);
+}
+html[data-tv="true"] .search-browse-all-title{font-size:var(--text-lg)}
+html[data-tv="true"] .search-browse-all-sub{font-size:var(--text-md)}
+
 /* Recent searches: the term and its remove button sit together. */
 .search-recent{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0;padding:0;list-style:none}
 .search-recent-item{display:inline-flex;align-items:center;gap:var(--space-1)}

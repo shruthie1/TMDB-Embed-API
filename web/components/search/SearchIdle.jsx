@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { Card, CardSkeleton } from '../Card';
 import Icon from '../Icon';
 import { trendingTerms } from './searchModel';
@@ -11,12 +12,29 @@ export const BROWSE_SUGGEST = [
   { label: 'Top rated', href: '/browse?sort=vote_average.desc' },
 ];
 
-/** Before typing: recent searches (this device only), trending searches and titles. */
-export function SearchIdle({ recent, onPick, onRemove, onClearAll, trending, trendingLabel }) {
+/**
+ * Browse is not a tab (2026-12-24): this first row opens it. The line names
+ * only filters Browse has (components/Filters.jsx: Language, Genre, Decade,
+ * rating, sort).
+ */
+export const BROWSE_ALL = {
+  href: '/browse', title: 'Browse all', sub: 'By language, genre or decade',
+};
+
+/** Before typing: Browse all, recent searches (this device only), trending searches and titles. */
+export function SearchIdle({ recent, onPick, onRemove, onClearAll, trending, trendingLabel, onBrowse }) {
   const terms = trendingTerms(trending.titles, 8);
   const titles = trending.titles.slice(0, 12);
   return (
     <div className="search-idle">
+      <Link href={BROWSE_ALL.href} className="search-browse-all focusable" data-focus="" onClick={onBrowse}>
+        <Icon name="filters" size={20} className="search-browse-all-ico" />
+        <span className="search-browse-all-text">
+          <span className="search-browse-all-title">{BROWSE_ALL.title}</span>
+          <span className="search-browse-all-sub">{BROWSE_ALL.sub}</span>
+        </span>
+        <Icon name="chevron" size={16} className="search-browse-all-chevron" />
+      </Link>
       {recent.length > 0 && (
         <section className="search-block" aria-labelledby="search-recent">
           <div className="row-head">

@@ -733,7 +733,7 @@ export default function PlayerControls({
   const videoPick = (
     <>
           <VideoMenu choices={serverList} currentId={currentSourceId}
-                     currentSource={currentSource}
+                     currentSource={currentSource} lead={playingLanguage}
                      onCheckSources={onCheckSources} checkingSources={checkingSources}
                      refresh={refreshSources}
                      onPick={(c) => {

@@ -6,7 +6,9 @@ import { languageName } from '../subtitles';
 import { probeTsAudio, swapPids } from './tsAudio';
 import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
 import { cachedPlaylistLoader } from './playlistCache';
+import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segmentCache';
 import { badSegmentCounter } from './fatalPolicy';
+import { RACE_MIN_SEGMENT_BYTES } from './startRace';
 
 /**
  * HLS allows every audio rendition to be marked DEFAULT=NO. That is valid
@@ -136,7 +138,26 @@ export function muxedAudioLoader(Base, muxed) {
  * carrying it across a source switch offered rungs the new provider does not
  * have.
  */
-export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false }) {
+/**
+ * RACE-SPEC-V2.md: "media bytes" for the start hedge. A real media segment:
+ * a main fragment, not the init segment, not an audio rendition, and not a
+ * tiny stand-in (vidrock and showsst answer 70-72 byte images with HTTP 200).
+ */
+export function isMediaSegment(data) {
+  const frag = data?.frag;
+  if (!frag || frag.type !== 'main' || frag.sn === 'initSegment') return false;
+  const bytes = Number(data?.payload?.byteLength ?? frag?.stats?.loaded);
+  return Number.isFinite(bytes) && bytes >= RACE_MIN_SEGMENT_BYTES;
+}
+/** Decoded media is buffered in the element (mp4 and native HLS rows). */
+export function hasBufferedMedia(video) {
+  const b = video?.buffered;
+  try { return Boolean(b && b.length > 0 && b.end(b.length - 1) > b.start(0)); } catch { return false; }
+}
+/** Bytes but no frame: this many media segments in, nothing buffered (a stub pulled 113 MB in 10 s). */
+export const NO_FRAME_SEGMENTS = 6;
+
+export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false }) {
   const hlsRef = useRef(null);
   // The language the VIEWER last chose, which outranks the build-time default.
   //
@@ -155,8 +176,8 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
   // Callbacks and config are new object identities on every render. Depending
   // on them re-ran this effect in a loop, destroying and rebuilding hls.js
   // until the tab ran out of memory. Only `stream` may trigger a re-attach.
-  const cbRef = useRef({ onFatal, onHlsReady, onRouteFallback, config, audioTagsOnly });
-  cbRef.current = { onFatal, onHlsReady, onRouteFallback, config, audioTagsOnly };
+  const cbRef = useRef({ onFatal, onHlsReady, onRouteFallback, onAliveNoFrame, onMediaBytes, config, audioTagsOnly });
+  cbRef.current = { onFatal, onHlsReady, onRouteFallback, onAliveNoFrame, onMediaBytes, config, audioTagsOnly };
   const [levels, setLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);   // -1 = auto
   const [autoLevel, setAutoLevel] = useState(null);       // what ABR chose
@@ -193,19 +214,36 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
     let byteTimer = null;
     let lastBytesAt = 0;
     let byteCount = 0;
+    let sawBytes = false;
     const noteBytes = () => { lastBytesAt = Date.now(); };
+    // Media bytes (fragments, <video> progress), not playlists: "alive".
+    const noteMedia = () => { lastBytesAt = Date.now(); sawBytes = true; };
     const fragBytes = () => {
       let n = 0;
       for (const l of muxedRef.current?.loaders || []) n += Number(l?.stats?.loaded) || 0;
       return n;
     };
-    const stopByteWatch = () => { clearInterval(byteTimer); byteTimer = null; video.removeEventListener('progress', noteBytes); };
+    const stopByteWatch = () => { clearInterval(byteTimer); byteTimer = null; video.removeEventListener('progress', noteMedia); };
     let fellBack = false;
+    let steadyTimer = null;
     const onFirstFrame = () => {
       firstFrame = true; clearTimeout(frameTimer); stopByteWatch();
       try { muxedRef.current?.loaders?.clear(); } catch { /* probe is optional */ }
+      // Playback is steady: the start hedge's kept segments are not needed.
+      if (!steadyTimer) steadyTimer = setTimeout(clearSegments, SEGMENT_STEADY_MS);
     };
     video.addEventListener('loadeddata', onFirstFrame);
+    // The start hedge's question (RACE-SPEC-V2.md): has this row real media
+    // yet? Told once per stream.
+    let mediaTold = false;
+    const tellMedia = () => {
+      if (mediaTold || cancelled) return;
+      mediaTold = true;
+      try { cbRef.current.onMediaBytes?.(stream); } catch { /* never breaks play */ }
+    };
+    // mp4 and native HLS rows: data in video.buffered.
+    const onBuffered = () => { if (hasBufferedMedia(video)) tellMedia(); };
+    const watchBuffered = () => { video.addEventListener('progress', onBuffered); video.addEventListener('loadeddata', onBuffered); };
     let onNativeError = null;
     const dropNativeWatch = () => {
       if (onNativeError) video.removeEventListener('error', onNativeError);
@@ -232,14 +270,30 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
     };
     const armDirect = (mode, native) => {
       if (mode !== 'direct') return;
-      frameTimer = setTimeout(() => fallBack('no-first-frame-10s'), DIRECT_FIRST_FRAME_MS);
+      frameTimer = setTimeout(() => {
+        // RACE-SPEC.md: bytes arrived but no frame is "alive, no frame". The
+        // player goes to the next row at once, with no proxy retry of the
+        // same row. It returns false for the last playable row, which keeps
+        // today's patience (the proxy retry below).
+        if (sawBytes && !firstFrame && !fellBack && !cancelled) {
+          let handled = false;
+          try { handled = cbRef.current.onAliveNoFrame?.(stream) === true; } catch { handled = false; }
+          if (handled) {
+            stopByteWatch();
+            logRoute('alive-no-frame', stream, 'next-row');
+            return;
+          }
+        }
+        fallBack('no-first-frame-10s');
+      }, DIRECT_FIRST_FRAME_MS);
       lastBytesAt = Date.now();
+      sawBytes = false;
       byteCount = 0;
-      video.addEventListener('progress', noteBytes);
+      video.addEventListener('progress', noteMedia);
       byteTimer = setInterval(() => {
         if (firstFrame || fellBack || cancelled) { stopByteWatch(); return; }
         const n = fragBytes();
-        if (n > byteCount) { byteCount = n; noteBytes(); }
+        if (n > byteCount) { byteCount = n; noteMedia(); }
         if (Date.now() - lastBytesAt >= DIRECT_NO_BYTES_MS) fallBack('no-bytes-4s');
       }, 250);
       if (native) {
@@ -267,6 +321,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // quality and audio menus correctly stay empty for this source.
       if (stream.progressive) {
         video.src = mode === 'direct' ? url : proxiedSegment(url, stream.referer);
+        watchBuffered();
         armDirect(mode, true);
         return;
       }
@@ -289,7 +344,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // it, and the native path exposes no level API — which is why the menu
       // used to read "Single quality". Prefer hls.js; native only for Safari.
       if (!Hls.isSupported()) {
-        if (video.canPlayType('application/vnd.apple.mpegurl') !== '') { video.src = src; armDirect(mode, true); }
+        if (video.canPlayType('application/vnd.apple.mpegurl') !== '') { video.src = src; watchBuffered(); armDirect(mode, true); }
         else cbRef.current.onFatal?.({ message: 'This browser cannot play HLS video.' });
         return;
       }
@@ -338,7 +393,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // P3: playlists of kept rows come from memory (playlistCache.js).
       const pBase = FetchLoader || cbRef.current.config?.pLoader || Hls.DefaultConfig?.loader;
       hls = new Hls(base
-        ? { ...cbRef.current.config, ...referrerCfg, fLoader: muxedAudioLoader(base, muxed),
+        ? { ...cbRef.current.config, ...referrerCfg, fLoader: muxedAudioLoader(cachedSegmentLoader(base), muxed),
           ...(pBase ? { pLoader: cachedPlaylistLoader(pBase) } : {}) }
         : cbRef.current.config);
       hlsRef.current = hls;
@@ -419,9 +474,47 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         }
       });
       for (const ev of [Hls.Events.MANIFEST_LOADED, Hls.Events.LEVEL_LOADED,
-        Hls.Events.AUDIO_TRACK_LOADED, Hls.Events.FRAG_LOADED]) {
+        Hls.Events.AUDIO_TRACK_LOADED]) {
         if (ev) hls.on(ev, noteBytes);
       }
+      if (Hls.Events.FRAG_LOADED) hls.on(Hls.Events.FRAG_LOADED, noteMedia);
+      // Real media segments for the hedge, and "bytes but no frame": with
+      // NO_FRAME_SEGMENTS media segments in and nothing buffered the row is
+      // left at once, by the same path as the 10 s rule (onAliveNoFrame).
+      // "Buffered" is the VIDEO SourceBuffer alone (BUFFER_APPENDED), not
+      // video.buffered: that is the overlap of audio and video, and stays
+      // empty while a separate audio rendition is slow (vidrift audio took
+      // 1.5-3 s on a phone). Only video that never appends counts.
+      // With no other row (false) nothing changes here: the row keeps the
+      // retries it had before (the 10 s proxy retry, the stall ladder).
+      let mediaSegs = 0;
+      let noFrameTold = false;
+      let videoIn = false;
+      if (Hls.Events.BUFFER_APPENDED) {
+        hls.on(Hls.Events.BUFFER_APPENDED, (_e, data) => {
+          const t = data?.type;
+          if ((t === 'video' || t === 'audiovideo') && data?.timeRanges?.[t]?.length > 0) videoIn = true;
+        });
+      }
+      const checkNoFrame = () => {
+        if (noFrameTold || firstFrame || cancelled || hlsRef.current !== hls) return;
+        if (mediaSegs < NO_FRAME_SEGMENTS || videoIn || hasBufferedMedia(video)) return;
+        noFrameTold = true;
+        let handled = false;
+        try { handled = cbRef.current.onAliveNoFrame?.(stream) === true; } catch { handled = false; }
+        logRoute('alive-no-frame', stream, `segments=${mediaSegs} video=0 ${handled ? 'next-row' : 'last-row'}`);
+        if (!handled) return;
+        fellBack = true;
+        clearTimeout(frameTimer);
+        stopByteWatch();
+      };
+      hls.on(Hls.Events.FRAG_LOADED, (_e, data) => {
+        if (hlsRef.current !== hls || cancelled || !isMediaSegment(data)) return;
+        mediaSegs += 1;
+        tellMedia();
+        checkNoFrame();
+      });
+      if (Hls.Events.FRAG_BUFFERED) hls.on(Hls.Events.FRAG_BUFFERED, checkNoFrame);
       // Bad segment guard (fatalPolicy.badSegmentCounter): tiny fragments before
       // the first frame fail the row at once. Same bytes via the proxy, so no
       // direct->proxy retry: straight to onFatal (failover).
@@ -437,7 +530,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         clearTimeout(frameTimer);
         stopByteWatch();
         try { hls.stopLoad(); } catch { /* torn down */ }
-        cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'badSegments', reason: `bad segments ${label}` }, hls);
+        cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'badSegments', reason: `bad segments ${label}` }, hls, stream);
       });
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
         applyAudio(data?.audioTracks);
@@ -479,7 +572,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
           fallBack(`hls-${data?.details || 'error'}${data?.response?.code ? `-${data.response.code}` : ''}`);
           return;
         }
-        if (data.fatal) { cbRef.current.onFatal?.(data, hls); return; }
+        if (data.fatal) { cbRef.current.onFatal?.(data, hls, stream); return; }
         const d = data?.details;
         if (d === 'manifestLoadError' || d === 'manifestLoadTimeOut'
             || d === 'manifestParsingError') {
@@ -507,7 +600,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
               fallBack(`hls-${d}${code ? `-${code}` : ''}`);
               return;
             }
-            cbRef.current.onFatal?.(escalated, hls);
+            cbRef.current.onFatal?.(escalated, hls, stream);
           }
         }
       });
@@ -524,6 +617,9 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       stopByteWatch();
       dropNativeWatch();
       video.removeEventListener('loadeddata', onFirstFrame);
+      clearTimeout(steadyTimer);
+      video.removeEventListener('progress', onBuffered);
+      video.removeEventListener('loadeddata', onBuffered);
       // Detach the old MediaSource from the element before the next provider
       // is attached. `destroy()` normally does this, but browsers can retain
       // the previous MediaSource during a same-element source switch; the UI

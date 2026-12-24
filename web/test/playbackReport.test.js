@@ -138,7 +138,10 @@ describe('when the player reports', () => {
     const onPlaying = player.match(/const onPlaying = \(\) => \{[\s\S]*?\n    \};/)[0];
     expect(onPlaying).not.toMatch(/ok: true/);
     const confirm = player.match(/const confirmPlayback = useCallback[\s\S]*?\n  \}, \[/)[0];
-    expect(confirm).toMatch(/confirmVerdict\(\{ runtimeMin: playRuntimeMin, durationSec: videoRef\.current\?\.duration,[\s\S]*?\}\) !== 'ok'\) return false/);
+    expect(confirm).toMatch(/const durationSec = videoRef\.current\?\.duration;\n    const verdict = confirmVerdict\(\{ runtimeMin: playRuntimeMin, durationSec,/);
+    expect(confirm).toMatch(/if \(verdict !== 'ok' && verdict !== 'shorter'\) return false;/);
+    // A shorter version returns before the ok report (test/runtimeCheck.test.js).
+    expect(confirm.indexOf("if (verdict === 'shorter')")).toBeLessThan(confirm.indexOf('ok: true'));
     expect(confirm).toMatch(/ok: true/);
     expect(player.match(/ok: true/g)).toHaveLength(1);
     expect(player).toMatch(/const check = \(\) => \{ if \(!rejectRuntimeMismatch\(\)\) confirmPlayback\(\); \};/);

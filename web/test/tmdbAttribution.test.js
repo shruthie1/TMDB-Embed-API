@@ -4,17 +4,17 @@ import { fileURLToPath } from 'node:url';
 import { TMDB_NOTICE } from '../components/PrefsPicker';
 
 /**
- * TMDB API terms require this notice. Web shows it in the languages dialog,
- * the APK on its Languages screen (phone and TV). One text on both.
+ * TMDB API terms require this notice. Web shows it at the foot of Settings
+ * (app/settings/page.jsx), the APK on its Languages screen (phone and TV). One text on both.
  */
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 const NOTICE = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 const APK = '../../android/app/src/main/java/com/chitram/app/ui/';
 
 describe('TMDB attribution', () => {
-  it('web text is the required notice and the dialog renders it', () => {
+  it('web text is the required notice and the Settings screen renders it', () => {
     expect(TMDB_NOTICE).toBe(NOTICE);
-    expect(src('../components/PrefsPicker.jsx')).toMatch(/<p className="lang-modal-credit">\{TMDB_NOTICE\}<\/p>/);
+    expect(src('../app/settings/page.jsx')).toMatch(/<p className="settings-credit">\{TMDB_NOTICE\}<\/p>/);
   });
 
   it('APK holds the same text and both Languages screens show it', () => {
@@ -23,8 +23,8 @@ describe('TMDB attribution', () => {
   });
 
   it('stays less prominent than the brand: small, muted, never bold', () => {
-    const css = src('../app/prefs-modal.css');
-    expect(css).toMatch(/\.lang-modal-credit\{[^}]*font-size:var\(--text-xs\)[^}]*color:var\(--color-text-muted\)/);
-    expect(css).not.toMatch(/\.lang-modal-credit\{[^}]*font-weight/);
+    const css = src('../app/settings.css');
+    expect(css).toMatch(/\.settings-credit\{[^}]*font-size:var\(--text-xs\)[^}]*color:var\(--color-text-muted\)/);
+    expect(css).not.toMatch(/\.settings-credit\{[^}]*font-weight/);
   });
 });

@@ -38,7 +38,12 @@ function harness(stream) {
 }
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const last = () => made.all[made.all.length - 1];
-const proto = (C) => Object.getPrototypeOf(C.prototype).constructor;
+// The base loader under the wrappers (the start-race segment cache adds one).
+const proto = (C) => {
+  let P = Object.getPrototypeOf(C.prototype).constructor;
+  while (P?.name === 'CachedSegmentLoader') P = Object.getPrototypeOf(P.prototype).constructor;
+  return P;
+};
 
 beforeEach(() => { made.all = []; _resetDirectFailures(); vi.spyOn(console, 'info').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
