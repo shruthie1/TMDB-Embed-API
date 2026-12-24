@@ -69,7 +69,7 @@ describe('manual recovery uses the validated ladder', () => {
     // which reports the abandoned source; the codec wording lives in
     // lib/player/fatalPolicy.js.
     const sw = src.slice(src.indexOf('const recoverBySwitching'), src.indexOf('recoverBySwitchingRef.current = recoverBySwitching'));
-    expect(sw).toMatch(/reportPlayback\(\{ \.\.\.reportCtx\.current, \.\.\.reportMetrics\(\), ok: false/);
+    expect(sw).toMatch(/reportFailure\(\{ \.\.\.reportCtx\.current, \.\.\.reportMetrics\(\), ok: false/);
     const fatal = src.slice(src.indexOf('const onFatal'), src.indexOf('const onFatal') + 2600);
     expect(fatal).toMatch(/fatalAction\(data\)/);
     expect(fatal).toMatch(/recoverBySwitching\(action\.reason\)/);

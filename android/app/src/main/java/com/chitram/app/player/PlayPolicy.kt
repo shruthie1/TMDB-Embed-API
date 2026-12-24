@@ -2,6 +2,7 @@ package com.chitram.app.player
 
 import com.chitram.app.data.Ranking
 import com.chitram.app.data.Source
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Pure playback rules ported from the website so the APK behaves the same:
@@ -20,9 +21,188 @@ object PlayPolicy {
      * confirmed good in that state: a truncated file confirmed early ranked
      * first forever on the web.
      */
-    fun runtimeVerdict(runtimeMin: Int?, durationMs: Long): Runtime {
+    fun runtimeVerdict(runtimeMin: Int?, durationMs: Long, agreedSec: Double? = null): Runtime {
         if (runtimeMin == null || runtimeMin <= 0 || durationMs <= 0) return Runtime.UNKNOWN
-        return if (durationMs / 60_000.0 >= runtimeMin * RUNTIME_MIN_RATIO) Runtime.OK else Runtime.MISMATCH
+        if (durationMs / 60_000.0 >= runtimeMin * RUNTIME_MIN_RATIO) return Runtime.OK
+        // An agreed shorter length (below): a file within the tolerance of it passes.
+        return if (agreedSec != null && agreedSec > 0 && kotlin.math.abs(durationMs / 1000.0 - agreedSec) <= AGREE_TOLERANCE_SEC) Runtime.OK else Runtime.MISMATCH
+    }
+
+    // ---- Agreed shorter length (web agreedLength.js, films only) ---------------
+    //
+    // movie/1793054 "Naa Wife Missing": TMDB says 138 min, every source is the same
+    // 99.4 min cut (CastleTV 5965.8 s, MultiMovies 5965.76 s, measured 2026-12-24).
+    // When every row has failed and two independent sources agree on one shorter
+    // length, that length plays. Independent: they share neither provider nor origin
+    // domain. AGREE_FLOOR_MIN keeps the NetMirror 600 s rate-limit clip out.
+
+    /** Copies of one cut differ by seconds; two cuts differ by whole scenes. */
+    const val AGREE_TOLERANCE_SEC = 60.0
+    /** Below 0.6 of the runtime a file misses 2 of every 5 minutes: broken, not a re-cut. */
+    const val AGREE_MIN_RATIO = 0.6
+    /** The shortest feature film (AMPAS, BFI). */
+    const val AGREE_FLOOR_MIN = 40
+
+    /** True when a too-short length may still be agreed on. */
+    fun shortCandidate(runtimeMin: Int?, durationSec: Double): Boolean {
+        if (durationSec.isNaN() || runtimeVerdict(runtimeMin, (durationSec * 1000).toLong()) != Runtime.MISMATCH) return false
+        val min = durationSec / 60
+        return min >= AGREE_FLOOR_MIN && min >= runtimeMin!! * AGREE_MIN_RATIO
+    }
+
+    private val LOCAL_HOST = Regex("^(localhost|127\\.|0\\.0\\.0\\.0|\\[::1]|local\\.invalid$)")
+    /** Our own API and VM hosts: a url served there with no inner url names no origin. */
+    private val OWN_HOSTS: Set<String> = listOf(com.chitram.app.data.Api.BASE, com.chitram.app.data.Api.VM)
+        .mapNotNullTo(HashSet()) { it.toHttpUrlOrNull()?.host?.lowercase() }
+    private val SLD = setOf("co", "com", "net", "org", "gov", "edu", "ac")
+
+    private fun registrable(host: String): String {
+        if (Regex("^[\\d.]+$").matches(host) || host.contains(':')) return host
+        val p = host.split('.')
+        val n = if (p.size > 2 && p.last().length == 2 && p[p.size - 2] in SLD) 3 else 2
+        return p.takeLast(n).joinToString(".")
+    }
+
+    /** The innermost url (up to 3 `?url=` wrappers), parsed; relative urls on local.invalid. */
+    private fun innermost(url: String?): okhttp3.HttpUrl? {
+        var cur = url
+        for (i in 0 until 3) {
+            if (cur.isNullOrBlank()) return null
+            val abs = if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(cur)) cur
+                else "http://local.invalid" + (if (cur.startsWith("/")) cur else "/$cur")
+            val u = abs.toHttpUrlOrNull() ?: return null
+            val inner = u.queryParameter("url")
+            if (inner != null && Regex("^https?:", RegexOption.IGNORE_CASE).containsMatchIn(inner)) { cur = inner; continue }
+            return u
+        }
+        return null
+    }
+
+    /** The origin domain of a stream url, or "" when it is served by our own server. */
+    fun originOf(url: String?): String {
+        val host = innermost(url)?.host?.lowercase() ?: return ""
+        return if (host.isEmpty() || host in OWN_HOSTS || LOCAL_HOST.containsMatchIn(host)) "" else registrable(host)
+    }
+
+    /** One too-short row: [key] is its [rowKey], [mediaUrl] the url reported. */
+    data class ShortRow(val key: String, val provider: String, val mediaUrl: String?, val durationSec: Double)
+
+    data class Agreed(val sec: Double, val keys: List<String>)
+
+    /**
+     * The best agreed length, or null: most independent groups win, then the longer length.
+     * Only rows with a known origin count as a source (castle-demux on our server plus
+     * vidrock on fcxmb is one origin's cut); an origin-less row near the length still
+     * plays once two counted rows agree.
+     */
+    fun findAgreement(entries: List<ShortRow>): Agreed? {
+        val parent = HashMap<String, String>()
+        fun find(x: String): String { var y = x; while (parent[y] != y) y = parent[y]!!; return y }
+        fun join(a: String, b: String) { parent[find(a)] = find(b) }
+        val groupOf = HashMap<ShortRow, String>()
+        for (e in entries) {
+            val p = "p:${e.provider.lowercase()}"
+            parent.putIfAbsent(p, p)
+            val o = originOf(e.mediaUrl)
+            if (o.isNotEmpty()) { val h = "h:$o"; parent.putIfAbsent(h, h); join(p, h) }
+            groupOf[e] = p
+        }
+        var best: Triple<Double, Int, List<String>>? = null
+        for (anchor in entries) {
+            val near = entries.filter { kotlin.math.abs(it.durationSec - anchor.durationSec) <= AGREE_TOLERANCE_SEC }
+            val groups = near.filter { originOf(it.mediaUrl).isNotEmpty() }.map { find(groupOf.getValue(it)) }.toSet().size
+            if (groups < 2) continue
+            if (best == null || groups > best.second || (groups == best.second && anchor.durationSec > best.first)) best = Triple(anchor.durationSec, groups, near.map { it.key })
+        }
+        return best?.let { Agreed(it.first, it.third) }
+    }
+
+    /** One row's identity for failure reports: provider and file (innermost host + path, no query). */
+    fun failureKey(provider: String?, mediaUrl: String?): String {
+        val u = innermost(mediaUrl)
+        val file = when {
+            mediaUrl.isNullOrBlank() -> ""
+            u == null -> mediaUrl
+            else -> (if (u.host == "local.invalid") "" else u.host.lowercase()) + u.encodedPath
+        }
+        return "${provider ?: ""}|$file"
+    }
+
+    /**
+     * A row's identity for the agreement: provider plus file ([failureKey] of the url it
+     * is reported with). Row ids are not stable: a VM row is "<provider>-<index>" in the
+     * answer (a link refresh re-numbers them) and a device row "device-<provider>" (a
+     * re-resolve reuses it for a new file).
+     */
+    fun rowKey(s: Source): String = failureKey(s.provider, DirectRoute.proxyOf(s).url)
+
+    /** A too-short row for [Agreement.hold], keyed by [rowKey]. */
+    fun shortRow(s: Source, durationSec: Double): ShortRow = ShortRow(rowKey(s), s.provider, DirectRoute.proxyOf(s).url, durationSec)
+
+    /** first(key) is true only the first time a row fails in this play (web createReportOnce). */
+    class ReportOnce {
+        private val seen = HashSet<String>()
+        fun first(key: String): Boolean = seen.add(key)
+    }
+
+    data class Deal<R>(val sec: Double, val keys: List<String>, val flush: List<R>)
+
+    /**
+     * One play's too-short rows and their held failure reports (web createAgreement).
+     *   hold     true: the row is a candidate and its report is held. Nothing is held
+     *            once a length is accepted or a full-length row played.
+     *   accept   the deal or null; sets [acceptedSec]. `flush`: held reports of rows
+     *            that do not agree: send them. Again: the agreed rows not dropped.
+     *   drop     an agreed row failed for real after acceptance.
+     *   settle   a full-length row played: every held report, hold nothing more.
+     *   flush    the play ended without agreement: every held report.
+     */
+    class Agreement<R>(private val movie: Boolean, private val keyOf: (R) -> String) {
+        private val entries = LinkedHashMap<String, ShortRow>()
+        private val held = LinkedHashMap<String, Pair<String, R>>()
+        private val dropped = HashSet<String>()
+        private var settled = false
+        var acceptedSec: Double? = null
+            private set
+
+        private fun take(pred: (String) -> Boolean): List<R> {
+            val out = ArrayList<R>()
+            val it = held.entries.iterator()
+            while (it.hasNext()) { val e = it.next(); if (pred(e.value.first)) { out += e.value.second; it.remove() } }
+            return out
+        }
+
+        fun hold(row: ShortRow, runtimeMin: Int?, report: R): Boolean {
+            if (settled || acceptedSec != null || !movie || !shortCandidate(runtimeMin, row.durationSec)) return false
+            entries[row.key] = row
+            dropped.remove(row.key)
+            held[keyOf(report)] = row.key to report
+            return true
+        }
+
+        /** The agreement [accept] would make, changing nothing: choose a playable row first. */
+        fun peek(): Agreed? {
+            if (settled) return null
+            val alive = entries.values.filter { it.key !in dropped }
+            acceptedSec?.let { sec ->
+                val keys = alive.filter { kotlin.math.abs(it.durationSec - sec) <= AGREE_TOLERANCE_SEC }.map { it.key }
+                return if (keys.isEmpty()) null else Agreed(sec, keys)
+            }
+            return findAgreement(alive)
+        }
+
+        fun accept(): Deal<R>? {
+            val a = peek() ?: return null
+            if (acceptedSec != null) return Deal(a.sec, a.keys, emptyList())
+            acceptedSec = a.sec
+            val agreed = a.keys.toSet()
+            take { it in agreed }
+            return Deal(a.sec, a.keys, take { true })
+        }
+
+        fun drop(key: String) { if (acceptedSec != null) dropped += key }
+        fun settle(): List<R> { settled = true; return take { true } }
+        fun flush(): List<R> = take { true }
     }
 
     // ---- Dead-source verdict (switchFlow.js) ----------------------------------

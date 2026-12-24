@@ -9,7 +9,7 @@ const { requireAuth, getSession } = require('./utils/auth');
 const { registerAuthRoutes } = require('./routes/auth');
 const path = require('path');
 const { paths: appPaths } = require('./lib/runtime/paths');
-const { metrics, recordProviderOutcome, recordProviderThrottle, throttled, breakerOpen, budgetFor, latencyEwma, requestCounter } = require('./lib/runtime/metrics');
+const { metrics, recordProviderOutcome, recordProviderThrottle, throttled, throttledUntil, breakerOpen, budgetFor, latencyEwma, requestCounter } = require('./lib/runtime/metrics');
 const { throttleSeconds, isTitleMiss } = require('./lib/mmhub/upstreamFailure');
 const { getStore, mediaIdentityOf } = require('./utils/store');
 const runtime = require('./lib/runtime/environment');
@@ -571,7 +571,12 @@ const urlExpiry = require('./lib/urlExpiry');
 const PROVIDER_PARTIAL_TTL_MS = 5 * 60 * 1000;
 function providerHitSet(ck, rows, maxTtl = PROVIDER_HIT_TTL_MS) {
   const ttl = urlExpiry.cappedTtlMs(maxTtl, rows);
-  if (ttl > 0) providerHitCache.set(ck, rows, ttl);
+  if (ttl <= 0) return;
+  // A partial entry says when it ends: until then a rebuild of the title
+  // serves these same rows, so an answer built on them may be memoised that
+  // long (memoUntilFor).
+  if (rows && rows.partialError) rows.partialUntil = Date.now() + ttl;
+  providerHitCache.set(ck, rows, ttl);
 }
 function providerHitGet(ck) {
   const rows = providerHitCache.get(ck);
@@ -614,12 +619,81 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
   const revision = providerRevision(name);
   const running = providerInflight.get(ck);
   if (running && running.configRevision === revision) return running;
+  const changed = () => ({ outcome: 'error', ms: null, streams: [], error: 'provider configuration changed during lookup' });
+  // How a run ended: counted, cached and logged. Also used for a run that ends
+  // after its probation cut.
+  // `late` also names the cache entry seen when the run began: a full entry
+  // written since then is newer than a late partial or empty end and stays.
+  const settle = (r, t0, late = null) => {
+    if (providerRevision(name) !== revision) return changed();
+    if (r && r.timedOut) {
+      // Unknown, not empty: never cached, and the caller keeps the whole
+      // response out of the memo and the browser cache.
+      recordProviderOutcome(name, 'timeout', Date.now()-t0, 0);
+      console.log(`[api] provider-unknown ${name} tmdbId=${ctx.tmdbId} reason=timeout`);
+      if (titleIsResolvable) rememberLateMiss(r.settled, { name, ck, revision, tmdbId: ctx.tmdbId });
+      return { outcome: 'timeout', ms: null, streams: [], error: `timeout after ${Date.now()-t0}ms` };
+    }
+    const ms = Date.now()-t0;
+    const n = Array.isArray(r) ? r.length : 0;
+    const cachedNow = late ? providerHitCache.get(ck) : null;
+    const superseded = Boolean(cachedNow && cachedNow !== late.entryAtStart && !cachedNow.partialError && (n === 0 || (r && r.upstreamError)));
+    // Part of the provider's upstream failed (one language track, one
+    // platform). Serve the rows it got and cache them for
+    // PROVIDER_PARTIAL_TTL_MS only: the full TTL would hide the missing row
+    // (often the Telugu one) for 30 min after a blip that lasted seconds.
+    if (r && r.upstreamError) {
+      recordProviderOutcome(name, n > 0 ? 'hit' : 'error', ms, n, titleIsResolvable, titleKey);
+      console.log(`[api] provider-partial ${name} tmdbId=${ctx.tmdbId} rows=${n} reason=${String(r.upstreamError).slice(0, 120)}`);
+      if (n > 0 && !superseded) {
+        providerHitSet(ck, Object.assign([...r], { partialError: String(r.upstreamError).slice(0, 200) }),
+          PROVIDER_PARTIAL_TTL_MS);
+        console.log(`[api] provider-partial-cached ${name} tmdbId=${ctx.tmdbId} rows=${n} ttl=5min`);
+      }
+      return { outcome: 'partial', ms, streams: Array.isArray(r) ? r : [], error: String(r.upstreamError).slice(0, 200) };
+    }
+    // A provider's own "not in my catalogue" (r.notListed) is no evidence
+    // about its health: it must not count toward the breaker.
+    const notListed = n === 0 && r && r.notListed === true;
+    // Dropped-all (lib/selfheal/dropAccount.js): the upstream listed
+    // candidates, our filter kept none. Our side, not the provider's health
+    // and not "this title has no streams": no breaker count, no empty cache.
+    const droppedAll = n === 0 && r && r.droppedAll === true;
+    recordProviderOutcome(name, n > 0 ? 'hit' : 'empty', ms, n, titleIsResolvable && !notListed && !droppedAll, titleKey);
+    if (n > 0) providerHitSet(ck, r);
+    else if (titleIsResolvable && !droppedAll && !superseded) providerEmptyCache.set(ck, true);
+    if (droppedAll) console.log(`[api] provider-dropped-all ${name} tmdbId=${ctx.tmdbId}: not counted toward breaker, not cached empty`);
+    console.log(`[api] provider ${name} returned ${n} streams`);
+    return { outcome: n > 0 ? 'hit' : 'empty', ms, streams: Array.isArray(r) ? r : [] };
+  };
+  const failed = (e, t0) => {
+    if (providerRevision(name) !== revision) return changed();
+    console.error(`[api] provider ${name} failed:`, e.message);
+    // Never cached in providerEmptyCache: an error says the provider is
+    // down right now, not that the title is missing. titleKey keeps one
+    // title's repeated failures from tripping the breaker for all titles.
+    // An error marked titleEmpty (vidrift "orionStreams null", a multimovies
+    // 429 back-off with no rows) is about this title, not the provider's
+    // health: 11-24 it made 99 vidrift misses and both vidrift trips.
+    const titleEmpty = !!(e && e.titleEmpty === true);
+    // A provider-wide 429 with a window (Nexus, HubCloud) is back-off, not
+    // a miss: skip the provider for Retry-After (lib/runtime/metrics.js).
+    // titleEmpty wins: a MultiMovies per-server 429 is about one title.
+    const throttleS = titleEmpty ? null : throttleSeconds(e);
+    if (throttleS) recordProviderThrottle(name, throttleS, String(e.message || e));
+    else recordProviderOutcome(name, isTitleMiss(e) ? 'empty' : 'error', Date.now()-t0, 0, titleIsResolvable && !titleEmpty, titleKey);
+    if (titleEmpty) console.log(`[api] provider ${name} error is title-empty tmdbId=${ctx.tmdbId}: not counted toward breaker`);
+    const h = metrics.providerHealth[name];
+    if (h && !isTitleMiss(e)) h.lastErr = String(e.message || e).slice(0, 200);
+    return { outcome: 'error', ms: null, streams: [], error: String(e && e.message || e).slice(0, 200) };
+  };
   const p = (async () => {
     // Yield first so the map entry below exists before the finally can run,
     // even if prov.fetch throws synchronously.
     await null;
     metrics.providerCalls[name] = (metrics.providerCalls[name]||0)+1;
     const t0 = Date.now();
+    const entryAtStart = providerHitCache.get(ck);
     try {
       console.log(`[api] invoking provider ${name} for tmdbId=${ctx.tmdbId}`);
       // Probation (ott budgetFor): a provider judged on >= 5 attempts that has
@@ -632,70 +706,27 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
         const run = require('./lib/mmhub/resolveContext').run(name,ctx,()=>prov.fetch(ctx));
         run.catch(() => {});
         r = await Promise.race([run, new Promise((resolve) => {
-          timer = setTimeout(() => { const out = []; out.timedOut = true; out.settled = run; resolve(out); }, budget);
+          timer = setTimeout(() => { const out = []; out.timedOut = true; out.settled = run; out.probation = true; resolve(out); }, budget);
         })]).finally(() => clearTimeout(timer));
-        if (r && r.timedOut) console.log(`[api] provider-probation ${name} cut at ${budget}ms (never succeeded)`);
+        if (r && r.probation) {
+          // The run goes on to its own deadline and its end is the outcome:
+          // counted once (a late hit ends probation), its rows cached for the
+          // next open. Prod 2026-12-24 [80ec579d]: Nexus cut at 8000 ms, done
+          // at 10331 ms with 7 rows (1 Telugu), all thrown away, and 171
+          // attempts with 0 successes kept it on probation.
+          console.log(`[api] provider-probation ${name} cut at ${budget}ms (never succeeded); its late end is counted and cached`);
+          console.log(`[api] provider-unknown ${name} tmdbId=${ctx.tmdbId} reason=probation-cut`);
+          r.settled.then((late) => settle(late, t0, { entryAtStart }), (e) => failed(e, t0)).then((o) => {
+            console.log(`[api] probation-late ${name} tmdbId=${ctx.tmdbId} outcome=${o.outcome} rows=${o.streams.length} after ${Date.now()-t0}ms`);
+          }, () => {});
+          return { outcome: 'timeout', ms: null, streams: [], error: `probation cut after ${Date.now()-t0}ms` };
+        }
       } else {
         r = await require('./lib/mmhub/resolveContext').run(name,ctx,()=>prov.fetch(ctx));
       }
-      if (providerRevision(name) !== revision) return { outcome: 'error', ms: null, streams: [], error: 'provider configuration changed during lookup' };
-      if (r && r.timedOut) {
-        // Unknown, not empty: never cached, and the caller keeps the whole
-        // response out of the memo and the browser cache.
-        recordProviderOutcome(name, 'timeout', Date.now()-t0, 0);
-        console.log(`[api] provider-unknown ${name} tmdbId=${ctx.tmdbId} reason=timeout`);
-        if (titleIsResolvable) rememberLateMiss(r.settled, { name, ck, revision, tmdbId: ctx.tmdbId });
-        return { outcome: 'timeout', ms: null, streams: [], error: `timeout after ${Date.now()-t0}ms` };
-      }
-      const ms = Date.now()-t0;
-      const n = Array.isArray(r) ? r.length : 0;
-      // Part of the provider's upstream failed (one language track, one
-      // platform). Serve the rows it got and cache them for
-      // PROVIDER_PARTIAL_TTL_MS only: the full TTL would hide the missing row
-      // (often the Telugu one) for 30 min after a blip that lasted seconds.
-      if (r && r.upstreamError) {
-        recordProviderOutcome(name, n > 0 ? 'hit' : 'error', ms, n, titleIsResolvable, titleKey);
-        console.log(`[api] provider-partial ${name} tmdbId=${ctx.tmdbId} rows=${n} reason=${String(r.upstreamError).slice(0, 120)}`);
-        if (n > 0) {
-          providerHitSet(ck, Object.assign([...r], { partialError: String(r.upstreamError).slice(0, 200) }),
-            PROVIDER_PARTIAL_TTL_MS);
-          console.log(`[api] provider-partial-cached ${name} tmdbId=${ctx.tmdbId} rows=${n} ttl=5min`);
-        }
-        return { outcome: 'partial', ms, streams: Array.isArray(r) ? r : [], error: String(r.upstreamError).slice(0, 200) };
-      }
-      // A provider's own "not in my catalogue" (r.notListed) is no evidence
-      // about its health: it must not count toward the breaker.
-      const notListed = n === 0 && r && r.notListed === true;
-      // Dropped-all (lib/selfheal/dropAccount.js): the upstream listed
-      // candidates, our filter kept none. Our side, not the provider's health
-      // and not "this title has no streams": no breaker count, no empty cache.
-      const droppedAll = n === 0 && r && r.droppedAll === true;
-      recordProviderOutcome(name, n > 0 ? 'hit' : 'empty', ms, n, titleIsResolvable && !notListed && !droppedAll, titleKey);
-      if (n > 0) providerHitSet(ck, r);
-      else if (titleIsResolvable && !droppedAll) providerEmptyCache.set(ck, true);
-      if (droppedAll) console.log(`[api] provider-dropped-all ${name} tmdbId=${ctx.tmdbId}: not counted toward breaker, not cached empty`);
-      console.log(`[api] provider ${name} returned ${n} streams`);
-      return { outcome: n > 0 ? 'hit' : 'empty', ms, streams: Array.isArray(r) ? r : [] };
+      return settle(r, t0);
     } catch (e) {
-      if (providerRevision(name) !== revision) return { outcome: 'error', ms: null, streams: [], error: 'provider configuration changed during lookup' };
-      console.error(`[api] provider ${name} failed:`, e.message);
-      // Never cached in providerEmptyCache: an error says the provider is
-      // down right now, not that the title is missing. titleKey keeps one
-      // title's repeated failures from tripping the breaker for all titles.
-      // An error marked titleEmpty (vidrift "orionStreams null", a multimovies
-      // 429 back-off with no rows) is about this title, not the provider's
-      // health: 11-24 it made 99 vidrift misses and both vidrift trips.
-      const titleEmpty = !!(e && e.titleEmpty === true);
-      // A provider-wide 429 with a window (Nexus, HubCloud) is back-off, not
-      // a miss: skip the provider for Retry-After (lib/runtime/metrics.js).
-      // titleEmpty wins: a MultiMovies per-server 429 is about one title.
-      const throttleS = titleEmpty ? null : throttleSeconds(e);
-      if (throttleS) recordProviderThrottle(name, throttleS, String(e.message || e));
-      else recordProviderOutcome(name, isTitleMiss(e) ? 'empty' : 'error', Date.now()-t0, 0, titleIsResolvable && !titleEmpty, titleKey);
-      if (titleEmpty) console.log(`[api] provider ${name} error is title-empty tmdbId=${ctx.tmdbId}: not counted toward breaker`);
-      const h = metrics.providerHealth[name];
-      if (h && !isTitleMiss(e)) h.lastErr = String(e.message || e).slice(0, 200);
-      return { outcome: 'error', ms: null, streams: [], error: String(e && e.message || e).slice(0, 200) };
+      return failed(e, t0);
     } finally {
       if (providerInflight.get(ck) === p) providerInflight.delete(ck);
     }
@@ -757,6 +788,19 @@ function memoGet(key) {
     console.log(`[api] url-expired cache=memo key=${key} - re-resolving`);
     return null;
   }
+  // A short memo answer (memoUntilFor) lives only while a rebuild would give
+  // it again: a provider whose breaker closed early (a hit elsewhere) or
+  // whose partial entry healed or went is asked now, not at the memo's end.
+  const back = payload && (payload[MEMO_UNKNOWN] || []).find(([name, partialUntil]) => {
+    const u = memoUntilFor(name, key.split(':').slice(0, 4).join(':'), Date.now(), Boolean(partialUntil));
+    // Another end time is another partial entry: newer rows than this memo's.
+    return !u || (partialUntil && u.until !== partialUntil);
+  });
+  if (back) {
+    streamsMemo.delete(key);
+    console.log(`[api] memo-drop key=${key} why=${back[0]}-back - re-resolving`);
+    return null;
+  }
   return payload;
 }
 // A background file-tag probe relabelled rows of a title (lib/media/
@@ -795,7 +839,29 @@ require('./lib/mmhub/partialHeal').onHealed((h) => {
 // An answer without a breaker-skipped provider: short, so that provider's rows
 // are back soon after its breaker closes.
 const SKIPPED_MEMO_MS = Math.min(STREAMS_MEMO_MS, 5 * 60 * 1000);
-function memoSet(key, payload, ttlMs = STREAMS_MEMO_MS) {
+// Until when a rebuild of the title would give the same answer for a provider
+// that is unknown in it, or null when it might not. A breaker or Retry-After
+// skips the provider until it reopens; a cached partial is served as is until
+// its entry ends. Prod VM1 2026-12-23 19:56 to 12-24 04:56 UTC: 0 memo hits
+// in 23 lookups, 15 of them repeats; insertunit (HTTP 422 on every title,
+// breaker open) blocked 14, a cached cineverse/gdmirror partial 2 more.
+// usedPartial: the answer holds this provider's cached partial rows. Any
+// other unknown provider gave the answer no rows, so cached rows of it (a late
+// end that landed after its cut) make a rebuild differ: no memo. VM copy
+// 2026-12-24 05:26: Nexus cut at 2 s, its 7 rows (1 Telugu) cached at 4.5 s,
+// the answer without them memoised at 9.3 s and served on the next open.
+function memoUntilFor(name, titleKey, now = Date.now(), usedPartial = false) {
+  const hit = providerHitCache.get(`${name}|${titleKey}`);
+  if (usedPartial) return hit && hit.partialError && hit.partialUntil > now ? { until: hit.partialUntil, why: 'partial' } : null;
+  if (hit) return null;
+  const h = metrics.providerHealth[name];
+  const until = Math.max(h && h.trippedUntil > now ? h.trippedUntil : 0, throttledUntil(name) || 0);
+  return until > now ? { until, why: 'breaker' } : null;
+}
+// The unknown providers of a short memo answer. Not enumerable: never sent.
+const MEMO_UNKNOWN = Symbol('memoUnknown');
+function memoSet(key, payload, ttlMs = STREAMS_MEMO_MS, unknown = []) {
+  if (payload && unknown.length) Object.defineProperty(payload, MEMO_UNKNOWN, { value: [...unknown], enumerable: false });
   // Never cache an empty result: a transient upstream failure would otherwise
   // be pinned for the full TTL, turning one bad moment into ten dead minutes.
   if (!payload || !Array.isArray(payload.streams) || payload.streams.length === 0) return;
@@ -1114,7 +1180,11 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     const cached = req.query.refresh === '1' ? null : memoGet(mk);
     if (cached) {
       metrics.memoHits = (metrics.memoHits || 0) + 1;
-      res.set('Cache-Control', `private, max-age=${STREAMS_CACHE_SECONDS}`);
+      // A short memo answer still names its unknown providers: no browser
+      // cache past the server's own short window.
+      const unknown = Array.isArray(cached.providerErrors) && cached.providerErrors.length;
+      res.set('Cache-Control', unknown ? 'no-store' : `private, max-age=${STREAMS_CACHE_SECONDS}`);
+      console.log(`[api] memo-hit tmdbId=${tmdbId} key=${mk}${unknown ? ` unknown=${cached.providerErrors.join(',')}` : ''}`);
       // The memo holds the order from when it was built. Re-rank on every
       // read so a playback report that landed since takes effect now, not
       // after STREAMS_MEMO_MS.
@@ -1173,6 +1243,8 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     const titleKey = `${type}:${tmdbId}:${season ?? ''}:${episode ?? ''}`;
     // This request's provider runs, keyed like the provider caches.
     const requestRuns = new Map();
+    // Providers whose rows in this answer are a cached or live partial.
+    const partialFrom = new Set();
     const runProvider = async (name, { bypassBreaker = false } = {}) => {
       const prov = getProvider(name);
       if (!prov || !prov.enabled) return [];
@@ -1182,6 +1254,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         if (hit) {
           providerTimings[name] = 0;
           // A cached partial stays partial: reported, and kept out of the memo.
+          if (hit.partialError) partialFrom.add(name);
           if (hit.partialError && !erroredProviders.includes(name)) {
             erroredProviders.push(name);
             providerErrorWhy[name] = `cached partial: ${hit.partialError}`.slice(0, 120);
@@ -1218,6 +1291,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       }
       const o = await shared;
       providerTimings[name] = o.ms;
+      if (o.outcome === 'partial' && o.streams.length) partialFrom.add(name);
       // error, timeout and partial all leave this title's answer UNKNOWN for
       // the provider, so the response must not be cached (see below).
       if (firstRun && o.outcome !== 'hit' && o.outcome !== 'empty') {
@@ -1754,7 +1828,21 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // A probe that landed after the tags were applied above: this answer
     // lacks them, so it is not memoised (the next request rebuilds).
     const langLanded = languagesLater.landedSince(String(tmdbId), tagsAppliedAt);
-    if (!late.length && !cacheBlockingErrors.length && !langLanded) memoSet(mk, payload, quietSkips.length ? SKIPPED_MEMO_MS : STREAMS_MEMO_MS);
+    // An unknown provider blocks the memo unless a rebuild before a known
+    // time would give this same answer (memoUntilFor). Then the memo keeps it
+    // until the earliest such time, at most SKIPPED_MEMO_MS, and the answer
+    // stays marked (providerErrors, no-store).
+    const memoNow = Date.now();
+    const stable = cacheBlockingErrors.map((name) => [name, changedProviders.includes(name) ? null
+      : memoUntilFor(name, titleKey, memoNow, partialFrom.has(name))]);
+    const shortMemo = stable.length && stable.every(([, u]) => u) ? Math.min(SKIPPED_MEMO_MS, ...stable.map(([, u]) => u.until - memoNow)) : 0;
+    const memoTtl = !cacheBlockingErrors.length ? (quietSkips.length ? SKIPPED_MEMO_MS : STREAMS_MEMO_MS) : shortMemo;
+    const memoWhy = late.length ? `late=${late.map((x) => x.name).join(',')}` : langLanded ? 'lang-landed'
+      : memoTtl > 0 ? null : `unknown=${stable.filter(([, u]) => !u).map(([n]) => n).join(',')}`;
+    if (!memoWhy) memoSet(mk, payload, memoTtl, stable.map(([n, u]) => [n, u.why === 'partial' ? u.until : 0]));
+    console.log(`[api] memo-${memoWhy ? 'skip' : 'store'} tmdbId=${tmdbId} key=${mk} at=+${memoNow - reqT0}ms`
+      + (memoWhy ? ` why=${memoWhy}` : ` ttl=${Math.round(urlExpiry.cappedTtlMs(memoTtl, streams) / 1000)}s`)
+      + (!memoWhy && stable.length ? ` short=${stable.map(([n, u]) => `${n}:${u.why}`).join(',')}` : ''));
     if (erroredProviders.length > cacheBlockingErrors.length) {
       console.log(`[api] memo-ondevice-error tmdbId=${tmdbId} ignored=${erroredProviders.filter((n) => !cacheBlockingErrors.includes(n)).join(',')}`
         + ` cached=${!late.length && !cacheBlockingErrors.length}`);

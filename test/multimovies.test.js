@@ -1081,7 +1081,7 @@ test('relay row whose first segment is refused is kept and marked byteCheck ok:f
     await mm._disguiseSettled();
 });
 
-test('relay row with a playable first segment has no byteCheck mark', async (t) => {
+test('relay row with a playable first segment is marked ok by its own check', async (t) => {
     const mm = require('../providers/multimovies');
     mm._config.audioTimeoutMs = 100;
     mm._clearDisguiseCache();
@@ -1095,7 +1095,8 @@ test('relay row with a playable first segment has no byteCheck mark', async (t) 
     ]);
     const rows = await mm.getMultimoviesStreams('784572', 'movie');
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].byteCheck, undefined);
+    // Its own pass (2026-12-24): a host verdict must not sink it (lib/media/deadHosts.js).
+    assert.deepEqual(rows[0].byteCheck, { ok: true });
     await mm._disguiseSettled();
 });
 

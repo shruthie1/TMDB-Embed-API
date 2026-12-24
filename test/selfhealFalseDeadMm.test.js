@@ -76,7 +76,7 @@ test('MM-C a file host that answers 429 with Referer and 206 without heals the r
     const te = rows.find((r) => r.url === FILE);
     assert.ok(te);
     assert.deepEqual(te.languages, ['Telugu'], 'the label stays');
-    assert.equal(te.byteCheck, undefined, JSON.stringify(te.byteCheck));
+    assert.deepEqual(te.byteCheck, { ok: true }, 'healed headers passed: not sunk');
     assert.equal(te.headers.Referer, undefined);
     assert.ok(te.headers['User-Agent']);
     assert.equal(rows.drops.state, 'ok');

@@ -117,6 +117,15 @@ object FailPolicy {
 
     data class Step(val wait: Boolean, val next: Source?, val lang: String)
 
+    /**
+     * Web failoverBudget.realPlay: the automatic refresh (refreshedOnce) comes back
+     * only after [LastProviderStore.PLAYED_MS] of play confirmed good by the runtime
+     * check, so a link that expires an hour into a film refreshes again. A row
+     * rejected before that (the 1793054 loop on the web) never earns it back.
+     */
+    fun realPlay(playedMs: Long, confirmed: Boolean): Boolean =
+        confirmed && playedMs >= com.chitram.app.data.LastProviderStore.PLAYED_MS
+
     fun carries(s: Source?, lang: String?): Boolean =
         s != null && !lang.isNullOrBlank() && s.languages.any { com.chitram.app.data.Ranking.sameLanguage(it, lang) }
 
@@ -141,6 +150,32 @@ object FailPolicy {
         val alt = PlayPolicy.nextAlive(pool, tried, lang, height)
         if (alt != null && morePending && waitedMs < FULL_WAIT_MS) return Step(true, null, want)
         return Step(false, alt, want)
+    }
+
+    /**
+     * Keep waiting for the pending full list? [failoverStep]'s wait (an alive row, none
+     * in [want]), and also when NO alive row is left: the agreed shorter length (and the
+     * end card) must not come before the full rows land. Capped at [FULL_WAIT_MS], so
+     * the wait always ends.
+     */
+    fun keepWaiting(pool: List<Source>, tried: Set<String>, lang: String?, height: Int?, want: String, morePending: Boolean, waitedMs: Long = 0): Boolean =
+        failoverStep(pool, tried, lang, height, want, morePending, waitedMs).wait ||
+            (morePending && waitedMs < FULL_WAIT_MS && PlayPolicy.nextAlive(pool, tried, lang, height) == null)
+
+    /**
+     * The row an agreed length plays: only the agreed rows ([keys], by file) come back from
+     * [dead]; the best of them by the failover ranking in [lang] (Telugu first). Null
+     * when none of them is in the list: then nothing is accepted.
+     */
+    fun agreedPick(sources: List<Source>, dead: Set<String>, keys: Collection<String>, lang: String): Source? {
+        val ids = agreedIds(sources, keys)
+        return failoverStep(sources.filter { it.id in ids }, dead - ids, lang, null, lang, morePending = false).next
+    }
+
+    /** The ids the agreed rows ([PlayPolicy.rowKey]s) have in the list now. */
+    fun agreedIds(sources: List<Source>, keys: Collection<String>): Set<String> {
+        val k = keys.toSet()
+        return sources.filter { PlayPolicy.rowKey(it) in k }.mapTo(HashSet()) { it.id }
     }
 
     enum class ResolveMiss { GO_OFFLINE, FAIL_OVER }

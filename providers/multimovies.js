@@ -725,6 +725,17 @@ function disguisedHost(levelUrl) {
 // `onHeaders(h)`: called when the check only passed with the other header
 // profile (headerProfile.fetchProfiled: one alternate on a 403/429), so the
 // row can carry the headers that work instead of sinking.
+//
+// Answers: a status number (refused), SEGMENT_OK (2xx, media bytes),
+// SEGMENT_DISGUISED (2xx, an image header at byte 0), null (could not check,
+// or 2xx bytes that are neither) or undefined (no answer in the cap). The verdict is this row's own: the
+// relay fronts many origins. Measured 2026-12-24 on RRR 579974, all on
+// proxy.vidbolt.xyz: the 6-audio master 403 on every segment, the Tamil and
+// Hindi masters 200 MPEG-TS, an untagged master a PNG with TS after it.
+// With no verdict on a passing row, the host's 403 (lib/media/deadHosts.js)
+// and the 6 h per-host disguise guess sank the Tamil and Hindi rows too.
+const SEGMENT_OK = 'ok';
+const SEGMENT_DISGUISED = 'disguised';
 function firstSegmentRefused(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null) {
     // The cap holds even when a fetch ignores its abort signal.
     let timer;
@@ -738,12 +749,48 @@ async function fileStatus(url, capMs, headers, onHeaders = null) {
         const signal = AbortSignal.timeout(Math.max(1, capMs));
         const p = await headerProfile.fetchProfiled(fetch, url, headers, { init: { headers: { Range: 'bytes=0-15' }, signal }, refererHeaders: streamHeaders() });
         const r = p.res;
-        if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
-        if (r.ok && onHeaders && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
-        return r.ok ? null : r.status;
+        if (!r.ok) {
+            if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+            return r.status;
+        }
+        if (onHeaders && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
+        return looksLikeMedia(await headBytes(r)) ? SEGMENT_OK : null;
     } catch {
         return null;
     }
+}
+// True when the first bytes are a media container: MPEG-TS sync at byte 0, an
+// ISO-BMFF box (ftyp/styp/moof/moov/sidx/free/mdat) at bytes 4-8, ID3, AAC
+// ADTS or Matroska. Anything else (HTML, JSON, text) proves nothing either way.
+const MEDIA_BOXES = new Set(['ftyp', 'styp', 'moof', 'moov', 'sidx', 'free', 'mdat']);
+function looksLikeMedia(bytes) {
+    const b = Buffer.from(bytes || []);
+    // 0x47 is also "G": a GIF or a text body ("Gone") is not a TS packet, which
+    // always has binary bytes near its header.
+    if (b[0] === 0x47 && !looksLikeImage(b) && b.some((x) => x > 0x7e || (x < 0x20 && x !== 9 && x !== 10 && x !== 13))) return true;
+    if (b.length >= 8 && MEDIA_BOXES.has(b.subarray(4, 8).toString('latin1'))) return true;
+    if (b.length >= 3 && b.subarray(0, 3).toString('latin1') === 'ID3') return true;
+    if (b.length >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return true;
+    return b.length >= 4 && b.readUInt32BE(0) === 0x1a45dfa3;
+}
+// Up to `n` first bytes of a body, then the rest is cancelled (a host may
+// ignore Range and send the whole segment).
+async function headBytes(res, n = 16) {
+    if (!res.body || typeof res.body.getReader !== 'function') return Buffer.from(await res.arrayBuffer()).subarray(0, n);
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0;
+    try {
+        while (got < n) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parts.push(Buffer.from(value));
+            got += value.length;
+        }
+    } finally {
+        reader.cancel().catch(() => {});
+    }
+    return Buffer.concat(parts).subarray(0, n);
 }
 // The first URI line of a media playlist, reading only as far as it. Relay
 // variants are 0.5-1.2 MB (1003596: 504987 b in 796 ms from the laptop).
@@ -785,9 +832,13 @@ async function segmentStatus(masterText, masterUrl, capMs, headers = streamHeade
         // set must then serve both.
         const p = await headerProfile.fetchProfiled(fetch, segUrl, headers, { init: { headers: { Range: 'bytes=0-15' }, signal }, refererHeaders: streamHeaders() });
         const r = p.res;
-        if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
-        if (r.ok && onHeaders && hostOf(segUrl) === hostOf(masterUrl) && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
-        return r.ok ? null : r.status;
+        if (!r.ok) {
+            if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
+            return r.status;
+        }
+        if (onHeaders && hostOf(segUrl) === hostOf(masterUrl) && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
+        const head = await headBytes(r);
+        return looksLikeImage(head) ? SEGMENT_DISGUISED : looksLikeMedia(head) ? SEGMENT_OK : null;
     } catch {
         return null;
     }
@@ -949,7 +1000,9 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
                 row.headers = healed.h;
                 console.log(`[selfheal] header-heal multimovies ${hostOf(src.url) || '?'} for ${tmdbId}: row headers now ${healed.profile} (first bytes refused with the other profile)`);
             }
-            if (refused) {
+            if (refused === SEGMENT_OK) {
+                row.byteCheck = { ok: true };
+            } else if (refused) {
                 row.byteCheck = { ok: false, reason: `segment http ${refused}` };
                 console.log(`[multimovies] first bytes refused for ${tmdbId}: http ${refused} (${hostOf(src.url) || '?'}), row sinks`);
             } else if (refused === undefined) {
@@ -1009,7 +1062,13 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         if (refused === undefined) {
             console.log(`[multimovies] first segment unchecked for ${tmdbId}: no answer in time (${hostOf(src.url) || '?'}), row unmarked`);
         }
-        if (refused) {
+        // The row's own first segment, when it answered, replaces the host guess above.
+        if (refused === SEGMENT_OK) {
+            row.byteCheck = { ok: true };
+        } else if (refused === SEGMENT_DISGUISED) {
+            row.byteCheck = { ok: false, reason: 'disguised' };
+            console.log(`[multimovies] first segment is an image for ${tmdbId} (${hostOf(src.url) || '?'}), row sinks`);
+        } else if (refused) {
             // Kept, never dropped: the byte check sinks it inside its language group.
             row.byteCheck = { ok: false, reason: `segment http ${refused}` };
             console.log(`[multimovies] first segment refused for ${tmdbId}: http ${refused} (${hostOf(src.url) || '?'}), row sinks`);
@@ -1415,7 +1474,7 @@ module.exports = {
     getMultimoviesStreams,
     CONFIG_DEFAULTS,
     UPSTREAM,
-    _internal: { origin, resolveUrl, streamHeaders, playerPath },
+    _internal: { origin, resolveUrl, streamHeaders, playerPath, looksLikeMedia },
     STREAM_HEADERS,
     streamFromMaster,
     streamFromFile,

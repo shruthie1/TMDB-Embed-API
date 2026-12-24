@@ -53,7 +53,9 @@ describe('reporting a playback outcome', () => {
     expect(api).toMatch(/export function reportPlayback\(/);
     // 6 direct calls until 2026-11-16; fatal errors now report through
     // recoverBySwitching, so 3 call sites cover the same outcomes.
-    expect(player.match(/reportPlayback\(/g).length).toBeGreaterThanOrEqual(3);
+    // Failures go through reportFailure (one report per row per play,
+    // lib/player/failoverBudget.js), which calls reportPlayback.
+    expect(player.match(/(reportPlayback|reportFailure)\(/g).length).toBeGreaterThanOrEqual(3);
     expect(player).toMatch(/fatalAction\(data\)/);
   });
 });
@@ -70,7 +72,7 @@ describe('when the player reports', () => {
     // recoverBySwitching is the single place a source is given up on, whether
     // that came from a 403 or a stall.
     const fn = player.match(/const recoverBySwitching = useCallback[\s\S]*?\n  \}, \[/)[0];
-    expect(fn).toMatch(/reportPlayback\(\{[\s\S]*?ok: false/);
+    expect(fn).toMatch(/reportFailure\(\{[\s\S]*?ok: false/);
   });
 
   it('reports once per stream, and again after a switch', () => {
@@ -130,13 +132,33 @@ describe('when the player reports', () => {
   it('never confirms a play while the runtime check cannot run', () => {
     // Krack 784572: a truncated file confirmed before runtimeMin loaded
     // ranked first forever. ok:true is sent only from confirmPlayback, and
-    // only on an 'ok' runtime verdict; the duration/poll check retries it.
+    // only on an 'ok' confirmVerdict, which waits for the full record before a
+    // missing runtime counts as absent (test/runtimeCheck.test.js); the
+    // duration/poll check retries it.
     const onPlaying = player.match(/const onPlaying = \(\) => \{[\s\S]*?\n    \};/)[0];
     expect(onPlaying).not.toMatch(/ok: true/);
     const confirm = player.match(/const confirmPlayback = useCallback[\s\S]*?\n  \}, \[/)[0];
-    expect(confirm).toMatch(/runtimeVerdict\(title\.runtimeMin, videoRef\.current\?\.duration\) !== 'ok'\) return false/);
+    expect(confirm).toMatch(/confirmVerdict\(\{ runtimeMin: playRuntimeMin, durationSec: videoRef\.current\?\.duration,[\s\S]*?\}\) !== 'ok'\) return false/);
     expect(confirm).toMatch(/ok: true/);
     expect(player.match(/ok: true/g)).toHaveLength(1);
     expect(player).toMatch(/const check = \(\) => \{ if \(!rejectRuntimeMismatch\(\)\) confirmPlayback\(\); \};/);
+  });
+});
+
+describe('a title with no TMDB runtime still reports its play', () => {
+  const page = readFileSync(fileURLToPath(new URL('../app/title/[type]/[id]/page.jsx', import.meta.url)), 'utf8');
+
+  it('confirms through confirmVerdict, with a played timer and the full-record flag', () => {
+    // tv/262838 2026-12-23: runtimeVerdict stayed 'unknown', no report was sent.
+    const fn = player.match(/const confirmPlayback = useCallback[\s\S]*?\n  \}, \[/)[0];
+    expect(fn).toMatch(/confirmVerdict\(\{/);
+    expect(fn).toMatch(/runtimeFinal/);
+    expect(fn).toMatch(/playedEnoughRef\.current/);
+    expect(player).toMatch(/playedEnoughRef\.current = false/);
+    expect(player).toMatch(/playedEnoughRef\.current = true;\s*\n\s*confirmPlayback\(\)/);
+  });
+
+  it('tells the player when the full record is in', () => {
+    expect(page).toMatch(/runtimeFinal=\{full\}/);
   });
 });

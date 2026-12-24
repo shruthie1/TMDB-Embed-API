@@ -432,6 +432,8 @@ export default function TitlePage() {
           episode={play.episode || 0}
           startAt={play.startAt || 0}
           epTitle={play.label || null}
+          // The full record is in: a null runtimeMin now means TMDB has none.
+          runtimeFinal={full}
           onClose={() => {
             setPlay(null);
             setResume(isTv ? getNextUp(tmdbId, t.seasonList)

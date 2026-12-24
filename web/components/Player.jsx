@@ -25,11 +25,12 @@ import {
 import EmbedStage from './player/EmbedStage';
 import useFocusTrap from './useFocusTrap';
 import { VA_EMBED_ID, vaEmbedChoice, shouldAutoEmbed } from '../lib/player/vaEmbed';
-import { failoverLanguage, markDead, nextAlive, qualityHeight } from '../lib/player/deadSources';
+import { deadKey, failoverLanguage, markDead, nextAlive, qualityHeight } from '../lib/player/deadSources';
 import { fatalAction } from '../lib/player/fatalPolicy';
 import { FULL_WAIT_MS, failoverStep, wantedLanguage } from '../lib/player/fullWait';
 import { canFailOver, offlineAction, retryResumeAt } from '../lib/player/offlineRecovery';
-import { runtimeVerdict } from '../lib/player/runtimeCheck';
+import { runtimeVerdict, confirmVerdict } from '../lib/player/runtimeCheck';
+import { playRuntime, useEpisodeRuntime } from '../lib/player/episodeRuntime';
 import {
   SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, rearmSourceSwitch, tickSourceSwitch,
 } from '../lib/player/switchFlow';
@@ -42,6 +43,8 @@ import { canCast, castBody, prepareCast } from '../lib/cast';
 import { pairDecodable } from '../lib/player/codecSupport';
 import { pairDonors } from '../lib/player/addAudio';
 import { makeNotice } from '../lib/player/notice';
+import { createFailoverBudget, createReportOnce, failureKey, NO_STREAM_WORKS, realPlay } from '../lib/player/failoverBudget';
+import { agreedRows, createAgreement, exhaustedAction, fullListStep } from '../lib/player/agreedLength';
 import { capCueLines, cueBottomPx, cueFontPx, cueLiftPx, isPhoneCaptionsNow } from '../lib/player/cueStyle';
 import { createAddAudioJourney, makeCheckPair, pairedStream, resumePoint, streamKey } from './player/addAudioJourney';
 import {
@@ -100,7 +103,7 @@ function seekBy(video, d) {
 const OFFLINE_MESSAGE = "You're offline. Playback will resume when the connection returns.";
 
 export default function Player({ title, startAt = 0, season = 0, episode = 0,
-                                 epTitle = null, onClose, onNext }) {
+                                 epTitle = null, onClose, onNext, runtimeFinal = false }) {
   const videoRef = useRef(null);
   /**
    * A transient message over the picture.
@@ -361,7 +364,20 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   const playIdRef = useRef(null);
   const playKeyRef = useRef(null);
   const playKey = `${title.mediaType}:${title.tmdbId}:${season}:${episode}`;
-  if (playKeyRef.current !== playKey) { playKeyRef.current = playKey; playIdRef.current = newPlayId(); }
+  // Per play: how often failover may re-resolve on its own, and which row
+  // failures were already reported (lib/player/failoverBudget.js).
+  const failoverBudgetRef = useRef(null);
+  const reportOnceRef = useRef(null);
+  // Per play: rows rejected as too short, and a shorter length two
+  // independent sources agree on (lib/player/agreedLength.js, films only).
+  const agreementRef = useRef(null);
+  if (playKeyRef.current !== playKey) {
+    playKeyRef.current = playKey; playIdRef.current = newPlayId();
+    if (failoverBudgetRef.current) failoverBudgetRef.current.reset();
+    else failoverBudgetRef.current = createFailoverBudget();
+    reportOnceRef.current = createReportOnce();
+    agreementRef.current = createAgreement({ mediaType: title.mediaType });
+  }
   // Long frames from Play to the first frame, per play (lib/player/longFrames.js).
   const longFramesRef = useRef(null);
   useEffect(() => {
@@ -369,6 +385,13 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     longFramesRef.current.start();
     return () => longFramesRef.current?.stop();
   }, [playKey]);
+  // The runtime this play is checked against: the episode's, then the
+  // series', then unknown (lib/player/episodeRuntime.js, APK Vms.kt parity).
+  const episodeRuntime = useEpisodeRuntime({ mediaType: title.mediaType, tmdbId: title.tmdbId, season, episode });
+  const { runtimeMin: playRuntimeMin, final: playRuntimeFinal } = playRuntime({
+    mediaType: title.mediaType, seriesRuntimeMin: title.runtimeMin,
+    episodeRuntimeMin: episodeRuntime.runtimeMin, lookup: episodeRuntime.lookup, recordFinal: runtimeFinal,
+  });
   const reportCtx = useRef({});
   reportCtx.current = {
     playId: playIdRef.current,
@@ -390,6 +413,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // until the runtime check can run, but startupMs must stay the first-frame
   // time: it feeds cachedStartupMaxMs and the learned ranking.
   const firstFrameMetricsRef = useRef(null);
+  // Set after 10 s of real play on the current stream (effect below confirmPlayback).
+  const playedEnoughRef = useRef(false);
   // Held in a ref of its own because reportMetrics is a useCallback([]) that
   // several handlers close over. Reading `resolve` directly there would capture
   // the first render's object and quietly go stale if the hook ever returns a
@@ -431,6 +456,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // wanted language (lib/player/fullWait.js, 784572 2026-12-21).
   // { ctx, startedAt, done(alt) }; the effect below settles it.
   const fullWaitRef = useRef(null);
+  // The latest autoReload, for a wait that ends after later renders.
+  const autoReloadRef = useRef(null);
   const [fullWaiting, setFullWaiting] = useState(false);
   const beginFullWait = useCallback((ctx, done) => {
     fullWaitRef.current = { ctx, startedAt: Date.now(), done };
@@ -445,6 +472,89 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     setFullWaiting(false);
   }, []);
 
+  // Every failure report goes through here: one failure of one row (provider +
+  // file) is reported once per play, however often the row is retried.
+  // `short`: a too-short row whose length another source may agree on. Its
+  // report is held until the play settles (lib/player/agreedLength.js): sent
+  // if a full-length row plays or nothing agrees, dropped if its length is
+  // accepted, so an agreed length is not counted as a failure.
+  const sendFailure = useCallback((r) => {
+    if (!reportOnceRef.current.first(r)) return;
+    reportPlayback(r);
+  }, []);
+  const reportFailure = useCallback((r, short = null) => {
+    if (short && agreementRef.current.hold(short, r)) return;
+    sendFailure(r);
+  }, [sendFailure]);
+  // Held reports leave with the play: a new title or episode, unmount, or the
+  // page closing (reportPlayback uses keepalive).
+  useEffect(() => {
+    const a = agreementRef.current;
+    const flush = () => { for (const r of a.flush()) sendFailure(r); };
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('pagehide', flush); flush(); };
+  }, [playKey, sendFailure]);
+
+  // Every row has failed and two independent sources agree on one shorter
+  // length (movie/1793054: every file 99.4 min against 138). Revive the rows
+  // of that length and play the best by the failover ranking (language
+  // first). False when nothing agrees or no agreed row is in the list; the
+  // held reports are then untouched, and the end card sends them.
+  // agreedPick: the row that would play, among the agreed rows only. Ranked
+  // as at the start, not by the row that failed last (the walk can end on an
+  // English row): the viewer's pick, else Telugu, then list order.
+  // Rows are matched by provider and file (agreedRows), as reports are.
+  const agreedPick = useCallback((keys) => {
+    const rows = agreedRows(resolve.sources, keys);
+    const lang = wantedLanguage({ picked: failoverCtxRef.current.picked });
+    return failoverStep({ sources: rows, dead: new Set(), ctx: { lang }, lang, morePending: false }).alt;
+  }, [resolve]);
+  const playAgreed = useCallback((why) => {
+    const deal = agreementRef.current.accept(agreedPick);
+    if (!deal) return false;
+    for (const r of deal.flush) sendFailure(r);
+    for (const s of agreedRows(resolve.sources, deal.keys)) deadSources.current.delete(deadKey(s));
+    const alt = deal.row;
+    try { console.info(`[failover] every row failed (${why}); ${deal.keys.length} rows agree on ${Math.round(deal.sec / 60)}m -> ${alt.provider}`); } catch { /* log only */ }
+    // The best agreed row may be the one just rejected: switchSource skips
+    // the row playing, so load it again (a new stream re-runs the check).
+    const same = alt.id != null ? alt.id === resolve.currentSourceId : alt.provider === resolve.currentSource;
+    if (same) resolve.switchSource(alt);
+    else switchSourceRef.current?.(alt);
+    return true;
+  }, [resolve, sendFailure, agreedPick]);
+
+  // Every row has failed. Re-resolve once per play (a refresh can find new
+  // rows); after that end on the "no stream works" card, whose Try again is
+  // the viewer's. movie/1793054 looped 18 minutes without this.
+  // With an agreed shorter length (lib/player/agreedLength.js exhaustedAction):
+  // wait once for the ?full=1 rows (FULL_WAIT_MS) and try any that land, then
+  // play it, before any re-resolve (a refresh hands back the same files:
+  // 1793054 got them 261 times).
+  const autoReload = useCallback((why) => {
+    const a = agreementRef.current;
+    const offer = a.offer();
+    const act = exhaustedAction({ canAgree: Boolean(offer && agreedPick(offer.keys)),
+      morePending: resolve.morePending, waited: a.waited, budgetLeft: failoverBudgetRef.current.left });
+    try { console.info(`[failover] every row failed (${why}): ${act}; agreed rows ${offer ? offer.keys.length : 0}, full list ${resolve.morePending ? 'pending' : 'in'}, waited ${a.waited}`); } catch { /* log only */ }
+    if (act === 'wait') {
+      const lang = wantedLanguage({ picked: failoverCtxRef.current.picked });
+      beginFullWait({ ...failoverCtxRef.current, wanted: lang, untilFull: true }, (alt) => {
+        a.markWaited();
+        if (alt) switchSourceRef.current?.(alt);
+        else autoReloadRef.current?.(why);
+      });
+      return;
+    }
+    if (act === 'agree' && playAgreed(why)) return;
+    if (act === 'reload' && failoverBudgetRef.current.take()) { resolve.load(true); return; }
+    try { console.info(`[failover] every row failed again (${why}); no stream works`); } catch { /* log only */ }
+    for (const r of agreementRef.current.flush()) sendFailure(r);
+    try { videoRef.current?.pause(); } catch { /* no element */ }
+    resolve.stop({ message: NO_STREAM_WORKS });
+  }, [resolve, playAgreed, agreedPick, beginFullWait, sendFailure]);
+  autoReloadRef.current = autoReload;
+
   const recoverBySwitching = useCallback((reason = 'switch', { reported = false } = {}) => {
     // Already waiting for the full list: the failed row was handled once.
     if (fullWaitRef.current) return { waiting: true };
@@ -452,13 +562,15 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     if (resolve.currentSource) {
       markDead(deadSources.current,
         { id: resolve.currentSourceId, provider: resolve.currentSource });
+      // A row of an accepted length that failed for real is not revived again.
+      agreementRef.current.drop(failureKey(reportCtx.current));
       forgetProvider(title.mediaType, title.tmdbId, resolve.currentSource, season, episode);
       // Its kept rows may be stale: the next resolve of this title is fresh.
       forgetTitleStreams(title.mediaType, title.tmdbId, { season, episode, reason: 'row-failed' });
       // We are abandoning this source, so say why. Without this the knowledge
       // dies with the tab and the same bad source is chosen again next time.
       // `reported`: the caller already sent it (one failure is one report).
-      if (!reported) reportPlayback({ ...reportCtx.current, ...reportMetrics(), ok: false, reason });
+      if (!reported) reportFailure({ ...reportCtx.current, ...reportMetrics(), ok: false, reason });
     }
     // No alive row in the wanted language and the full list still pending:
     // wait for it (capped at FULL_WAIT_MS) instead of leaving Telugu.
@@ -470,7 +582,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     if (step.wait) {
       beginFullWait({ ...ctx, wanted: step.lang }, (alt) => {
         if (alt) switchSourceRef.current?.(alt);
-        else resolve.load(true);
+        else autoReload('full-list wait');
       });
       return { waiting: true };
     }
@@ -478,7 +590,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     if (!alt) return false;
     switchSourceRef.current?.(alt);
     return alt;
-  }, [resolve, reportMetrics, closeAttempt, beginFullWait, title.mediaType, title.tmdbId, season, episode]);
+  }, [resolve, reportMetrics, reportFailure, autoReload, closeAttempt, beginFullWait, title.mediaType, title.tmdbId, season, episode]);
 
   // Settle a wait: a wanted-language row landed, the full list ended, or the
   // cap passed. Then the same pick runs on the merged list.
@@ -490,8 +602,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       const cur = fullWaitRef.current;
       if (!cur) return;
       const waitedMs = Date.now() - cur.startedAt;
-      const step = failoverStep({ sources: resolveSources, dead: deadSources.current,
-        ctx: cur.ctx, lang: cur.ctx.wanted, morePending, waitedMs });
+      // untilFull: the wait before an agreed length (autoReload) ends on any
+      // alive row, the full list, or the cap; failoverStep never waits there.
+      const step = cur.ctx.untilFull
+        ? fullListStep({ sources: resolveSources, dead: deadSources.current, lang: cur.ctx.wanted, morePending, waitedMs })
+        : failoverStep({ sources: resolveSources, dead: deadSources.current,
+          ctx: cur.ctx, lang: cur.ctx.wanted, morePending, waitedMs });
       if (step.wait) return;
       fullWaitRef.current = null;
       setFullWaiting(false);
@@ -507,19 +623,22 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   recoverBySwitchingRef.current = recoverBySwitching;
 
   const rejectRuntimeMismatch = useCallback(() => {
-    const expected = Number(title.runtimeMin);
+    const expected = Number(playRuntimeMin);
     const actual = Number(videoRef.current?.duration) / 60;
+    const durationSec = videoRef.current?.duration;
     if (runtimeMismatchRef.current
-        || runtimeVerdict(expected, videoRef.current?.duration) !== 'mismatch') return false;
+        || runtimeVerdict(expected, durationSec, agreementRef.current.acceptedSec) !== 'mismatch') return false;
     runtimeMismatchRef.current = true;
     const reason = `runtime mismatch (${Math.round(actual)}m vs ${Math.round(expected)}m)`;
-    reportPlayback({ ...reportCtx.current, ...reportMetrics(), ok: false, reason });
+    reportFailure({ ...reportCtx.current, ...reportMetrics(), ok: false, reason }, {
+      key: failureKey(reportCtx.current), provider: resolve.currentSource,
+      mediaUrl: reportCtx.current.mediaUrl, durationSec, runtimeMin: expected });
     // The stream is technically valid, so HLS will not raise a fatal error.
     // Treat the identity mismatch like any other dead source and use an
     // already validated alternative before asking the resolver again.
-    if (!recoverBySwitching(reason, { reported: true })) resolve.load(true);
+    if (!recoverBySwitching(reason, { reported: true })) autoReload(reason);
     return true;
-  }, [title.runtimeMin, recoverBySwitching, reportMetrics, resolve]);
+  }, [playRuntimeMin, recoverBySwitching, reportMetrics, reportFailure, autoReload, resolve]);
 
   // Confirm the stream as good, once per stream, and only when the runtime
   // check has passed. While runtimeMin or the duration is unknown nothing is
@@ -527,8 +646,17 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // check can run. A truncated file confirmed early ranked first forever.
   const confirmPlayback = useCallback(() => {
     if (reportedRef.current || runtimeMismatchRef.current || !startedRef.current) return false;
-    if (runtimeVerdict(title.runtimeMin, videoRef.current?.duration) !== 'ok') return false;
+    // A title with no TMDB runtime is confirmed after 10 s of play, once the
+    // full record says the runtime is really absent (lib/player/runtimeCheck.js).
+    const agreedSec = agreementRef.current.acceptedSec;
+    if (confirmVerdict({ runtimeMin: playRuntimeMin, durationSec: videoRef.current?.duration,
+                         runtimeFinal: playRuntimeFinal, playedEnough: playedEnoughRef.current,
+                         agreedSec: agreementRef.current.acceptedSec }) !== 'ok') return false;
     reportedRef.current = true;
+    // A full-length row played: every held too-short report is a real failure.
+    if (agreedSec == null) for (const r of agreementRef.current.settle()) sendFailure(r);
+    // Played 10 s and confirmed: automatic failover gets its re-resolve back.
+    if (realPlay({ playedEnough: playedEnoughRef.current, confirmed: reportedRef.current, mismatch: runtimeMismatchRef.current })) failoverBudgetRef.current.reset();
     const c = reportCtx.current;
     // The last provider is remembered after 10 s of real play (P8), by the
     // timeupdate effect below, not here.
@@ -538,7 +666,25 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     reportPlayback({ ...c, ...(firstFrameMetricsRef.current || reportMetrics()),
       provider: c.provider, ok: true, prefOk: preferredState(row) });
     return true;
-  }, [title.runtimeMin, reportMetrics]);
+  }, [playRuntimeMin, playRuntimeFinal, reportMetrics, sendFailure]);
+
+  // 10 s of real play on this stream (seeks do not count). Only a title with
+  // no TMDB runtime needs it: confirmVerdict then reports the play good.
+  useEffect(() => {
+    playedEnoughRef.current = false;
+    const v = videoRef.current;
+    if (!stream || !v) return undefined;
+    const reached = playedTimer();
+    const onTime = () => {
+      if (playedEnoughRef.current || !reached(v.currentTime)) return;
+      playedEnoughRef.current = true;
+      confirmPlayback();
+      // Confirmed earlier: the budget comes back now (links can expire mid-film).
+      if (realPlay({ playedEnough: playedEnoughRef.current, confirmed: reportedRef.current, mismatch: runtimeMismatchRef.current })) failoverBudgetRef.current.reset();
+    };
+    v.addEventListener('timeupdate', onTime);
+    return () => v.removeEventListener('timeupdate', onTime);
+  }, [stream, confirmPlayback]);
 
   // P8: remember the provider once this stream has PLAYED 10 s (seeks do not
   // count). A runtime mismatch (wrong film) is never remembered.
@@ -585,7 +731,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // the last source we had.
     const action = fatalAction(data);
     if (action.kind === 'stale') {
-      if (!recoverBySwitching(action.reason)) resolve.load(true);
+      if (!recoverBySwitching(action.reason)) autoReload(action.reason);
       return;
     }
     if (!action.failover) {
@@ -805,7 +951,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     onReResolve: ({ startup = false } = {}) => {
       if (!canFailOver(globalThis.navigator?.onLine)) return;  // outage, not a dead source
       playbackStats.current.recoveries += 1;
-      if (!recoverBySwitching(startup ? 'startup stall' : 'stall') && !startup) resolve.load(true);
+      if (!recoverBySwitching(startup ? 'startup stall' : 'stall') && !startup) autoReload('stall');
     },
   });
 
@@ -827,7 +973,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     imdbId: title.imdbId, season, episode,
     // The runtime lets the picker reject a file cut for a different length -
     // measured on RRR, whose English variants span 172-180min against 187.
-    runtimeMin: title.runtimeMin || 0,
+    // The episode's own runtime for a series (lib/player/episodeRuntime.js);
+    // 0 while unknown, which filters nothing.
+    runtimeMin: playRuntimeMin || 0,
     onError: setNotice,
     // The playing row's own files (ShowsSt, Vidrift, Nexus, Insertunit,
     // VidRock), shown beside the catalogue's; they change with the source.
@@ -1776,8 +1924,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const failed = m.target;
     forgetProvider(title.mediaType, title.tmdbId, failed.provider, season, episode);
     forgetTitleStreams(title.mediaType, title.tmdbId, { season, episode, reason: 'switch-failed' });
-    reportPlayback({ ...reportCtx.current, ...reportMetrics(), provider: failed.provider,
-      ok: false, reason: `switch: ${reason}` });
+    reportFailure({ ...reportCtx.current, ...reportMetrics(), provider: failed.provider,
+      mediaUrl: failed.masterUrl || null, ok: false, reason: `switch: ${reason}` });
     if (failed.masterUrl) setFailedUrls((prev) => new Set(prev).add(failed.masterUrl));
     let alt = advanceTarget(sourceListRef.current, deadSources.current, failed, m.ctx);
     // An automatic advance (not a language pick) keeps the wanted language and
@@ -2281,6 +2429,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     firstListSizeRef.current = 0;
     pendingReasonRef.current = null;
     putAttempts([]);
+    // The viewer asked: automatic failover gets its one re-resolve back.
+    failoverBudgetRef.current.reset();
     // Resume where the viewer was, not at the original start point.
     resumeAt.current = retryResumeAt(videoRef.current?.currentTime, lastPlayedAtRef.current);
     resolve.load(true);
@@ -2296,6 +2446,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       firstListSizeRef.current = 0;
       pendingReasonRef.current = null;
       putAttempts([]);
+      failoverBudgetRef.current.reset();
       resumeAt.current = retryResumeAt(videoRef.current?.currentTime, lastPlayedAtRef.current);
       resolve.load(false, { prefetched: answer });
     } else {

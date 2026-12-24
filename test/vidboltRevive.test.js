@@ -73,7 +73,7 @@ test('vidbolt mp4 sources become progressive rows with no Referer (noReferrer)',
     assert.equal(te.headers.Referer, undefined);
     assert.equal(te.headers.Origin, undefined);
     assert.ok(te.headers['User-Agent']);
-    assert.equal(te.byteCheck, undefined, JSON.stringify(te.byteCheck));
+    assert.deepEqual(te.byteCheck, { ok: true }, 'its own first bytes passed');
     // Both Telugu files are one listing at two qualities: both keep Telugu.
     const te480 = rows.find((r) => r.url === MP4_TE_480);
     assert.ok(te480);
@@ -120,7 +120,7 @@ test('vidbolt media playlist (no variants) is a row, labelled from the source', 
     assert.deepEqual(r.languages, ['Telugu']);
     assert.equal(r.audio[0].language, 'Telugu');
     assert.equal(r.headers.Referer, 'https://vidbolt.xyz/');
-    assert.equal(r.byteCheck, undefined);
+    assert.deepEqual(r.byteCheck, { ok: true });
     assert.ok(calls.some((c) => c.url === 'https://proxy.vidbolt.test/s/seg0.mp4'), 'first segment of the media playlist checked');
 });
 

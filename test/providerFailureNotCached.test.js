@@ -68,7 +68,10 @@ test('a timed-out provider: response not memoized, no-store, provider asked agai
     assert.match(second.r.headers.get('cache-control'), /^private, max-age=\d+$/);
 });
 
-test('a partial provider answer (upstreamError) is served, cached 5 min as partial, never memoized', async () => {
+// 2026-12-24: a rebuild inside the partial entry's 5 min serves the same
+// partial rows, so the memo may keep the answer that long (memoUntilFor),
+// still marked: providerErrors and no-store.
+test('a partial provider answer (upstreamError) is served, cached 5 min as partial, memo only as long and still marked', async () => {
     let up = false;
     plan[4002] = {
         castletv: async () => [stream('CastleTV')],
@@ -82,12 +85,12 @@ test('a partial provider answer (upstreamError) is served, cached 5 min as parti
     assert.ok(first.d.streams.some((s) => s.provider === 'OneTouchTV'), 'the rows it did get are still served');
 
     up = true;
-    // Within the 5-min partial TTL the cached partial rows are served, still
-    // reported as partial and kept out of the memo and the browser cache.
+    // Within the 5-min partial TTL the same partial rows are served, still
+    // reported as partial and kept out of the browser cache.
     const second = await getRes('/api/streams/movie/4002');
     assert.equal(calls['onetouchtv:4002'], 1, 'partial rows came from providerHitCache');
     assert.deepEqual(second.d.providerErrors, ['onetouchtv']);
-    assert.equal(second.d.cached, undefined, 'partial answer was not memoized');
+    assert.equal(second.d.cached, true, 'short memo of the same answer');
     assert.equal(second.r.headers.get('cache-control'), 'no-store');
     // ?refresh=1 skips the cache and picks up the recovered Telugu row.
     const third = await getRes('/api/streams/movie/4002?refresh=1');
@@ -125,7 +128,9 @@ test('per-provider route: a provider that throws is providerError, a breaker mis
     metrics.providerHealth.onetouchtv.trippedUntil = null;
 });
 
-test('a breaker-skipped provider: response not memoized, no-store', async () => {
+// 2026-12-24: until the breaker reopens a rebuild skips the provider too, so
+// the memo may keep the answer that long (memoUntilFor), still marked.
+test('a breaker-skipped provider: memo only until the breaker reopens, no-store, still marked', async () => {
     for (let i = 0; i < BREAKER_THRESHOLD; i++) recordProviderOutcome('onetouchtv', 'error', 1, 0, true, `trip:${i}`);
     assert.ok(metrics.providerHealth.onetouchtv.trippedUntil, 'breaker open');
     plan[4005] = {
@@ -137,7 +142,13 @@ test('a breaker-skipped provider: response not memoized, no-store', async () => 
     assert.equal(first.r.headers.get('cache-control'), 'no-store');
     assert.deepEqual(first.d.providerErrors, ['onetouchtv']);
     const second = await getRes('/api/streams/movie/4005');
-    assert.equal(second.d.cached, undefined, 'not served from the memo');
+    assert.equal(second.d.cached, true, 'short memo while the breaker is open');
+    assert.deepEqual(second.d.providerErrors, ['onetouchtv']);
+    assert.equal(second.r.headers.get('cache-control'), 'no-store');
+    metrics.providerHealth.onetouchtv.trippedUntil = Date.now() - 1;
+    const third = await getRes('/api/streams/movie/4005');
+    assert.notEqual(third.d.cached, true, 'breaker reopened: rebuilt');
+    assert.equal(calls['onetouchtv:4005'], 1, 'the provider is asked again');
     metrics.providerHealth.onetouchtv.trippedUntil = null;
     metrics.providerHealth.onetouchtv.consecutiveMisses = 0;
 });

@@ -243,7 +243,9 @@ class DeviceEventsTest {
         assertTrue(report.contains("DeviceEvents.langOk(want, heard)"))
         assertFalse(report.contains("audioLang = ctxLang"))
         val unknown = vm.substringAfter("PlayPolicy.Runtime.UNKNOWN ->").substringBefore("PlayPolicy.Runtime.OK ->")
-        assertTrue(unknown.contains("report(s, ok = true"))
+        // The ok report goes through confirmOk (it settles held too-short reports first).
+        assertTrue(unknown.contains("confirmOk(s)"))
+        assertTrue(vm.substringAfter("private fun confirmOk(").substringBefore("private fun ").contains("report(s, ok = true"))
         assertFalse(vm.contains("[report] dropped"))
     }
 

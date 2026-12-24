@@ -16,6 +16,77 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Repeat opens hit the streams memo again** (server). Prod 2026-12-23 19:56
+  to 12-24 04:56 UTC: 23 lookups, 15 of them repeats, 0 hits. insertunit
+  (HTTP 422 on every title, breaker open) blocked 14, a cached partial 2 more.
+  An answer whose only unknown providers are breaker-skipped, or served from
+  their own cached partial, is now memoised until that breaker reopens or that
+  partial ends, at most 5 min. It stays marked (`providerErrors`, `no-store`)
+  and is dropped as soon as such a provider is back. New log lines:
+  `memo-store`, `memo-skip why=`, `memo-hit`, `memo-drop`. VM copy, 1417487:
+  first open 2050 ms plus follow-up 11765 ms, second open 55 ms (16 Telugu rows).
+- **Nexus results after the probation cut are kept and counted** (server).
+  Prod 2026-12-24 03:18: Nexus was cut at 8000 ms and finished at 10331 ms
+  with 7 rows (1 Telugu), all thrown away; 171 attempts, 0 successes kept it on
+  probation. The late end is now its one counted outcome, and its rows are
+  cached for the next open. VM copy: cut at 2000 ms, done at 3565 ms,
+  successes 0 to 1, next open 150 ms with the Nexus Telugu row.
+- **Nexus checks its HLS servers beside its files** (server), not after them,
+  and logs `[nexus] steps` per run. The HLS servers stay one after the other,
+  so a quota answer still stops the rest.
+- **VidBolt relay rows are judged by their own bytes** (server). One relay host
+  (proxy.vidbolt.xyz) fronts many sources. On RRR 579974 the 6-audio master
+  answers 403 "upstream refused" on every segment, while the Tamil and Hindi
+  masters on the same host serve real MPEG-TS. A passing first-segment check
+  left no mark, so the host's 403 record sank the Tamil and Hindi rows too.
+  A passing check now marks the row `byteCheck {ok: true}`, and an image at
+  byte 0 marks that row `disguised`, in place of the 6 h per-host guess.
+  Checked on the VM: Tamil and Hindi rows now `ok: true` and decode 4 s.
+- **Web plays of a title with no TMDB runtime are counted again** (web). The
+  web sent its success report only after the runtime check passed, so a
+  series with no runtime on TMDB (India's Got Latent, tv/262838) never
+  reported a play. The player now reports such a play after 10 s of real
+  play, once the full record confirms the runtime is absent. The APK already
+  did this (PlayerVm.checkRuntime).
+
+- **A series episode is checked against its own runtime** (web). The web
+  compared every episode with the series runtime, so an episode under 82% of
+  it was rejected as the wrong title, and subtitle files cut for the real
+  length were dropped. The player now uses the episode runtime, then the
+  series runtime, then unknown, as the APK does. It follows next-episode and
+  auto-advance.
+
+- **A title where every row fails no longer loops** (web). On 2026-12-23 a TV
+  browser on movie/1793054 re-resolved 261 times in 18 minutes and sent 367
+  failure reports: every row was 99 min against a 138 min runtime, and each
+  round re-resolved and got the same files back. Failover now re-resolves
+  once per play, then shows the "Couldn't play any source" card with Try
+  again and Pick a source. One row's failure is reported once per play.
+
+- **A film plays when independent sources agree on a shorter length** (web).
+  movie/1793054 is 138 min on TMDB, but every file is the same 99.4 min cut
+  (CastleTV 5965.8 s, MultiMovies 5965.76 s), so every row was rejected.
+  When every row has failed and two sources with known, different origin
+  hosts and providers agree within 60 s, at 0.6 of the runtime or more and
+  40 min or more, that length plays, Telugu first, before a re-resolve. A row
+  on our own server (castle-demux) never counts as a source. A pending full
+  list is waited for first (20 s cap). A full-length row always wins. The
+  NetMirror 600 s clip and trailers never pass. Those rows' failure reports
+  are held and dropped, so the play reports ok. Also: an hour-long
+  play gets its re-resolve back, and the episode runtime lookup gives up
+  after 10 s. Headless play, 2026-12-24: CastleTV Telugu, 0 failure reports.
+- **The APK plays an agreed shorter length too** (phone and TV). Same rule as
+  the web (`PlayPolicy.Agreement`): when no row is left, the agreed rows come
+  back and the best Telugu row plays, reported ok. While the full list is
+  pending the player waits for it first (paused, 20 s cap). A row with no known
+  origin never counts as a source. The row is chosen before the length is
+  accepted. With no agreement the last row keeps playing, as before. The APK
+  never looped: the automatic refresh runs once per play. It now comes back
+  after 10 s of confirmed play, so a late link expiry refreshes again. A row's
+  failure is reported once per play; before, a refresh replayed every row and
+  could report it twice. Played on the phone and TV emulators, 2026-12-24:
+  CastleTV Telugu 720p, no runtime failure sent. Not played on a real device.
+
 - **HubCloud, GD mirror and Cineverse work again after two sites moved**
   (server, web, APK). On 2026-12-23 `m1.multimovies.bar` moved with a 301 to
   `m1.multimovies.living`, and `hdplay4u.tv` moved to `hdplay4u.net`. The

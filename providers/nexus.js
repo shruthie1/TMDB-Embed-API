@@ -140,7 +140,9 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  const deadline=_deps.now()+16000;
  const signal=AbortSignal.timeout(16000);
  const ctx={tmdbId:String(tmdbId),type,season,episode};
- const listed=await _deps.catalog(ctx,{signal});if(!listed)throw new Error('Nexus catalog unavailable');
+ // Step times for the log: where a slow run spent its time.
+ const t0=Date.now(),steps=[];const mark=(step)=>steps.push(`${step}=${Date.now()-t0-steps.reduce((a,x)=>a+Number(x.split('=')[1]),0)}`);
+ const listed=await _deps.catalog(ctx,{signal});mark('catalog');if(!listed)throw new Error('Nexus catalog unavailable');
  const cfg=require('../lib/selfheal/config');
  // No Nexus server on the MultiMovies page (or no page): Nexus's own root.
  const server=(listed.servers||[]).find(s=>/^nexus$/i.test(s.name));
@@ -157,6 +159,7 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  const url=`${root}/${type}/${tmdbId}`+(type==='tv'?`/${season}/${episode}`:'');
  const headers={'User-Agent':UA,Referer:url};
  const reply=await read(url,{method:'POST',headers:{...headers,'Next-Action':action,Accept:'text/x-component','Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify([type==='tv'?`${tmdbId}-s${season}e${episode}`:String(tmdbId),type])});
+ mark('token');
  if(reply.status===404)return Object.assign([],{notListed:true});
  if(reply.status!==200)throw new Error(`Nexus token HTTP ${reply.status}`);
  const token=tokenData(reply.text);
@@ -168,7 +171,9 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
   if(answer==null)throw new Error('Nexus public challenge budget exhausted');
   query.set('challengeSeed',token.challengeSeed);query.set('challengeAnswer',answer);
  }
+ mark('solve');
  const result=await read(`${root}/api/extract?${query}`,{headers});
+ mark('extract');
  // A title Nexus lacks answered 502 {"success":false,"error":"Backend server
  // error: error code: 1016"} (1000000 and 1999999999, live 2026-12-23). 1016
  // is Cloudflare's origin DNS error, so a whole-Nexus outage reads the same.
@@ -211,14 +216,14 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  const book=_deps.headerBook();
  const fail=(reason)=>{rows.upstreamError=reason;if(!reasons.includes(reason))reasons.push(reason);};
  const triedFallback=new Set();
- // One manifest read: a row, or null with the reason recorded.
- let lastDrop=null;
+ // One manifest read: {row}, or {drop} with the reason recorded. The reads
+ // run in parallel, so the drop comes back with its own read.
  async function readOne(url,headers){
   const master=await read(url,{headers});
-  if(master.status!==200){fail(`Nexus manifest HTTP ${master.status}`);lastDrop='master-http';return null;}
+  if(master.status!==200){fail(`Nexus manifest HTTP ${master.status}`);return {drop:'master-http'};}
   const row=tagged.rowFromMaster(master.text,url,{provider:'nexus',display:'Nexus',headers})||mediaRow(master.text,url,headers);
-  if(!row){fail('Nexus manifest format unavailable');lastDrop='no-variants';}
-  return row;
+  if(!row){fail('Nexus manifest format unavailable');return {drop:'no-variants'};}
+  return {row};
  }
  // A file's first bytes are its check, and its header gives the picture
  // size. Read without quota(): a CDN refusal is this file's, not Nexus-wide.
@@ -237,7 +242,12 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  }
  const listedFiles=files.slice(0,12);
  if(listedFiles.length)acct.found(listedFiles.length,'mp4');
- const fileRows=await Promise.all(listedFiles.map(async(file)=>{
+ const listedHls=candidates.slice(0,6);
+ if(listedHls.length)acct.found(listedHls.length,'hls');
+ // Files and HLS servers are checked at the same time: neither depends on the
+ // other. Prod 2026-12-24 1417487: the HLS servers ran after the files, one
+ // by one (7 files 624 ms, then 346 + 337 ms of "OK" bodies).
+ const filesDone=Promise.all(listedFiles.map(async(file)=>{
   let drop=null;
   for(const url of fileUrls(file.url,cdn)){
    const head=await fileHead(url,file.headers);
@@ -247,29 +257,40 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
   acct.drop(drop||'file-cdn','mp4');
   return null;
  }));
- for(const row of fileRows)if(row){acct.keep(row,'mp4');rows.push({...row,providerGroup:'MultiMovies',serverLabel:'Nexus'});}
- const listedHls=candidates.slice(0,6);
- if(listedHls.length)acct.found(listedHls.length,'hls');
- for(let i=0;i<listedHls.length;i++){
-  const candidate=listedHls[i];
-  try {
-   lastDrop=null;
-   let row=await readOne(candidate.url,candidate.headers);
-   if(!row&&candidate.fallback&&candidate.fallback!==candidate.url&&!triedFallback.has(candidate.fallback)){
-    triedFallback.add(candidate.fallback);
-    row=await readOne(candidate.fallback,candidate.headers);
-   }
-   if(row){acct.keep(row,'hls');rows.push({...withSubtitles(row,candidate.subtitles),providerGroup:'MultiMovies',serverLabel:'Nexus'});}
-   else acct.drop(lastDrop||'no-variants','hls');
-  }catch(error){
-   fail('Nexus manifest discovery incomplete');
-   acct.drop(error.status===429?'http':'network','hls');
-   if(error.status===429||signal.aborted||_deps.now()>=deadline){
-    if(listedHls.length-i-1>0)acct.drop('budget','hls',listedHls.length-i-1);
-    if(!rows.length)throw error;break;
+ // The HLS servers stay one after the other: their reads go through quota(),
+ // and a quota answer must stop the reads not yet made.
+ let stopped=null;
+ const hlsDone=(async()=>{
+  const out=[];
+  for(let i=0;i<listedHls.length;i++){
+   const candidate=listedHls[i];
+   try{
+    let drop=null;
+    const one=async(u)=>{const r=await readOne(u,candidate.headers);if(!r.row)drop=r.drop;return r.row||null;};
+    let row=await one(candidate.url);
+    if(!row&&candidate.fallback&&candidate.fallback!==candidate.url&&!triedFallback.has(candidate.fallback)){
+     triedFallback.add(candidate.fallback);
+     row=await one(candidate.fallback);
+    }
+    if(row){acct.keep(row,'hls');out.push({...withSubtitles(row,candidate.subtitles),providerGroup:'MultiMovies',serverLabel:'Nexus'});}
+    else acct.drop(drop||'no-variants','hls');
+   }catch(error){
+    fail('Nexus manifest discovery incomplete');
+    acct.drop(error.status===429?'http':'network','hls');
+    if(error.status===429||signal.aborted||_deps.now()>=deadline){
+     if(listedHls.length-i-1>0)acct.drop('budget','hls',listedHls.length-i-1);
+     stopped=error;break;
+    }
    }
   }
- }
+  return out;
+ })();
+ const [fileRows,hlsRows]=await Promise.all([filesDone,hlsDone]);
+ mark('media');
+ for(const row of fileRows)if(row){acct.keep(row,'mp4');rows.push({...row,providerGroup:'MultiMovies',serverLabel:'Nexus'});}
+ for(const row of hlsRows)if(row)rows.push(row);
+ console.log(`[nexus] steps ${tmdbId} ${steps.join(' ')} total=${Date.now()-t0} files=${listedFiles.length} hls=${listedHls.length} rows=${rows.length}`);
+ if(stopped&&!rows.length)throw stopped;
  const summary=recordDrops(acct.summary(rows));
  // Every listed file or manifest dropped by our side (file-cdn): dropped-all,
  // an empty answer the registry keeps out of the breaker and the canary
