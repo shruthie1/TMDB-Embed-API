@@ -1,0 +1,73 @@
+/* Plays page layout (docs/admin-redesign.md). Colours, type and spacing come
+   only from the console tokens (app/admin/admin-tokens.css). Phone < 720 px. */
+
+.lead{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-3);font-size:var(--con-fs-sm);color:var(--con-text-3)}
+.lead b{color:var(--con-text-2);font-weight:500}
+
+/* Six tiles: 6 across on a wide screen, 3 on a tablet, 2 on a phone. */
+
+/* Four breakdowns: 2 by 2, one column on a phone. Equal heights per row. */
+.bars{display:grid;gap:var(--con-gap);grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.bars>*{height:100%}
+@media (max-width:719px){.bars{grid-template-columns:minmax(0,1fr)}}
+
+/* Problems list items (the con-att look, with plays words). */
+
+/* Titles panel: list switch and filters above the table. */
+.tools{display:flex;flex-direction:column;gap:var(--space-3);padding:0 var(--space-4) var(--space-3)}
+.seg{align-self:flex-start}
+.note{display:flex;gap:var(--space-1-5);align-items:center;font-size:var(--con-fs-xs);color:var(--con-text-3)}
+
+/* Title cell: poster, name, meta. */
+.titleCell{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.poster{flex:none;width:32px;height:48px;border-radius:4px;object-fit:cover;background:var(--con-raised-2);
+  box-shadow:inset 0 0 0 1px var(--con-line)}
+.posterNone{display:grid;place-items:center;color:var(--con-text-3)}
+.titleText{display:flex;flex-direction:column;gap:2px;min-width:0}
+.titleName{color:var(--con-text);font-weight:500;overflow-wrap:anywhere;line-height:1.35}
+.titleNameMissing{color:var(--con-text-2);font-style:italic}
+.titleMeta{font-size:var(--con-fs-xs);color:var(--con-text-3);font-weight:400}
+.phoneOnly{display:none}
+
+/* Language chips: Telugu marked with the accent and a word, never colour alone. */
+.chips{display:flex;flex-wrap:wrap;gap:var(--space-1);margin:0;padding:0;list-style:none}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px var(--space-2);border-radius:var(--con-radius-sm);
+  background:var(--con-off-bg);color:var(--con-text-2);font-size:var(--con-fs-xs);line-height:1.6;white-space:nowrap}
+.chipTelugu{background:var(--con-info-bg);color:var(--con-text);box-shadow:inset 0 0 0 1px rgb(var(--rgb-accent-to) / .35)}
+.failed{color:var(--color-danger-text);font-weight:600}
+.zero{color:var(--con-text-3)}
+.when{display:flex;flex-direction:column;gap:1px;white-space:nowrap}
+.whenAbs{font-size:var(--con-fs-xs);color:var(--con-text-3)}
+
+/* Drawer */
+.dHead{display:flex;gap:var(--space-4);align-items:flex-start}
+.dPoster{flex:none;width:92px;height:138px;border-radius:var(--con-radius-sm);object-fit:cover;background:var(--con-raised-2);
+  box-shadow:inset 0 0 0 1px var(--con-line)}
+.dStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);min-width:0}
+.dStat{display:flex;flex-direction:column;gap:2px;padding:var(--space-2-5) var(--space-3);border-radius:var(--con-radius-sm);background:var(--con-raised-2);min-width:0}
+.dStatK{font-size:var(--con-fs-xs);color:var(--con-text-3)}
+.dStatV{font-family:var(--con-display);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2}
+.dSection{display:flex;flex-direction:column;gap:var(--space-2)}
+.dH{font-size:var(--con-fs-sm);font-weight:600;color:var(--con-text-2)}
+.kv dd{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-1)}
+.dNote{font-size:var(--con-fs-xs);color:var(--con-text-3);line-height:1.5}
+.foot{display:flex;gap:var(--space-2);justify-content:flex-end;flex-wrap:wrap}
+
+.more{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--space-2) var(--space-3);padding:var(--space-3) var(--space-4) var(--space-4);
+  border-top:1px solid var(--con-line-2);font-size:var(--con-fs-sm)}
+.more :global(.con-btn){min-height:40px}
+.dSide{display:flex;flex-direction:column;gap:var(--space-3);flex:1;min-width:0}
+.dStatBad{color:var(--color-danger-text)}
+.notes{margin:0;padding-left:var(--space-5);display:flex;flex-direction:column;gap:var(--space-1-5);font-size:var(--con-fs-sm);color:var(--con-text-2);line-height:1.5}
+
+@media (max-width:719px){
+  .phoneOnly{display:inline}
+  .dHead{flex-direction:column}
+  .dPoster{display:none}
+  .dSide{width:100%}
+  .seg :global(.con-seg-btn){min-width:0;flex:1}
+  .seg{align-self:stretch;display:flex}
+  .more{justify-content:stretch}
+  .more>span{width:100%;text-align:center}
+  .more :global(.con-btn){flex:1}
+}

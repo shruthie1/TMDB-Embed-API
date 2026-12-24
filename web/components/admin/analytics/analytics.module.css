@@ -1,0 +1,59 @@
+/* Analytics page layout (docs/admin-redesign.md). Only the admin tokens. */
+.page{gap:calc(var(--con-gap) * 1.75)}
+
+.sectionHead{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-1) var(--space-4);flex-wrap:wrap;margin-bottom:var(--space-3)}
+.sectionTitle{font-family:var(--con-display);font-size:var(--con-fs-lg);font-weight:600;letter-spacing:-.005em}
+.sectionDesc{font-size:var(--con-fs-sm);color:var(--con-text-3)}
+
+.top{display:grid;gap:var(--con-gap);grid-template-columns:minmax(0,1fr)}
+@media (min-width:1100px){.top{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+
+/* Telugu band: the two Telugu tiles beside their chart. */
+.telugu{padding:var(--space-4);border-radius:var(--con-radius);border:1px solid rgb(var(--rgb-accent-to) / .22);
+  background:linear-gradient(180deg,rgb(var(--rgb-accent-to) / .06),transparent 70%)}
+.teluguGrid{display:grid;gap:var(--con-gap);grid-template-columns:minmax(0,1fr)}
+.teluguTiles{display:grid;gap:var(--con-gap);grid-template-columns:repeat(2,minmax(0,1fr))}
+.teluguTiles :global(.con-tile-value:not(.con-tile-none)){font-size:calc(var(--con-fs-stat) + 8px)}
+.teluguTiles :global(.con-tile){min-height:150px}
+@media (min-width:1100px){
+  .teluguGrid{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+  .teluguTiles{grid-template-columns:minmax(0,1fr);align-content:stretch}
+  .teluguTiles :global(.con-tile){min-height:0;height:100%}
+}
+
+.tiles :global(.con-tile){height:100%}
+
+.charts{display:grid;gap:var(--con-gap);grid-template-columns:minmax(0,1fr)}
+@media (min-width:1100px){.charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.providers{display:grid;gap:var(--con-gap);grid-template-columns:minmax(0,1fr);align-items:start}
+@media (min-width:1100px){.providers{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}}
+
+.shareWrap{display:flex;flex-direction:column;gap:var(--space-2)}
+.more{align-self:flex-start}
+
+.gap{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;font-weight:500}
+
+.changes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.change{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:2px var(--space-3);align-items:baseline;
+  padding:var(--space-2-5) 0;border-bottom:1px solid var(--con-line-2);font-size:var(--con-fs-sm)}
+.change:last-child{border-bottom:0}
+.changeMark{display:inline-flex;align-items:center;gap:4px;font-weight:600;font-size:var(--con-fs-xs);align-self:center}
+.changeWord{text-transform:none}
+.changeLabel{color:var(--con-text);font-weight:500}
+.changeText{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.changeText b{font-weight:600}
+.changeVs{grid-column:2 / -1;font-size:var(--con-fs-xs)}
+@media (max-width:479px){
+  .change{grid-template-columns:auto minmax(0,1fr)}
+  .changeText{grid-column:1 / -1;text-align:left;white-space:normal}
+  .changeVs{grid-column:1 / -1}
+}
+
+.notes{display:flex;flex-direction:column;gap:var(--space-2);margin:0;padding-left:var(--space-4);font-size:var(--con-fs-sm);color:var(--con-text-2)}
+.notes li{overflow-wrap:anywhere}
+.serverNote{color:var(--con-text-3)}
+
+
+.issue{display:flex;gap:var(--space-1-5);align-items:baseline}
+.issue :global(.con-icon){flex:none;transform:translateY(1px)}

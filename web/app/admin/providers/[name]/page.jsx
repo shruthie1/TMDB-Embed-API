@@ -1,155 +1,147 @@
 'use client';
-import { useState } from 'react';
-import { Skeleton } from '../../../../components/ui';
-import StatusBadge from '../../../../components/admin/StatusBadge';
-import LineChart from '../../../../components/admin/LineChart';
+// One provider: does it work, why not, is it fixing itself, what can I do.
+// Data: GET /api/admin/providers/:name (routes/admin.js provider()), and
+// /api/admin/timeseries for the chart range and the previous-day change.
+// Spec: docs/admin-redesign.md section 2, "Provider detail".
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import '../../../../components/admin/provider/provider.css';
 import { useAdminData } from '../../../../lib/adminHooks';
-import { RepairsPanel } from '../../../../components/admin/Repairs';
-import { fmtAgo, fmtInt, fmtMs, providerStatus, rateTone, successRate, toMs } from '../../../../lib/adminStatus';
+import { staleText } from '../../../../lib/adminFormat';
+import { useAdminHeader, useAdminRange } from '../../../../components/admin/ShellContext';
+import { EmptyState, ErrorState, Skel, StaleNote } from '../../../../components/admin/States';
+import Summary from '../../../../components/admin/provider/Summary';
+import Tiles from '../../../../components/admin/provider/Tiles';
+import Charts from '../../../../components/admin/provider/Charts';
+import Errors from '../../../../components/admin/provider/Errors';
+import Repairs from '../../../../components/admin/provider/Repairs';
+import { Canary, Device, HealBreaker, Route, Selfheal } from '../../../../components/admin/provider/Details';
+import { normalizeDetail, pointsOf } from '../../../../components/admin/provider/model';
 
 const RANGES = ['1h', '24h', '7d', '30d'];
-const C = { calls: 'var(--paper-2)', ok: 'var(--color-success)', error: 'var(--color-danger)', timeout: 'var(--color-warn)', p50: 'var(--paper-2)', p95: 'var(--color-warn)' };
+const CRUMB = [{ href: '/admin', label: 'Overview' }];
+const REFRESH_MS = 30000;
+const STALE_MS = 60000;
 
-/** The detail payload may carry the series as { step, points } or as a bare array. */
-const pointsOf = (ts) => (Array.isArray(ts) ? ts : ts?.points || []);
+const decode = (s) => { try { return decodeURIComponent(s || ''); } catch { return String(s || ''); } };
+const seriesPath = (name, range) => `/api/admin/timeseries?provider=${encodeURIComponent(name)}&range=${range}`;
 
-function KV({ rows }) {
+/** The clock, read after mount only (server and client HTML must match), ticking every 15 s. */
+function useNow() {
+  const [now, setNow] = useState(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+export default function AdminProviderPage({ params }) {
+  const name = decode(params?.name);
+  const range = useAdminRange(RANGES, '24h');
+  const now = useNow();
+  const detail = useAdminData(`/api/admin/providers/${encodeURIComponent(name)}`, { refreshMs: REFRESH_MS });
+  const s7 = useAdminData(seriesPath(name, '7d'));
+  const other = range === '1h' || range === '30d';
+  const sx = useAdminData(other ? seriesPath(name, range) : null);
+  const { updatedAt } = detail;
+  const [refreshing, setRefreshing] = useState(false);
+
+  const { reload: reloadDetail } = detail;
+  const { reload: reload7 } = s7;
+  const { reload: reloadX } = sx;
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try { await Promise.all([reloadDetail(), reload7(), other ? reloadX() : null]); } finally { setRefreshing(false); }
+  }, [reloadDetail, reload7, reloadX, other]);
+
+  const notFound = Boolean(detail.error && /^PROVIDER_NOT_FOUND\b|^HTTP 404$/.test(detail.error) && !detail.data);
+  useAdminHeader({
+    title: name || 'Provider', crumb: CRUMB, ranges: notFound ? null : RANGES, defaultRange: '24h',
+    updatedAt, error: notFound ? null : detail.error, loading: refreshing, onRefresh: notFound ? undefined : refresh,
+  });
+
+  const d = useMemo(() => (detail.data ? normalizeDetail(detail.data, name) : null), [detail.data, name]);
+  const points7d = s7.data ? pointsOf(s7.data) : s7.error ? null : undefined;
+
+  if (notFound) {
+    return (
+      <div className="con-pv">
+        <EmptyState title={`No provider named ${name}.`} hint="Check the name, or pick a provider on the overview."
+                    action={<a className="con-btn" href="/admin">Back to overview</a>} />
+      </div>
+    );
+  }
+  if (!d && detail.error) {
+    return (
+      <div className="con-pv">
+        <ErrorState title={`Cannot load ${name}.`} message={detail.error} onRetry={() => detail.reload()} />
+      </div>
+    );
+  }
+  if (!d) return <Loading />;
+
+  let chart;
+  if (range === '24h') chart = { points: d.timeseries, loading: false, error: null, onRetry: undefined };
+  else if (range === '7d') chart = { points: points7d || null, loading: s7.loading && !s7.data, error: s7.data ? null : s7.error, onRetry: () => s7.reload() };
+  else chart = { points: sx.data ? pointsOf(sx.data) : null, loading: sx.loading && !sx.data, error: sx.data ? null : sx.error, onRetry: () => sx.reload() };
+  if (!chart.loading && !chart.error && chart.points == null) { chart.points = []; chart.emptyText = 'The server sent no series for this range.'; }
+
+  const stale = now != null ? staleText({ error: detail.error, updatedAt, now, staleAfterMs: STALE_MS }) : null;
+  const liveHeals = d.repairs ? d.repairs.current.length : 0;
+
   return (
-    <dl className="ops-kv">
-      {rows.map(([k, v]) => (
-        <div key={k}><dt>{k}</dt><dd>{v ?? <span className="st-none">-</span>}</dd></div>
-      ))}
-    </dl>
+    <div className="con-pv">
+      {stale && <StaleNote>{stale}</StaleNote>}
+
+      <Summary d={d} now={now} liveHeals={liveHeals} />
+
+      <section className="con-pv-section" aria-labelledby="pv-24h">
+        <h2 className="con-pv-h" id="pv-24h">Last 24 hours</h2>
+        <Tiles d={d} points7d={points7d} step7d={s7.data?.step} />
+      </section>
+
+      <section className="con-pv-section" aria-labelledby="pv-trend">
+        <h2 className="con-pv-h" id="pv-trend">Trend</h2>
+        <Charts range={range} {...chart} />
+      </section>
+
+      <Repairs name={d.name} repairs={d.repairs} now={now} onChanged={refresh} />
+      <Errors list={d.recentErrors} now={now} />
+
+      <section className="con-pv-section" aria-labelledby="pv-detail">
+        <h2 className="con-pv-h" id="pv-detail">Detail</h2>
+        <div className="con-pv-cols3">
+          <Canary canary={d.canary} now={now} />
+          <HealBreaker heal={d.heal} breaker={d.breaker} now={now} />
+          <Device device={d.device} window24h={d.window24h} now={now} />
+        </div>
+        <div className="con-pv-cols">
+          <Route route={d.route} />
+          <Selfheal selfheal={d.selfheal} now={now} />
+        </div>
+      </section>
+    </div>
   );
 }
 
-const when = (ts) => {
-  const t = toMs(ts);
-  return t == null ? null : `${new Date(t).toLocaleString('en-IN', { hour12: false })} (${fmtAgo(ts)})`;
-};
-
-// Selfheal (2026-12-19): one drop account as a line. dropped-all means the
-// upstream listed rows and our filter kept nothing usable: not a dead provider.
-const dropLine = (a) => {
-  const why = Object.entries(a.drops || {}).map(([k, n]) => `${k} ${n}`).join(', ');
-  return `${a.state}: found ${a.found}, kept ${a.kept}, usable ${a.usable}${why ? ` (${why})` : ''}${a.droppedAllCount ? `, ${a.droppedAllCount} times` : ''}`;
-};
-const variantLine = (v) => `${v.variant}${v.promoted_at ? ' (promoted)' : ''}${v.demoted_until ? ' (demoted)' : ''} ok ${v.ok ?? 0} / fail ${v.fail ?? 0}`;
-
-export default function AdminProviderPage({ params }) {
-  const name = decodeURIComponent(params?.name || '');
-  const [range, setRange] = useState('24h');
-  const detail = useAdminData(`/api/admin/providers/${encodeURIComponent(name)}`, { refreshMs: 30000 });
-  const series = useAdminData(range === '24h' ? null : `/api/admin/timeseries?provider=${encodeURIComponent(name)}&range=${range}`);
-
-  if (detail.error && !detail.data) return <p className="st-err" role="alert">Cannot load {name}: {detail.error}</p>;
-  const p = detail.data;
-  if (!p) return <div aria-busy="true"><Skeleton width="40%" height={28} /><Skeleton width="100%" height={200} style={{ marginTop: 16 }} /></div>;
-
-  const points = range === '24h' ? pointsOf(p.timeseries) : pointsOf(series.data);
-  const w = p.window24h || {};
-  const rate = successRate(w);
-  const s = providerStatus(p);
-  const c = p.canary || {};
-  const h = p.heal || {};
-  const b = p.breaker || {};
-  const d = p.device || {};
-  const r = p.route || {};
-  const sh = p.selfheal || {};
-  const acct = (src) => (sh.drops || []).find((a) => a.source === src);
-  const showSelfheal = (sh.drops || []).length > 0 || (sh.variants || []).length > 0;
-
+/** Skeleton of the final layout, so nothing jumps when the data lands. */
+function Loading() {
   return (
-    <>
-      <p className="ops-crumb"><a className="ops-link" href="/admin">Overview</a> / {name}</p>
-      <header className="ops-detail-head">
-        <h2 className="ops-h2 ops-h2-lg">{name}</h2>
-        <StatusBadge provider={p} />
-        {s.reasons.length > 0 && <span className="st-sub">{s.reasons.join(', ')}</span>}
-      </header>
-
-      <section className="st-summary" aria-label="Last 24 hours">
-        {[['Calls 24h', fmtInt(w.calls ?? 0)],
-          ['Success 24h', rate == null ? '-' : <b className={`st-${rateTone(rate)}`}>{rate}%</b>],
-          ['p50 / p95', `${fmtMs(w.p50Ms) ?? '-'} / ${fmtMs(w.p95Ms) ?? '-'}`],
-          ['Telugu rows 24h', fmtInt(w.teluguRows ?? 0)],
-          ['Streams 24h', fmtInt(w.streams ?? 0)],
-          ['Empty / error / timeout', `${w.empty ?? 0} / ${w.error ?? 0} / ${w.timeout ?? 0}`]].map(([k, v]) => (
-          <div key={k} className="st-stat"><span className="st-stat-v ops-stat-sm">{v}</span><span className="st-stat-k">{k}</span></div>
-        ))}
+    <div className="con-pv" aria-busy="true" aria-label="Loading provider">
+      <div className="con-pv-now"><Skel w={120} h={22} r={11} /><Skel w="60%" h={14} /></div>
+      <section className="con-pv-section">
+        <Skel w={110} h={12} />
+        <Tiles loading />
       </section>
-
-      <div className="ops-controls">
-        <div className="st-sorts" role="group" aria-label="Range">
-          {RANGES.map(r => (
-            <button key={r} type="button" className={`st-sortbtn ${range === r ? 'on' : ''}`}
-                    aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>
-          ))}
+      <section className="con-pv-section">
+        <Skel w={60} h={12} />
+        <div className="con-pv-charts">
+          <div className="con-pv-wide"><Skel h={260} /></div>
+          <Skel h={260} /><Skel h={260} />
         </div>
-        {series.loading && range !== '24h' && <span className="st-hint">loading…</span>}
-        {series.error && range !== '24h' && <span className="st-bad">{series.error}</span>}
-      </div>
-      <div className="ops-charts">
-        <LineChart title="Calls" points={points}
-                   series={[{ key: 'calls', label: 'calls', color: C.calls }, { key: 'ok', label: 'ok', color: C.ok },
-                            { key: 'error', label: 'error', color: C.error }, { key: 'timeout', label: 'timeout', color: C.timeout }]} />
-        <LineChart title="Latency" points={points} format={(v) => fmtMs(v) || '0'}
-                   series={[{ key: 'p50Ms', label: 'p50', color: C.p50 }, { key: 'p95Ms', label: 'p95', color: C.p95 }]} />
-      </div>
-
-      <div className="ops-grid2">
-        <section className="ops-panel">
-          <h3 className="ops-h3">Canary</h3>
-          <KV rows={[['State', c.state], ['Telugu found', c.teluguOk == null ? null : c.teluguOk ? 'yes' : 'no'],
-                     ['Last run', when(c.lastRun)], ['Last ok', when(c.lastOk)],
-                     ['Runs / fails', c.runs == null ? null : `${c.runs} / ${c.fails ?? 0}`], ['Last error', c.lastError]]} />
-        </section>
-        <section className="ops-panel">
-          <h3 className="ops-h3">Heal and breaker</h3>
-          <KV rows={[['Heal state', h.state], ['Attempts / failed', h.attempts == null ? null : `${h.attempts} / ${h.failed ?? 0}`],
-                     ['Next attempt', when(h.nextAllowedAt)], ['Quarantined at', when(h.quarantinedAt)],
-                     ['Breaker', b.open ? 'open' : 'closed'],
-                     ['Misses / trips / throttles', `${b.misses ?? 0} / ${b.trips ?? 0} / ${b.throttles ?? 0}`]]} />
-        </section>
-        <section className="ops-panel">
-          <h3 className="ops-h3">Route</h3>
-          <KV rows={[['Web / APK', r.web ? `${r.web} / ${r.apk}` : null],
-                     ['Hosts', Object.entries(r.hosts || {}).map(([k, v]) => `${k}: ${v.web} / ${v.apk}`).join(', ') || null],
-                     ['Proxy reason', r.proxyReason],
-                     ['Checked', r.checkedAt ? <span className={r.stale ? 'st-bad' : undefined}>{r.checkedAt}{r.stale ? ` (over ${r.staleAfterDays} days, recheck)` : ''}</span> : <span className="st-bad">never</span>]]} />
-        </section>
-        <section className="ops-panel">
-          <h3 className="ops-h3">Device reports</h3>
-          <KV rows={[['ok / empty', `${d.ok ?? 0} / ${d.empty ?? 0}`], ['error / timeout', `${d.error ?? 0} / ${d.timeout ?? 0}`],
-                     ['Last report', when(d.lastAt)]]} />
-        </section>
-        {showSelfheal && (
-          <section className="ops-panel">
-            <h3 className="ops-h3">Self-heal</h3>
-            <KV rows={[['Server drops', acct('server') ? dropLine(acct('server')) : null],
-                       ['Server title', acct('server') ? `${acct('server').tmdbId || '-'}, ${when(acct('server').at) || '-'}` : null],
-                       ['APK drops', acct('apk') ? dropLine(acct('apk')) : null],
-                       ['APK title', acct('apk') ? `${acct('apk').tmdbId || '-'}, ${when(acct('apk').at) || '-'}` : null],
-                       ['Variants', (sh.variants || []).length ? (sh.variants || []).map((v) => <div key={v.variant}>{variantLine(v)}</div>) : null]]} />
-          </section>
-        )}
-      </div>
-
-      <RepairsPanel name={name} problem={p.problem} repairs={p.repairs} onChanged={detail.reload} />
-
-      <section className="ops-panel">
-        <h3 className="ops-h3">Recent errors</h3>
-        <ol className="ops-feed">
-          {(p.recentErrors || []).map((e, i) => (
-            <li key={`${e.ts}-${i}`} className="ops-feed-row">
-              <span className="st-sub">{fmtAgo(e.ts) || ''}</span>
-              <span className="ops-err-text ops-err-wide">{e.message}</span>
-              {e.origin && <span className="st-tag">{e.origin}</span>}
-            </li>
-          ))}
-          {!(p.recentErrors || []).length && <li className="st-none">No recent errors.</li>}
-        </ol>
       </section>
-    </>
+      <div className="con-pv-cols"><Skel h={240} /><Skel h={240} /></div>
+    </div>
   );
 }

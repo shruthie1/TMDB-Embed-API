@@ -7,6 +7,13 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Skill `chitram-provider-check`: checks streams as the VM, web and APK ask for them.
+- **Admin design foundation (web only).** New shell, tokens, charts, table, filters,
+  dialogs and toast, a redone sign-in page and a dev-only `/admin/gallery`.
+  Audit and page specs: `docs/admin-redesign.md`.
+  Overview, Analytics, Plays and Provider pages now share one set of words, tones,
+  tile grid, problem rows, stale notes and percent format. 44 px touch targets on a
+  phone, no header jump on load, all-zero charts show an empty state, and a provider
+  never checked reads "Not checked", not "Healthy". The old `admin.css` is removed.
 - **Self-heal keeps a history and one copy.** Each repair is stored in SQLite and
   synced to Supabase (`migrations/20261223_chitram_selfheal_history.sql`, applied by
   hand). The admin page lists repairs, what needs attention, and an undo. An undone

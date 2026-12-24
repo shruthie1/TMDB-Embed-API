@@ -77,3 +77,18 @@ describe('admin login', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('admin login, redesign', () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it('the show-password button toggles the field and does not submit', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AdminLoginPage />);
+    const pw = screen.getByLabelText('Password');
+    expect(pw.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(pw.type).toBe('text');
+    expect(screen.getByRole('button', { name: 'Hide password' }).getAttribute('aria-pressed')).toBe('true');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

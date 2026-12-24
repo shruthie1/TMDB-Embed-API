@@ -1,0 +1,77 @@
+/* Admin console tokens (2026-12-24 redesign, docs/admin-redesign.md).
+   Built only on Chitram's tokens (app/tokens.css): the same dark ground,
+   Inter and Space Grotesk, the cyan accent and the status colours. No raw
+   colour here except through those channels. Scoped to .con, the shell root.
+
+   Contrast on --con-bg (#06070C) and on --con-raised (#11131E), measured
+   with the WCAG formula:
+     --con-text     #EEF0FA  17.7:1 / 16.3:1
+     --con-text-2   #C9CCDB  12.6:1 / 11.6:1
+     --con-text-3   #9497AA   7.0:1 /  6.4:1   smallest text allowed
+     ok   #7FD0A3 11.0:1 / 10.1:1   warn #D9B070 10.0:1 / 9.2:1
+     bad  #E08B84  7.9:1 / 7.2:1   info #22D3EE 11.1:1 / 10.2:1
+   --color-text-dim (#6B6E80, 4.0:1 / 3.7:1) is never used for text here.
+     Badge text on its own 12% tint: ok 8.0, warn 7.4, bad 6.1, info 8.6.
+   Status is never colour alone: every status also has a word and an icon.
+
+   Breakpoints (documented; CSS variables cannot sit in @media):
+     phone   < 720px    top bar, bottom tab bar, tables become cards
+     tablet  720-1099   top bar with the tabs, sticky page header
+     desktop >= 1100    left sidebar, sticky page header */
+.con{
+  --con-bg:var(--color-bg);
+  --con-raised:var(--color-surface-solid);
+  --con-raised-2:rgb(var(--rgb-white) / .04);
+  --con-hover:rgb(var(--rgb-white) / .05);
+  --con-line:var(--color-border);
+  --con-line-2:rgb(var(--rgb-white) / .07);
+  --con-line-strong:var(--color-border-hover);
+  --con-text:var(--color-text-primary);
+  --con-text-2:var(--color-text-secondary);
+  --con-text-3:var(--color-text-muted);
+
+  --con-accent:var(--color-accent-to);
+  --con-violet:rgb(var(--rgb-btn-primary-focus-from));
+  --con-ok:var(--color-success);
+  --con-warn:var(--color-warn);
+  --con-bad:var(--color-danger);
+  --con-info:var(--color-accent-to);
+  --con-off:var(--color-text-muted);
+  --con-ok-bg:rgb(var(--rgb-success) / .12);
+  --con-warn-bg:rgb(var(--rgb-warn) / .12);
+  --con-bad-bg:rgb(var(--rgb-danger) / .12);
+  --con-info-bg:rgb(var(--rgb-accent-to) / .1);
+  --con-off-bg:rgb(var(--rgb-white) / .06);
+  --con-ok-line:rgb(var(--rgb-success) / .35);
+  --con-warn-line:rgb(var(--rgb-warn) / .35);
+  --con-bad-line:rgb(var(--rgb-danger) / .4);
+
+  --con-font:var(--font-sans);
+  --con-display:var(--font-display);
+  --con-mono:var(--font-mono);
+  --con-fs-xs:12px;
+  --con-fs-sm:13px;
+  --con-fs-md:14px;
+  --con-fs-lg:16px;
+  --con-fs-title:22px;
+  --con-fs-stat:28px;
+
+  --con-radius:var(--radius-md);
+  --con-radius-sm:var(--radius-sm);
+  --con-pill:var(--radius-pill);
+  --con-gap:var(--space-4);
+  --con-pad:var(--space-6);
+  --con-side-w:224px;
+  --con-tabbar-h:64px;
+  --con-sticky-top:0px;            /* set by the shell to the header height */
+
+  --con-focus:var(--focus-ring);   /* white ring with a ground-colour gap */
+  --con-dur:var(--duration-base);  /* 0 under prefers-reduced-motion (tokens.css) */
+  --con-ease:var(--ease-standard);
+  --con-shadow:var(--shadow-md);
+  --con-shadow-lg:var(--shadow-lg);
+  --con-scrim:var(--color-scrim);
+}
+@media (max-width:719px){
+  .con{--con-pad:var(--space-4);--con-gap:var(--space-3);--con-fs-title:20px;--con-fs-stat:24px}
+}

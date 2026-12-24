@@ -1,16 +1,19 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { adminNav, login, safeNext } from '../../../lib/adminApi';
+import AdminIcon from '../../../components/admin/AdminIcon';
 
 /**
- * Sign-in for the admin pages. The form posts JSON from script; it has
- * method="post" so that even with script off the password never lands in a
- * query string.
+ * Sign-in for the admin pages (2026-12-24 redesign; authentication unchanged:
+ * lib/adminApi.js login, POST /auth/login, HttpOnly session cookie). The form
+ * posts JSON from script; it has method="post" so that even with script off
+ * the password never lands in a query string.
  */
 export default function AdminLoginPage() {
   const [username, setUsername] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
   const pw = useRef(null);
   const userRef = useRef(null);
 
@@ -36,22 +39,38 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <section className="ops-login">
-      <h1 className="ops-login-title">Admin sign-in</h1>
-      <form method="post" action="/admin/login" onSubmit={submit} noValidate aria-describedby={error ? 'ops-login-err' : undefined}>
-        <label className="ops-field">
-          <span>Username</span>
-          <input ref={userRef} className="st-search" name="username" autoComplete="username"
-                 value={username} onChange={e => setUsername(e.target.value)} disabled={busy} />
+    <section className="con-auth-card" aria-labelledby="con-auth-title">
+      <div className="con-auth-brand">
+        <span className="con-brand-word" aria-hidden="true">Chi<em>tram</em> <span className="con-auth-te">చిత్రం</span></span>
+        <h1 className="con-auth-title" id="con-auth-title">Admin sign-in</h1>
+        <p className="con-auth-sub">Provider health, plays and repairs.</p>
+      </div>
+      <form method="post" action="/admin/login" onSubmit={submit} noValidate aria-describedby={error ? 'con-login-err' : undefined}>
+        <label className="con-field">
+          <span className="con-field-label">Username</span>
+          <input ref={userRef} className="con-input" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                 value={username} onChange={(e) => setUsername(e.target.value)} disabled={busy} />
         </label>
-        <label className="ops-field">
-          <span>Password</span>
-          <input ref={pw} className="st-search" name="password" type="password"
-                 autoComplete="current-password" disabled={busy} />
-        </label>
-        {error && <p id="ops-login-err" className="st-err" role="alert">{error}</p>}
-        <button type="submit" className="ops-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <div className="con-field">
+          <label className="con-field-label" htmlFor="con-login-pw">Password</label>
+          <div className="con-pw">
+            <input ref={pw} id="con-login-pw" className="con-input" name="password" type={show ? 'text' : 'password'}
+                   autoComplete="current-password" disabled={busy} />
+            <button type="button" className="con-icon-btn" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show}
+                    onClick={() => setShow((v) => !v)} disabled={busy}>
+              <AdminIcon name={show ? 'eyeoff' : 'eye'} size={18} />
+            </button>
+          </div>
+        </div>
+        {error && (
+          <div className="con-auth-error">
+            <AdminIcon name="bad" size={16} />
+            <p id="con-login-err" role="alert">{error}</p>
+          </div>
+        )}
+        <button type="submit" className="con-btn con-btn-primary con-btn-block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
+      <p className="con-auth-foot"><AdminIcon name="lock" size={14} />Session lasts 12 hours. Five wrong tries lock sign-in for a few minutes.</p>
     </section>
   );
 }

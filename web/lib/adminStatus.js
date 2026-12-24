@@ -47,6 +47,10 @@ export function providerStatus(p = {}) {
   if (canary.teluguOk === false) return { tone: 'warn', label: 'No Telugu', reasons };
   // No canary run and no calls in 24 h: nothing says it works.
   if (canary.state == null && !(p.window24h?.calls > 0)) return { tone: 'off', label: 'Not checked', reasons };
+  // No canary run, and calls alone do not show it works (under 25% found streams).
+  if (canary.state == null && successTone(successRate(p.window24h))?.tone === 'bad') {
+    return { tone: 'warn', label: 'Low success', reasons: [...reasons, 'no canary run'] };
+  }
   return { tone: 'ok', label: 'Healthy', reasons };
 }
 
@@ -59,10 +63,12 @@ export function providerStatus(p = {}) {
  * vanishing every 5 s.
  */
 export function mergeLiveOverview(prev, live) {
-  if (!live) return prev;
+  if (!live || typeof live !== 'object') return prev;
   if (!prev) prev = {};
-  const byName = new Map((prev.providers || []).map(p => [p.name, p]));
-  const providers = (live.providers || []).map(lp => {
+  // A null or nameless entry (a bad event, an older server) is skipped, never read.
+  const named = (p) => p && typeof p === 'object' && typeof p.name === 'string' && p.name !== '';
+  const byName = new Map((Array.isArray(prev.providers) ? prev.providers : []).filter(named).map(p => [p.name, p]));
+  const providers = (Array.isArray(live.providers) ? live.providers : []).filter(named).map(lp => {
     const old = byName.get(lp.name) || {};
     const full = lp.breaker || lp.canary || lp.heal;   // already the full shape
     if (full) return { ...old, ...lp };
@@ -80,13 +86,32 @@ export function mergeLiveOverview(prev, live) {
   return { ...prev, ...live, providers };
 }
 
-/** ok/calls as a whole percentage, or null when nothing was called. */
+/** ok/calls in percent (0..100, not rounded), or null when nothing was called. */
 export function successRate(w) {
   if (!w || !w.calls) return null;
-  return Math.round((100 * (w.ok || 0)) / w.calls);
+  return (100 * (w.ok || 0)) / w.calls;
 }
 
-export const rateTone = (r) => (r == null ? 'none' : r >= 60 ? 'ok' : r >= 25 ? 'warn' : 'bad');
+/**
+ * One set of words and cut-offs for every admin page (never colour alone).
+ * Provider success, in percent: 60 or more Good, 25 or more Low, else Failing.
+ */
+export function successTone(pct) {
+  if (pct == null || !Number.isFinite(Number(pct))) return null;
+  if (pct >= 60) return { tone: 'ok', label: 'Good' };
+  if (pct >= 25) return { tone: 'warn', label: 'Low' };
+  return { tone: 'bad', label: 'Failing' };
+}
+
+/** Play fail rate (0..1): over 5% Raised, over 20% High. */
+export const FAIL_WARN = 0.05;
+export const FAIL_BAD = 0.2;
+export function failTone(rate) {
+  if (rate == null || !Number.isFinite(Number(rate))) return null;
+  if (rate > FAIL_BAD) return { tone: 'bad', label: 'High' };
+  if (rate > FAIL_WARN) return { tone: 'warn', label: 'Raised' };
+  return { tone: 'ok', label: 'Normal' };
+}
 
 /** ts may be epoch ms, epoch seconds or an ISO string. */
 export function toMs(ts) {
@@ -98,47 +123,10 @@ export function toMs(ts) {
   return Number.isFinite(d) ? d : null;
 }
 
-export const fmtMs = (n) => (n == null ? null : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
-export const fmtPct = (n) => (n == null ? null : `${Math.round(n * 10) / 10}%`);
-export const fmtMB = (n) => (n == null ? null : `${Math.round(n)} MB`);
-export const fmtInt = (n) => (n == null ? null : Number(n).toLocaleString('en-IN'));
-
-/** Rates are 0..1 fractions (docs/api/admin.md); null stays null. */
-export function asPct(v) {
-  if (v == null || !Number.isFinite(Number(v))) return null;
-  return Number(v) * 100;
-}
-
-export function fmtAgo(ts, now = Date.now()) {
-  const t = toMs(ts);
-  if (t == null) return null;
-  const d = Math.max(0, Math.round((now - t) / 1000));
-  if (d < 60) return `${d}s ago`;
-  if (d < 3600) return `${Math.floor(d / 60)}m ago`;
-  if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
-  return `${Math.floor(d / 86400)}d ago`;
-}
-
 export function fmtUptime(sec) {
   if (sec == null) return null;
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
-}
-
-/** Last error text for the overview row (canary). */
-export function lastError(p = {}) {
-  return p.canary?.lastError || null;
-}
-
-/**
- * providerShare is [{provider, rows, share}], share a 0..1 fraction of all
- * stream rows in range. Sorted largest first for the bars.
- */
-export function normaliseShare(share) {
-  if (!Array.isArray(share)) return [];
-  return share
-    .map(r => ({ provider: r.provider, rows: Number(r.rows) || 0, pct: (Number(r.share) || 0) * 100 }))
-    .sort((a, b) => b.pct - a.pct || b.rows - a.rows);
 }
