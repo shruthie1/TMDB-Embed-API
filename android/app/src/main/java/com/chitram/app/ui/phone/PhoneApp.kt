@@ -66,7 +66,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
@@ -134,6 +133,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.RowScope
 import com.chitram.app.ui.common.selectedMark
 import com.chitram.app.ui.common.focusRing
+import com.chitram.app.ui.common.AppTab
+import com.chitram.app.ui.common.AppTabs
+import com.chitram.app.ui.common.SettingsModel
+import com.chitram.app.ui.common.UpdateTap
+import com.chitram.app.ui.common.tap
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import com.chitram.app.ui.common.FocusTarget
 import com.chitram.app.ui.common.CatalogResume
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -178,6 +187,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -203,6 +216,9 @@ fun PhoneApp(nav: Nav) {
     ) {
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
         val top = nav.top
+        // The updater never starts the installer over the player (update/Updater.kt).
+        val updater = App.instance.updater
+        androidx.compose.runtime.SideEffect { updater.playerOpen = top is Screen.Player }
         // Remember the Home list before the Player return: state remembered after it
         // leaves the composition while the player is up, and Home came back at the top.
         val homeList = rememberLazyListState()
@@ -210,9 +226,14 @@ fun PhoneApp(nav: Nav) {
             PlayerScreen(top.req, isTv = false, onBack = { nav.pop() })
             return@MaterialTheme
         }
-        val showBar = top == Screen.Home || top == Screen.Search || top == Screen.MyList || top is Screen.Browse || top == Screen.Langs
-        // In-app update prompt: drawn over the screens, never over the player (returned above).
-        Box(Modifier.fillMaxSize()) {
+        // Tabs and their inner screens (Browse under Search, Languages under Settings).
+        val showBar = AppTabs.of(top) != null
+        // In-app update bar (update/UpdateBar.kt): at the top of every screen, never over the player (returned above).
+        val barShown = updater.promptVisible(playerOpen = false)
+        Column(Modifier.fillMaxSize().background(Tok.bg)) {
+        if (barShown) PhoneUpdateBar(updater)
+        // While the bar shows it owns the status bar inset: screens below pad none.
+        Box(Modifier.weight(1f).fillMaxWidth().then(if (barShown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
         // Edge to edge: each screen owns its top inset (the backdrop runs under
         // the status bar). Scaffold adds none, so nothing is padded twice.
         Scaffold(
@@ -220,21 +241,23 @@ fun PhoneApp(nav: Nav) {
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
                 if (showBar) NavigationBar(containerColor = Tok.bg.copy(alpha = 0.97f), tonalElevation = 0.dp) {
-                    listOf(
-                        Tab(Screen.Home, "Home", Icons.Filled.Home, Icons.Outlined.Home),
-                        Tab(Screen.Search, "Search", Icons.Filled.Search, Icons.Outlined.Search),
-                        Tab(Screen.Browse(), "Browse", Icons.Filled.Tune, Icons.Filled.Tune),
-                        Tab(Screen.MyList, "My list", Icons.Filled.Bookmark, Icons.Filled.BookmarkBorder),
-                        Tab(Screen.Langs, "Languages", Icons.Filled.Translate, Icons.Filled.Translate),
-                    ).forEach { tab ->
-                        val on = when (tab.screen) {
-                            is Screen.Browse -> top is Screen.Browse
-                            is Screen.Langs -> top is Screen.Langs
-                            else -> top == tab.screen
-                        }
+                    val lit = AppTabs.of(top)
+                    val updateDot = SettingsModel.hasUpdate(App.instance.updater.state)
+                    AppTabs.PHONE.forEach { tab ->
+                        val on = tab == lit
+                        val (onIcon, offIcon) = TAB_ICONS.getValue(tab)
+                        val dot = updateDot && tab == AppTab.Settings
                         NavigationBarItem(
-                            selected = on, onClick = { if (!on) nav.tab(tab.screen) },
-                            icon = { Icon(if (on) tab.on else tab.off, contentDescription = tab.label) }, label = { Text(tab.label, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false) },
+                            // From an inner screen (Browse, Languages) the lit tab still goes to its own screen.
+                            selected = on, onClick = { if (AppTabs.navigates(tab, top)) nav.tab(tab.screen) },
+                            icon = {
+                                Box {
+                                    Icon(if (on) onIcon else offIcon, contentDescription = SettingsModel.tabLabel(tab, dot))
+                                    // Update available: a small accent dot, announced in the label above.
+                                    if (dot) Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-1).dp).size(8.dp).background(Tok.accent, CircleShape))
+                                }
+                            },
+                            label = { Text(tab.label, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false) },
                             // Web .tab.on: white icon and label, no coloured pill. White is
                             // the one selection colour, as on chips and TV focus.
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, indicatorColor = Color.Transparent, unselectedIconColor = Tok.textMuted, unselectedTextColor = Tok.textMuted, selectedTextColor = Color.White),
@@ -256,6 +279,7 @@ fun PhoneApp(nav: Nav) {
                     Screen.Search -> PhoneSearch(nav)
                     Screen.MyList -> PhoneMyList(nav)
                     is Screen.Browse -> PhoneBrowse(nav, top.initial)
+                    Screen.Settings -> PhoneSettings(nav)
                     is Screen.Langs -> PhoneLangs { nav.pop() }
                     is Screen.Detail -> PhoneDetail(nav, top.type, top.id, top.poster, top.title, top.backdrop)
                     is Screen.Person -> PhonePerson(nav, top.id, top.name)
@@ -263,44 +287,44 @@ fun PhoneApp(nav: Nav) {
                 }
             }
         }
-        val updater = App.instance.updater
-        if (updater.promptVisible(playerOpen = false, screenKey = top.javaClass.simpleName)) {
-            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (showBar) 92.dp else 16.dp)) {
-                PhoneUpdatePrompt(updater)
-            }
         }
         }
     }
 }
 
-/** The in-app update card (update/Updater.kt). Non-blocking: the app stays usable under it. */
+/**
+ * The update bar (update/UpdateBar.kt) at the top of the app: the state in
+ * one or two lines, the action, and Dismiss when the update is optional.
+ * It sits under the status bar and the side insets; 48 dp targets; the text
+ * is a polite live region, so TalkBack reads each new state once.
+ */
 @Composable
-private fun PhoneUpdatePrompt(updater: com.chitram.app.update.Updater) {
-    val st = updater.state
-    val r = st.release ?: return
-    val must = st.mandatory
-    Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().background(Tok.surfaceSolid, RoundedCornerShape(16.dp)).padding(16.dp)) {
-        Text(com.chitram.app.update.UpdateText.title(r), color = Tok.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        if (must) Text(com.chitram.app.update.UpdateText.MANDATORY, color = Tok.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        if (r.notes.isNotBlank()) Text(r.notes, color = Tok.textMuted, fontSize = 13.sp, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp))
-        when (st) {
-            is com.chitram.app.update.UpdateState.Downloading -> {
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { com.chitram.app.update.UpdateText.pct(st.done, st.total) / 100f },
-                    modifier = Modifier.fillMaxWidth().height(4.dp), color = Color.White, trackColor = Btn.bg,
-                )
-                Text(com.chitram.app.update.UpdateText.progress(st.done, st.total), color = Tok.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+private fun PhoneUpdateBar(updater: com.chitram.app.update.Updater) {
+    val m = com.chitram.app.update.UpdateBar.model(updater.state, isTv = false) ?: return
+    Column(
+        Modifier.fillMaxWidth().background(Tok.surfaceSolid)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = GUTTER, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).padding(end = 8.dp).semantics(mergeDescendants = true) {
+                    liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                },
+            ) {
+                Text(m.title, color = Tok.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                // Progress is read from the bar below, not announced on every percent.
+                if (m.detail != null && m.progress == null) Text(m.detail, color = Tok.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
-            is com.chitram.app.update.UpdateState.Installing -> Text("Opening the installer", color = Tok.textMuted, fontSize = 13.sp)
-            is com.chitram.app.update.UpdateState.NeedsPermission -> Text(com.chitram.app.update.UpdateText.PERMISSION_PHONE, color = Tok.textSecondary, fontSize = 13.sp)
-            is com.chitram.app.update.UpdateState.Failed -> Text(st.message, color = Tok.textSecondary, fontSize = 13.sp)
-            else -> Unit
+            if (m.progress != null && m.detail != null) Text(m.detail, color = Tok.textMuted, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+            m.actions.forEach { a -> PhoneUpdateBtn(a.label) { updater.run(a) } }
+            if (m.dismissible) androidx.compose.material3.IconButton(onClick = { updater.dismiss() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = com.chitram.app.update.UpdateText.DISMISS, tint = Tok.textSecondary)
+            }
         }
-        val actions = com.chitram.app.update.PromptAction.of(st)
-        if (actions.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.forEach { a -> PhoneUpdateBtn(a.label) { updater.run(a) } }
-        }
+        if (m.progress != null) androidx.compose.material3.LinearProgressIndicator(
+            progress = { m.progress },
+            modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Btn.bg,
+        )
     }
 }
 
@@ -311,13 +335,19 @@ private fun PhoneUpdateBtn(text: String, onClick: () -> Unit) {
     val focused by src.collectIsFocusedAsState()
     Button(
         onClick = onClick, interactionSource = src,
-        modifier = Modifier.heightIn(min = 40.dp).focusRing(focused, FocusTarget.Button, isTv = false),
+        modifier = Modifier.heightIn(min = 48.dp).focusRing(focused, FocusTarget.Button, isTv = false),
         shape = Tok.pill,
         colors = ButtonDefaults.buttonColors(containerColor = if (focused) Btn.bgFocus else Btn.bg, contentColor = if (focused) Btn.fgFocus else Btn.fg),
     ) { Text(text, fontWeight = FontWeight.Medium) }
 }
 
-private data class Tab(val screen: Screen, val label: String, val on: ImageVector, val off: ImageVector)
+/** Each tab's icon: filled when lit, outlined at rest. */
+private val TAB_ICONS: Map<AppTab, Pair<ImageVector, ImageVector>> = mapOf(
+    AppTab.Home to (Icons.Filled.Home to Icons.Outlined.Home),
+    AppTab.Search to (Icons.Filled.Search to Icons.Outlined.Search),
+    AppTab.MyList to (Icons.Filled.Bookmark to Icons.Filled.BookmarkBorder),
+    AppTab.Settings to (Icons.Filled.Settings to Icons.Outlined.Settings),
+)
 
 private fun Nav.open(t: Title) {
     // The detail header shows the poster (w500) and backdrop (w1280) only after
@@ -814,10 +844,13 @@ private fun DetailActions(vm: DetailVm, nav: Nav, wide: Boolean, refresh: Refres
 
 /** Portrait hero: the art starts below the status bar, 15% lower (owner 2026-11-20), poster overlaps its fade. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun TallHero(backdrop: String?, padS: Dp, padE: Dp, poster: @Composable () -> Unit, text: @Composable ColumnScope.() -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // The update bar consumes the status bar inset while it shows: do not pad it twice.
+    var consumed by remember { mutableStateOf(WindowInsets(0)) }
+    BoxWithConstraints(Modifier.fillMaxWidth().onConsumedWindowInsetsChanged { consumed = it }) {
         val artH = DetailLayout.tallArtHeight(maxWidth.value).dp
-        val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val topInset = WindowInsets.statusBars.exclude(consumed).asPaddingValues().calculateTopPadding()
         val drop = artH * 0.15f
         Box(Modifier.fillMaxWidth().height(topInset + artH + 96.dp)) {
             val art = Modifier.padding(top = topInset + drop).fillMaxWidth().height(artH)
@@ -1174,6 +1207,11 @@ private fun PhoneSearch(nav: Nav) {
         full("field") { PhoneSearchField(vm.query, vm::onQuery, field) { kb?.hide(); vm.submit() } }
         when (phase) {
             SearchPhase.IDLE -> {
+                full("browse-all") {
+                    Box(Modifier.padding(top = 12.dp)) {
+                        SettingsRow(SearchModel.BROWSE_ALL, sub = SearchModel.BROWSE_ALL_SUB, icon = Icons.Filled.Tune) { nav.push(Screen.Browse()) }
+                    }
+                }
                 if (vm.recent.isNotEmpty()) full("recent") {
                     Column(Modifier.padding(top = 12.dp)) {
                         SearchLabel("Recent searches") { Chip("Clear all") { vm.clearRecent() } }
@@ -1400,7 +1438,7 @@ private fun PhoneMyList(nav: Nav) {
     TitleGrid(header = {
         full("head") { PageTitle("My list") }
         if (titles.isEmpty()) full("empty") {
-            EmptyState("Nothing saved yet", "Add a film or series with + My List and it will appear here.", "Browse titles") { nav.tab(Screen.Browse()) }
+            EmptyState("Nothing saved yet", "Add a film or series with + My List and it will appear here.", "Browse titles") { nav.push(Screen.Browse()) }
         }
     }, titles = titles, nav = nav)
 }
@@ -1408,11 +1446,11 @@ private fun PhoneMyList(nav: Nav) {
 @Composable
 private fun PhoneLangs(onDone: () -> Unit) {
     val prefs = App.instance.prefs
-    // Only the Languages tab opens this; first run seeds every language.
+    // Settings > Languages opens this; first run seeds every language.
     val chosen = remember { mutableStateListOf<String>().apply { addAll(prefs.langs()) } }
-    // Always a tab now (the bottom bar owns the navigation inset): no second inset.
+    // An inner screen of the Settings tab: the bottom bar owns the navigation inset.
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("Your languages", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Tok.text)
+        Text("Languages", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Tok.text)
         Text("Pick the languages you watch. Rows and search rank these first.", color = Tok.textMuted, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
         Chips {
             LanguagePrefs.LANGS.forEach { l ->
@@ -1425,32 +1463,73 @@ private fun PhoneLangs(onDone: () -> Unit) {
             Text(if (chosen.isEmpty()) "Done" else "Done (${chosen.size})", fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Cancel", color = Tok.textSecondary) }
-        PhoneUpdateEntry()
-        // Web .lang-modal-credit: --text-xs, muted, centred.
-        Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
     }
 }
 
-/** Languages screen: the installed version and "Check for updates" (update/Updater.kt). */
+/**
+ * Settings (2026-12-24, was the Languages tab): Language > Languages, App >
+ * App updates and Version (SettingsModel). Rows: label, value, chevron.
+ */
 @Composable
-private fun PhoneUpdateEntry() {
+private fun PhoneSettings(nav: Nav) {
     val updater = App.instance.updater
     val st = updater.state
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        Text(com.chitram.app.update.UpdateText.version(updater.currentName), color = Tok.textMuted, fontSize = 13.sp)
-        if (updater.isEnabled) {
-            TextButton(onClick = { updater.checkNow() }, enabled = st !is com.chitram.app.update.UpdateState.Checking) {
-                Text(if (st is com.chitram.app.update.UpdateState.Checking) "Checking" else "Check for updates", color = Tok.textSecondary)
+    // Re-read on return from the Languages screen.
+    val langs = remember(nav.stack.size) { SettingsModel.languagesValue(App.instance.prefs) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GUTTER)) {
+        PageTitle(SettingsModel.TITLE)
+        SettingsModel.groups(updater.isEnabled).forEach { g ->
+            Text(g.title, color = Tok.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp).semantics { heading() })
+            Column(Modifier.fillMaxWidth().background(Tok.surfaceSolid, Tok.radiusLg)) {
+                g.rows.forEachIndexed { i, r ->
+                    if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(Tok.border))
+                    when (r.key) {
+                        "languages" -> SettingsRow(r.label, value = langs) { nav.push(Screen.Langs) }
+                        "updates" -> {
+                            val tap = SettingsModel.updateTap(st)
+                            SettingsRow(r.label, value = SettingsModel.updateValue(st), chevron = false, dot = SettingsModel.hasUpdate(st),
+                                onClick = if (tap == UpdateTap.None) null else ({ updater.tap(tap) }))
+                        }
+                        "version" -> SettingsRow(r.label, value = updater.currentName, chevron = false, onClick = null)
+                    }
+                }
             }
         }
+        // Web .lang-modal-credit: --text-xs, muted, centred. Was on the Languages tab.
+        Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp))
     }
-    val result = updateResultText(st)
-    if (result != null) Text(result, color = Tok.textMuted, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 
-private fun updateResultText(st: com.chitram.app.update.UpdateState): String? = when (st) {
-    is com.chitram.app.update.UpdateState.UpToDate -> "You have the latest version."
-    is com.chitram.app.update.UpdateState.Failed -> if (st.release == null) st.message else null
-    is com.chitram.app.update.UpdateState.Available -> "${com.chitram.app.update.UpdateText.title(st.release)} is ready."
-    else -> null
+/**
+ * One Settings-style row, at least 56 dp: label (one line), optional sub line,
+ * value (ellipsized), chevron. Also the Search "Browse all" row. Keyboard focus
+ * draws the rounded-rect ring; the screen reader reads label and value as one.
+ */
+@Composable
+private fun SettingsRow(label: String, value: String? = null, sub: String? = null, icon: ImageVector? = null, chevron: Boolean = true, dot: Boolean = false, onClick: (() -> Unit)?) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val tap = if (onClick != null) Modifier.clickable(interactionSource = src, indication = androidx.compose.material3.ripple(), role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        else Modifier.semantics(mergeDescendants = true) {}
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .focusRing(focused, FocusTarget.TopResult, isTv = false, corner = 16.dp)
+            .clip(Tok.radiusLg).then(tap)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = Tok.textSecondary, modifier = Modifier.padding(end = 14.dp).size(24.dp))
+        if (sub != null) Column(Modifier.weight(1f)) {
+            Text(label, color = Tok.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Tok.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        } else {
+            Text(label, color = Tok.text, fontSize = 16.sp, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(16.dp))
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (dot) Box(Modifier.padding(end = 8.dp).size(8.dp).background(Tok.accent, CircleShape))
+                Text(value.orEmpty(), color = Tok.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+        }
+        if (chevron) Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Tok.textMuted, modifier = Modifier.padding(start = 8.dp).size(20.dp))
+    }
 }

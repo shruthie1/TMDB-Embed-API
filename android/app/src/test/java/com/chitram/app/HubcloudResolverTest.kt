@@ -43,6 +43,8 @@ class HubcloudResolverTest {
     @Volatile private var hangPage = false
     @Volatile private var failSecond = false
     @Volatile private var shortVideo = false
+    /** Length of the completed video playlist when not [shortVideo] (runtime_minutes is 150). */
+    @Volatile private var videoSec = 9000
     @Volatile private var hangSecond = false
     @Volatile private var canonicalTvRedirect = false
     @Volatile private var pageLocation: String? = null
@@ -102,7 +104,7 @@ class HubcloudResolverTest {
                 // v2 masters: fake extension, real HLS, served as JavaScript.
                 if (path.startsWith("/range/") && rangeFail) return MockResponse().setResponseCode(503)
                 if (path.startsWith("/range/") && path.endsWith(".js")) return MockResponse().setHeader("Content-Type", "application/javascript").setBody(master())
-                return MockResponse().setBody("#EXTM3U\n#EXTINF:${if (shortVideo) 1200 else 9000},\na.ts\n#EXT-X-ENDLIST\n")
+                return MockResponse().setBody("#EXTM3U\n#EXTINF:${if (shortVideo) 1200 else videoSec},\na.ts\n#EXT-X-ENDLIST\n")
             }
         }
     }
@@ -384,6 +386,18 @@ class HubcloudResolverTest {
         assertTrue(resolve().isEmpty())
         shortVideo = false
         assertEquals(1, resolve().size)
+    }
+
+    @Test fun aShorterVersionOfAFilmIsKeptWithItsLength() = runBlocking {
+        // 100 of 150 min (0.67): a shorter version, not the wrong title. The player's
+        // two-level rule (strict with sameNameFilm) decides; the row must reach the list.
+        videoSec = 6000
+        val rows = resolve()
+        assertEquals(1, rows.size)
+        assertEquals(6000.0, rows.single().durationSec!!, 0.0)
+        // Under 0.6 of the runtime (85 of 150 min): still dropped.
+        videoSec = 5100
+        assertTrue(resolve().isEmpty())
     }
 
     @Test fun pageRateLimitIsNotCachedAsAnEmptyTitleAndNextResolveWorks() = runBlocking {

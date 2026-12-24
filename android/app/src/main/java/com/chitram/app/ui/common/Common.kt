@@ -455,6 +455,9 @@ sealed interface Screen {
     data object Home : Screen
     data object Search : Screen
     data object MyList : Screen
+    /** The Settings tab (was the Languages tab, 2026-12-24). */
+    data object Settings : Screen
+    /** The languages picker: an inner screen of Settings. */
     data object Langs : Screen
     /**
      * `poster`: the TMDB path the opener already shows, reused so the header is a cache hit.

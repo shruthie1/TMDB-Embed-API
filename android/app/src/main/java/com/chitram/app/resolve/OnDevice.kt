@@ -38,6 +38,13 @@ class OnDeviceResolver(
     ).let { l -> { t, i -> l.lookup(t, i) } },
     /** Search title, year and original title for Castle; default asks /api/title/:type/:id/full (cached 1 h). */
     private val titleFor: suspend (type: String, id: Long) -> Triple<String, Int?, String?>? = { t, i -> api?.titleFull(if (t == "tv") "tv" else "movie", i)?.let { Triple(it.title, it.year, it.originalTitle) } },
+    /**
+     * Our film's TMDB facts for Castle's same-title scoring (FilmIdentity.Want): the
+     * /full answer [titleFor] already fetched, read from the HTTP cache only (no request).
+     */
+    private val wantFor: suspend (type: String, id: Long) -> FilmIdentity.Want? = { t, i ->
+        api?.titleFullCached(if (t == "tv") "tv" else "movie", i)?.let { FilmIdentity.Want(it.runtimeMin, it.country, it.originalLang) }
+    },
     private val castle: CastleResolver? = null,
     private val multimovies: MultiMoviesResolver? = null,
     private val netmirror: NetmirrorResolver? = null,
@@ -451,7 +458,8 @@ class OnDeviceResolver(
                         // The catalog title (with year) when it answers quickly; else the title on screen.
                         val t = withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { titleFor(type, id) }.getOrNull() }
                             ?.takeIf { it.first.isNotBlank() } ?: title?.let { Triple(it, null, null) }
-                        val out = if (t == null) null else c.resolve(type, t.first, t.second, season, episode, preferred, listOfNotNull(t.third))
+                        val want = if (t == null || type == "tv") null else runCatching { wantFor(type, id) }.getOrNull()
+                        val out = if (t == null) null else c.resolve(type, t.first, t.second, season, episode, preferred, listOfNotNull(t.third), want)
                         timedOut = false
                         out
                     }
@@ -619,11 +627,11 @@ class OnDeviceResolver(
      * (this play's one re-resolve, or the next Play) fetches fresh. A device row drops
      * its provider's rows; a VM row drops the kept VM answers.
      */
-    fun dropKept(type: String, id: Long, season: Int, episode: Int, row: Source) {
+    fun dropKept(type: String, id: Long, season: Int, episode: Int, row: Source, persist: ((() -> Unit) -> Unit)? = null) {
         val c = cache ?: return
         val key = StreamCache.key(type, id, season, episode)
         val n = row.onDevice?.let(::nameFor)
-        if (n != null) c.evictDevice(key, n) else if (row.onDevice == null) c.evictVm(key) else return
+        if (n != null) c.evictDevice(key, n, persist) else if (row.onDevice == null) c.evictVm(key, persist) else return
         dropPlaylists(listOfNotNull(row.url, row.directUrl, row.proxyUrl))
         android.util.Log.i("Chitram", "[cache] ${row.provider} $type/$id failed in playback: kept ${n ?: "vm"} rows dropped")
     }
@@ -1020,6 +1028,8 @@ class OnDeviceResolver(
                 dash = r.dash,
                 bytesRefused = r.segmentRefused,
                 thumbnails = r.thumbnails,
+                // The played file's own length only (ENDLIST playlist, MPD); never a catalogue figure.
+                durationSec = r.durationSec?.takeIf { it.isFinite() && it > 0 },
             )
         }
     }

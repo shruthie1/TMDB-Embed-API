@@ -158,6 +158,10 @@ data class RawStream(
      * that played or passed its byte check). Read by [Ranking.tier].
      */
     val langRank: String? = null,
+    /** The row's measured length in seconds (server); null when unknown (PlayPolicy.fullLengthKnown). */
+    val durationSec: Double? = null,
+    /** The server doubts the row's length: it sorts below every other row ([Ranking.rank]). */
+    val lengthSuspect: Boolean = false,
     /** Seek-bar thumbnails `{vtt, sprite?, headers}` (docs/api/thumbnails.md). Read as JSON so an odd value never fails the parse. */
     val thumbnails: kotlinx.serialization.json.JsonElement? = null,
 )
@@ -209,6 +213,8 @@ data class StreamsResponse(
     val providerErrors: List<kotlinx.serialization.json.JsonElement> = emptyList(),
     /** Provider-specific responses may include usable rows plus an incomplete/error reason. */
     val providerError: String? = null,
+    /** Another film with this name exists within a year: the length rule is strict (PlayPolicy.strictLength). */
+    val sameNameFilm: Boolean = false,
 ) {
     /**
      * A9: the VM sent only the ready rows (`partial`, PRIMARY_PROVIDERS) or a

@@ -28,14 +28,20 @@ class MainActivity : ComponentActivity() {
             val nav = remember { app.prefs.seedDefault(); Nav(Screen.Home) }
             if (app.isTv) TvApp(nav) else PhoneApp(nav)
         }
-        // At most once per 12 h (UpdatePolicy.checkDue); the prompt never shows over the player.
-        app.updater.checkIfDue()
+        // Cold start: a check when due (UpdatePolicy.checkDue), off the main thread; the bar never shows over the player.
+        app.updater.checkIfDue(coldStart = true)
     }
 
     override fun onResume() {
         super.onResume()
-        // Back from the "install unknown apps" settings: install if it is now allowed.
-        (application as App).updater.resumeInstall()
+        // Back from "install unknown apps" or the installer, then a check if the cooldown has passed.
+        (application as App).updater.onForeground()
+    }
+
+    override fun onPause() {
+        // A finished download waits as Ready: the installer never starts with the app in the back.
+        (application as App).updater.onBackground()
+        super.onPause()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

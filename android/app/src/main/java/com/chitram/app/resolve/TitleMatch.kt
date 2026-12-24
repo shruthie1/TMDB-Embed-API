@@ -119,33 +119,59 @@ object TitleMatch {
         year: Int? = null,
         getYear: (T) -> Int? = { null },
         getTitle: (T) -> String,
-    ): T? {
+    ): T? = search(rows, title, alternates, year, getYear, getTitle, all = false).firstOrNull()
+
+    /**
+     * Every row the winning pass of [find] accepts, in catalogue order (server
+     * findTitleMatches): two films of one name and year both come back (Leo 2023,
+     * Vijay's and Netflix's animated one), so the caller can choose on evidence.
+     * The first element is always [find]'s answer.
+     */
+    fun <T> findAll(
+        rows: List<T>,
+        title: String,
+        alternates: List<String> = emptyList(),
+        year: Int? = null,
+        getYear: (T) -> Int? = { null },
+        getTitle: (T) -> String,
+    ): List<T> = search(rows, title, alternates, year, getYear, getTitle, all = true)
+
+    private fun <T> search(
+        rows: List<T>,
+        title: String,
+        alternates: List<String>,
+        year: Int?,
+        getYear: (T) -> Int?,
+        getTitle: (T) -> String,
+        all: Boolean,
+    ): List<T> {
         val near = rows.filter { r -> val y = getYear(r); year == null || y == null || kotlin.math.abs(y - year) <= 1 }
         // With a year, the strict pass is year-gated too: exact year (or none)
         // first, then one either side. Castle "Jersey 2019" lists the 2022
         // remake first under the same title (live, 2026-12-23).
-        if (year == null) strict(rows, title, getTitle)?.let { return it }
+        if (year == null) strict(rows, title, getTitle, all).let { if (it.isNotEmpty()) return it }
         else {
-            strict(rows.filter { r -> getYear(r).let { y -> y == null || y == year } }, title, getTitle)?.let { return it }
-            strict(near, title, getTitle)?.let { return it }
+            strict(rows.filter { r -> getYear(r).let { y -> y == null || y == year } }, title, getTitle, all).let { if (it.isNotEmpty()) return it }
+            strict(near, title, getTitle, all).let { if (it.isNotEmpty()) return it }
         }
-        if (near.isEmpty()) return null
+        if (near.isEmpty()) return emptyList()
         val names = (listOf(title) + alternates).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        for (n in names.drop(1)) strict(near, n, getTitle)?.let { return it }
+        for (n in names.drop(1)) strict(near, n, getTitle, all).let { if (it.isNotEmpty()) return it }
         for (key in listOf(::compact, ::fold)) {
             for (n in names) {
                 val want = key(n)
                 if (want.length < 4) continue
-                near.firstOrNull { key(getTitle(it)) == want }?.let { return it }
+                val hits = if (all) near.filter { key(getTitle(it)) == want } else listOfNotNull(near.firstOrNull { key(getTitle(it)) == want })
+                if (hits.isNotEmpty()) return hits
             }
         }
-        return null
+        return emptyList()
     }
 
     /** The server's passes (findTitleMatch). */
-    private fun <T> strict(rows: List<T>, title: String, getTitle: (T) -> String): T? {
+    private fun <T> strict(rows: List<T>, title: String, getTitle: (T) -> String, all: Boolean): List<T> {
         val want = normalize(title)
-        if (rows.isEmpty() || want.isEmpty()) return null
+        if (rows.isEmpty() || want.isEmpty()) return emptyList()
         val wantLoose = loose(title)
         val wantBare = withoutArticle(want)
         fun rowNorm(r: T) = normalize(stripLanguageTag(getTitle(r)))
@@ -158,7 +184,10 @@ object TitleMatch {
             { r -> !conflictingParts(rowNorm(r), want) && isPrefixWithSuffixNoise(rowNorm(r), want) },
             { r -> !conflictingParts(rowLoose(r), wantLoose) && isPrefixWithSuffixNoise(rowLoose(r), wantLoose) },
         )
-        for (p in passes) rows.firstOrNull(p)?.let { return it }
-        return null
+        for (p in passes) {
+            val hits = if (all) rows.filter(p) else listOfNotNull(rows.firstOrNull(p))
+            if (hits.isNotEmpty()) return hits
+        }
+        return emptyList()
     }
 }

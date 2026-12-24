@@ -125,6 +125,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -198,6 +199,9 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
             }
             // P23: a re-cast Android blocked while WVC was in front goes out now.
             if (e == Lifecycle.Event.ON_RESUME) vm.onUiResumed()
+            // Subtitle lines from a file follow the position only while the player is on screen.
+            if (e == Lifecycle.Event.ON_START) vm.onUiVisible(true)
+            if (e == Lifecycle.Event.ON_STOP) vm.onUiVisible(false)
         }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
@@ -423,6 +427,8 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         var refreshTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(menu == Menu.Server) { while (menu == Menu.Server) { refreshTick = System.currentTimeMillis(); delay(500) } }
         menu?.let { m ->
+            // Servers rows name at most three languages, then "+N" (PlayerVm.serverItems,
+            // LanguageSummary); MenuItem.a11y gives TalkBack every language.
             val items = when (m) {
                 Menu.Server -> vm.serverItems(serverProvider, refreshTick)
                 Menu.Audio -> vm.audioItems()
@@ -530,7 +536,7 @@ private fun LoadingScreen(r: PlayRequest, vm: PlayerVm, isTv: Boolean, details: 
                 if (!isTv) BackChip(false, onBack, Modifier.padding(16.dp))
                 Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (failed) BasicText("!", style = TextStyle(color = Tok.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.clearAndSetSemantics { })
-                    else CircularProgressIndicator(color = Tok.accent, trackColor = Tok.fill2, strokeWidth = 3.dp, modifier = Modifier.size(44.dp).clearAndSetSemantics { })
+                    else RenderThreadSpinner(Modifier.size(44.dp).clearAndSetSemantics { })
                     BasicText(r.title, style = TextStyle(color = Tok.text, fontSize = if (isTv) 26.sp else 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), modifier = Modifier.padding(top = 20.dp))
                     subtitleFor(r)?.let { BasicText(it, style = TextStyle(color = Tok.textMuted, fontSize = 14.sp), modifier = Modifier.padding(top = 4.dp)) }
                     // Only the headline is a live region: TalkBack hears a phase change, not a tick.
@@ -643,11 +649,37 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
 /** Phone sheet text: trims the font's extra leading so a row's name and detail sit together. */
 private val TightLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
 
+/**
+ * The loading spinner. Compose animations tick on the main thread, so a busy main
+ * thread (a merge, a parse) froze the spinner. The platform ProgressBar's indeterminate
+ * drawable is an AnimatedVectorDrawable, which API 24+ (minSdk 25) animates on the
+ * render thread, so it keeps turning while main is busy. The track ring is static.
+ */
+@Composable
+private fun RenderThreadSpinner(modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            // The platform arc's own ring (vector_drawable_progress_bar_medium: radius 18, stroke 4 in 48), so track and arc are one ring.
+            val radius = size.minDimension * 18f / 48f
+            val stroke = size.minDimension * 4f / 48f
+            drawCircle(Tok.fill2, radius = radius, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+        }
+        AndroidView(
+            factory = { ctx -> android.widget.ProgressBar(ctx).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(Tok.accent.toArgb())
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            } },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
 @Composable
 private fun CenterNote(text: String, sub: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.background(Color.Black.copy(alpha = if (text.isEmpty()) 0f else 0.5f), Tok.radiusLg).padding(20.dp)) {
-            CircularProgressIndicator(color = Tok.accent, trackColor = Tok.fill2, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+            RenderThreadSpinner(Modifier.size(40.dp))
             if (text.isNotEmpty()) BasicText(text, style = TextStyle(color = Tok.text, fontSize = 16.sp), modifier = Modifier.padding(top = 12.dp))
             if (sub.isNotEmpty()) BasicText(sub, style = TextStyle(color = Tok.textMuted, fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
         }
@@ -1091,7 +1123,11 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             .clickable(interactionSource = src, indication = if (isTv) null else ripple(color = Color.White)) { picks++; onPick(item.key) }
                             .semantics {
                                 if (item.key == com.chitram.app.player.REFRESH_KEY) { contentDescription = "${item.label}. ${item.detail}"; role = Role.Button; liveRegion = LiveRegionMode.Polite }
-                                else stateDescription = if (item.selected) "Selected" else "Not selected"
+                                else {
+                                    stateDescription = if (item.selected) "Selected" else "Not selected"
+                                    // "+N" on a Servers row: TalkBack hears every language.
+                                    item.a11y.takeIf { it.isNotEmpty() }?.let { contentDescription = "${item.label}. ${item.detail}. $it" }
+                                }
                             }
                             .heightIn(min = if (isTv) 56.dp else 40.dp)
                             .padding(horizontal = if (isTv) 12.dp else 10.dp, vertical = if (isTv) 10.dp else 4.dp),
@@ -1111,8 +1147,24 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             BasicText(item.label, style = if (isTv) TextStyle(color = labelColor, fontSize = 18.sp, fontWeight = weight)
                                 else TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines, fontWeight = weight), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val detailColor = PlayerUi.fgMuted
-                            if (item.detail.isNotEmpty()) BasicText(item.detail, style = if (isTv) TextStyle(color = detailColor, fontSize = 14.sp)
-                                else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines))  // Rule 1: wraps, never cut
+                            val detailStyle = if (isTv) TextStyle(color = detailColor, fontSize = 14.sp)
+                                else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines)
+                            // Server cards (provider rows and the rows inside one): ONE line, never
+                            // taller (2026-12-24, user). Only the language names give way, with an
+                            // ellipsis; count, quality and tags stay whole. No visible "+N" (user:
+                            // "keep it compact slim"). TalkBack still hears every language (a11y
+                            // above) and the Audio menu offers all of them.
+                            // Web twin: player.css .pmenu-oneline.
+                            val oneLine = menu == Menu.Server && (item.key.startsWith("src:") || item.key.startsWith("group:"))
+                            if (item.detail.isNotEmpty() && oneLine) {
+                                val line = com.chitram.app.player.LanguageSummary.line(item.detail)
+                                Row(Modifier.fillMaxWidth().clipToBounds(), verticalAlignment = Alignment.CenterVertically) {
+                                    if (line.before.isNotEmpty()) BasicText(line.before, style = detailStyle, maxLines = 1, softWrap = false)
+                                    if (line.names.isNotEmpty()) BasicText(line.names, style = detailStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    if (line.after.isNotEmpty()) BasicText(line.after, style = detailStyle, maxLines = 1, softWrap = false)
+                                }
+                            }
+                            else if (item.detail.isNotEmpty()) BasicText(item.detail, style = detailStyle)  // Rule 1: wraps, never cut
                         }
                     }
                 } }

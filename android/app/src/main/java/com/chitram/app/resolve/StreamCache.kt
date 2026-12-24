@@ -119,10 +119,10 @@ class StreamCache(
     }
 
     /** A row from this provider failed in playback: drop its rows for this title (every language). */
-    fun evictDevice(title: String, name: String) = edit(title) { slots -> slots.filterKeys { !it.startsWith("d:$name:") } }
+    fun evictDevice(title: String, name: String, persist: ((() -> Unit) -> Unit)? = null) = edit(title, persist) { slots -> slots.filterKeys { !it.startsWith("d:$name:") } }
 
     /** A VM row failed in playback, or the VM was asked to refresh: drop both VM answers for this title. */
-    fun evictVm(title: String) = edit(title) { slots -> slots - VM - VM_FULL }
+    fun evictVm(title: String, persist: ((() -> Unit) -> Unit)? = null) = edit(title, persist) { slots -> slots - VM - VM_FULL }
 
     /** "Refresh sources": drop every slot of this title (all providers, all languages, both VM answers). */
     fun evictTitle(title: String) = synchronized(lock) {
@@ -157,13 +157,37 @@ class StreamCache(
         }
     }
 
-    private fun edit(title: String, change: (Map<String, Slot>) -> Map<String, Slot>) = synchronized(lock) {
-        load()
-        val t = titles[title] ?: return@synchronized
-        val slots = change(t.slots)
-        if (slots.size == t.slots.size) return@synchronized
-        if (slots.isEmpty()) titles.remove(title) else titles[title] = t.copy(slots = slots)
-        save()
+    /**
+     * [persist] null: written now, on the caller. Otherwise memory changes now (every
+     * reader sees it) and the encode and write of every kept title run in [persist]
+     * (the player hands it [background], so a failed play does not encode on Main).
+     */
+    private fun edit(title: String, persist: ((() -> Unit) -> Unit)? = null, change: (Map<String, Slot>) -> Map<String, Slot>) {
+        val snap = synchronized(lock) {
+            load()
+            val t = titles[title] ?: return
+            val slots = change(t.slots)
+            if (slots.size == t.slots.size) return
+            if (slots.isEmpty()) titles.remove(title) else titles[title] = t.copy(slots = slots)
+            if (persist == null) { save(); return }
+            ++gen to LinkedHashMap(titles)
+        }
+        persist?.invoke { write(snap.first, snap.second) }
+    }
+
+    /** Every in-memory change counts one; [written] is the newest one in [kv]. */
+    private var gen = 0L
+    private var written = 0L
+
+    /** A deferred write: encoded off the lock, dropped if a newer state is already written. */
+    private fun write(at: Long, snap: Map<String, Title>) {
+        val store = kv ?: return
+        val raw = if (snap.isEmpty()) null else runCatching { json.encodeToString(ser, snap) }.getOrNull() ?: return
+        synchronized(lock) {
+            if (at <= written) return
+            runCatching { store.put(APP_KEY, appVersion.toString()); store.put(KV_KEY, raw) }
+            written = at
+        }
     }
 
     /** Drops ended slots and titles, then the oldest titles past [MAX_TITLES]. Caller holds [lock]. */
@@ -193,8 +217,10 @@ class StreamCache(
         prune(now())
     }
 
+    /** Caller holds [lock]. */
     private fun save() {
         val store = kv ?: return
+        written = ++gen
         runCatching {
             store.put(APP_KEY, appVersion.toString())
             store.put(KV_KEY, if (titles.isEmpty()) null else json.encodeToString(ser, titles))
@@ -210,6 +236,9 @@ class StreamCache(
         /** A partial answer's rows are reused this long (coordinator 2026-11-22: 5 min). */
         const val PARTIAL_TTL_MS = 5 * 60 * 1000L
         const val MAX_TITLES = 50
+        /** One background thread for deferred writes, in order. */
+        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "chitram-streamcache").apply { isDaemon = true } }
+        val background: (() -> Unit) -> Unit = { job -> writer.execute(job) }
         /** A row is treated as dead this long before its url's stated expiry (lib/urlExpiry.js DEFAULT_SKEW_MS). */
         const val EXPIRY_SKEW_MS = 30_000L
         const val KV_KEY = "streamCache.v1"

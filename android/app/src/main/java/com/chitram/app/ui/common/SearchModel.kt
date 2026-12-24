@@ -26,11 +26,15 @@ data class SearchSections(val top: Title?, val groups: List<SearchGroup>) {
 enum class SearchBack { CLOSE_KEYBOARD, CLEAR, EXIT }
 
 /** Focus stops the TV search screen moves between with Down and Up. */
-enum class SearchStop { FIELD, RECENT, TRENDING, TOP, FIRST_CARD, RETRY, BROWSE }
+enum class SearchStop { FIELD, BROWSE_ALL, RECENT, TRENDING, TOP, FIRST_CARD, RETRY, BROWSE }
 
 object SearchModel {
     /** Shorter queries do not search (SearchVm). */
     const val MIN_QUERY = 2
+
+    /** The empty state's first row: opens Browse. Names only filters Browse has. */
+    const val BROWSE_ALL = "Browse all"
+    const val BROWSE_ALL_SUB = "By language, genre or decade"
 
     private val GROUPS = listOf("movie" to "Movies", "tv" to "Shows", "person" to "People")
 
@@ -117,11 +121,8 @@ object SearchModel {
 
     /** Down from the field: the first thing under it in the current state. */
     fun downFromField(phase: SearchPhase, recent: Int, trending: Int, sections: SearchSections): SearchStop = when (phase) {
-        SearchPhase.IDLE -> when {
-            recent > 0 -> SearchStop.RECENT
-            trending > 0 -> SearchStop.TRENDING
-            else -> SearchStop.BROWSE
-        }
+        // The empty state's first row is "Browse all", above recent and trending.
+        SearchPhase.IDLE -> SearchStop.BROWSE_ALL
         SearchPhase.RESULTS -> if (sections.top != null) SearchStop.TOP else SearchStop.FIELD
         SearchPhase.ERROR -> if (sections.top != null) SearchStop.TOP else SearchStop.RETRY
         SearchPhase.EMPTY -> SearchStop.BROWSE

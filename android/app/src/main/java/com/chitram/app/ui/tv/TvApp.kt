@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -64,7 +65,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -173,6 +173,13 @@ import com.chitram.app.ui.common.primaryPlay
 import androidx.compose.ui.draw.drawWithContent
 import com.chitram.app.ui.common.selectedMark
 import com.chitram.app.ui.common.focusRing
+import com.chitram.app.ui.common.AppTab
+import com.chitram.app.ui.common.AppTabs
+import com.chitram.app.ui.common.SettingsModel
+import com.chitram.app.ui.common.tap
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.foundation.layout.offset
 import com.chitram.app.ui.common.FocusTarget
 import com.chitram.app.ui.common.focusWhenAttached
 import com.chitram.app.ui.common.Glyphs
@@ -280,7 +287,7 @@ private fun TvScaled(content: @Composable () -> Unit) {
 }
 
 @Composable
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 fun TvApp(nav: Nav) = TvScaled {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -292,11 +299,14 @@ fun TvApp(nav: Nav) = TvScaled {
         val restore = remember { mutableStateOf<String?>(null) }
         // The search result opened last, so Back from its detail lands on it (not the first card).
         val searchOpened = remember { mutableStateOf<String?>(null) }
+        // The Settings row focused last, so Back from Languages lands on it. Cleared on leaving Settings.
+        val settingsAt = remember { mutableStateOf<String?>(null) }
         val homeList = rememberLazyListState()
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
         val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     Box(Modifier.fillMaxSize().background(Tok.bg)) {
             val s = nav.top
+            LaunchedEffect(s) { if (AppTabs.of(s) != AppTab.Settings) settingsAt.value = null }
             // Web AppNav is on every page; only the full-screen player and the
             // first-run language picker are drawn without it.
             val rail = s !is Screen.Player
@@ -310,15 +320,32 @@ fun TvApp(nav: Nav) = TvScaled {
             val content = remember { FocusRequester() }
             var contentHas by remember { mutableStateOf(false) }
             var railArmed by remember(s) { mutableStateOf(false) }
+            // In-app update bar (update/UpdateBar.kt): top of the page, never over the
+            // player, never takes focus by itself. Up from the page's top row enters it;
+            // Down or Back returns to the item focused before (saveFocusedChild).
+            val updater = App.instance.updater
+            SideEffect { updater.playerOpen = s is Screen.Player }
+            val barShown = updater.promptVisible(playerOpen = s is Screen.Player)
+            val barModel = if (barShown) com.chitram.app.update.UpdateBar.model(updater.state, isTv = true) else null
+            val barEntry = remember { FocusRequester() }
+            val barHolding = remember { mutableStateOf(false) }
+            var barH by remember { mutableIntStateOf(0) }
+            // The page's focused node now and at the last Up press: unchanged at key-up = the top row.
+            val upTrack = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) }
+            fun barToPage() {
+                barHolding.value = false
+                if (!runCatching { content.restoreFocusedChild() }.getOrDefault(false)) content.requestFocusSafely()
+            }
+            // The bar went away (dismissed, installer opening) while it held focus: back to the page.
+            LaunchedEffect(barModel != null) { if (barModel == null && barHolding.value) barToPage() }
             LaunchedEffect(s) {
                 if (!rail) return@LaunchedEffect
                 // The page claims its own main control first (Home: Watch now,
                 // Detail: Play, Search: the field). Home waits on the network.
                 delay(if (s == Screen.Home) 4000 else 500)
                 // Nothing claimed: the page's first control, retried until it lands.
-                // Not while the update prompt holds focus: it gives focus back when it closes.
-                val promptUp = App.instance.updater.promptVisible(playerOpen = false, screenKey = s.javaClass.simpleName)
-                if (!contentHas && !promptUp) content.focusWhenAttached(landed = { contentHas })
+                // Not while the viewer is in the update bar.
+                if (!contentHas && !barHolding.value) content.focusWhenAttached(landed = { contentHas })
                 railArmed = true
             }
             CompositionLocalProvider(
@@ -328,10 +355,26 @@ fun TvApp(nav: Nav) = TvScaled {
             ) {
                 Box(
                     Modifier.fillMaxSize().padding(start = if (rail) RAIL_W else 0.dp)
+                        .padding(top = if (barModel != null) with(LocalDensity.current) { barH.toDp() } else 0.dp)
+                        .onFocusedBoundsChanged { upTrack[0] = it }
                         .focusRequester(content)
                         .onFocusChanged { contentHas = it.hasFocus; if (it.hasFocus) railArmed = true }
                     .onPreviewKeyEvent { e ->
-                        if (rail && s != Screen.Search && e.key == Key.Back) {
+                        if (e.key == Key.DirectionUp && barModel != null) {
+                            // The page handles Up first; only if focus did not move does the bar take it.
+                            // Saved on key-down, before the page or Compose's own Up search can move
+                            // focus into the bar, so Down or Back returns here by either way in.
+                            if (e.type == KeyEventType.KeyDown) {
+                                if (contentHas) content.saveFocusedChild()
+                                upTrack[1] = upTrack[0]; false
+                            }
+                            else if (e.type == KeyEventType.KeyUp && com.chitram.app.update.UpdateBarFocus.upToBar(
+                                    barShown = true, pageHasFocus = contentHas, focusMoved = upTrack[1] == null || upTrack[1] !== upTrack[0])) {
+                                content.saveFocusedChild()
+                                barEntry.requestFocusSafely()
+                                true
+                            } else false
+                        } else if (rail && s != Screen.Search && e.key == Key.Back) {
                             if (e.type == KeyEventType.KeyUp) {
                                 if (nav.stack.size > 1) nav.pop() else backDispatcher?.onBackPressed()
                             }
@@ -344,6 +387,7 @@ fun TvApp(nav: Nav) = TvScaled {
                         Screen.Home -> TvHome(nav, restore, homeList)
                         Screen.Search -> TvSearch(nav, searchOpened)
                         Screen.MyList -> TvGrid(nav, "My list", App.instance.myList.all(), empty = "Titles you add show up here.")
+                        Screen.Settings -> TvSettings(nav, settingsAt)
                         is Screen.Langs -> TvLangs { nav.pop() }
                         is Screen.Detail -> TvDetail(nav, s.type, s.id)
                         is Screen.Person -> TvPerson(nav, s.id, s.name)
@@ -351,19 +395,13 @@ fun TvApp(nav: Nav) = TvScaled {
                         is Screen.Player -> PlayerScreen(s.req, isTv = true, onBack = { nav.pop() })
                     }
                 }
-                if (rail) TvRail(nav, s, railArmed)
-            }
-            // In-app update prompt (update/Updater.kt): never while the player is open.
-            val updater = App.instance.updater
-            val screenKey = s.javaClass.simpleName
-            if (updater.promptVisible(playerOpen = s is Screen.Player, screenKey = screenKey)) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = END_GUTTER, bottom = 24.dp)) {
-                    TvUpdatePrompt(updater, onHide = {
-                        if (updater.state.mandatory) updater.hideOn(screenKey) else updater.later()
-                    })
+                // Under the rail in z-order, so the opened rail and its dim cover it.
+                // Its own LocalLastFocus: Right from the rail returns to the page, not the bar.
+                if (barModel != null) CompositionLocalProvider(LocalLastFocus provides remember { mutableStateOf<FocusRequester?>(null) }) {
+                    TvUpdateBar(updater, barModel, barEntry, barHolding, toPage = ::barToPage,
+                        modifier = Modifier.padding(start = if (rail) RAIL_W else 0.dp).fillMaxWidth().onSizeChanged { barH = it.height })
                 }
-                // Focus goes back to the page when the prompt closes.
-                DisposableEffect(Unit) { onDispose { if (nav.top !is Screen.Player) content.requestFocusSafely() } }
+                if (rail) TvRail(nav, s, railArmed)
             }
         }
     }
@@ -1398,6 +1436,9 @@ private fun <T> TvFilterRow(label: String, opts: List<Pair<T, String>>, on: (T) 
     }
 }
 
+/** [TvSearch] `opened` value while Browse, opened from the "Browse all" row, is on top. */
+private const val BROWSE_ALL_KEY = "browse-all"
+
 private val TV_SUGGEST = listOf(
     "Telugu" to BrowseFilters(langs = listOf("te")), "Tamil" to BrowseFilters(langs = listOf("ta")),
     "Kannada" to BrowseFilters(langs = listOf("kn")), "Action" to BrowseFilters(genres = listOf(28)),
@@ -1421,6 +1462,8 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     val suggestEntry = remember { FocusRequester() }
     // The Browse action of the no-results message.
     val browseEntry = remember { FocusRequester() }
+    // The empty state's first row, "Browse all".
+    val browseAll = remember { FocusRequester() }
     val clearBtn = remember { FocusRequester() }
     val openedCard = remember { FocusRequester() }
     val railEntry = LocalRailEntry.current
@@ -1456,8 +1499,9 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     val openedAt = SearchModel.gridIndex(sections, opened.value)
     val entry = when (searchEntry(vm.query, vm.resultsFor, vm.loading, vm.results.size, vm.error != null, vm.recent.size)) {
         SearchEntry.RESULT -> if (openedAt > 0) openedCard else firstCard
-        SearchEntry.RECENT -> recentEntry
-        SearchEntry.SUGGESTION -> suggestEntry
+        // Back from Browse: the "Browse all" row that opened it.
+        SearchEntry.RECENT -> if (opened.value == BROWSE_ALL_KEY) browseAll else recentEntry
+        SearchEntry.SUGGESTION -> if (opened.value == BROWSE_ALL_KEY) browseAll else suggestEntry
         SearchEntry.RETRY -> retry
         SearchEntry.FIELD -> field
     }
@@ -1501,6 +1545,7 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
     fun downFromField() {
         when (SearchModel.downFromField(phase, vm.recent.size, terms.size, sections)) {
             SearchStop.RETRY -> { kb?.hide(); runCatching { retry.requestFocus() } }
+            SearchStop.BROWSE_ALL -> browseAll.requestFocusSafely()
             SearchStop.RECENT -> runCatching { recentEntry.requestFocus() }
             SearchStop.TRENDING -> runCatching { suggestEntry.requestFocus() }
             SearchStop.BROWSE -> runCatching { (if (phase == SearchPhase.EMPTY) browseEntry else suggestEntry).requestFocus() }
@@ -1629,6 +1674,20 @@ private fun TvSearch(nav: Nav, opened: MutableState<String?>) {
             }
             SearchPhase.RESULTS -> Text("${vm.results.size} results for “${vm.resultsFor}”", color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp)
             SearchPhase.IDLE -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                // First row: Browse (no longer a rail entry). Up: the field; Down: recent, else trending.
+                Box(Modifier.widthIn(max = 520.dp).padding(horizontal = FOCUS_PAD_X / 2, vertical = 4.dp)) {
+                    TvSettingsRow(SearchModel.BROWSE_ALL, "", chevron = true, sub = SearchModel.BROWSE_ALL_SUB, icon = Icons.Filled.Tune,
+                        modifier = Modifier.focusRequester(browseAll).onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) false
+                            else when (e.key) {
+                                Key.DirectionUp -> { field.requestFocusSafely(); true }
+                                Key.DirectionDown -> { (if (vm.recent.isNotEmpty()) recentEntry else suggestEntry).requestFocusSafely(); true }
+                                Key.DirectionLeft -> { railEntry.value?.requestFocusSafely(); true }
+                                Key.DirectionRight -> true
+                                else -> false
+                            }
+                        }) { opened.value = BROWSE_ALL_KEY; nav.push(Screen.Browse()) }
+                }
                 if (vm.recent.isNotEmpty()) {
                     Text("Recent searches", color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = CHIP_ROW_PAD) {
@@ -1829,14 +1888,14 @@ private fun TvGrid(nav: Nav, title: String, titles: List<Title>, empty: String) 
 @Composable
 private fun TvLangs(onDone: () -> Unit) {
     val prefs = App.instance.prefs
-    // Only the Languages rail entry opens this; first run seeds every language.
+    // Settings > Languages opens this; first run seeds every language.
     val chosen = remember { mutableStateListOf<String>().apply { addAll(prefs.langs()) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.focusWhenAttached() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // Web .lang-modal on TV: min(760px,90vw) wide, --space-8 padding, 34px title, 20px hint.
         Column(Modifier.widthIn(max = 380.dp).background(Tok.surface, Tok.radiusLg).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Your languages", style = TextStyle(color = Tok.text, fontSize = 34f.pxSp, fontWeight = FontWeight.ExtraLight))
+            Text("Languages", style = TextStyle(color = Tok.text, fontSize = 34f.pxSp, fontWeight = FontWeight.ExtraLight))
             Text("Pick the languages you watch.", color = Tok.textMuted, fontSize = 20f.pxSp, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
             FlowRowCompat {
                 LanguagePrefs.LANGS.forEachIndexed { i, l ->
@@ -1853,9 +1912,6 @@ private fun TvLangs(onDone: () -> Unit) {
                 }
                 TvButton("Cancel", primary = false) { onDone() }
             }
-            TvUpdateEntry()
-            // Web .lang-modal-credit on TV: --text-sm 15px, muted, centred.
-            Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 15f.pxSp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
@@ -1906,22 +1962,21 @@ private val CenterScroll = object : BringIntoViewSpec {
 
 // ── Left rail ───────────────────────────────────────────────────────────────
 
-private data class RailDest(val screen: Screen, val label: String, val icon: ImageVector)
+private data class RailDest(val tab: AppTab, val icon: ImageVector) {
+    val screen: Screen get() = tab.screen
+    val label: String get() = tab.label
+}
 
-// Web Nav.jsx order: Search first (top of a TV rail), Home, Browse, My list, Languages.
-private val RAIL = listOf(
-    RailDest(Screen.Search, "Search", Icons.Filled.Search),
-    RailDest(Screen.Home, "Home", Icons.Filled.Home),
-    RailDest(Screen.Browse(), "Browse", Icons.Filled.Tune),
-    RailDest(Screen.MyList, "My list", Icons.Filled.Bookmark),
-    RailDest(Screen.Langs, "Languages", Icons.Filled.Translate),
+private val RAIL_ICONS = mapOf(
+    AppTab.Search to Icons.Filled.Search, AppTab.Home to Icons.Filled.Home,
+    AppTab.MyList to Icons.Filled.Bookmark, AppTab.Settings to Icons.Filled.Settings,
 )
 
-private fun RailDest.matches(s: Screen) = when (screen) {
-    is Screen.Browse -> s is Screen.Browse
-    is Screen.Langs -> s is Screen.Langs
-    else -> s == screen
-}
+// AppTabs.TV: Search first (top of a TV rail), Home, My list, Settings. Browse
+// opens from Search and lights it; Languages is inside Settings.
+private val RAIL = AppTabs.TV.map { RailDest(it, RAIL_ICONS.getValue(it)) }
+
+private fun RailDest.matches(s: Screen) = AppTabs.of(s) == tab
 
 /**
  * Left rail (web nav.css, Netflix / Hotstar style). Collapsed: icons on a
@@ -1994,8 +2049,9 @@ private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
                 .padding(start = TvWeb.RAIL_X.px, end = 4f.px),
             verticalArrangement = Arrangement.spacedBy(TvWeb.RAIL_ITEM_GAP.px, Alignment.CenterVertically),
         ) {
+            val updateDot = SettingsModel.hasUpdate(App.instance.updater.state)
             RAIL.forEachIndexed { i, d ->
-                RailButton(d, selected = i == current, openness = openness, open = open,
+                RailButton(d, selected = i == current, openness = openness, open = open, dot = updateDot && d.tab == AppTab.Settings,
                     // Never a default focus target: focusable once the page has held
                     // focus (see TvApp), and while the rail already holds it, so a
                     // tab switch does not tear focus out from under the viewer.
@@ -2004,7 +2060,8 @@ private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
                     // Navigate whenever the tapped item is not already the current
                     // destination. On a non-rail screen (Detail) current is -1, so
                     // every rail tap navigates, Search included.
-                    if (i != current) nav.tab(d.screen)
+                    // From Browse (Search lit) or Languages (Settings lit) the tab still goes to its own screen.
+                    if (AppTabs.navigates(d.tab, top)) nav.tab(d.screen)
                     // Hand focus to the new screen once it has composed, unless
                     // the screen already took it (Home restores, Search focuses its field).
                     scope.launch {
@@ -2018,7 +2075,7 @@ private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
 }
 
 @Composable
-private fun RailButton(d: RailDest, selected: Boolean, openness: Float, open: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun RailButton(d: RailDest, selected: Boolean, openness: Float, open: Boolean, dot: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     // Web nav.css "Open rail" (2026-12-20). Collapsed: plain icons, the current
@@ -2049,7 +2106,11 @@ private fun RailButton(d: RailDest, selected: Boolean, openness: Float, open: Bo
         interactionSource = src,
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = TvWeb.RAIL_ITEM_PAD.px), verticalAlignment = Alignment.CenterVertically) {
-            Icon(d.icon, contentDescription = d.label, tint = LocalContentColor.current, modifier = Modifier.size(TvWeb.RAIL_GLYPH.px))
+            Box {
+                Icon(d.icon, contentDescription = SettingsModel.tabLabel(d.tab, dot), tint = LocalContentColor.current, modifier = Modifier.size(TvWeb.RAIL_GLYPH.px))
+                // Update available: a small accent dot on the Settings glyph (phone twin: the tab dot).
+                if (dot) Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp).size(5.dp).background(Tok.accent, CircleShape))
+            }
             // Label fades in as the rail opens (web .app-nav-label opacity).
             Text(d.label, fontSize = TvWeb.RAIL_LABEL.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
                 modifier = Modifier.padding(start = TvWeb.RAIL_LABEL_GAP.px).graphicsLayer { alpha = openness })
@@ -2076,79 +2137,189 @@ private val LocalContentEntry = staticCompositionLocalOf { mutableStateOf<FocusR
 private fun FocusRequester.requestFocusSafely() { runCatching { requestFocus() } }
 
 /**
- * The in-app update panel on TV. It takes focus once when it appears (Update
- * first), keeps Left/Right inside its buttons and swallows Up/Down, so the
- * page behind never gets a key. Back hides it: Later for an optional update,
- * this screen only for a mandatory one (PromptAction, UpdatePolicy.showPrompt).
+ * The update bar on TV (update/UpdateBar.kt), top of the page. It never takes
+ * focus by itself (UpdateBarFocus.FOCUS_ON_SHOW). Entered with Up from the
+ * page's top row; Left/Right walk Update and Dismiss and stop at the ends; Up
+ * stays; Down and Back return to where the viewer was. If its buttons change
+ * while it holds focus, focus stays on the same slot, or goes back to the
+ * page when none is left. Text sizes are the TV body sizes (readable at 3 m).
  */
 @Composable
-private fun TvUpdatePrompt(updater: com.chitram.app.update.Updater, onHide: () -> Unit) {
-    val st = updater.state
-    val r = st.release ?: return
-    val actions = com.chitram.app.update.PromptAction.of(st)
-    val reqs = remember(actions) { actions.map { FocusRequester() } }
-    val panel = remember { FocusRequester() }
-    var idx by remember(actions) { mutableStateOf(0) }
-    LaunchedEffect(actions) { (reqs.firstOrNull() ?: panel).focusWhenAttached() }
-    Column(
-        Modifier.widthIn(max = 420.dp).background(Tok.surfaceSolid, Tok.radiusLg).padding(16.dp)
-            .focusRequester(panel).focusable(actions.isEmpty())
-            .onPreviewKeyEvent { e ->
-                when (e.key) {
-                    Key.Back -> { if (e.type == KeyEventType.KeyUp) onHide(); true }
-                    Key.DirectionUp, Key.DirectionDown -> true
-                    Key.DirectionLeft, Key.DirectionRight -> {
-                        if (e.type == KeyEventType.KeyDown && reqs.isNotEmpty()) {
-                            idx = com.chitram.app.update.PromptAction.step(idx, reqs.size, right = e.key == Key.DirectionRight)
-                            reqs[idx].requestFocusSafely()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-            .focusGroup(),
-    ) {
-        Text(com.chitram.app.update.UpdateText.title(r), color = Tok.text, fontSize = 26f.pxSp, fontWeight = FontWeight.Light)
-        if (st.mandatory) Text(com.chitram.app.update.UpdateText.MANDATORY, color = Tok.textSecondary, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 4.dp))
-        if (r.notes.isNotBlank()) Text(r.notes, color = Tok.textMuted, fontSize = 18f.pxSp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        when (st) {
-            is com.chitram.app.update.UpdateState.Downloading -> {
-                val pct = com.chitram.app.update.UpdateText.pct(st.done, st.total)
-                Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(4.dp).background(Btn.bg, Tok.pill)) {
-                    Box(Modifier.fillMaxWidth(pct / 100f).height(4.dp).background(Color.White, Tok.pill))
-                }
-                Text(com.chitram.app.update.UpdateText.progress(st.done, st.total), color = Tok.textMuted, fontSize = 16f.pxSp, modifier = Modifier.padding(top = 6.dp))
-            }
-            is com.chitram.app.update.UpdateState.Installing -> Text("Opening the installer", color = Tok.textMuted, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 10.dp))
-            is com.chitram.app.update.UpdateState.NeedsPermission -> Text(com.chitram.app.update.UpdateText.PERMISSION_TV, color = Tok.textSecondary, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 10.dp))
-            is com.chitram.app.update.UpdateState.Failed -> Text(st.message, color = Tok.textSecondary, fontSize = 18f.pxSp, modifier = Modifier.padding(top = 10.dp))
+@OptIn(ExperimentalComposeUiApi::class)
+private fun TvUpdateBar(
+    updater: com.chitram.app.update.Updater,
+    m: com.chitram.app.update.BarModel,
+    entry: FocusRequester,
+    holding: MutableState<Boolean>,
+    toPage: () -> Unit,
+    modifier: Modifier,
+) {
+    val stops = m.stops
+    val reqs = remember(stops, m.actions) { List(stops) { FocusRequester() } }
+    var idx by remember { mutableIntStateOf(0) }
+    LaunchedEffect(stops, m.actions) {
+        when (val mv = com.chitram.app.update.UpdateBarFocus.afterChange(holding.value, idx, stops)) {
+            is com.chitram.app.update.UpdateBarFocus.Move.To -> { idx = mv.index; reqs[mv.index].focusWhenAttached() }
+            com.chitram.app.update.UpdateBarFocus.Move.Page -> toPage()
             else -> Unit
         }
-        if (actions.isNotEmpty()) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
-            actions.forEachIndexed { i, a ->
+    }
+    Row(
+        modifier.background(Tok.surfaceSolid)
+            .padding(start = GUTTER, end = END_GUTTER, top = 10f.px, bottom = 10f.px)
+            .focusRequester(entry)
+            .focusProperties { enter = { reqs.getOrNull(idx.coerceIn(0, (stops - 1).coerceAtLeast(0))) ?: FocusRequester.Cancel } }
+            .onFocusChanged { if (it.hasFocus) holding.value = true }
+            .onPreviewKeyEvent { e ->
+                val k = when (e.key) {
+                    Key.DirectionLeft -> com.chitram.app.update.UpdateBarFocus.Key.LEFT
+                    Key.DirectionRight -> com.chitram.app.update.UpdateBarFocus.Key.RIGHT
+                    Key.DirectionUp -> com.chitram.app.update.UpdateBarFocus.Key.UP
+                    Key.DirectionDown -> com.chitram.app.update.UpdateBarFocus.Key.DOWN
+                    Key.Back -> com.chitram.app.update.UpdateBarFocus.Key.BACK
+                    else -> com.chitram.app.update.UpdateBarFocus.Key.OTHER
+                }
+                if (k == com.chitram.app.update.UpdateBarFocus.Key.OTHER) return@onPreviewKeyEvent false
+                // Back acts on key-up (as the page does); the rest on key-down. Both halves are consumed.
+                val acts = if (k == com.chitram.app.update.UpdateBarFocus.Key.BACK) e.type == KeyEventType.KeyUp else e.type == KeyEventType.KeyDown
+                if (acts) when (val mv = com.chitram.app.update.UpdateBarFocus.onKey(k, idx, stops)) {
+                    is com.chitram.app.update.UpdateBarFocus.Move.To -> { idx = mv.index; reqs.getOrNull(mv.index)?.requestFocusSafely() }
+                    com.chitram.app.update.UpdateBarFocus.Move.Page -> toPage()
+                    else -> Unit
+                }
+                true
+            }
+            .focusGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(m.title, color = Tok.text, fontSize = 24f.pxSp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (m.detail != null) Text(m.detail, color = Tok.textSecondary, fontSize = 20f.pxSp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            if (m.progress != null) Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Btn.bg, Tok.pill)) {
+                Box(Modifier.fillMaxWidth(m.progress).height(4.dp).background(Color.White, Tok.pill))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px), verticalAlignment = Alignment.CenterVertically) {
+            m.actions.forEachIndexed { i, a ->
                 TvButton(a.label, primary = i == 0, modifier = Modifier.focusRequester(reqs[i]).onFocusChanged { if (it.isFocused) idx = i }) {
                     updater.run(a)
+                }
+            }
+            if (m.dismissible) {
+                val i = m.actions.size
+                TvButton("", primary = false, icon = Icons.Filled.Close,
+                    modifier = Modifier.focusRequester(reqs[i]).onFocusChanged { if (it.isFocused) idx = i }
+                        .size(TvWeb.BTN_H.px).semantics { contentDescription = com.chitram.app.update.UpdateText.DISMISS }) {
+                    updater.dismiss()
                 }
             }
         }
     }
 }
 
-/** Languages panel: the installed version and "Check for updates" (phone twin: PhoneUpdateEntry). */
+/**
+ * Settings (2026-12-24, was the Languages rail entry; phone twin: PhoneSettings).
+ * Groups from SettingsModel. D-pad: Up/Down walk the action rows top to bottom
+ * and stop at the ends; Left opens the rail. Focus lands on the row focused
+ * last ([at]: Back from Languages), else the first row.
+ */
 @Composable
-private fun TvUpdateEntry() {
+private fun TvSettings(nav: Nav, at: MutableState<String?>) {
     val updater = App.instance.updater
     val st = updater.state
-    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
-        Text(com.chitram.app.update.UpdateText.version(updater.currentName), color = Tok.textMuted, fontSize = 16f.pxSp)
-        if (updater.isEnabled) TvButton(if (st is com.chitram.app.update.UpdateState.Checking) "Checking" else "Check for updates", primary = false) { updater.checkNow() }
+    val order = SettingsModel.focusOrder(updater.isEnabled)
+    val reqs = remember(order) { order.associateWith { FocusRequester() } }
+    val entry = reqs.getValue(SettingsModel.entry(at.value, order))
+    val contentEntry = LocalContentEntry.current
+    val railEntry = LocalRailEntry.current
+    SideEffect { contentEntry.value = entry }
+    LaunchedEffect(Unit) { entry.focusWhenAttached() }
+    val langs = remember { SettingsModel.languagesValue(App.instance.prefs) }
+    Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)) {
+        Text(SettingsModel.TITLE, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.ExtraLight), modifier = Modifier.padding(bottom = 10.dp))
+        // Room for the ring (3px at a 3px offset) on every side of the rows.
+        Column(Modifier.widthIn(max = 520.dp).padding(horizontal = FOCUS_PAD_X / 2)) {
+            SettingsModel.groups(updater.isEnabled).forEach { g ->
+                Text(g.title, color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    g.rows.forEach { r ->
+                        val mod = reqs[r.key]?.let { fr ->
+                            Modifier.focusRequester(fr).onFocusChanged { if (it.isFocused) at.value = r.key }
+                                .onPreviewKeyEvent { e ->
+                                    if (e.type != KeyEventType.KeyDown) false
+                                    else when (e.key) {
+                                        Key.DirectionUp, Key.DirectionDown -> {
+                                            val i = order.indexOf(r.key)
+                                            val next = railStep(i, if (e.key == Key.DirectionUp) -1 else 1, order.size)
+                                            if (next != i) reqs.getValue(order[next]).requestFocusSafely()
+                                            true
+                                        }
+                                        Key.DirectionRight -> true
+                                        Key.DirectionLeft -> { railEntry.value?.requestFocusSafely(); true }
+                                        else -> false
+                                    }
+                                }
+                        } ?: Modifier
+                        when (r.key) {
+                            "languages" -> TvSettingsRow(r.label, langs, chevron = true, modifier = mod) { nav.push(Screen.Langs) }
+                            "updates" -> {
+                                val tap = SettingsModel.updateTap(st)
+                                TvSettingsRow(r.label, SettingsModel.updateValue(st), dot = SettingsModel.hasUpdate(st), modifier = mod) { updater.tap(tap) }
+                            }
+                            "version" -> TvSettingsRow(r.label, updater.currentName, modifier = mod, onClick = null)
+                        }
+                    }
+                }
+            }
+        }
+        // Web .lang-modal-credit on TV: --text-sm 15px, muted. Was in the Languages panel.
+        Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 15f.pxSp, modifier = Modifier.padding(top = 16.dp))
     }
-    val result = when (st) {
-        is com.chitram.app.update.UpdateState.UpToDate -> "You have the latest version."
-        is com.chitram.app.update.UpdateState.Failed -> if (st.release == null) st.message else null
-        is com.chitram.app.update.UpdateState.Available -> "${com.chitram.app.update.UpdateText.title(st.release)} is ready."
-        else -> null
+}
+
+/**
+ * One TV Settings row: label, value (ellipsized), optional chevron, at least
+ * 72 web px (36 dp) high. Focus: the one button style (white fill, dark ink)
+ * plus the rounded-rect ring, no scale. [onClick] null: a plain, unfocusable row.
+ */
+@Composable
+private fun TvSettingsRow(label: String, value: String, chevron: Boolean = false, dot: Boolean = false, sub: String? = null, icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: (() -> Unit)?) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val content: @Composable (Color, Color) -> Unit = { ink, valueInk ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 72f.px).padding(horizontal = 20f.px), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = valueInk, modifier = Modifier.padding(end = 20f.px).size(32f.px))
+            if (sub != null) Column(Modifier.weight(1f).padding(vertical = 10f.px)) {
+                Text(label, color = ink, fontSize = TvWeb.BTN_FONT.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, color = valueInk, fontSize = TvWeb.SUMMARY.pxSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(label, color = ink, fontSize = TvWeb.BTN_FONT.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                Spacer(Modifier.width(24f.px))
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    if (dot) Box(Modifier.padding(end = 10f.px).size(12f.px).background(Tok.accent, CircleShape))
+                    Text(value, color = valueInk, fontSize = TvWeb.BTN_FONT.pxSp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                }
+            }
+            if (chevron) Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = valueInk, modifier = Modifier.padding(start = 8f.px).size(32f.px))
+        }
     }
-    if (result != null) Text(result, color = Tok.textMuted, fontSize = 15f.pxSp, modifier = Modifier.padding(top = 4.dp))
+    if (onClick == null) {
+        Box(modifier.fillMaxWidth().background(Tok.surface, RADIUS).semantics(mergeDescendants = true) {}) { content(Tok.text, Tok.textMuted) }
+        return
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.returnTarget().fillMaxWidth().focusRing(focused, FocusTarget.TopResult, isTv = true, corner = TvWeb.RADIUS.px),
+        shape = ClickableSurfaceDefaults.shape(RADIUS),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Tok.surface, contentColor = Tok.text,
+            focusedContainerColor = Btn.bgFocus, focusedContentColor = Btn.fgFocus,
+            pressedContainerColor = Btn.bgFocusPressed,
+        ),
+        glow = ClickableSurfaceDefaults.glow(),
+        interactionSource = src,
+    ) {
+        content(if (focused) Btn.fgFocus else Tok.text, if (focused) Btn.fgFocus else Tok.textMuted)
+    }
 }

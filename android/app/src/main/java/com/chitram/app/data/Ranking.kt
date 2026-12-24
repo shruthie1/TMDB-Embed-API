@@ -75,6 +75,10 @@ data class Source(
     val thumbnails: Thumbnails? = null,
     /** [Ranking.GUESS_FAILED], [Ranking.UNTAGGED_OK] or null (server guessDemotion.js). */
     val langRank: String? = null,
+    /** The row's measured length in seconds (server), null when unknown (PlayPolicy.fullLengthKnown). */
+    val durationSec: Double? = null,
+    /** The server doubts the row's length: below every other row, still pickable (web rankSources). */
+    val lengthSuspect: Boolean = false,
 )
 
 /** Answers "can this device decode this video codec family?" null = unknown. */
@@ -357,6 +361,8 @@ object Ranking {
             directHeaders = direct?.second.orEmpty(),
             thumbnails = Thumbnails.from(s.thumbnails),
             langRank = s.langRank?.takeIf { it == GUESS_FAILED || it == UNTAGGED_OK },
+            durationSec = s.durationSec?.takeIf { it.isFinite() && it > 0 },
+            lengthSuspect = s.lengthSuspect,
         )
     }
 
@@ -400,7 +406,9 @@ object Ranking {
 
     fun rank(sources: List<Source>, preferred: String): List<Source> =
         sources.sortedWith(
-            compareBy<Source> { if (it.unsupported) 1 else 0 }
+            // A lengthSuspect row (server) goes below every other row, any language (web rankSources).
+            compareBy<Source> { if (it.lengthSuspect) 1 else 0 }
+                .thenBy { if (it.unsupported) 1 else 0 }
                 .thenBy { tier(it, preferred) }
                 // Another language never rises above a failed guess (web rankSources).
                 .thenBy { langRankOrder(it) }
@@ -434,7 +442,9 @@ object Ranking {
 
     fun menuOrder(sources: List<Source>): List<Source> =
         sources.sortedWith(
-            compareBy<Source> { if (it.unsupported) 1 else 0 }
+            // A lengthSuspect row is listed last, still pickable (web menuOrder.orderMenuChoices).
+            compareBy<Source> { if (it.lengthSuspect) 1 else 0 }
+                .thenBy { if (it.unsupported) 1 else 0 }
                 .thenBy { if (playableAudioLanguages(it).any { lang -> sameLanguage(lang,"Telugu") }) 0 else 1 }
                 .thenBy { if (it.bytesRefused) 1 else 0 }
                 .thenByDescending { height(it) }
@@ -481,7 +491,8 @@ object Ranking {
         // Labelled rows (untagged-ok, guess-failed) keep the ranked order: a pin
         // or an audio menu never lifts another language over them.
         val (held, rest) = other.partition { it.langRank != null }
-        return part(inLang) + held + part(rest) + last
+        // A lengthSuspect row stays below every other row, pinned or not.
+        return (part(inLang) + held + part(rest) + last).let { o -> o.filterNot { it.lengthSuspect } + o.filter { it.lengthSuspect } }
     }
 
     fun fromResponse(r: StreamsResponse, preferred: String, codecs: CodecSupport, pin: String? = null, extra: List<Source> = emptyList(), manual: Boolean = false): List<Source> =

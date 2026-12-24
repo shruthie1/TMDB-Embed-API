@@ -26,7 +26,10 @@ import java.util.concurrent.TimeUnit
  * query parameter (vaplayer's segment token is added per request).
  */
 class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, private val maxBytes: Long = MAX_BYTES) {
-    class Entry(val body: ByteArray, val type: String?, val until: Long, val root: String)
+    /** First segments fetched by the start race, for the player to take once (SegmentStash). */
+    val segments = SegmentStash(now)
+    /** [final]: the url the body came from after redirects (F2: its uris resolve against it). */
+    class Entry(val body: ByteArray, val type: String?, val until: Long, val root: String, val final: String? = null)
 
     private val map = LinkedHashMap<String, Entry>(16, 0.75f, true)
     private var bytes = 0L
@@ -44,7 +47,7 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
 
     fun has(url: String): Boolean = get(url) != null
 
-    fun put(url: String, body: ByteArray, type: String?) {
+    fun put(url: String, body: ByteArray, type: String?, final: String? = null) {
         val k = key(url)
         val root = roots[k] ?: k
         val at = now()
@@ -53,7 +56,7 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
         if (until <= at || body.size > MAX_BODY) return
         synchronized(this) {
             remove(k)
-            map[k] = Entry(body, type, until, root)
+            map[k] = Entry(body, type, until, root, final?.takeIf { it != url })
             bytes += body.size
             val it = map.entries.iterator()
             while (bytes > maxBytes && it.hasNext()) { val e = it.next(); bytes -= e.value.body.size; it.remove() }
@@ -105,6 +108,8 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
      */
     fun trim(level: Int): Int {
         if (level != 10 && level != 15 && level < 40) return 0
+        // F4: the race's kept first segments (up to 24 MB) go with the playlists.
+        segments.clear()
         return synchronized(this) { val n = map.size; map.clear(); bytes = 0; n }
     }
 
@@ -229,7 +234,23 @@ class PlaylistInterceptor(
         val req = chain.request()
         if (req.method != "GET" || req.header("Range") != null) return chain.proceed(req)
         val url = req.url.toString()
+        // Start race (RowRace): keep the raw first segment; the player takes it once.
+        if (req.tag(SegmentStash.Record::class.java) != null) {
+            val res = chain.proceed(req)
+            if (res.isSuccessful && res.header("Content-Encoding") == null && !looksLikePlaylist(req.url, res)) {
+                runCatching { res.peekBody(SegmentStash.MAX_ENTRY_BYTES + 1L).bytes() }.getOrNull()
+                    ?.takeIf { it.size <= SegmentStash.MAX_ENTRY_BYTES && (res.body?.contentLength() ?: -1L).let { n -> n < 0 || n == it.size.toLong() } }
+                    ?.let { cache.segments.put(url, it, res.header("Content-Type"), req.tag(SegmentStash.Record::class.java)!!) }
+            }
+            return res
+        }
         val prefetch = req.tag(Prefetch::class.java) != null
+        if (!prefetch) cache.segments.take(url)?.let { e ->
+            android.util.Log.i("Chitram", "[race] segment reuse ${req.url.host} ${e.body.size}B, 0 requests")
+            return Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .apply { e.type?.let { header("Content-Type", it) } }.header(LOCAL_HEADER, "stash")
+                .body(e.body.toResponseBody(e.type?.toMediaTypeOrNull())).build()
+        }
         if (!prefetch) {
             cache.get(url)?.let { return served(req, it, "memory") }
             cache.pending(url)?.let { f ->
@@ -258,9 +279,10 @@ class PlaylistInterceptor(
             android.util.Log.i("Chitram", "[playlist] start variant first ${req.url.host}: ${to.height}p ${to.bandwidth}bps before ${from.height}p ${from.bandwidth}bps")
         }
         val keptBody = if (moved) served.toByteArray(Charsets.UTF_8) else body
-        if (master || text.contains("#EXT-X-ENDLIST")) cache.put(url, keptBody, res.header("Content-Type"))
+        // F2: after a redirect the playlist's uris are relative to the final url (media3 takes response.request.url).
+        if (master || text.contains("#EXT-X-ENDLIST")) cache.put(url, keptBody, res.header("Content-Type"), res.request.url.toString())
         if (prefetch) cache.finish(url, cache.get(url))
-        if (master) prefetchChildren(req, served)
+        if (master) prefetchChildren(res.request, served)
         if (!moved) return res
         val type = res.header("Content-Type")
         return res.newBuilder().removeHeader("Content-Length")
@@ -287,13 +309,17 @@ class PlaylistInterceptor(
 
     private fun served(req: Request, e: PlaylistCache.Entry, how: String): Response {
         android.util.Log.i("Chitram", "[playlist] $how hit ${req.url.host}/${req.url.encodedPath.takeLast(40)} ${e.body.size}B, 0 requests")
-        return Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-            .header("Content-Type", e.type ?: M3U8)
+        // F2: a redirected playlist answers as from its final url, so its uris resolve as on the first fetch.
+        val at = e.final?.toHttpUrlOrNull()?.let { req.newBuilder().url(it).build() } ?: req
+        return Response.Builder().request(at).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .header("Content-Type", e.type ?: M3U8).header(LOCAL_HEADER, "memory")
             .body(e.body.toResponseBody((e.type ?: M3U8).toMediaTypeOrNull()))
             .build()
     }
 
     companion object {
+        /** On an answer given from memory (stash, kept playlist): the bandwidth estimate skips it (StartCapMeter). */
+        const val LOCAL_HEADER = "X-Chitram-Local"
         const val M3U8 = "application/vnd.apple.mpegurl"
         /**
          * A prefetch the player joins is waited for at most this long, then cancelled

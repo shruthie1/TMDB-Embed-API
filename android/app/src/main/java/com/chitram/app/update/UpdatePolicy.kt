@@ -23,8 +23,22 @@ data class Release(
 
 /** Pure rules, JVM-tested in UpdatePolicyTest. */
 object UpdatePolicy {
-    /** At most one automatic check per this long. The manual check ignores it. */
-    const val CHECK_EVERY_MS = 12L * 60 * 60 * 1000
+    /**
+     * Automatic checks (cold start and return to the foreground) wait this long
+     * after a check that reached the server. 6 h: a release made in the morning
+     * reaches a TV left on all day the same day, and the manifest is one small
+     * GET to the VM. The manual check ignores it.
+     */
+    const val CHECK_EVERY_MS = 6L * 60 * 60 * 1000
+
+    /** After a failed check (no network, VM down, bad manifest): a blip should not cost 6 h. */
+    const val RETRY_AFTER_FAIL_MS = 30L * 60 * 1000
+
+    /** Dismiss on the bar hides that version this long: a nudge once a day, not on every open. */
+    const val DISMISS_MS = 24L * 60 * 60 * 1000
+
+    /** Room kept free after a download: the installer copies the file once more. */
+    const val SPACE_MARGIN = 10L * 1024 * 1024
 
     /** The only package and the release signing cert (apksigner, 1.2.92). */
     const val PACKAGE = "com.chitram.app"
@@ -41,6 +55,12 @@ object UpdatePolicy {
             it.versionCode > 0 && VERSION.matches(it.versionName) && HEX64.matches(it.sha256) && it.size > 0 &&
                 it.url.startsWith("https://") && it.minSupported >= 0
         }
+
+    fun encode(r: Release): String = json.encodeToString(Release.serializer(), r)
+
+    /** Offered: strictly newer than installed and, when the manifest names a cert, the release cert. */
+    fun offerable(r: Release, currentCode: Int): Boolean =
+        isNewer(r, currentCode) && (r.certSha256.isEmpty() || r.certSha256 == RELEASE_CERT)
 
     /** "1.2.10" > "1.2.9". Missing parts count as 0; non-numbers as 0. */
     fun compareVersionNames(a: String, b: String): Int {
@@ -61,26 +81,40 @@ object UpdatePolicy {
 
     /**
      * Should a check run now? Manual: always. A pending mandatory update: on
-     * every launch, so the prompt persists. Otherwise once per [CHECK_EVERY_MS];
-     * a last check in the future (clock moved back) counts as due.
+     * every cold start. Otherwise [CHECK_EVERY_MS] after a check that reached
+     * the server, [RETRY_AFTER_FAIL_MS] after one that did not. A last check in
+     * the future (the clock moved back, e.g. a Fire TV that booted 17 days in
+     * the past) counts as due, so a wrong clock never blocks checks.
      */
-    fun checkDue(nowMs: Long, lastCheckMs: Long?, manual: Boolean, mandatoryPending: Boolean): Boolean = when {
+    fun checkDue(nowMs: Long, lastCheckMs: Long?, manual: Boolean, mandatoryPending: Boolean, lastOk: Boolean = true): Boolean = when {
         manual || mandatoryPending -> true
         lastCheckMs == null -> true
         lastCheckMs > nowMs -> true
-        else -> nowMs - lastCheckMs >= CHECK_EVERY_MS
+        else -> nowMs - lastCheckMs >= if (lastOk) CHECK_EVERY_MS else RETRY_AFTER_FAIL_MS
     }
 
     /**
-     * Is the prompt drawn? Never while the player is open (any kind). Optional:
-     * until Later. Mandatory: always, except on the one screen it was hidden on
-     * (Back on TV), so it is back on the next screen.
+     * Is this version hidden by Dismiss? Only that version, only for
+     * [DISMISS_MS], never a mandatory one. A dismiss time in the future (clock
+     * moved back) has expired, so the bar comes back rather than hiding for weeks.
      */
-    fun showPrompt(playerOpen: Boolean, available: Boolean, mandatory: Boolean, snoozed: Boolean, hiddenOnThisScreen: Boolean): Boolean = when {
+    fun dismissed(releaseCode: Int, dismissedCode: Int?, dismissedAtMs: Long?, nowMs: Long, mandatory: Boolean): Boolean =
+        !mandatory && dismissedCode == releaseCode && dismissedAtMs != null &&
+            dismissedAtMs <= nowMs && nowMs - dismissedAtMs < DISMISS_MS
+
+    /** Is the bar drawn? Never while the player is open. Mandatory: always otherwise. Optional: unless dismissed. */
+    fun showPrompt(playerOpen: Boolean, available: Boolean, mandatory: Boolean, dismissed: Boolean): Boolean = when {
         playerOpen || !available -> false
-        mandatory -> !hiddenOnThisScreen
-        else -> !snoozed
+        mandatory -> true
+        else -> !dismissed
     }
+
+    /** Free space for the rest of the download plus the installer's copy, with [SPACE_MARGIN]. */
+    fun enoughSpace(freeBytes: Long, size: Long, have: Long): Boolean =
+        freeBytes >= (size - have).coerceAtLeast(0) + size + SPACE_MARGIN
+
+    /** A finished download goes straight to the installer only with the app in front and no player. */
+    fun installNow(foreground: Boolean, playerOpen: Boolean): Boolean = foreground && !playerOpen
 }
 
 /** What the downloaded file must be before it is handed to the installer. */

@@ -76,6 +76,24 @@ class FreezeMeterTest {
         assertEquals(1, m.since(0).count)
     }
 
+    /** tv-freeze 2026-12-24: one sample of what Main runs per freeze, none while Main keeps up. */
+    @Test fun aLatePingSamplesMainOnce() {
+        var t = 0L
+        val posted = ArrayList<Runnable>()
+        val samples = ArrayList<String>()
+        val p = FreezePinger(post = { posted += it }, uptime = { t }, wall = { t }, meter = FreezeMeter(),
+            sample = { "Ranking.merge" }, onSample = { samples += it })
+        p.tick(); t = 300; p.tick()
+        assertTrue(samples.isEmpty())
+        t = 800; p.tick(); t = 1_200; p.tick(); t = 5_000; p.tick()
+        assertEquals(listOf("Ranking.merge"), samples)
+        posted.removeAt(0).run()
+        p.tick(); t = 5_100; posted.removeAt(0).run(); p.tick()
+        assertEquals(1, samples.size)
+        val stack = com.chitram.app.player.FreezeWatch.mainStack(Thread.currentThread())!!
+        assertTrue(stack, stack.contains("aLatePingSamplesMainOnce"))
+    }
+
     @Test fun playEventCarriesTheFreezeOnlyWhenThereIsOne() {
         val base = PlaybackReport(type = "movie", tmdbId = 9L, provider = "vidrock", ok = true)
         val none = DeviceEvents.play(base, "id-000001", 1L)

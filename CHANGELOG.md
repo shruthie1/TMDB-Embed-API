@@ -30,13 +30,52 @@ All notable changes to this project will be documented in this file.
 - **Settings tab** (web). Four tabs; Languages now sits inside Settings.
 - **Film length rule in two steps** (web). Under 0.6 of the runtime is rejected; 0.6 to
   0.82 plays with a note and gives way to a full copy. Same-name films stay strict.
+- **Hedged start** (APK, phone and TV; `RowRace.Hedge`). The first row plays at once
+  and is never probed. No media bytes at 1500 ms: up to two other rows of its language
+  are probed. Still none at 4000 ms: the player moves once, to a proven row. A proven
+  row with no frame in 10 s is left. Same contract as the web; the 1500/4000 ms
+  timings are PROVISIONAL. Basis: the APK route from a Mac, 48% of healthy rows had no
+  bytes at 2000 ms, 16% at 4000 ms. Unverified: no phone or TV timing yet.
+- **Update bar at the top** (APK, phone and TV; `UpdateBar`). Checks on a cold start
+  and on return to the app: 6 h after a check that reached the server, 30 min after
+  one that failed. Dismiss hides that version for 24 h; a required update has no
+  Dismiss. Never shown while the player is open. A clock set in the past counts as due.
+  Settings > App updates still checks at once. Unverified on a device.
+- **Failed subtitle notice** (APK). A file that does not load shows "That subtitle
+  could not be loaded." (the web wording) and goes off screen. Unverified on a device.
+- **Settings tab** (APK, phone and TV; `Settings.kt`). Four tabs: Home, Search, My list,
+  Settings (TV rail: Search first). Languages and App updates sit inside Settings.
+  Browse opens from Search. A dot on the Settings tab marks a waiting update and is
+  read out. Unverified on a device.
 
 ### Changed
 
 - **Server cards take one line** (web): at most three languages, the playing one, then
   Telugu, Hindi, English. The Audio menu and screen readers keep the full list.
+- **Server cards take one line** (APK, phone and TV; `LanguageSummary`). Same rule
+  as the web, no "+N". A MultiMovies row for Leo listed 27 languages over six lines on
+  a phone; it now reads "Telugu, Hindi, English". Unverified on a device.
+- **Video quality follows real segment size** (APK; `SegmentRates`). Phone trace
+  2026-12-24 (Vikram, vidrift): the master declared 1080p at 1,128,000 bps, the
+  segments ran 2.7 to 3.6 Mbps. media3 trusted the declared rate, chose 1080p on a 0.9
+  to 1.7 Mbps link and stalled 4 times in 65 s. Each rendition is now judged by the
+  bytes it loads, never below its declared rate. After a stall the next pick is lower.
+  A level last measured 60 s ago is measured again. Unverified: not played on a phone
+  since the change.
 
 ### Fixed
+
+- **Subtitle files no longer hold up the first frame** (APK; `ExternalSubs`). media3
+  1.5.1 waits for every attached subtitle file before it plays. Phone trace 2026-12-24:
+  one host answered in 8.4 s and the first frame came 4.7 s after video and audio were
+  ready, with subtitles off. Files from outside the stream are now drawn by the app's
+  caption overlay. Off fetches nothing; on fetches in the background. Subtitles inside
+  an HLS stream stay media3 text tracks. Unverified on a device.
+- **TV loading freeze** (APK; `SourceJoin`). Fire TV Stick 4K, 1.2.97: the main thread
+  blocked 2964 ms and 5317 ms. The 5317 ms block ended 3 ms after the 64-row `?full=1`
+  follow-up merge; the same work takes 89 ms on a Mac JVM. Late rows are now ranked and
+  labelled off the main thread, in arrival order, and no row or language is dropped.
+  The 2964 ms block has no proven cause. Unverified on the TV.
 
 - **Repeat opens hit the streams memo again** (server). Prod 2026-12-23 19:56
   to 12-24 04:56 UTC: 23 lookups, 15 of them repeats, 0 hits. insertunit

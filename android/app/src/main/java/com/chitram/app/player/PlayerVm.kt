@@ -18,8 +18,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Timeline
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -53,10 +53,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /** What to play. `seasons` lets the player roll on to the next episode. */
 data class PlayRequest(
@@ -81,7 +81,8 @@ data class PlayRequest(
 )
 
 /** [group]: a sheet sub-heading ("In this stream" / "Other servers"); rows with the same group sit under one label. */
-data class MenuItem(val key: String, val label: String, val detail: String = "", val selected: Boolean = false, val dim: Boolean = false, val group: String = "")
+/** [a11y]: extra words for TalkBack (a Servers row's full language list behind "+N"). */
+data class MenuItem(val key: String, val label: String, val detail: String = "", val selected: Boolean = false, val dim: Boolean = false, val group: String = "", val a11y: String = "")
 
 /** Source list row key of "Refresh sources" (MenuTap.Refresh). */
 internal const val REFRESH_KEY = "refresh:sources"
@@ -211,11 +212,18 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /** First-play timing (fix D): master / variant / seg0 logged once per play(), first frame once per tap. Before [player]: its data sources report bytes to it. */
     private val loadMarks = LoadMarks()
+    /** Loads started by the current play(): a late error of the previous row's load is not this row's (PlayLoads). */
+    private val playLoads = PlayLoads()
+    /** The event's period is in the current timeline (each play() makes a new one), or null without a period. */
+    private fun inCurrentPlay(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime): Boolean? =
+        e.mediaPeriodId?.periodUid?.let { player.currentTimeline.getIndexOfPeriod(it) != C.INDEX_UNSET }
     /** 1.2.55: tiny media loads in a row before the first frame (PlayPolicy.BadSegments). */
     private val badSegs = PlayPolicy.BadSegments()
 
     /** Start cap: a lower rendition until each play's first frame (StartCapMeter). */
     private val startMeter = StartCapMeter(androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(app))
+    /** Real segment rates of the play (SegmentRates): the video quality pick trusts them over the master's BANDWIDTH. */
+    private val segRates = SegmentRates()
 
     val player: ExoPlayer = ExoPlayer.Builder(
         app,
@@ -225,6 +233,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // Smaller buffer than the default: the 2018 stick has 1.5 GB RAM.
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 40_000, 1_500, 3_000).build())
         .setBandwidthMeter(startMeter)
+        .setTrackSelector(androidx.media3.exoplayer.trackselection.DefaultTrackSelector(app, RealRateSelection.Factory(segRates)))
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(10_000)
         .build()
@@ -241,12 +250,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      */
     private val tried = HashSet<String>()
     private var refreshedOnce = false
-    /**
-     * Per play: rows rejected as too short and their held failure reports, and a
-     * shorter length two independent sources agree on (PlayPolicy.Agreement, web
-     * agreedLength.js, films only).
-     */
-    private var agreement = PlayPolicy.Agreement<PlaybackReport>(movie = true) { PlayPolicy.failureKey(it.provider, it.mediaUrl) }
+    /** Per play: the "Shorter version" note was shown (PlayPolicy.lengthVerdict). */
+    private var shorterNoted = false
+    /** Per title: the server said another film has this name (StreamsResponse.sameNameFilm); may come with ?full=1. */
+    private var sameNameFilm = false
+    /** Per play: rows a shorter version was left for (PlayPolicy.shorterExit). */
+    private val leftShort = HashSet<String>()
     /** Per play: one failure of one row (provider + file) is reported once (web createReportOnce). */
     private var reportedFailures = PlayPolicy.ReportOnce()
     /** Play time since this row was confirmed good, ms; -1 before. Gives refreshedOnce back (checkBudget). */
@@ -305,10 +314,18 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
     private var firstFrameLogged = false
     private var directJob: Job? = null
-    /** 1.2.83: background check of the failover candidates while the head plays (PreCheck.scout); a new resolve cancels it. */
-    private var precheckJob: Job? = null
-    /** Row ids already checked by the background scout for this title: never probed twice. */
-    private val scouted = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** The start hedge in flight (RowRace.Hedge, RACE-SPEC-V2). A new resolve, another row on screen or leaving cancels it. */
+    private var raceRun: RowRace.Hedge? = null
+    /** Rows proven by this title's start race: first in failover inside their language. */
+    private val raceProven = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** F3: rows the race refused this title: they sink in failover; the rows are not marked, so a hand pick plays them. */
+    private val raceRefused = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** The hedge moved this title once (RACE-SPEC-V2 rule 7: at most one switch per title). */
+    private var hedgeSwitched = false
+    /** The row on screen finished a media segment of this play (RowRace.headHasBytes). */
+    private var headBytesSeen = false
+    /** Counts play() calls: a held failure answers only the play it was held for. */
+    private var playSeq = 0L
     /** H13: the Telugu row merged under the playing picture, or null. */
     var pairedAudio by mutableStateOf<Source?>(null); private set
     private var pairApplied = false
@@ -318,6 +335,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private val journey = AddAudio.Journey()
     private var addJob: Job? = null
     private var addedNotice: String? = null
+    /** A subtitle file that failed before READY: READY would wipe its notice, so it is shown then. */
+    private var extNotice: String? = null
     /** Start position of the pair the journey asked for (AddAudio.Effect.PlayPair). */
     private var pairAtMs: Long? = null
     private val audioDecoders: Set<String>? by lazy { HybridPair.deviceAudioDecoders() }
@@ -334,6 +353,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** OpenSubtitles tracks for the current request (U1): Telugu, then English. */
     private var subs: List<OpenSubs.Track> = emptyList()
     private var subsJob: Deferred<List<OpenSubs.Track>>? = null
+    /** Subtitle files from outside the stream: drawn by the caption overlay, never on the media item (ExternalSubs). */
+    private val extSubs = ExternalSubs()
+    private var extJob: Job? = null
+    /** The overlay's position loop (extFollow): runs only while playing and on screen. */
+    private var extLoop: Job? = null
+    private var extShown: List<CharSequence?>? = null
+    private var uiVisible = true
 
     // Dead-source watchdog and report timing (U4, U6), per play().
     private var requestedAt = 0L
@@ -382,30 +408,35 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 // Back on the phone: the TV cast is over, free the LAN proxy (C5).
                 if (playing && CastProxy.running) CastProxy.stop(getApplication())
                 if (playing) { castJob?.cancel(); pendingRecast = null }
+                if (playing) extFollow()
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 val at = System.currentTimeMillis()
                 when (state) {
-                    Player.STATE_BUFFERING -> stallMeter.onBuffering(at)
+                    Player.STATE_BUFFERING -> if (stallMeter.onBuffering(at)) segRates.onStall()
                     Player.STATE_READY -> stallMeter.onReady(at)
                     else -> stallMeter.onStopped(at)
                 }
                 if (state == Player.STATE_READY) {
                     durationMs = player.duration.coerceAtLeast(0)
+                    checkLengthEarly()
                     // The run's pair is playing: the add-audio run is over (web landed(), I2).
                     journey.ready(journeyScreen())
                     // "<L> audio added from <server>." is said once the pair is ready, not wiped by it.
-                    if (!offline) { notice = addedNotice ?: ""; addedNotice = null }
+                    if (!offline) { notice = addedNotice ?: extNotice ?: ""; addedNotice = null; extNotice = null }
                 }
                 if (state == Player.STATE_ENDED) onEnded()
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) stallMeter.onSeek()
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) { stallMeter.onSeek(); extTick() }
             }
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+            // The duration is known once the moov or the media playlist is read: before a frame.
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) { checkLengthEarly() }
             override fun onRenderedFirstFrame() {
                 framedThisPlay = true; directJob?.cancel(); markFramed()
+                raceRun?.takeIf { it.head.id == current?.id }?.headBytes()
                 startMeter.capped = false
                 current?.let { watchPlayed(it) }
                 if (!firstFrameLogged && requestedAt > 0) {
@@ -415,7 +446,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 }
                 readFileTags()
             }
-            override fun onCues(cueGroup: CueGroup) { cues = CueStyle.fromCues(cueGroup.cues.map { it.text }) }
+            override fun onCues(cueGroup: CueGroup) { if (extSubs.track() == null) cues = CueStyle.fromCues(cueGroup.cues.map { it.text }) }
             override fun onTracksChanged(t: Tracks) { tracks = t; recordAudio(t); if (pairedAudio != null && !pairFused) applyPair(t) else pickPreferredAudio(t); if (landed) current?.let { snapshotCtx(it) } }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
         })
@@ -428,14 +459,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 wasCanceled: Boolean,
             ) {
                 trace("load-error", LoadTrace.load(mediaLoadData.dataType, mediaLoadData.trackType, mediaLoadData.trackFormat?.language, loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded, loadEventInfo.uri.toString()) +
-                    " " + LoadTrace.error(error) + if (wasCanceled) " canceled" else "")
-                if (!wasCanceled) onLoadFailed(loadEventInfo.uri.toString(), error, mediaLoadData.dataType, mediaLoadData.trackType)
+                    " " + LoadTrace.error(error) + (if (wasCanceled) " canceled" else "") +
+                    if (playLoads.ours(loadEventInfo.loadTaskId, inCurrentPlay(eventTime))) "" else " previous-row")
+                if (!wasCanceled && playLoads.ours(loadEventInfo.loadTaskId, inCurrentPlay(eventTime))) onLoadFailed(loadEventInfo.uri.toString(), error, mediaLoadData.dataType, mediaLoadData.trackType)
             }
             override fun onLoadStarted(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
                 mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
-            ) { trace("load-start", LoadTrace.load(mediaLoadData.dataType, mediaLoadData.trackType, mediaLoadData.trackFormat?.language, -1, -1, loadEventInfo.uri.toString())) }
+            ) { playLoads.started(loadEventInfo.loadTaskId, inCurrentPlay(eventTime)); trace("load-start", LoadTrace.load(mediaLoadData.dataType, mediaLoadData.trackType, mediaLoadData.trackFormat?.language, -1, -1, loadEventInfo.uri.toString())) }
             override fun onLoadCanceled(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
@@ -447,8 +479,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
             ) {
                 trace("load-done", LoadTrace.load(mediaLoadData.dataType, mediaLoadData.trackType, mediaLoadData.trackFormat?.language, loadEventInfo.loadDurationMs, loadEventInfo.bytesLoaded, loadEventInfo.uri.toString()))
-                if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA && !framedThisPlay)
+                if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA && !framedThisPlay && playLoads.ours(loadEventInfo.loadTaskId, inCurrentPlay(eventTime)))
                     badSegs.onMedia(loadEventInfo.bytesLoaded, text = mediaLoadData.trackType == C.TRACK_TYPE_TEXT)?.let { onBadSegments(it) }
+                // RACE-SPEC-V2: a real media segment of this play (not audio only, not a tiny error image) stops the hedge.
+                if (RowRace.headHasBytes(mediaLoadData.dataType, mediaLoadData.trackType, playLoads.ours(loadEventInfo.loadTaskId, inCurrentPlay(eventTime)), loadEventInfo.bytesLoaded)) {
+                    headBytesSeen = true
+                    raceRun?.takeIf { it.head.id == current?.id }?.headBytes()
+                }
                 val kind = loadMarks.mark(mediaLoadData.dataType) ?: return
                 android.util.Log.i("Chitram", loadLine(kind, loadEventInfo.loadDurationMs, System.currentTimeMillis() - playStartedAt, loadEventInfo.uri.toString()))
             }
@@ -480,6 +517,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 if (++n % 20 == 0 && player.isPlaying) saveProgress()
                 checkOfflineLatch()
                 checkNotice()
+                checkLengthEarly()
                 checkSwitch()
                 checkStall()
                 checkFrozen()
@@ -526,12 +564,17 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     // sit over a video that is in fact playing. Clear it once the picture is
     // actually advancing.
     private var noticeClearPos = -1L
+    /** The notice text checkNotice last saw, and since when (the shorter-version note stays SHORTER_NOTE_MS). */
+    private var noticeSeen = ""
+    private var noticeSeenAt = 0L
     private fun checkNotice() {
         if (notice.isEmpty() || offline || phase != Phase.Playing) { noticeClearPos = -1; return }
         // The old stream keeps playing while donors are checked: keep "Checking …" up until the check ends.
         if (addJob?.isActive == true && notice == journey.active?.checking) { noticeClearPos = -1; return }
+        val now = System.currentTimeMillis()
+        if (notice != noticeSeen) { noticeSeen = notice; noticeSeenAt = now }
         val pos = player.currentPosition
-        if (isPlaying && pos > noticeClearPos && noticeClearPos >= 0) { notice = ""; noticeClearPos = -1; return }
+        if (isPlaying && pos > noticeClearPos && noticeClearPos >= 0 && PlayPolicy.noticeMayClear(notice, now - noticeSeenAt)) { notice = ""; noticeClearPos = -1; return }
         noticeClearPos = pos
     }
 
@@ -601,13 +644,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun start(r: PlayRequest) {
         if (request == r) return
         saveProgress()
-        // Held too-short reports leave with the play they belong to.
-        flushHeld()
-        if (request?.id != r.id || request?.type != r.type) selectedAudioLanguage = null
+        if (request?.id != r.id || request?.type != r.type) { selectedAudioLanguage = null; sameNameFilm = false }
         request = r
         // A new playback session: every report of this title/episode carries this id.
         playId = com.chitram.app.data.DeviceEvents.newId()
-        agreement = PlayPolicy.Agreement(movie = r.type != "tv") { PlayPolicy.failureKey(it.provider, it.mediaUrl) }
+        shorterNoted = false
+        leftShort.clear()
         reportedFailures = PlayPolicy.ReportOnce()
         checkNotes.clear()
         refreshJob?.cancel()
@@ -627,7 +669,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         refreshedOnce = false
         manualPickId = null
         manualFallback = null
-        scouted.clear()
+        raceProven.clear()
+        raceRefused.clear()
+        hedgeSwitched = false
+        g.playlists.segments.clear()
         lateSwitchUsed = false
         viewerChose = false
         nextUp = null
@@ -642,8 +687,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         subsJob?.cancel()
         val job = viewModelScope.async { OpenSubs.fetchKept(g.api.client, r.imdbId, r.season, r.episode, r.runtimeMin) }
         subsJob = job
-        // Late captions reach the next row put on screen (failover or a manual switch).
-        viewModelScope.launch { val t = job.await(); if (request == r) { subs = t; android.util.Log.i("Chitram", "[subs] ${t.size} tracks: ${t.joinToString { it.label }}") } }
+        // Play never waits for this list (ExternalSubs draws the files). When it lands, the
+        // row on screen gets it in its menu, plus the start track unless the viewer chose;
+        // playback is not touched. A list for another title is dropped (request == r).
+        // Before the new title plays, current is still the old title's row: the list waits in subs for play().
+        viewModelScope.launch { val t = job.await(); if (request == r) { subs = t; android.util.Log.i("Chitram", "[subs] ${t.size} tracks: ${t.joinToString { it.label }}"); if (phase == Phase.Playing) current?.let { lateSubs(it, t) } } }
         resolve(refresh = false, keepProvider = null, startMs = if (r.fromStart) 0 else g.progress.resumeMs(r.type, r.id, r.season, r.episode))
     }
 
@@ -657,7 +705,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun resolve(refresh: Boolean, keepProvider: String?, startMs: Long, reuseDevice: Boolean = false) {
         val r = request ?: return
         resolveJob?.cancel()
-        precheckJob?.cancel(); precheckJob = null
+        raceRun?.cancel(); raceRun = null
         // Search-phase Try again re-asks the server only: on-device resolves keep running.
         val keep = reuseDevice && deviceJobs.isNotEmpty()
         if (!keep) {
@@ -719,9 +767,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val wantsFull = java.util.concurrent.atomic.AtomicBoolean(false)
             // The VM call lives in the supervisor scope: its failure must not cancel the start.
             val vm = if (vmDown) null else viewModelScope.async {
-                val resp = g.api.streams(r.type, r.id, r.season, r.episode, refresh)
+                // Off Main: the StreamCache read, and building and ranking every row (SourceJoin: TV froze 3 s here).
+                val resp = withContext(Dispatchers.IO) { g.api.streams(r.type, r.id, r.season, r.episode, refresh) }
                 wantsFull.set(resp.wantsFull)
-                Ranking.fromResponse(resp, preferred, g.codecs, pin, manual = manualPin)
+                if (resp.sameNameFilm) noteSameNameFilm(r)
+                withContext(Dispatchers.Default) { Ranking.fromResponse(resp, preferred, g.codecs, pin, manual = manualPin) }
             }
             vmJob = vm
             if (vm == null) android.util.Log.i("Chitram", "[vm] paused: starting from device rows only")
@@ -755,9 +805,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 status = OFFLINE_TEXT
                 return@launch
             }
-            // Captions ride on the media item, so give the subtitle fetch a moment
-            // to land; it runs alongside the streams call and is usually done.
-            subsJob?.let { j -> withTimeoutOrNull(SUBS_WAIT_MS) { j.await() }?.let { subs = it } }
             // 0 rows so far: wait while any path (VM, on-device, background mapple, full follow-up)
             // still runs, up to the cap. A row landing here starts the film as usual.
             while (sources.isEmpty() && phase == Phase.Resolving &&
@@ -770,7 +817,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             if (phase == Phase.Resolving) {
                 // The provider that last played this title starts first, inside the viewer's language (LastPlayed).
                 val last = if (keepProvider == null) LastPlayed.startRow(sources, saved, preferred) else null
-                val startRow = last ?: sources.first()
+                // A known-short start row gives way to a known full-length row of its language (server durationSec).
+                val startRow = PlayPolicy.preferFullLength(last ?: sources.first(), sources, r.runtimeMin.takeIf { r.type != "tv" })
                 if (keepProvider == null && saved != null) android.util.Log.i("Chitram", when {
                     last != null -> LastPlayed.line(r.type, r.id, saved.provider, "hit")
                     sources.none { it.provider.equals(saved.provider, ignoreCase = true) } -> LastPlayed.notReady(r.type, r.id, saved.provider, startRow.provider)
@@ -778,7 +826,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 })
                 lastHitId = last?.id
                 // C: the start row and the next rows of its language are checked at once; a refused one is skipped.
-                playChecked(listOf(startRow) + sources.filter { it.id != startRow.id }, preferred, startMs, null)
+                playChecked(listOf(startRow) + sources.filter { it.id != startRow.id }, preferred, startMs, null, race = keepProvider == null)
             }
         }
     }
@@ -839,11 +887,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         endCheck(LoadingModel.CHECK_SERVER, rows?.size ?: 0)
         if (rows == null) { android.util.Log.i("Chitram", "[route] vm unreachable, device only"); return }
         // Device-first: a VM row that repeats a device row already shown is dropped (no duplicate).
-        val (kept, dropped, shown, merged) = StartRace.dropVmDupes(sources, rows)
+        // Dedupe and merge run off Main (joinSources), against the newest list.
+        val (kept, dropped, _, merged) = joinSources(r) { list ->
+            StartRace.dropVmDupes(list, rows).let { d -> Ranking.merge(d.shown, d.kept, preferred, pin, manualPin) to d }
+        } ?: return
         StartRace.vmRequiredLines(kept).forEach { android.util.Log.i("Chitram", it) }
         merged.forEach { android.util.Log.i("Chitram", StartRace.mergedLine(it)) }
         if (dropped.isNotEmpty()) android.util.Log.i("Chitram", "[route] ${dropped.size} vm row(s) dropped: same as device rows (${dropped.map { it.provider.lowercase() }.distinct().joinToString(",")})")
-        putSources(Ranking.merge(shown, kept, preferred, pin, manualPin))
         android.util.Log.i("Chitram", "[vm] ${kept.size} row(s) joined late")
         lateAfterEnd(r, kept.size)
         lateSwitch(r, preferred)
@@ -876,12 +926,14 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         fullJob?.cancel()
         val t0 = System.currentTimeMillis()
         fullJob = viewModelScope.launch {
-            val more = g.api.streamsFull(r.type, r.id, r.season, r.episode)
+            // The StreamCache read (it may wait on a writer re-encoding every kept title) and the merge stay off Main.
+            val more = withContext(Dispatchers.IO) { g.api.streamsFull(r.type, r.id, r.season, r.episode) }
             if (request != r) return@launch
             if (more == null) { android.util.Log.i("Chitram", "[vm] full follow-up gave nothing; first list stands"); return@launch }
-            val before = sources.size
-            val (list, updated) = Ranking.mergeMoreLanguages(sources, more, preferred, g.codecs, pin, manualPin)
-            putSources(list)
+            if (more.sameNameFilm) noteSameNameFilm(r)
+            val (updated, before) = joinSources(r) { list ->
+                Ranking.mergeMoreLanguages(list, more, preferred, g.codecs, pin, manualPin).let { (l, u) -> l to (u to list.size) }
+            } ?: return@launch
             updated.forEach { android.util.Log.i("Chitram", "[lang] full follow-up languages updated on $it") }
             android.util.Log.i("Chitram", "[vm] full follow-up: ${sources.size - before} new row(s), ${updated.size} row(s) with new languages, of ${more.streams.size} in ${System.currentTimeMillis() - t0}ms")
             lateAfterEnd(r, sources.size - before)
@@ -892,9 +944,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private suspend fun joinLate(r: PlayRequest, d: Deferred<List<Source>>, preferred: String, pin: String?, manualPin: Boolean) {
         val rows = d.await()
         if (request != r || rows.isEmpty()) return
-        val (shown, lateTwins) = StartRace.splitTwins(sources.filter { it.onDevice == null }, rows)
+        val lateTwins = joinSources(r) { list ->
+            val (shown, lateTwins) = StartRace.splitTwins(list.filter { it.onDevice == null }, rows)
+            Ranking.merge(list, shown, preferred, pin, manualPin) to lateTwins
+        } ?: return
         twins = twins + lateTwins
-        putSources(Ranking.merge(sources, shown, preferred, pin, manualPin))
         android.util.Log.i("Chitram", "on-device ${rows.size} row(s) joined late")
         if (framedThisPlay) readFileTags()
         lateAfterEnd(r, rows.size)
@@ -977,13 +1031,20 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun play(row: Source, startMs: Long = player.currentPosition.coerceAtLeast(0), pairAudio: Source? = null, audioLanguage: String? = selectedAudioLanguage, fused: Boolean = false) {
         // Direct when the server's provider config allows it and this row has
         // not failed direct before; else the proxied url, as before (DirectRoute).
+        stopHedgeUnless(row)
+        // The same row again (its proxy, a retry): a failure held for the older play is dropped (play() resets judged).
+        raceRun?.takeIf { it.head.id == row.id }?.release()
         val s = DirectRoute.forPlay(row, directFailed)
         if (row.directUrl != null) android.util.Log.i("Chitram", DirectRoute.logLine(if (DirectRoute.isDirect(s)) "direct" else "proxy", s,
             "reason=" + if (DirectRoute.isDirect(s)) "config-direct" else "direct-failed-before"))
         framedThisPlay = false
+        headBytesSeen = false
+        playSeq++
         stallMeter.reset()
+        segRates.reset()
         startMeter.capped = true
         loadMarks.reset()
+        playLoads.reset()
         badSegs.reset()
         traced = 0
         directJob?.cancel()
@@ -995,6 +1056,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         pairFused = pairAudio != null && fused
         pairApplied = false
         addedNotice = null
+        extNotice = null
         // A row still open here was left by a manual pick: back to waiting, not failed.
         endAttempt(LoadingModel.RowState.WAITING, null)
         attempts = attempts + LoadingModel.Attempt(s.id, System.currentTimeMillis())
@@ -1016,24 +1078,22 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (subsStart.blockedByViewer && allSubs.isNotEmpty())
             android.util.Log.i("Chitram", SubsPolicy.logLine(request?.title ?: s.id))
         val startSub = subsStart.defaultIndex?.let { RowSubs.startIndex(allSubs, subs) }
-        val flag = { i: Int -> if (i == startSub) C.SELECTION_FLAG_DEFAULT else 0 }
-        val external = allSubs.mapIndexed { i, t ->
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(t.url))
-                .setMimeType(t.mime ?: MimeTypes.APPLICATION_SUBRIP).setLabel(t.label).setLanguage(t.lang).setSelectionFlags(flag(i)).build()
-        }
+        // Phone trace 2026-12-24: an attached file held the first frame 4.7 s (ExternalSubs).
+        extJob?.cancel()
+        extSubs.reset(allSubs, startSub)
         val item = MediaItem.Builder()
             .setUri(s.url)
             .apply { PlayPolicy.mimeFor(s)?.let { setMimeType(it) } }
-            .setSubtitleConfigurations(external)
             .setMediaMetadata(metadata(request))
             .build()
         audioPickedFor = null
         // Prefer the viewer's language inside multi-audio masters. Text is off unless the
         // viewer last turned subtitles on (SubsPolicy); off also mutes HLS DEFAULT subtitles.
+        // A file from outside the stream on screen keeps the stream's own text off, as its DEFAULT flag did.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides()
             .setPreferredAudioLanguages(*audioIso().toTypedArray())
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subsStart.textDisabled)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subsStart.textDisabled || extSubs.track() != null)
             .build()
         if (pairAudio != null && !fused) {
             // H13: picture first, Telugu second. Each half keeps its own headers, token and swap.
@@ -1048,6 +1108,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         player.prepare()
         player.playWhenReady = true
+        showExt(s)
         phase = Phase.Playing
         status = ""
         startNoPictureGuard(s)
@@ -1060,6 +1121,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 val at = t - playStartedAt
                 val why = DirectRoute.stallReason(at, framedThisPlay, loadMarks.segmentLoaded, idleMs = t - maxOf(loadMarks.lastBytesAt, playStartedAt), progressive = s.progressive)
                 if (why != null) {
+                    // F6: a proven row with no frame by 10 s goes to the next row (checkSwitch), never via its proxy.
+                    if (RowRace.directTimerYields(RowRace.provenNoFrameMs(s.id in raceProven, lastPlayable = lastPlayable(s)), why)) {
+                        android.util.Log.i("Chitram", DirectRoute.logLine("direct-stalled", s, "reason=$why fallback=none proven=next-row"))
+                        return@launch
+                    }
                     val playing = current
                     val up = g.api.vmUp
                     if (!up) android.util.Log.i("Chitram", DirectRoute.logLine("direct-stalled", s, "reason=$why fallback=none vm=down"))
@@ -1071,6 +1137,54 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 delay(minOf(500L, cap - at).coerceAtLeast(1))
             }
         }
+    }
+
+    /** Another row goes on screen (failover, late switch, language or viewer pick): the hedge of the head stops. */
+    private fun stopHedgeUnless(row: Source) {
+        val h = raceRun ?: return
+        if (h.head.id == row.id) return
+        h.cancel()
+        raceRun = null
+    }
+
+    /**
+     * RACE-SPEC-V2 rule 5: the head failed outright (error, refused, certificate) on
+     * all its own routes while its hedge runs: callers try its proxy and the vidout
+     * retry first. The best proven row plays at once; none yet, the first proof within
+     * RowRace.RACE_MAX_MS of the probes; none, [rerun] runs today's handler. Media
+     * bytes, a frame or a cancel meanwhile end the hold and the play is judged again
+     * (watchdogs, length check, ok report). False when there is no hedge for [s].
+     */
+    private fun hedgeHeld(s: Source?, reason: String, why: String, rerun: () -> Unit): Boolean {
+        val h = raceRun ?: return false
+        if (s == null || s.id != h.head.id || framedThisPlay || hedgeSwitched) return false
+        val r = request
+        val pos = player.currentPosition.coerceAtLeast(0)
+        val seq = playSeq
+        judged = true
+        val held = h.headFailed { winner, out ->
+            noteRace(out.results)
+            android.util.Log.i("Chitram", out.line + " head-failed")
+            if (raceRun === h) raceRun = null
+            // Another play started meanwhile: play() reset judged for it.
+            if (!(request === r && current?.id == s.id && playSeq == seq)) return@headFailed
+            if (out.headRecovered || out.cancelled || framedThisPlay) { judged = false
+                // A pick that kept the failed head on screen (track, quality): today's handler runs once the pick is done.
+                if (out.cancelled && !framedThisPlay) viewModelScope.launch { yield(); if (request === r && current?.id == s.id && playSeq == seq && !judged && !framedThisPlay && phase == Phase.Playing) rerun() }
+                return@headFailed }
+            if (winner == null) { judged = false; rerun(); return@headFailed }
+            val before = attempts
+            endAttempt(LoadingModel.RowState.FAILED, why)
+            tried += s.id
+            report(s, ok = false, reason = reason)
+            dropKept(s)
+            hedgeSwitched = true
+            val w = RowRace.freshCopy(sources, winner)
+            play(w, pos)
+            notice = LoadingModel.failNotice(before, s.id, label(s), label(w), skip = false)
+        }
+        if (!held) judged = false
+        return held
     }
 
     /**
@@ -1087,7 +1201,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /**
      * Provider Referer/Origin on every request; vaplayer's token on every segment.
-     * Caption files go out plain: the provider headers and vaplayer token are for the stream only.
      * A muxed row (TsAudioSwap.wanted: CastleTV, vidrock, VM or device) gets the TS audio swap: the player keeps only the first AAC PID.
      */
     private fun sourceFor(s: Source, item: MediaItem): androidx.media3.exoplayer.source.MediaSource {
@@ -1104,9 +1217,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             // Innermost: kept playlists from memory, a master's first playlists in parallel (PlaylistCache).
             .let { c -> com.chitram.app.resolve.PlaylistInterceptor.attach(c, g.playlists) { audioIso() } }
         if (swap != null) android.util.Log.i("Chitram", "[tsaudio] ${s.provider}: swapping in ${desiredAudio()} from ${s.languages.joinToString("/")}")
-        val http = OkHttpDataSource.Factory(okhttp3.Call.Factory { req ->
-            if (subs.any { it.url == req.url.toString() }) g.api.client.newCall(req) else streamClient.newCall(req)
-        }).setTransferListener(loadMarks.bytes)
+        val http = OkHttpDataSource.Factory(streamClient).setTransferListener(loadMarks.bytes)
         return DefaultMediaSourceFactory(http).createMediaSource(item)
     }
 
@@ -1135,7 +1246,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** A row failed in playback: its kept rows (StreamCache) are dropped so nothing reuses them. */
     private fun dropKept(row: Source?) {
         val r = request ?: return
-        if (row != null) g.onDevice.dropKept(r.type, r.id, r.season, r.episode, row)
+        // Memory drops now; the encode of every kept title runs off Main (StreamCache.background).
+        if (row != null) g.onDevice.dropKept(r.type, r.id, r.season, r.episode, row, persist = com.chitram.app.resolve.StreamCache.background)
     }
 
     /** Fatal error policy (web/lib/player/fatalPolicy.js): stale link refreshes once, else next source. */
@@ -1168,6 +1280,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             directFallBack(cur, pos, "${e.errorCodeName}${http?.responseCode?.let { "-$it" } ?: ""}")
             return
         }
+        // Rule 5: the row failed on its own routes (direct and proxy): the hedge's proven row, if any.
+        if (hedgeHeld(cur, "${cur?.provider ?: "Source"}: $errName", why) { handleError(e) }) return
         // A pair the device cannot play: the next donor, or back to what played before. Never the donor alone.
         if (pairFailed("${e.errorCodeName}", pos)) return
         if (action == FailPolicy.Action.RERESOLVE && cur?.onDevice != null) {
@@ -1287,10 +1401,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val tap = s.id == manualPickId
         resolveJob = viewModelScope.launch(if (tap) com.chitram.app.resolve.UserTap() else kotlin.coroutines.EmptyCoroutineContext) {
             val key = OnDeviceResolver.nameFor(name) ?: OnDeviceResolver.VAPLAYER
-            // Resolver CPU work off Main (see OnDeviceResolver.launchAll).
-            val rows = withContext(Dispatchers.Default) { g.onDevice.resolveAll(key, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title, originalLang = r.originalLang) }
-            val eligible = languageTrial?.let { AudioChoice.candidates(rows, it, tried) } ?: rows
-            val fresh = eligible.find { it.id == s.id } ?: Ranking.rank(eligible, desiredAudio()).firstOrNull { it.id !in tried }
+            val want = desiredAudio()
+            val trial = languageTrial
+            val dead = tried.toSet()
+            // Resolver CPU work and the rank off Main (see OnDeviceResolver.launchAll).
+            val (rows, fresh) = withContext(Dispatchers.Default) { val rows = g.onDevice.resolveAll(key, r.type, r.id, r.season, r.episode, g.codecs, want, fresh = true, title = r.title, originalLang = r.originalLang); val eligible = trial?.let { AudioChoice.candidates(rows, it, dead) } ?: rows; rows to (eligible.find { it.id == s.id } ?: Ranking.rank(eligible, want).firstOrNull { it.id !in dead }) }
             if (request != r) return@launch
             if (fresh == null) {
                 if (FailPolicy.onResolveMiss(isOffline()) == FailPolicy.ResolveMiss.GO_OFFLINE) { resolveMissOffline(s, pos); return@launch }
@@ -1307,7 +1422,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (fresh.id != s.id) tried += s.id
-            putSources(Ranking.merge(sources, rows, desiredAudio(), null))
+            // The merge runs off Main, in join order; a new title meanwhile drops it.
+            joinSources(r) { list -> Ranking.merge(list, rows, want, null) to Unit } ?: return@launch
             play(fresh, pos)
             notice = ""
         }
@@ -1330,9 +1446,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             endAttempt(LoadingModel.RowState.FAILED, why)
             tried += s.id
             report(s, ok = false, reason = reason)
-            putSources(Ranking.merge(sources, listOf(twin), g.prefs.preferredAudio(), null))
-            play(twin, pos)
-            notice = LoadingModel.failNotice(before, s.id, label(s), label(twin), skip = why == LoadingModel.Reason.UNSUPPORTED)
+            // The merge runs off Main, in join order; the twin plays once it is in the list.
+            judged = true // play() resets it: no watchdog verdict on the failed row meanwhile
+            val pref = g.prefs.preferredAudio()
+            viewModelScope.launch {
+                joinSources(r) { list -> Ranking.merge(list, listOf(twin), pref, null) to Unit } ?: return@launch
+                if (request != r || current?.id != s.id) return@launch
+                play(twin, pos)
+                notice = LoadingModel.failNotice(before, s.id, label(s), label(twin), skip = why == LoadingModel.Reason.UNSUPPORTED)
+            }
             return
         }
         val name = OnDeviceResolver.nameFor(s.provider) ?: return failover(reason, pos, why)
@@ -1341,16 +1463,17 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         player.stop()
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch {
-            val rows = withContext(Dispatchers.Default) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title, originalLang = r.originalLang) }
-            val eligible = languageTrial?.let { AudioChoice.candidates(rows, it, tried) } ?: rows
-            val fresh = Ranking.rank(eligible, desiredAudio()).firstOrNull { it.id !in tried }
+            val want = desiredAudio()
+            val trial = languageTrial
+            val dead = tried.toSet()
+            val (rows, fresh) = withContext(Dispatchers.Default) { val rows = g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, want, fresh = true, title = r.title, originalLang = r.originalLang); val eligible = trial?.let { AudioChoice.candidates(rows, it, dead) } ?: rows; rows to Ranking.rank(eligible, want).firstOrNull { it.id !in dead } }
             if (request != r) return@launch
             if (fresh == null && FailPolicy.onResolveMiss(isOffline()) == FailPolicy.ResolveMiss.GO_OFFLINE) { resolveMissOffline(s, pos); return@launch }
             if (fresh == null || fresh.id in tried) { failover("$reason, device resolve failed", pos, why); return@launch }
             endAttempt(LoadingModel.RowState.FAILED, why)
             tried += s.id
             report(s, ok = false, reason = reason)
-            putSources(Ranking.merge(sources, rows, desiredAudio(), null))
+            joinSources(r) { list -> Ranking.merge(list, rows, want, null) to Unit } ?: return@launch
             play(fresh, pos)
             notice = LoadingModel.failNotice(before, s.id, label(s), label(fresh), skip = why == LoadingModel.Reason.UNSUPPORTED)
         }
@@ -1361,7 +1484,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * alive row in the language (and near the height) that was playing (web
      * switchFlow.advanceTarget).
      */
-    private fun failover(reason: String, pos: Long, why: String = LoadingModel.Reason.STOPPED, missingLang: String? = null, short: PlayPolicy.ShortRow? = null) {
+    private fun failover(reason: String, pos: Long, why: String = LoadingModel.Reason.STOPPED, missingLang: String? = null) {
         // Stall, freeze, no picture or runtime on a pair: the run decides, not the server list.
         if (pairFailed(reason, pos)) return
         // The row already failed and the failover waits for the full list (a watchdog on the paused row).
@@ -1376,7 +1499,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         if (failed != null) {
             tried += failed.id
-            report(failed, ok = false, reason = reason, short = short)
+            report(failed, ok = false, reason = reason)
         }
         advance(reason, pos, why, missingLang, before, failed)
     }
@@ -1438,11 +1561,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 return
             }
         }
-        // Every row failed: a shorter length two independent sources agree on plays.
-        if (next == null && !isOffline() && playAgreed(failed, reason, pos)) return
         if (next == null) {
-            // No agreement: held too-short reports are failures.
-            flushHeld()
             failedWhileOffline = isOffline()
             failedAtMs = pos
             // Offline, every row fails the same way: say offline, and retry when it returns.
@@ -1456,42 +1575,71 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         // C: the next rows of the language are checked at once; the best one not refused plays.
         val lang = languageTrial ?: autoLang ?: ctxLang ?: desiredAudio()
-        playChecked(PlayPolicy.ordered(pool, tried, lang, ctxHeight), lang, pos, ctxHeight) { picked ->
+        playChecked(PlayPolicy.ordered(pool, tried, lang, ctxHeight, proven = raceProven.toSet(), refused = raceRefused.toSet()), lang, pos, ctxHeight) { picked ->
             android.util.Log.i("Chitram", "failover: $reason -> ${picked.provider} (lang ${ctxLang ?: "preferred"}, ${ctxHeight ?: "-"}p)")
             notice = LoadingModel.failNotice(before, failed?.id, failed?.let { label(it) }, label(picked), skip = why == LoadingModel.Reason.UNSUPPORTED, missingLang = missingLang)
         }
     }
 
     /**
-     * C (PreCheck), 1.2.83: the head of [ordered] plays at once. The next rows of its
-     * language (failover candidates, up to [PreCheck.MAX_PROBES], never probed twice
-     * per title) are checked in the background; a refused one is marked and kept, so
-     * it sinks inside its language before the next failover. 1.2.82 waited for the
-     * probes first: 1.37 s on a healthy head. A refused head still fails over at its
-     * first segment (onSegmentRefused). [then] runs after play().
+     * The head of [ordered] plays at once. With [race] (the first list of a title) a
+     * hedge (RowRace.Hedge, RACE-SPEC-V2) watches it: no media bytes by
+     * RowRace.HEDGE_START_MS, up to 2 more rows of its language are probed; still none
+     * by RowRace.HEDGE_SWITCH_MS, the player moves once to the best proven row. Probed
+     * playlists and first segments are kept, so the player asks neither again.
+     * Failover plays the head of a list with proven rows first. [then] runs after play().
      */
-    private fun playChecked(ordered: List<Source>, lang: String?, pos: Long, height: Int?, then: (Source) -> Unit = {}) {
+    private fun playChecked(ordered: List<Source>, lang: String?, pos: Long, height: Int?, race: Boolean = false, then: (Source) -> Unit = {}) {
         val head = ordered.firstOrNull() ?: return
+        val r = request
+        raceRun?.cancel(); raceRun = null
+        val pick = if (race && !hedgeSwitched && r != null) RowRace.hedgeRows(ordered, head, lang, picked = manualPickId != null, dead = tried + raceRefused.toSet()) else null
         play(head, pos)
         then(head)
-        val r = request
-        val skip = scouted.toSet()
-        val rows = PreCheck.candidates(ordered, lang, skip)
-        if (rows.isEmpty()) return
-        scouted += rows.map { it.id }
-        val t0 = System.currentTimeMillis()
-        val refused = java.util.Collections.synchronizedList(ArrayList<String>())
-        precheckJob = viewModelScope.launch {
-            PreCheck.scout(ordered, lang, skip, onVerdict = { s, res ->
-                if (res.verdict == com.chitram.app.resolve.FirstSegment.Verdict.REFUSED && request == r) {
-                    refused += s.provider
-                    android.util.Log.i("Chitram", "[precheck] ${s.provider}: first segment http ${res.code} (${DirectRoute.host(s.directUrl ?: s.url)}), row sinks, kept")
-                    markRefused(s.id)
+        if (pick == null || r == null) return
+        if (pick.rows.isEmpty()) { android.util.Log.i("Chitram", "[race] hedge none (${pick.why}): ${head.provider} plays"); return }
+        val movie = r.type != "tv"
+        var h: RowRace.Hedge? = null
+        h = RowRace.Hedge(viewModelScope, head, pick.rows, r.runtimeMin, movie, strict = PlayPolicy.strictLength(sameNameFilm, pickedByHand = false),
+            headBytesNow = { current?.id == head.id && (headBytesSeen || RowRace.mp4HasBytes(current?.progressive == true, player.totalBufferedDuration)) },
+            probe = { s -> raceProbe(s) },
+            onResult = { m -> if (raceRun === h) noteRace(m) },
+            onSwitch = { out ->
+                if (raceRun === h) raceRun = null
+                noteRace(out.results)
+                android.util.Log.i("Chitram", out.line)
+                val w = out.winner
+                // Rule 6: the head is slow, not dead: not tried, not reported, it keeps its place.
+                if (w != null && request === r && current?.id == head.id && !framedThisPlay && !judged && !viewerChose && phase == Phase.Playing) {
+                    hedgeSwitched = true
+                    play(RowRace.freshCopy(sources, w), pos)
                 }
-            }) { s -> val f = DirectRoute.forPlay(s, directFailed); com.chitram.app.resolve.FirstSegment.probe(probeClient(f), f.url, PreCheck.CAP_MS) }
-            if (request == r) android.util.Log.i("Chitram", "[precheck] ${head.provider} played at once; background checked=${rows.size} in ${System.currentTimeMillis() - t0}ms" +
-                if (refused.isEmpty()) "" else " refused=${refused.joinToString(",")}")
+            },
+            onEnd = { out ->
+                if (raceRun === h) raceRun = null
+                noteRace(out.results)
+                android.util.Log.i("Chitram", out.line)
+            },
+        )
+        raceRun = h
+    }
+
+    /** Proven rows lead failover; refused rows (and a proven copy of the wrong length) sink for this title. Rows are never marked or removed. */
+    private fun noteRace(results: Map<String, RowRace.Result>) {
+        raceProven += RowRace.provenIds(results)
+        raceRefused += RowRace.refusedIds(results)
+    }
+
+    /** One raced row by the route it would play on, through the player's own client for it. */
+    private suspend fun raceProbe(s: Source): RowRace.Result {
+        val f = DirectRoute.forPlay(s, directFailed)
+        val res = RowRace.probe(probeClient(f), f.url, s.progressive, System.currentTimeMillis() + RowRace.RACE_MAX_MS, record = g.playlists.segments.ticket())
+        if (res.cert && DirectRoute.isDirect(f)) {
+            // Never relaxed: this provider's rows on this host skip the direct try for the session.
+            DirectRoute.noteCertFailed(f, f.url)
+            android.util.Log.i("Chitram", DirectRoute.logLine("cert-failed", f, "in=race next=proxy"))
         }
+        return res
     }
 
     /** The probe's client for a row: the player's (its headers, token, kept playlists), so its playlists are memory hits for the player. */
@@ -1519,11 +1667,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (offline || !player.playWhenReady) { playStartedAt = now; return }
         val alive = player.totalBufferedDuration > 0 || player.duration > 0 || player.playbackState == Player.STATE_READY
         if (alive) deliveredThisPlay = true
+        // RACE-SPEC-V2: an mp4 head with buffered media stops its hedge (the load event comes at the file's end).
+        if (RowRace.mp4HasBytes(s.progressive, player.totalBufferedDuration)) raceRun?.takeIf { it.head.id == s.id }?.headBytes()
         val flowing = PlayPolicy.bytesFlowing(loadMarks.lastBytesAt, playStartedAt, now)
         // Selfheal E: a provider known slow (route table segmentTimeoutMs) gets its own no-frame limit.
-        val hardMs = PlayPolicy.hardMs(s)
+        // Start race: a proven row gets RowRace.PROVEN_NO_FRAME_MS, not the slow-provider limit nor the flowing extension.
+        val provenMs = RowRace.provenNoFrameMs(s.id in raceProven, lastPlayable = lastPlayable(s))
+        val hardMs = provenMs ?: PlayPolicy.hardMs(s)
         val hardS = hardMs / 1000
-        when (PlayPolicy.switchVerdict(now - playStartedAt, alive, frames = player.isPlaying, flowing = flowing, hardMs = hardMs)) {
+        when (PlayPolicy.switchVerdict(now - playStartedAt, alive, frames = player.isPlaying, flowing = flowing && provenMs == null, hardMs = hardMs)) {
             PlayPolicy.Switch.LANDED -> onLanded(s, now)
             PlayPolicy.Switch.DEAD -> {
                 val reason = if (flowing) "switch: no frame in ${maxOf(PlayPolicy.SWITCH_FLOWING_MAX_MS, hardMs) / 1000}s, bytes flowing" else if (alive) "switch: no frame in ${hardS}s" else "switch: no response in 8s"
@@ -1533,10 +1685,21 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** No other row could play after [s] (it keeps today's patience: RowRace.provenNoFrameMs, FailPolicy.aliveNoFrameNext). */
+    private fun lastPlayable(s: Source): Boolean =
+        PlayPolicy.nextAlive(sources, tried + s.id, ctxLang ?: desiredAudio(), ctxHeight) == null
+
     /** The row on screen is dead before its first frame: direct fallback, pair, device, or the next server. */
     private fun judgeDead(s: Source, alive: Boolean, reason: String, why: String, directWhy: String) {
         judged = true // play() resets it; never `landed` (checkRuntime would report ok)
         android.util.Log.i("Chitram", "[switch] ${s.provider} dead: $reason")
+        // RACE-SPEC: alive, no frame: the next row now. No proxy retry, no re-resolve, no device twin.
+        if (!isOffline() && FailPolicy.aliveNoFrameNext(alive, lastPlayable(s)) && !(s.id == manualPickId && manualFallback != null)) {
+            android.util.Log.i("Chitram", "[switch] ${s.provider}: alive, no frame -> next row (no repeat of this row)")
+            dropKept(s)
+            failover("${s.provider}: $reason", player.currentPosition.coerceAtLeast(0), why)
+            return
+        }
         if (!isOffline() && DirectRoute.shouldFallBack(s, framed = framedThisPlay, vmUp = g.api.vmUp, segmentRefused = s.bytesRefused)) {
             directFallBack(s, player.currentPosition.coerceAtLeast(0), directWhy)
             return
@@ -1586,13 +1749,34 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 directFallBack(s, player.currentPosition.coerceAtLeast(0), "segment-$code")
                 return
             }
+            if (hedgeHeld(s, "${s.provider}: segment http $code", LoadingModel.reasonFor(code, decoder = false)) { onLoadFailed(uri, error, dataType, trackType) }) return
             onSegmentRefused(s, code!!, uri); return
         }
+        // Certificate check failed (TV clock behind): never relaxed, never the same direct route again.
+        if (!framedThisPlay && pairedAudio == null && subs.none { it.url == uri } && RowRace.isCertError(error)) { onCertError(s, uri, error); return }
         if (offline || isOffline()) return
         val replied = generateSequence<Throwable>(error) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException }
         if (!PlayPolicy.proxyHostDead(s, uri, httpReplied = replied, framed = framedThisPlay)) return
         android.util.Log.i("Chitram", "[mm] ${s.provider}: proxy host ${DirectRoute.host(uri)} failed (${error.javaClass.simpleName}) before a frame")
         judgeDead(s, alive = false, reason = "proxy host failed", why = LoadingModel.Reason.NO_ANSWER, directWhy = "proxy-host-failed")
+    }
+
+    /**
+     * The row failed its certificate check before a frame (Fire TV clock 17 days
+     * behind, 2026-12-24). A direct row goes to its proxy at once; anything else to
+     * the next row at once. The provider's direct rows on that host skip direct for
+     * the session (DirectRoute.certBlocked).
+     */
+    private fun onCertError(s: Source, uri: String, error: Throwable) {
+        val direct = DirectRoute.isDirect(s)
+        if (direct || s.onDevice != null) DirectRoute.noteCertFailed(s, uri)
+        val step = FailPolicy.onCertError(direct, g.api.vmUp)
+        android.util.Log.i("Chitram", DirectRoute.logLine("cert-failed", s, "error=${error.javaClass.simpleName} next=${step.name.lowercase()}"))
+        judged = true
+        if (step == FailPolicy.CertStep.PROXY) { directFallBack(s, player.currentPosition.coerceAtLeast(0), "cert"); return }
+        val next = { judged = true; dropKept(s); failover("${s.provider}: certificate check failed", player.currentPosition.coerceAtLeast(0), LoadingModel.Reason.NO_ANSWER) }
+        if (hedgeHeld(s, "${s.provider}: certificate check failed", LoadingModel.Reason.NO_ANSWER, next)) return
+        next()
     }
 
     /**
@@ -1694,19 +1878,20 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Runtime check (web runtimeCheck, U5): a stream under 82% of the TMDB
-     * runtime is the wrong title or a truncated file. Fail over when another
-     * row is left. With none, a shorter length two independent sources agree on
-     * plays (films only, PlayPolicy.Agreement) and is reported ok; with no
-     * agreement, keep playing rather than dead-end. A play is reported good
-     * only once the check passes (never while it is unknown).
+     * Runtime check (web runtimeCheck, U5). Films have two levels
+     * (PlayPolicy.lengthVerdict): under 0.6 of the TMDB runtime or under 40 min is
+     * the wrong title or a broken file: fail over when another row is left, else
+     * keep playing rather than dead-end. 0.6 to 0.82 is a shorter version: it plays
+     * on with a note (Leo 949229: every Telugu copy 107 of 163 min). Episodes keep
+     * one level. A play is reported good only once the check passes (never while
+     * it is unknown).
      */
     private fun checkRuntime() {
         val s = current ?: return
         val r = request ?: return
         if (!landed || judged || runtimeDone || phase != Phase.Playing) return
         val d = player.duration
-        when (PlayPolicy.runtimeVerdict(r.runtimeMin, d, agreement.acceptedSec)) {
+        when (PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != "tv", strict = strictNow(s))) {
             PlayPolicy.Runtime.UNKNOWN -> if ((r.runtimeMin ?: 0) <= 0) {
                 // TMDB has no runtime, so the check can never pass: a row that has
                 // played PLAYED_MS since landing is reported good (events.md item 2).
@@ -1722,82 +1907,124 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 runtimeDone = true
                 confirmOk(s)
             }
+            PlayPolicy.Runtime.SHORTER -> {
+                runtimeDone = true
+                if (!leaveShorter(s, r, d)) playShorter(s, r.runtimeMin!!, d)
+            }
             PlayPolicy.Runtime.MISMATCH -> {
                 runtimeDone = true
-                // A valid HLS file can still be the wrong cut. Evict it just like
-                // a transport failure, so the next Play cannot reuse this kept row.
-                dropKept(s)
-                val reason = "runtime mismatch (${d / 60_000}m vs ${r.runtimeMin}m)"
-                android.util.Log.i("Chitram", "[runtime] ${s.provider}: $reason")
-                // Its report is held while another source may agree on this length.
-                val short = PlayPolicy.shortRow(s, d / 1000.0)
-                val pos = player.currentPosition.coerceAtLeast(0)
-                if (PlayPolicy.nextAlive(sources, tried + s.id, ctxLang, ctxHeight) != null) failover(reason, pos, LoadingModel.Reason.NOT_FOUND, short = short)
-                else {
-                    report(s, ok = false, reason = reason, short = short)
-                    tried += s.id
-                    // No row left but the full list is pending: wait for it (paused, capped) first.
-                    if (languageTrial == null && FailPolicy.keepWaiting(sources, tried, ctxLang, ctxHeight, want(s), morePending()))
-                        waitForFull(reason, pos, LoadingModel.Reason.NOT_FOUND, null, attempts, s) { afterShortWait(s, reason) }
-                    else shortLeft(s, reason, pos)
-                }
+                rejectShort(s, r, d)
             }
         }
     }
 
     /**
-     * The runtime check passed: report the play good. A full-length row (no agreed
-     * length) settles the agreement: every held too-short report is a failure.
+     * Leo 949229 (1.2.97, 2026-12-24): the length is judged as soon as the player
+     * knows it, with no wait: a mismatch never shows or sounds and the loading card
+     * stays. Only a mismatch acts here; an ok play or a shorter version is handled
+     * after the frame ([checkRuntime]). A live or growing playlist (dynamic) and an
+     * unknown duration wait for [checkRuntime], as before.
      */
-    private fun confirmOk(s: Source) {
-        if (agreement.acceptedSec == null) agreement.settle().forEach(::sendFailure)
-        okPlayedMs = 0L
-        report(s, ok = true, reason = null)
+    private fun checkLengthEarly() {
+        val s = current ?: return
+        val r = request ?: return
+        if (landed || judged || runtimeDone || framedThisPlay || phase != Phase.Playing) return
+        val d = player.duration
+        if (!PlayPolicy.judgeBeforeFrame(d, player.isCurrentMediaItemDynamic)) return
+        val v = PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != "tv", strict = strictNow(s))
+        // A shorter version with a known full-length row of its language leaves before it shows.
+        // leaveShorter starts the next row (play() resets its checks): nothing is written after it.
+        if (v == PlayPolicy.Runtime.SHORTER) { leaveShorter(s, r, d); return }
+        if (v != PlayPolicy.Runtime.MISMATCH) return
+        runtimeDone = true
+        android.util.Log.i("Chitram", "[runtime] ${s.provider}: judged before the first frame, ${System.currentTimeMillis() - playStartedAt}ms after play")
+        rejectShort(s, r, d)
+    }
+
+    /** sameNameFilm (server), except on the row the viewer picked by hand (PlayPolicy.strictLength). */
+    private fun strictNow(s: Source) = PlayPolicy.strictLength(sameNameFilm, pickedByHand = s.id == manualPickId)
+
+    /**
+     * The answer says another film has this name. From now on the rule is strict; a
+     * shorter row already playing is judged again, unless the viewer picked it, and is
+     * rejected and reported as a runtime mismatch, as before.
+     */
+    private fun noteSameNameFilm(r: PlayRequest) {
+        if (request != r || sameNameFilm) return
+        sameNameFilm = true
+        android.util.Log.i("Chitram", "[runtime] sameNameFilm: strict length rule for ${r.type}/${r.id}")
+        val s = current ?: return
+        if (!runtimeDone || phase != Phase.Playing || s.id == manualPickId) return
+        val d = player.duration
+        if (PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != "tv") != PlayPolicy.Runtime.SHORTER) return
+        rejectShort(s, r, d)
     }
 
     /**
-     * Every row has failed and two independent sources agree on one shorter length
-     * (movie/1793054: every file 99.4 min against 138). The rows of that length come
-     * back out of [tried]; the best by the failover ranking plays, Telugu first: the
-     * viewer's pick, else the preferred language, not the row that failed last.
-     * The row on screen may be that row: it keeps playing and is reported ok.
+     * A shorter version leaves only for an untried row of its language whose server
+     * durationSec is full length (PlayPolicy.shorterExit). Not a failure: no report, and
+     * the row is not marked tried, so it stays the fallback if the full row dies.
      */
-    private fun playAgreed(failed: Source?, reason: String, pos: Long): Boolean {
-        // The row first: accept only when one of the agreed rows can play, else the
-        // held reports stay and the caller sends them as failures.
-        val agreed = agreement.peek() ?: return false
-        val lang = FailPolicy.wantedLanguage(selectedAudioLanguage, null, null, desiredAudio())
-        val pick = FailPolicy.agreedPick(sources, tried + listOfNotNull(failed?.id), agreed.keys, lang) ?: return false
-        val deal = agreement.accept() ?: return false
-        deal.flush.forEach(::sendFailure)
-        tried.removeAll(FailPolicy.agreedIds(sources, deal.keys))
-        android.util.Log.i("Chitram", "[failover] every row failed ($reason); ${deal.keys.size} rows agree on ${Math.round(deal.sec / 60)}m -> ${pick.provider}")
-        val s = current
-        if (s != null && pick.id == s.id && landed && !judged && phase == Phase.Playing) {
-            runtimeDone = true
-            confirmOk(s)
-            // A full-list wait paused it.
-            player.play()
-        } else play(pick, pos)
+    private fun leaveShorter(s: Source, r: PlayRequest, d: Long): Boolean {
+        if (s.id == manualPickId) return false
+        val exit = PlayPolicy.shorterExit(sources, s, r.runtimeMin, tried, leftShort) ?: return false
+        leftShort += exit.id
+        android.util.Log.i("Chitram", "[runtime] ${s.provider}: ${PlayPolicy.shorterNote(r.runtimeMin ?: 0, d)}; leaving for ${exit.provider} (full length ${Math.round((exit.durationSec ?: 0.0) / 60)} min)")
+        play(exit, player.currentPosition.coerceAtLeast(0))
         return true
     }
 
-    /** The full-list wait after a too-short row ended: a new row plays, else the last resort. */
+    /** The wrong title or a broken file: the next row, else the full-list wait, else it plays on. */
+    private fun rejectShort(s: Source, r: PlayRequest, d: Long) {
+        // A valid HLS file can still be the wrong cut. Evict it just like
+        // a transport failure, so the next Play cannot reuse this kept row.
+        dropKept(s)
+        val reason = "runtime mismatch (${d / 60_000}m vs ${r.runtimeMin}m)"
+        android.util.Log.i("Chitram", "[runtime] ${s.provider}: $reason")
+        val pos = player.currentPosition.coerceAtLeast(0)
+        if (PlayPolicy.nextAlive(sources, tried + s.id, ctxLang, ctxHeight) != null) failover(reason, pos, LoadingModel.Reason.NOT_FOUND)
+        else {
+            report(s, ok = false, reason = reason)
+            tried += s.id
+            // No row left but the full list is pending: wait for it (paused, capped) first.
+            if (languageTrial == null && FailPolicy.keepWaiting(sources, tried, ctxLang, ctxHeight, want(s), morePending()))
+                waitForFull(reason, pos, LoadingModel.Reason.NOT_FOUND, null, attempts, s) { afterShortWait(s, reason) }
+        }
+    }
+
+    /**
+     * A shorter version of a film plays on, with one note per play. No report: it is
+     * not a failure (no play_fails) and not a confirmation, so it never outranks a
+     * full-length row of its language (apiServer.js learnedFacts ranks confirmed rows
+     * first). The refresh budget still comes back after real play ([checkBudget]).
+     */
+    private fun playShorter(s: Source, runtimeMin: Int, d: Long) {
+        val note = PlayPolicy.shorterNote(runtimeMin, d)
+        android.util.Log.i("Chitram", "[runtime] ${s.provider}: $note, plays on")
+        okPlayedMs = 0L
+        // F4: a shorter row that stays is steady playback too: the kept segments go.
+        freeKeptSegments()
+        if (!shorterNoted) { shorterNoted = true; notice = note }
+    }
+
+    /** Playback is steady: the race's kept segments (losers too) are freed. */
+    private fun freeKeptSegments() {
+        g.playlists.segments.clear().takeIf { it > 0 }?.let { android.util.Log.i("Chitram", "[race] freed ${it}B of kept segments") }
+    }
+
+    /** The runtime check passed: report the play good. */
+    private fun confirmOk(s: Source) {
+        okPlayedMs = 0L
+        freeKeptSegments()
+        report(s, ok = true, reason = null)
+    }
+
+    /** The full-list wait after a too-short row ended: a new row plays, else this row plays on. */
     private fun afterShortWait(s: Source, reason: String) {
         val pos = player.currentPosition.coerceAtLeast(0)
         if (PlayPolicy.nextAlive(sources, tried, ctxLang, ctxHeight) != null) { advance(reason, pos, LoadingModel.Reason.NOT_FOUND, null, attempts, s, waited = true); return }
-        shortLeft(s, reason, pos)
-        // Nothing agreed: this row plays on, as before the wait.
         if (current?.id == s.id && phase == Phase.Playing) player.play()
     }
-
-    /** A too-short row and no row left: the agreed length, else this row keeps playing and the held reports are failures. */
-    private fun shortLeft(s: Source, reason: String, pos: Long) {
-        if (!playAgreed(s, reason, pos)) flushHeld()
-    }
-
-    /** Held too-short reports leave as failures (the play ended without agreement). */
-    private fun flushHeld() { agreement.flush().forEach(::sendFailure) }
 
     /**
      * After [LastProviderStore.PLAYED_MS] of play confirmed good, the automatic
@@ -1821,7 +2048,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * The audio evidence is what the tracks or the PMT said ([discoveredAudio]), not the
      * language asked for: langOk is null when no track was read. Never blocks.
      */
-    private fun report(s: Source, ok: Boolean, reason: String?, short: PlayPolicy.ShortRow? = null) {
+    private fun report(s: Source, ok: Boolean, reason: String?) {
         val r = request ?: return
         val now = System.currentTimeMillis()
         val want = languageTrial ?: desiredAudio()
@@ -1847,12 +2074,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (ok) {
             g.api.reportPlayback(rep)
             if (s.onDevice != null) reportHeal(s, r)
-            return
-        }
-        // A row of an accepted length that failed for real is not revived again.
-        agreement.drop(PlayPolicy.rowKey(s))
-        if (short != null && agreement.hold(short, r.runtimeMin, rep)) {
-            android.util.Log.i("Chitram", "[runtime] ${s.provider}: ${Math.round(short.durationSec / 60)}m report held; another source may agree")
             return
         }
         sendFailure(rep)
@@ -2060,10 +2281,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** Leaving the player: keep progress, free the decoders (the stick has few). */
     fun leave() {
         saveProgress()
-        flushHeld()
         runEffects(journey.drop())
         resolveJob?.cancel()
-        precheckJob?.cancel()
+        raceRun?.cancel(); raceRun = null
+        g.playlists.segments.clear()
         lateJobs.forEach { it.cancel() }
         deviceJobs.forEach { it.cancel() }
         deviceBg?.cancel()
@@ -2072,6 +2293,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         capJob?.cancel()
         guardJob?.cancel()
         subsJob?.cancel()
+        extJob?.cancel()
         refreshJob?.cancel()
         refreshModel = RefreshModel()
         pendingResolveMs = null
@@ -2148,15 +2370,29 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** [Ranking.sharedTeluguMasters] lines already logged this screen. */
     private val sharedLogged = HashSet<String>()
 
-    private fun putSources(list: List<Source>) {
-        sources = list.map { source -> discoveredAudio[source.id]?.let {
-            if (source.id in muxedIds) source.copy(languages = it)
-            else source.copy(languages = it, audioLanguages = it, selectableAudio = it.size > 1)
-        } ?: source }
+    private fun putSources(list: List<Source>) = applyPrepared(SourceJoin.prepare(list, snap()))
+
+    private fun snap() = SourceJoin.Snap(sources, labels, HashMap(discoveredAudio), HashSet(muxedIds))
+
+    private fun applyPrepared(p: SourceJoin.Prepared) {
+        sources = p.sources
         // Gap 9.10: two providers calling one master "Telugu" is logged for review; no tag changes.
-        Ranking.sharedTeluguMasters(sources).filter { sharedLogged.add(it) }.forEach { android.util.Log.i("Chitram", it) }
-        labels = LoadingModel.labelRows(labels, sources)
+        p.sharedLines.filter { sharedLogged.add(it) }.forEach { android.util.Log.i("Chitram", it) }
+        labels = p.labels
     }
+
+    /** Joins in arrival order, ranked off Main (SourceJoin; TV froze 5.3 s on the ?full=1 merge). */
+    private val joins = SourceJoin.Ordered<SourceJoin.Snap>()
+
+    /**
+     * Rows joining the list: [change] (merge, rank) and putSources' labelling run on
+     * Dispatchers.Default from the newest list; Main only assigns the result. Null when
+     * the request ended meanwhile (Back, another title): nothing is applied.
+     */
+    private suspend fun <T> joinSources(r: PlayRequest, change: (List<Source>) -> Pair<List<Source>, T>): T? =
+        joins.run(read = ::snap, same = SourceJoin::same, alive = { request == r },
+            compute = { s -> val (list, extra) = change(s.sources); SourceJoin.prepare(list, s) to extra },
+            apply = { applyPrepared(it.first) })?.second
 
     private fun recordAudio(t: Tracks) {
         if (pairedAudio != null) return
@@ -2384,21 +2620,29 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun serverItems(provider: String? = null, now: Long = System.currentTimeMillis()): List<MenuItem> {
         // While refreshing, the old rows stay in place, dimmed, until the new list replaces them in one update.
         val dim = refreshModel.running
+        // Three language names, then "+N" (LanguageSummary); TalkBack gets every language (a11y).
+        val lead = audioLabel()
+        val preferred = g.prefs.preferredAudio()
+        val order = AudioChoice.order(null, g.prefs.langs())
+        fun summary(languages: List<String>) = LanguageSummary.of(languages, lead, preferred, order)
         if (provider == null) return listOf(refreshItem(now)) + MenuPresentation.providers(sources).map { rows ->
             val name = com.chitram.app.data.ProviderFamilies.group(rows.first())
-            val languages = MenuPresentation.summaryLanguages(rows).joinToString(", ") // every language, never cut (rule 1)
-            MenuItem("group:$name", name, listOf(streamCount(rows.size), languages).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim)
+            val langs = summary(MenuPresentation.summaryLanguages(rows))
+            MenuItem("group:$name", name, listOf(streamCount(rows.size), langs.displayText).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim, a11y = langs.label)
         } + if (sources.none { it.provider.equals("netmirror", true) }) listOf(MenuItem("group:NetMirror", "NetMirror", "Check streams on demand")) else emptyList()
         val rows = Ranking.menuOrder(sources.filter { com.chitram.app.data.ProviderFamilies.group(it).equals(provider, true) })
         // Owner: nested rows of one provider are told apart by a short host tag (ServerTag).
         val tags = ServerTag.tags(rows)
+        // Said once, as the list's header, not on every row: the long row wrapped (Leo, 2026-12-24).
+        val pending = if (rows.any { it.incomplete }) "More streams pending" else ""
         return rows.map { source ->
-            val languages = MenuPresentation.languages(listOf(source)).joinToString(", ").ifEmpty { "Unknown audio" }
+            val langs = summary(MenuPresentation.languages(listOf(source)))
+            val languages = langs.displayText.ifEmpty { "Unknown audio" }
             val quality = Ranking.height(source).takeIf { it > 0 }?.let { "${it}p" } ?: source.quality
             val detail = listOfNotNull(source.netmirrorCatalog, quality, languages, tags[source.id],
-                if (source.incomplete) "More streams pending" else null,
                 if (source.unsupported) "Not supported here" else null).joinToString(" · ")
-            MenuItem("src:${source.id}", com.chitram.app.data.ProviderFamilies.label(source) ?: label(source), detail, source.id == current?.id, source.unsupported || dim)
+            MenuItem("src:${source.id}", com.chitram.app.data.ProviderFamilies.label(source) ?: label(source), detail, source.id == current?.id, source.unsupported || dim,
+                group = pending, a11y = langs.label)
         }
     }
 
@@ -2535,11 +2779,79 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         return out
     }
 
+    /**
+     * The title's subtitle list landed after [s] started. Same merge and start rule as
+     * play(); only the text side changes (stream text off while a file is on screen),
+     * never the media item, so no rebuffer. A viewer choice in this play stays.
+     */
+    private fun lateSubs(s: Source, t: List<OpenSubs.Track>) {
+        val all = RowSubs.merge(t, RowSubs.pick(s.subtitles))
+        val start = SubsPolicy.start(g.playerPrefs.subsOn, all.size).defaultIndex?.let { RowSubs.startIndex(all, t) }
+        if (!extSubs.relist(all, start)) return
+        extJob?.cancel()
+        cues = AnnotatedString("")
+        if (extSubs.track() == null) return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        showExt(s)
+    }
+
     fun subtitleItems(): List<MenuItem> =
-        subtitleMenu(groups(C.TRACK_TYPE_TEXT), C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes)
+        subtitleMenu(groups(C.TRACK_TYPE_TEXT), C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes,
+            extSubs.tracks.map { it.label }, extSubs.selected)
+
+    /**
+     * The chosen file from outside the stream (ExternalSubs): fetched off the main
+     * thread, then its lines follow the player's position. Nothing waits on it: no
+     * lines until it lands, none if it fails (as an attached file that failed).
+     */
+    private fun showExt(s: Source) {
+        extJob?.cancel()
+        val t = extSubs.track() ?: return
+        extJob = viewModelScope.launch {
+            if (!extSubs.has(t.url)) {
+                val at = System.currentTimeMillis()
+                // As the player fetched them: catalogue files on the plain client, a row's own with the row's headers.
+                val client = if (subs.any { it.url == t.url } || PlayPolicy.usesBaseClient(s, false)) g.api.client else StreamInterceptor.forRow(g.api.client, s)
+                val lines = try { ExternalSubs.load(client, t) }
+                    catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        android.util.Log.i("Chitram", "[subs] ${t.label} failed in ${System.currentTimeMillis() - at}ms: ${e.javaClass.simpleName} ${e.message?.take(60)}")
+                        // Not ticked any more, and said once; playback goes on.
+                        if (extSubs.failed(t.url)) { notice = ExternalSubs.FAILED_NOTICE; if (player.playbackState != Player.STATE_READY) extNotice = notice }
+                        return@launch
+                    }
+                extSubs.put(t.url, lines)
+                android.util.Log.i("Chitram", "[subs] ${t.label} ${lines.size} lines in ${System.currentTimeMillis() - at}ms")
+            }
+            extShown = null
+            extFollow()
+        }
+    }
+
+    /** The chosen file's lines now; false while none is chosen or it has not landed. */
+    private fun extTick(): Boolean {
+        val now = extSubs.textsAt(player.currentPosition * 1000L) ?: return false
+        if (now != extShown) { extShown = now; cues = CueStyle.fromCues(now) }
+        return true
+    }
+
+    /** Follows the position only while playing and on screen; paused or in the back, one update and no loop. */
+    private fun extFollow() {
+        if (extLoop?.isActive == true) return
+        if (!player.isPlaying || !uiVisible) { extTick(); return }
+        extLoop = viewModelScope.launch { while (player.isPlaying && uiVisible && extTick()) delay(ExternalSubs.TICK_MS) }
+    }
+
+    /** The player screen went to the back (ON_STOP) or came back (ON_START). */
+    fun onUiVisible(visible: Boolean) {
+        uiVisible = visible
+        if (visible) extFollow()
+    }
 
     fun choose(key: String) {
         val p = key.split(":")
+        // A viewer pick (source, language, audio, track, quality) cancels the start race; its late results are ignored.
+        if (p[0] in setOf("add", "lang", "src", "pair", "trk", "q")) { raceRun?.cancel(); raceRun = null }
         if (p[0] in setOf("add", "lang", "src", "pair", "trk")) viewerChose = true
         when (p[0]) {
             "add" -> runEffects(journey.tap(key.removePrefix("add:"), sources, journeyScreen()))
@@ -2626,12 +2938,22 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                    else override(C.TRACK_TYPE_VIDEO, p[1].toInt(), p[2].toInt())
             "sub" -> if (p[1] == "off") {
                 SubsPolicy.picked(g.playerPrefs, on = false)
+                extSubs.pick(null); extJob?.cancel()
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                 cues = AnnotatedString("")
             } else {
                 SubsPolicy.picked(g.playerPrefs, on = true)
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
-                override(C.TRACK_TYPE_TEXT, p[1].toInt(), p[2].toInt())
+                cues = AnnotatedString("")
+                if (p[1] == "x") {
+                    // sub:x:<i>: a file from outside the stream, drawn by the overlay; the stream's own text goes off.
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                    extSubs.pick(p[2].toInt())
+                    current?.let { showExt(it) }
+                } else {
+                    extSubs.pick(null); extJob?.cancel()
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+                    override(C.TRACK_TYPE_TEXT, p[1].toInt(), p[2].toInt())
+                }
             }
         }
     }
@@ -2645,7 +2967,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         if (FreezeWatch.meter.phase === phaseTag) FreezeWatch.meter.phase = null
         saveProgress()
-        flushHeld()
         try { cm?.unregisterNetworkCallback(netCallback) } catch (_: Exception) {}
         session.release()
         player.release()
@@ -2665,8 +2986,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         const val FROZEN_REPREPARE_MS = 12_000L
         const val FROZEN_FAILOVER_MS = 22_000L
 
-        /** How long the first play waits for the subtitle list after the streams answered. */
-        const val SUBS_WAIT_MS = 1_500L
         const val OFFLINE_TEXT = "You're offline. Playback will resume when the connection returns."
 
         /** After the backend answers, how long on-device rows may still join the first ranking. */
@@ -2796,8 +3115,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             items.firstOrNull { it.selected }?.label?.takeUnless { it == "Default" } ?: LoadingModel.langOf(current, desired)
 
         /** Subtitle sheet: unsupported tracks are left out, like audio and quality (A3). */
-        internal fun subtitleMenu(text: List<Tracks.Group>, disabled: Boolean): List<MenuItem> {
-            val out = arrayListOf(MenuItem("sub:off", "Off", "", disabled))
+        internal fun subtitleMenu(text: List<Tracks.Group>, disabled: Boolean, ext: List<String> = emptyList(), extOn: Int? = null): List<MenuItem> {
+            val out = arrayListOf(MenuItem("sub:off", "Off", "", disabled && extOn == null))
             text.forEachIndexed { gi, gr ->
                 for (i in 0 until gr.length) {
                     if (!gr.isTrackSupported(i)) continue
@@ -2805,6 +3124,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                     out += MenuItem("sub:$gi:$i", f.label ?: langName(f.language) ?: "Subtitles", "", !disabled && gr.isTrackSelected(i))
                 }
             }
+            // Files from outside the stream, after the stream's own (as media3 listed them when attached).
+            ext.forEachIndexed { i, label -> out += MenuItem("sub:x:$i", label, "", extOn == i) }
             return out
         }
 
@@ -2843,6 +3164,31 @@ private class NoKeyframeSkipVideoRenderer(
     selector: MediaCodecSelector, joiningMs: Long, fallback: Boolean, handler: android.os.Handler, listener: VideoRendererEventListener,
 ) : MediaCodecVideoRenderer(context, factory, selector, joiningMs, fallback, handler, listener, DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY) {
     public override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean = false
+}
+
+/**
+ * The loads one play() started, by ExoPlayer load task id. A switch leaves the old
+ * row's loads in flight; their late errors arrive after the new play() (RRR 579974,
+ * 2026-12-24: two proxy.vidbolt.xyz 403s of multimovies sent insertunit to the proxy
+ * and then failed it over, and sent hubcloud to the proxy). Only [ours] count.
+ */
+internal class PlayLoads(private val newId: () -> Long = { androidx.media3.exoplayer.source.LoadEventInfo.getNewId() }) {
+    private val ids = HashSet<Long>()
+    /**
+     * F8: load task ids come from one rising counter (LoadEventInfo.getNewId). An id
+     * at or below the floor taken at [reset] belongs to a loadable made before this
+     * play, so a period-less start (an HLS playlist) with such an id is not ours.
+     */
+    private var floor = Long.MIN_VALUE
+    fun reset() { ids.clear(); floor = newId() }
+    /**
+     * [inCurrent]: the event's period is in the player's current timeline, or null when
+     * the event has no period (HLS playlist loads). Media3 1.5.1 posts load events to the
+     * main looper and stamps eventTime when they run there, so a start queued before
+     * play() arrives after [reset] with a later time; its period is the old one.
+     */
+    fun started(taskId: Long, inCurrent: Boolean?) { if (inCurrent == true || (inCurrent == null && taskId > floor)) ids += taskId }
+    fun ours(taskId: Long, inCurrent: Boolean?): Boolean = inCurrent ?: (taskId in ids)
 }
 
 /**

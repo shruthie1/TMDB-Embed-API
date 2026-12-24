@@ -87,6 +87,24 @@ object FailPolicy {
         else -> Action.FAILOVER
     }
 
+    /**
+     * RACE-SPEC "No repeats on the same dead row": bytes arrived but no frame
+     * (alive, no frame). Next row at once: no re-resolve, no device twin, no proxy
+     * retry of the same row (1402181 on a Fire TV: one Vidrift row got the 20 s
+     * limit twice). The last playable row keeps today's path. Re-resolves stay for
+     * refused or expired links ([onError] with an HTTP code, [onSegmentRefused]).
+     */
+    fun aliveNoFrameNext(alive: Boolean, lastPlayable: Boolean): Boolean = alive && !lastPlayable
+
+    enum class CertStep { PROXY, NEXT }
+
+    /**
+     * A row failed its certificate check before its first frame. A direct row with
+     * a proxy form goes there at once while the VM is up; anything else goes to the
+     * next row at once. Never the same direct route again.
+     */
+    fun onCertError(direct: Boolean, vmUp: Boolean): CertStep = if (direct && vmUp) CertStep.PROXY else CertStep.NEXT
+
     /** Wait before the one vidout segment retry ([segmentRetryOnce]). */
     const val SEGMENT_RETRY_MS = 2_000L
 
@@ -154,29 +172,13 @@ object FailPolicy {
 
     /**
      * Keep waiting for the pending full list? [failoverStep]'s wait (an alive row, none
-     * in [want]), and also when NO alive row is left: the agreed shorter length (and the
-     * end card) must not come before the full rows land. Capped at [FULL_WAIT_MS], so
+     * in [want]), and also when NO alive row is left: the end card must not come
+     * before the full rows land. Capped at [FULL_WAIT_MS], so
      * the wait always ends.
      */
     fun keepWaiting(pool: List<Source>, tried: Set<String>, lang: String?, height: Int?, want: String, morePending: Boolean, waitedMs: Long = 0): Boolean =
         failoverStep(pool, tried, lang, height, want, morePending, waitedMs).wait ||
             (morePending && waitedMs < FULL_WAIT_MS && PlayPolicy.nextAlive(pool, tried, lang, height) == null)
-
-    /**
-     * The row an agreed length plays: only the agreed rows ([keys], by file) come back from
-     * [dead]; the best of them by the failover ranking in [lang] (Telugu first). Null
-     * when none of them is in the list: then nothing is accepted.
-     */
-    fun agreedPick(sources: List<Source>, dead: Set<String>, keys: Collection<String>, lang: String): Source? {
-        val ids = agreedIds(sources, keys)
-        return failoverStep(sources.filter { it.id in ids }, dead - ids, lang, null, lang, morePending = false).next
-    }
-
-    /** The ids the agreed rows ([PlayPolicy.rowKey]s) have in the list now. */
-    fun agreedIds(sources: List<Source>, keys: Collection<String>): Set<String> {
-        val k = keys.toSet()
-        return sources.filter { PlayPolicy.rowKey(it) in k }.mapTo(HashSet()) { it.id }
-    }
 
     enum class ResolveMiss { GO_OFFLINE, FAIL_OVER }
 

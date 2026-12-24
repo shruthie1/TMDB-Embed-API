@@ -46,6 +46,12 @@ data class Resolved(
     val progressive: Boolean = false,
     /** Seek-bar thumbnails (HubCloud v2 payload); never fetched while resolving. */
     val thumbnails: com.chitram.app.data.Thumbnails? = null,
+    /**
+     * The file's length in seconds when the resolver already holds it (Castle catalogue,
+     * an ENDLIST playlist or MPD it read anyway); null when unknown. No extra request.
+     * Becomes [com.chitram.app.data.Source.durationSec] (server row field, docs/api/streams.md).
+     */
+    val durationSec: Double? = null,
 )
 
 /**

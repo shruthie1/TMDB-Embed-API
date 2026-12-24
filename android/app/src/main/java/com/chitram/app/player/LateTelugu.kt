@@ -39,7 +39,7 @@ object LateTelugu {
         if (used || viewerChose || playing == null) return null
         if (positionMs >= WINDOW_MS) return null
         if (preferredState(playing, preferred) != false) return null
-        return sources.firstOrNull { it.id != playing.id && !it.unsupported && it.id !in failed && Ranking.tier(it, preferred) <= 2 }
+        return sources.firstOrNull { it.id != playing.id && !it.unsupported && !it.lengthSuspect && it.id !in failed && Ranking.tier(it, preferred) <= 2 }
     }
 
     fun line(from: Source, to: Source, positionMs: Long, preferred: String): String =

@@ -11,7 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 object PlayPolicy {
     // ---- Runtime check (runtimeCheck.js) -------------------------------------
 
-    enum class Runtime { UNKNOWN, OK, MISMATCH }
+    enum class Runtime { UNKNOWN, OK, SHORTER, MISMATCH }
 
     /** Shorter than this share of the TMDB runtime: wrong title or truncated file. */
     const val RUNTIME_MIN_RATIO = 0.82
@@ -21,47 +21,111 @@ object PlayPolicy {
      * confirmed good in that state: a truncated file confirmed early ranked
      * first forever on the web.
      */
-    fun runtimeVerdict(runtimeMin: Int?, durationMs: Long, agreedSec: Double? = null): Runtime {
+    fun runtimeVerdict(runtimeMin: Int?, durationMs: Long): Runtime {
         if (runtimeMin == null || runtimeMin <= 0 || durationMs <= 0) return Runtime.UNKNOWN
-        if (durationMs / 60_000.0 >= runtimeMin * RUNTIME_MIN_RATIO) return Runtime.OK
-        // An agreed shorter length (below): a file within the tolerance of it passes.
-        return if (agreedSec != null && agreedSec > 0 && kotlin.math.abs(durationMs / 1000.0 - agreedSec) <= AGREE_TOLERANCE_SEC) Runtime.OK else Runtime.MISMATCH
+        return if (durationMs / 60_000.0 >= runtimeMin * RUNTIME_MIN_RATIO) Runtime.OK else Runtime.MISMATCH
     }
 
-    // ---- Agreed shorter length (web agreedLength.js, films only) ---------------
+    // ---- Shorter version (web runtimeCheck.lengthVerdict, films only) ----------
     //
-    // movie/1793054 "Naa Wife Missing": TMDB says 138 min, every source is the same
-    // 99.4 min cut (CastleTV 5965.8 s, MultiMovies 5965.76 s, measured 2026-12-24).
-    // When every row has failed and two independent sources agree on one shorter
-    // length, that length plays. Independent: they share neither provider nor origin
-    // domain. AGREE_FLOOR_MIN keeps the NetMirror 600 s rate-limit clip out.
+    // A film between these and 0.82 of its runtime is a shorter version: it plays
+    // at once, with a note. Leo 949229 (2026-12-24): every Telugu copy is 6407 s
+    // against 163 min (0.66); the walk rejected eight of them and the play dead-ended.
+    // Naa Wife Missing 1793054: every copy 99.4 of 138 min (0.72).
 
-    /** Copies of one cut differ by seconds; two cuts differ by whole scenes. */
-    const val AGREE_TOLERANCE_SEC = 60.0
     /** Below 0.6 of the runtime a file misses 2 of every 5 minutes: broken, not a re-cut. */
-    const val AGREE_MIN_RATIO = 0.6
-    /** The shortest feature film (AMPAS, BFI). */
-    const val AGREE_FLOOR_MIN = 40
+    const val SHORTER_MIN_RATIO = 0.6
+    /** The shortest feature film (AMPAS, BFI): keeps the NetMirror 600 s clip out. For a film under 40 min, 0.6 x runtime. */
+    const val SHORTER_FLOOR_MIN = 40
 
-    /** True when a too-short length may still be agreed on. */
-    fun shortCandidate(runtimeMin: Int?, durationSec: Double): Boolean {
-        if (durationSec.isNaN() || runtimeVerdict(runtimeMin, (durationSec * 1000).toLong()) != Runtime.MISMATCH) return false
-        val min = durationSec / 60
-        return min >= AGREE_FLOOR_MIN && min >= runtimeMin!! * AGREE_MIN_RATIO
+    /**
+     * [runtimeVerdict], with [Runtime.SHORTER] for a film's shorter version. Episodes keep one level.
+     * [strict] ([strictLength]): another film has this name, so one level, as for episodes.
+     */
+    fun lengthVerdict(runtimeMin: Int?, durationMs: Long, movie: Boolean, strict: Boolean = false): Runtime {
+        val v = runtimeVerdict(runtimeMin, durationMs)
+        if (v != Runtime.MISMATCH || !movie || strict) return v
+        val min = durationMs / 60_000.0
+        // The floor is min(40 min, 0.6 x runtime): a film under 40 min keeps its own
+        // shorter version (server rowLength.lengthTiers, web runtimeCheck.lengthVerdict).
+        val floor = minOf(SHORTER_FLOOR_MIN.toDouble(), runtimeMin!! * SHORTER_MIN_RATIO)
+        return if (min >= floor && min >= runtimeMin * SHORTER_MIN_RATIO) Runtime.SHORTER else Runtime.MISMATCH
     }
 
-    private val LOCAL_HOST = Regex("^(localhost|127\\.|0\\.0\\.0\\.0|\\[::1]|local\\.invalid$)")
-    /** Our own API and VM hosts: a url served there with no inner url names no origin. */
-    private val OWN_HOSTS: Set<String> = listOf(com.chitram.app.data.Api.BASE, com.chitram.app.data.Api.VM)
-        .mapNotNullTo(HashSet()) { it.toHttpUrlOrNull()?.host?.lowercase() }
-    private val SLD = setOf("co", "com", "net", "org", "gov", "edu", "ac")
+    /**
+     * A resolver drops a completed file only when no rule would play it: [lengthVerdict]
+     * MISMATCH, never strict. A film from 0.6 to 0.82 is a shorter version and reaches the
+     * list with its length; the player applies the strict 0.82 when sameNameFilm is known.
+     */
+    fun resolverDrops(runtimeMin: Int?, durationMs: Long, movie: Boolean): Boolean =
+        lengthVerdict(runtimeMin, durationMs, movie) == Runtime.MISMATCH
 
-    private fun registrable(host: String): String {
-        if (Regex("^[\\d.]+$").matches(host) || host.contains(':')) return host
-        val p = host.split('.')
-        val n = if (p.size > 2 && p.last().length == 2 && p[p.size - 2] in SLD) 3 else 2
-        return p.takeLast(n).joinToString(".")
+    // ---- Server length facts (web lib/player/lengthFacts.js) -------------------
+    //
+    // answer sameNameFilm: another film with this name within a year; a shorter copy
+    // may be that film (Leo 949229: the 6407 s copy is Netflix's animated Leo, 2023).
+    // row durationSec: measured length. row lengthSuspect: sinks (Ranking.rank).
+    // Unknown lengths change nothing.
+
+    /** The strict one-level rule applies: sameNameFilm, and not the viewer's own pick. */
+    fun strictLength(sameNameFilm: Boolean, pickedByHand: Boolean): Boolean = sameNameFilm && !pickedByHand
+
+    /** The row's durationSec reaches 0.82 of the runtime. */
+    fun fullLengthKnown(s: Source, runtimeMin: Int?): Boolean {
+        val d = s.durationSec ?: return false
+        val r = runtimeMin?.takeIf { it > 0 } ?: return false
+        return d / 60.0 >= r * RUNTIME_MIN_RATIO
     }
+
+    /** The row's durationSec is under 0.82 of the runtime. */
+    fun knownShort(s: Source, runtimeMin: Int?): Boolean {
+        val d = s.durationSec ?: return false
+        val r = runtimeMin?.takeIf { it > 0 } ?: return false
+        return d / 60.0 < r * RUNTIME_MIN_RATIO
+    }
+
+    /** Both rows name a common language. An untagged row has no known language. */
+    fun shareLanguage(a: Source, b: Source): Boolean =
+        a.languages.any { x -> x.isNotBlank() && b.languages.any { y -> Ranking.sameLanguage(x, y) } }
+
+    private fun usable(s: Source) = !s.lengthSuspect && !s.unsupported
+
+    /**
+     * The row a shorter version leaves for, or null: an untried row of the same language
+     * whose durationSec is known full length. [left]: rows already left for, per title.
+     */
+    fun shorterExit(sources: List<Source>, playing: Source, runtimeMin: Int?, tried: Set<String>, left: Set<String>): Source? =
+        sources.firstOrNull { usable(it) && it.id != playing.id && it.id !in tried && it.id !in left &&
+            shareLanguage(playing, it) && fullLengthKnown(it, runtimeMin) }
+
+    /** First pick: a known-short [start] gives way to the first same-language row known full length. */
+    fun preferFullLength(start: Source, sources: List<Source>, runtimeMin: Int?): Source {
+        if (!knownShort(start, runtimeMin)) return start
+        return sources.firstOrNull { it.id != start.id && usable(it) && shareLanguage(start, it) && fullLengthKnown(it, runtimeMin) } ?: start
+    }
+
+    /** "Shorter version: 107 of 163 min". */
+    fun shorterNote(runtimeMin: Int, durationMs: Long): String =
+        "Shorter version: ${Math.round(durationMs / 60_000.0)} of $runtimeMin min"
+
+    /** How long the shorter-version note stays (web lib/player/notice.js NOTICE_MS). */
+    const val SHORTER_NOTE_MS = 4_000L
+
+    /**
+     * checkNotice clears a notice once the picture moves. The shorter-version note is
+     * information, not a wait: it stays [SHORTER_NOTE_MS] first. Others clear as before.
+     */
+    fun noticeMayClear(notice: String, shownMs: Long): Boolean =
+        !notice.startsWith("Shorter version:") || shownMs >= SHORTER_NOTE_MS
+
+    /**
+     * May the length be judged before the first frame (web runtimeCheck.judgeBeforeFrame)?
+     * Leo 949229 (1.2.97, 2026-12-24): a 106 min copy against 163 min was seen and
+     * heard before it was rejected. A final length is judged as soon as it is known.
+     * [dynamic]: a live or not yet ended HLS playlist reports only the length so far;
+     * it is judged after the first frame, as before. Unknown (C.TIME_UNSET): later.
+     */
+    fun judgeBeforeFrame(durationMs: Long, dynamic: Boolean): Boolean = durationMs > 0 && !dynamic
 
     /** The innermost url (up to 3 `?url=` wrappers), parsed; relative urls on local.invalid. */
     private fun innermost(url: String?): okhttp3.HttpUrl? {
@@ -78,45 +142,6 @@ object PlayPolicy {
         return null
     }
 
-    /** The origin domain of a stream url, or "" when it is served by our own server. */
-    fun originOf(url: String?): String {
-        val host = innermost(url)?.host?.lowercase() ?: return ""
-        return if (host.isEmpty() || host in OWN_HOSTS || LOCAL_HOST.containsMatchIn(host)) "" else registrable(host)
-    }
-
-    /** One too-short row: [key] is its [rowKey], [mediaUrl] the url reported. */
-    data class ShortRow(val key: String, val provider: String, val mediaUrl: String?, val durationSec: Double)
-
-    data class Agreed(val sec: Double, val keys: List<String>)
-
-    /**
-     * The best agreed length, or null: most independent groups win, then the longer length.
-     * Only rows with a known origin count as a source (castle-demux on our server plus
-     * vidrock on fcxmb is one origin's cut); an origin-less row near the length still
-     * plays once two counted rows agree.
-     */
-    fun findAgreement(entries: List<ShortRow>): Agreed? {
-        val parent = HashMap<String, String>()
-        fun find(x: String): String { var y = x; while (parent[y] != y) y = parent[y]!!; return y }
-        fun join(a: String, b: String) { parent[find(a)] = find(b) }
-        val groupOf = HashMap<ShortRow, String>()
-        for (e in entries) {
-            val p = "p:${e.provider.lowercase()}"
-            parent.putIfAbsent(p, p)
-            val o = originOf(e.mediaUrl)
-            if (o.isNotEmpty()) { val h = "h:$o"; parent.putIfAbsent(h, h); join(p, h) }
-            groupOf[e] = p
-        }
-        var best: Triple<Double, Int, List<String>>? = null
-        for (anchor in entries) {
-            val near = entries.filter { kotlin.math.abs(it.durationSec - anchor.durationSec) <= AGREE_TOLERANCE_SEC }
-            val groups = near.filter { originOf(it.mediaUrl).isNotEmpty() }.map { find(groupOf.getValue(it)) }.toSet().size
-            if (groups < 2) continue
-            if (best == null || groups > best.second || (groups == best.second && anchor.durationSec > best.first)) best = Triple(anchor.durationSec, groups, near.map { it.key })
-        }
-        return best?.let { Agreed(it.first, it.third) }
-    }
-
     /** One row's identity for failure reports: provider and file (innermost host + path, no query). */
     fun failureKey(provider: String?, mediaUrl: String?): String {
         val u = innermost(mediaUrl)
@@ -128,81 +153,10 @@ object PlayPolicy {
         return "${provider ?: ""}|$file"
     }
 
-    /**
-     * A row's identity for the agreement: provider plus file ([failureKey] of the url it
-     * is reported with). Row ids are not stable: a VM row is "<provider>-<index>" in the
-     * answer (a link refresh re-numbers them) and a device row "device-<provider>" (a
-     * re-resolve reuses it for a new file).
-     */
-    fun rowKey(s: Source): String = failureKey(s.provider, DirectRoute.proxyOf(s).url)
-
-    /** A too-short row for [Agreement.hold], keyed by [rowKey]. */
-    fun shortRow(s: Source, durationSec: Double): ShortRow = ShortRow(rowKey(s), s.provider, DirectRoute.proxyOf(s).url, durationSec)
-
     /** first(key) is true only the first time a row fails in this play (web createReportOnce). */
     class ReportOnce {
         private val seen = HashSet<String>()
         fun first(key: String): Boolean = seen.add(key)
-    }
-
-    data class Deal<R>(val sec: Double, val keys: List<String>, val flush: List<R>)
-
-    /**
-     * One play's too-short rows and their held failure reports (web createAgreement).
-     *   hold     true: the row is a candidate and its report is held. Nothing is held
-     *            once a length is accepted or a full-length row played.
-     *   accept   the deal or null; sets [acceptedSec]. `flush`: held reports of rows
-     *            that do not agree: send them. Again: the agreed rows not dropped.
-     *   drop     an agreed row failed for real after acceptance.
-     *   settle   a full-length row played: every held report, hold nothing more.
-     *   flush    the play ended without agreement: every held report.
-     */
-    class Agreement<R>(private val movie: Boolean, private val keyOf: (R) -> String) {
-        private val entries = LinkedHashMap<String, ShortRow>()
-        private val held = LinkedHashMap<String, Pair<String, R>>()
-        private val dropped = HashSet<String>()
-        private var settled = false
-        var acceptedSec: Double? = null
-            private set
-
-        private fun take(pred: (String) -> Boolean): List<R> {
-            val out = ArrayList<R>()
-            val it = held.entries.iterator()
-            while (it.hasNext()) { val e = it.next(); if (pred(e.value.first)) { out += e.value.second; it.remove() } }
-            return out
-        }
-
-        fun hold(row: ShortRow, runtimeMin: Int?, report: R): Boolean {
-            if (settled || acceptedSec != null || !movie || !shortCandidate(runtimeMin, row.durationSec)) return false
-            entries[row.key] = row
-            dropped.remove(row.key)
-            held[keyOf(report)] = row.key to report
-            return true
-        }
-
-        /** The agreement [accept] would make, changing nothing: choose a playable row first. */
-        fun peek(): Agreed? {
-            if (settled) return null
-            val alive = entries.values.filter { it.key !in dropped }
-            acceptedSec?.let { sec ->
-                val keys = alive.filter { kotlin.math.abs(it.durationSec - sec) <= AGREE_TOLERANCE_SEC }.map { it.key }
-                return if (keys.isEmpty()) null else Agreed(sec, keys)
-            }
-            return findAgreement(alive)
-        }
-
-        fun accept(): Deal<R>? {
-            val a = peek() ?: return null
-            if (acceptedSec != null) return Deal(a.sec, a.keys, emptyList())
-            acceptedSec = a.sec
-            val agreed = a.keys.toSet()
-            take { it in agreed }
-            return Deal(a.sec, a.keys, take { true })
-        }
-
-        fun drop(key: String) { if (acceptedSec != null) dropped += key }
-        fun settle(): List<R> { settled = true; return take { true } }
-        fun flush(): List<R> = take { true }
     }
 
     // ---- Dead-source verdict (switchFlow.js) ----------------------------------
@@ -429,7 +383,7 @@ object PlayPolicy {
      * A row with the same file as a dead row comes after the others, but before any row that
      * declares only another language.
      */
-    fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?): List<Source> {
+    fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?, proven: Set<String> = emptySet(), refused: Set<String> = emptySet()): List<Source> {
         val h = height?.takeIf { it > 0 }
         fun langRank(s: Source): Int = langRank(s, lang)
         fun dist(s: Source): Int {
@@ -441,7 +395,9 @@ object PlayPolicy {
         return sources.withIndex()
             .filter { (_, s) -> s.id !in dead }
             .sortedWith(
-                compareBy<IndexedValue<Source>> { if (it.value.unsupported) 1 else 0 }
+                // A lengthSuspect row (server) comes after every other row, any language.
+                compareBy<IndexedValue<Source>> { if (it.value.lengthSuspect) 1 else 0 }
+                    .thenBy { if (it.value.unsupported) 1 else 0 }
                     .thenBy { if (langRank(it.value) == 2) 1 else 0 }
                     .thenBy { if (deadFiles.isNotEmpty() && fileKey(it.value) in deadFiles) 1 else 0 }
                     .thenBy { langRank(it.value) }
@@ -449,6 +405,10 @@ object PlayPolicy {
                     .thenBy { if (langRank(it.value) == 1) Ranking.langRankOrder(it.value) else 0 }
                     // Refused bytes sink inside the language, never below another language.
                     .thenBy { if (it.value.bytesRefused) 1 else 0 }
+                    // F3: rows the start race refused this play sink the same way; the row itself is not marked.
+                    .thenBy { if (refused.isNotEmpty() && it.value.id in refused) 1 else 0 }
+                    // Start race: rows proven this play go first inside their language (RowRace).
+                    .thenBy { if (proven.isNotEmpty() && it.value.id in proven) 0 else 1 }
                     .thenBy { dist(it.value) }
                     .thenBy { it.index },
             )

@@ -280,6 +280,35 @@ Ruled out, do NOT re-tread:
   "segment http 403"}` and sink; they are never dropped.
   Not fixed: `segmentsDisguised` ignores HTTP status.
 
+## APK 1.2.98 player notes (2026-12-24, code only)
+
+None of this is proven on a phone or TV yet. Changelog has the numbers.
+
+- Hedge contract: `RowRace.Hedge` and `web/lib/player/startRace.js` share one
+  contract (RACE-SPEC-V2.md). The head plays at once and is never probed. Probes
+  start only when the head has no media bytes; the player moves once, only to a
+  proven row; a wrong length never wins. Probing before play was dropped: it slowed
+  healthy heads on the web (Leo 1.06 to 2.24 s, RRR 1.02 to 3.00 s). APK timings
+  1500/4000 ms are provisional (web 800/2500 ms). Replace them with device
+  first-frame times after 1.2.98, not with more Mac runs.
+- Subtitle files from outside the stream go through `ExternalSubs` and the
+  caption overlay. Never attach them to the media3 `MediaItem`: media3 1.5.1
+  prepares an item only after every attached file opens, so one slow host holds
+  the first frame (4.7 s on a phone, subtitles off). HLS in-stream subtitles stay
+  media3 text tracks.
+- Quality uses real segment size (`SegmentRates`, `RealRateSelection`). Masters
+  understate BANDWIDTH (declared 1.13 Mbps, real 2.7 to 3.6 Mbps). Keep the rule
+  "never below the declared rate", so an honest stream picks as plain media3 does.
+- Late rows join off the main thread (`SourceJoin`). A 64-row merge on Main froze
+  the Fire TV for 5.3 s. Keep list work off Main; Main only reads and assigns.
+- No Android emulators on this Mac (user rule, 2026-12-24): the TV emulator alone
+  used 360% CPU. Use Gradle JVM tests, one run at a time, or the user's own phone
+  or TV when idle. Otherwise label the result unverified.
+- A TV with a wrong clock cannot start plays. A Fire TV ran 17 days behind; TLS
+  then fails to hosts whose certificate starts after the TV's date (HubCloud,
+  VidOut, Mapple), so on-device resolves and direct plays fail. Check the TV date
+  before blaming a provider. Never relax certificate checks to work around it.
+
 ## How to find main-thread stalls
 
 2026-12-20: Play froze the Fire TV (API 25) UI for about 2.4 s. Cause: resolver
@@ -509,7 +538,8 @@ no download bottleneck.
 - Rollback:
   - Release: `scripts/publish-apk.sh --version <older> --force`. Every
     committed version is an asset, so this is a manifest swap. Takes effect
-    on the next app check (12 h throttle, or "App updates" in Settings).
+    on the next app check (6 h after a good check, 30 min after a failed one,
+    or "App updates" in Settings).
     This only stops the bad version spreading: the app never installs a lower
     versionCode, so phones already on it need a NEW higher version with the
     old code (roll forward).
@@ -536,11 +566,15 @@ no download bottleneck.
   needs no Content-Disposition. No app change was needed.
   First real run (8fd2a9f): 14 assets in under 153 s; the VM fetched 1.2.97
   in 1.4 s, 2954087 bytes, sha256 equal to the committed file.
-- App (`android/.../update/`): checks `Api.VM + /api/app/latest` on launch at
-  most once per 12 h (every launch while a `minSupported` update is pending),
-  plus the "App updates" row in Settings (phone and TV; a dot on the Settings
-  tab marks a waiting update). The prompt
-  never shows while the player is open. Download goes to `cache/updates`,
+- App (`android/.../update/`, 1.2.98 code, unverified on a device): checks
+  `Api.VM + /api/app/latest` on a cold start and on return to the app, 6 h
+  after a check that reached the server, 30 min after a failed one, and on
+  every cold start while a `minSupported` update is pending (`UpdatePolicy.checkDue`).
+  A last check dated in the future (clock moved back) counts as due. The
+  "App updates" row in Settings ignores the wait (phone and TV; a dot on the
+  Settings tab marks a waiting update). An offer shows as a bar at the top of
+  the app (`UpdateBar`), not a dialog. Dismiss hides that version for 24 h; a
+  mandatory update has no Dismiss. The bar never shows while the player is open. Download goes to `cache/updates`,
   resumes with Range, then must match sha256, the same package, exactly the
   advertised versionCode (newer than installed), and the installed app's
   signing cert set. Install: PackageInstaller session on API 26+, the

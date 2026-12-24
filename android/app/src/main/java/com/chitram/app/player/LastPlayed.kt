@@ -16,7 +16,8 @@ object LastPlayed {
     /** The row to start on, or null: the list's own first row starts. */
     fun startRow(rows: List<Source>, pin: LastProviderStore.Pin?, preferred: String): Source? {
         if (pin == null || pin.provider.isEmpty()) return null
-        val ok = rows.filter { !it.unsupported }
+        // A lengthSuspect row (server) never starts as the remembered provider.
+        val ok = rows.filter { !it.unsupported && !it.lengthSuspect }
         val mine = ok.filter { it.provider.equals(pin.provider, ignoreCase = true) }
         if (mine.isEmpty()) return null
         // Gap 8.5: a manual pick leads only inside the viewer's language, like an automatic one.

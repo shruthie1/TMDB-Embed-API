@@ -83,9 +83,10 @@ class SearchModelTest {
     @Test fun downFromFieldReachesTheFirstThingBelowInEveryState() {
         val results = SearchModel.sections(listOf(t(1), t(2), t(3, "tv")))
         val none = SearchSections(null, emptyList())
-        assertEquals(SearchStop.RECENT, SearchModel.downFromField(SearchPhase.IDLE, 2, 8, none))
-        assertEquals(SearchStop.TRENDING, SearchModel.downFromField(SearchPhase.IDLE, 0, 8, none))
-        assertEquals(SearchStop.BROWSE, SearchModel.downFromField(SearchPhase.IDLE, 0, 0, none))
+        // Empty search: "Browse all" is the first row under the field (2026-12-24 Settings spec).
+        assertEquals(SearchStop.BROWSE_ALL, SearchModel.downFromField(SearchPhase.IDLE, 2, 8, none))
+        assertEquals(SearchStop.BROWSE_ALL, SearchModel.downFromField(SearchPhase.IDLE, 0, 8, none))
+        assertEquals(SearchStop.BROWSE_ALL, SearchModel.downFromField(SearchPhase.IDLE, 0, 0, none))
         assertEquals(SearchStop.TOP, SearchModel.downFromField(SearchPhase.RESULTS, 2, 8, results))
         assertEquals(SearchStop.TOP, SearchModel.downFromField(SearchPhase.ERROR, 0, 0, results)) // partial answer
         assertEquals(SearchStop.RETRY, SearchModel.downFromField(SearchPhase.ERROR, 0, 0, none))

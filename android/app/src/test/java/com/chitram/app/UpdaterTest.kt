@@ -72,36 +72,35 @@ class UpdaterTest {
         assertFalse(UpdatePolicy.mandatory(rel(code = 105, min = 200), 105)) // not newer: nothing to install
     }
 
-    @Test fun checkRunsAtMostOncePer12Hours() {
+    @Test fun checkCooldownIs6HoursAfterSuccess() {
         val h = 60 * 60 * 1000L
         val t = 1_000_000_000_000L
         assertTrue(UpdatePolicy.checkDue(t, null, manual = false, mandatoryPending = false))
-        assertFalse(UpdatePolicy.checkDue(t + 11 * h, t, manual = false, mandatoryPending = false))
-        assertTrue(UpdatePolicy.checkDue(t + 12 * h, t, manual = false, mandatoryPending = false))
+        assertFalse(UpdatePolicy.checkDue(t + 6 * h - 1, t, manual = false, mandatoryPending = false))
+        assertTrue(UpdatePolicy.checkDue(t + 6 * h, t, manual = false, mandatoryPending = false))
         assertTrue(UpdatePolicy.checkDue(t + 1, t, manual = true, mandatoryPending = false))
         assertTrue(UpdatePolicy.checkDue(t + 1, t, manual = false, mandatoryPending = true))
         assertTrue("clock moved back", UpdatePolicy.checkDue(t - h, t, manual = false, mandatoryPending = false))
     }
 
     @Test fun neverPromptsDuringPlayback() {
-        for (must in listOf(false, true)) for (snoozed in listOf(false, true)) for (hidden in listOf(false, true))
-            assertFalse(UpdatePolicy.showPrompt(playerOpen = true, available = true, mandatory = must, snoozed = snoozed, hiddenOnThisScreen = hidden))
+        for (must in listOf(false, true)) for (dismissed in listOf(false, true))
+            assertFalse(UpdatePolicy.showPrompt(playerOpen = true, available = true, mandatory = must, dismissed = dismissed))
     }
 
-    @Test fun optionalPromptSnoozesMandatoryPersists() {
-        assertTrue(UpdatePolicy.showPrompt(false, true, mandatory = false, snoozed = false, hiddenOnThisScreen = false))
-        assertFalse(UpdatePolicy.showPrompt(false, true, mandatory = false, snoozed = true, hiddenOnThisScreen = false))
-        // Later does not hide a mandatory prompt; Back hides it on that screen only.
-        assertTrue(UpdatePolicy.showPrompt(false, true, mandatory = true, snoozed = true, hiddenOnThisScreen = false))
-        assertFalse(UpdatePolicy.showPrompt(false, true, mandatory = true, snoozed = false, hiddenOnThisScreen = true))
-        assertFalse(UpdatePolicy.showPrompt(false, false, mandatory = false, snoozed = false, hiddenOnThisScreen = false))
+    @Test fun optionalBarDismissesMandatoryPersists() {
+        assertTrue(UpdatePolicy.showPrompt(false, true, mandatory = false, dismissed = false))
+        assertFalse(UpdatePolicy.showPrompt(false, true, mandatory = false, dismissed = true))
+        assertTrue("Dismiss does not hide a mandatory bar", UpdatePolicy.showPrompt(false, true, mandatory = true, dismissed = true))
+        assertFalse(UpdatePolicy.showPrompt(false, false, mandatory = false, dismissed = false))
     }
 
     @Test fun promptButtonsAndDpadOrder() {
         val r = rel()
-        assertEquals(listOf(PromptAction.UPDATE, PromptAction.LATER), PromptAction.of(UpdateState.Available(r, false)))
-        assertEquals("mandatory has no Later", listOf(PromptAction.UPDATE), PromptAction.of(UpdateState.Available(r, true)))
-        assertEquals(listOf(PromptAction.OPEN_SETTINGS, PromptAction.RETRY_INSTALL, PromptAction.LATER), PromptAction.of(UpdateState.NeedsPermission(r, false, true)))
+        assertEquals(listOf(PromptAction.UPDATE), PromptAction.of(UpdateState.Available(r, false)))
+        assertEquals(listOf(PromptAction.UPDATE), PromptAction.of(UpdateState.Available(r, true)))
+        assertEquals(listOf(PromptAction.INSTALL), PromptAction.of(UpdateState.Ready(r, false)))
+        assertEquals(listOf(PromptAction.OPEN_SETTINGS, PromptAction.RETRY_INSTALL), PromptAction.of(UpdateState.NeedsPermission(r, false, true)))
         assertEquals(listOf(PromptAction.RETRY_INSTALL), PromptAction.of(UpdateState.NeedsPermission(r, true, false)))
         assertEquals(emptyList<PromptAction>(), PromptAction.of(UpdateState.Downloading(r, false, 1, 2)))
         assertEquals(1, PromptAction.step(0, 2, right = true))
@@ -202,7 +201,7 @@ class UpdaterTest {
         Thread.sleep(50)
     }
 
-    @Test fun launchCheckIsThrottledTo12Hours() {
+    @Test fun launchCheckIsThrottledTo6Hours() {
         var now = 1_000_000_000_000L
         val kv = MemoryKeyValue()
         repeat(3) { server.enqueue(manifest(106, 0)) }
@@ -212,9 +211,9 @@ class UpdaterTest {
         assertEquals(1, server.requestCount)
         assertTrue(u.state is UpdateState.Available)
         assertFalse((u.state as UpdateState.Available).mandatory)
-        now += 6 * 3600_000L; launch()
-        assertEquals("second launch within 12 h makes no request", 1, server.requestCount)
-        now += 6 * 3600_000L; launch()
+        now += 5 * 3600_000L; launch()
+        assertEquals("second launch within 6 h makes no request", 1, server.requestCount)
+        now += 1 * 3600_000L; launch()
         assertEquals(2, server.requestCount)
     }
 
@@ -226,21 +225,21 @@ class UpdaterTest {
             .also { it.checkIfDue(); settle(it) }
         val u = launch()
         assertTrue((u.state as UpdateState.Available).mandatory)
-        u.later()
-        assertTrue("Later does not hide a mandatory prompt", u.promptVisible(playerOpen = false, screenKey = "Home"))
-        assertFalse("never over the player", u.promptVisible(playerOpen = true, screenKey = "Player"))
+        u.dismiss()
+        assertTrue("Dismiss does not hide a mandatory bar", u.promptVisible(playerOpen = false))
+        assertFalse("never over the player", u.promptVisible(playerOpen = true))
         launch(); launch()
         assertEquals(3, server.requestCount)
     }
 
-    @Test fun laterHidesOptionalAndDisabledBuildsNeverCheck() {
+    @Test fun dismissHidesOptionalAndDisabledBuildsNeverCheck() {
         server.enqueue(manifest(106, 0))
         val u = Updater(ctx(tmp.newFolder()), client, MemoryKeyValue(), server.url("/api/app/latest").toString(), 105, "1.2.92", enabled = true)
         u.checkIfDue(); settle(u)
-        assertTrue(u.promptVisible(false, "Home"))
-        assertFalse(u.promptVisible(true, "Player"))
-        u.later()
-        assertFalse(u.promptVisible(false, "Home"))
+        assertTrue(u.promptVisible(false))
+        assertFalse(u.promptVisible(true))
+        u.dismiss()
+        assertFalse(u.promptVisible(false))
         val debug = Updater(ctx(tmp.newFolder()), client, MemoryKeyValue(), server.url("/api/app/latest").toString(), 105, "1.2.92", enabled = false)
         debug.checkIfDue(); debug.checkNow(); Thread.sleep(100)
         assertEquals(1, server.requestCount)

@@ -57,9 +57,35 @@ object DirectRoute {
     /** The form to play: direct when allowed and not failed before, else [s] unchanged. */
     fun forPlay(s: Source, directFailed: Set<String>): Source {
         val d = s.directUrl
-        if (d.isNullOrEmpty() || s.onDevice != null || s.proxyUrl != null || key(s) in directFailed) return s
+        if (d.isNullOrEmpty() || s.onDevice != null || s.proxyUrl != null || key(s) in directFailed || certBlocked(s.provider, d)) return s
         return s.copy(url = d, headers = s.directHeaders, proxyUrl = s.url)
     }
+
+    /**
+     * Certificate failures (Fire TV clock 17 days behind, 2026-12-24: "Chain
+     * validation failed", "Trust anchor"). Certificate checks are never relaxed.
+     * A direct row that fails its check goes to its proxy at once (or the next
+     * row), and every direct row of that provider on that host skips the direct
+     * try for the rest of the session (process).
+     */
+    private val certFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun certKey(provider: String?, url: String?) = "${provider.orEmpty().lowercase()}|${host(url).lowercase()}"
+
+    fun noteCertFailed(provider: String?, url: String?) { if (host(url) != "?") certFailed += certKey(provider, url) }
+
+    /**
+     * F5: a failure on a segment or key host blocks that host and the row's own
+     * direct host, so the row's next direct try (forPlay keys on directUrl) is skipped.
+     */
+    fun noteCertFailed(s: Source, failingUrl: String?) {
+        noteCertFailed(s.provider, failingUrl)
+        noteCertFailed(s.provider, s.directUrl)
+    }
+
+    fun certBlocked(provider: String?, url: String?): Boolean = certKey(provider, url) in certFailed
+
+    internal fun resetCertForTest() = certFailed.clear()
 
     /** The proxied form of a row playing direct; [s] itself when it is not. */
     fun proxyOf(s: Source): Source {

@@ -49,12 +49,27 @@ class FreezePinger(
     private val wall: () -> Long,
     private val meter: FreezeMeter,
     private val onFreeze: (FreezeMeter.Freeze) -> Unit = {},
+    /**
+     * What Main is running, read once per freeze from the watchdog thread when a ping is
+     * [FreezeMeter.FREEZE_MS] late (tv-freeze 2026-12-24: the TV logs said how long, never what).
+     * Costs nothing while Main keeps up.
+     */
+    private val sample: () -> String? = { null },
+    private val onSample: (String) -> Unit = {},
 ) {
     private val pending = AtomicBoolean()
+    @Volatile private var postedAt = 0L
+    @Volatile private var sampled = false
 
     fun tick() {
+        if (pending.get()) {
+            if (!sampled && uptime() - postedAt >= FreezeMeter.FREEZE_MS) { sampled = true; sample()?.let(onSample) }
+            return
+        }
         if (!pending.compareAndSet(false, true)) return
         val posted = uptime()
+        postedAt = posted
+        sampled = false
         post(Runnable {
             val lag = uptime() - posted
             pending.set(false)
@@ -74,7 +89,9 @@ object FreezeWatch {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         val pinger = FreezePinger(post = { main.post(it) }, uptime = android.os.SystemClock::uptimeMillis,
             wall = System::currentTimeMillis, meter = meter,
-            onFreeze = { android.util.Log.w("Chitram", "[freeze] main thread blocked ${it.ms}ms at ${it.where}") })
+            onFreeze = { android.util.Log.w("Chitram", "[freeze] main thread blocked ${it.ms}ms at ${it.where}") },
+            sample = { mainStack(android.os.Looper.getMainLooper().thread) },
+            onSample = { android.util.Log.w("Chitram", "[freeze] main busy ${FreezeMeter.FREEZE_MS}ms+ at ${meter.where()} in $it") })
         Thread({
             while (true) {
                 try { Thread.sleep(PERIOD_MS) } catch (_: InterruptedException) { return@Thread }
@@ -82,4 +99,13 @@ object FreezeWatch {
             }
         }, "chitram-freeze").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
     }
+
+    /**
+     * Main's top frames, app frames first: `[freeze] main busy ... in a.b(F:12) < ...`.
+     * Release builds are minified: map with `retrace` and that build's mapping.txt.
+     */
+    fun mainStack(main: Thread, frames: Int = 12): String? = runCatching {
+        val st = main.stackTrace
+        if (st.isEmpty()) null else "${main.state} " + st.take(frames).joinToString(" < ") { "${it.className}.${it.methodName}(${it.fileName ?: "?"}:${it.lineNumber})" }
+    }.getOrNull()
 }

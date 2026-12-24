@@ -3,7 +3,11 @@
 package com.chitram.app.player
 
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.upstream.BandwidthMeter
+import com.chitram.app.resolve.PlaylistInterceptor
 import com.chitram.app.resolve.StartCap
 
 /**
@@ -18,4 +22,28 @@ class StartCapMeter(private val inner: BandwidthMeter) : BandwidthMeter by inner
 
     override fun getBitrateEstimate(): Long = StartCap.estimate(inner.bitrateEstimate, capped)
     override fun getTimeToFirstByteEstimateUs(): Long = inner.timeToFirstByteEstimateUs
+
+    private val skip: TransferListener? by lazy { inner.transferListener?.let { LocalSkip(it) } }
+    override fun getTransferListener(): TransferListener? = skip
+}
+
+/**
+ * The estimate's transfer listener without the answers the app gave from memory
+ * (PlaylistInterceptor.LOCAL_HEADER: a stashed first segment, a kept playlist). Such an
+ * answer takes about 1 ms, so counted it would lift the estimate far above the link.
+ */
+private class LocalSkip(private val inner: TransferListener) : TransferListener {
+    private val local: MutableSet<DataSource> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+
+    override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = inner.onTransferInitializing(source, dataSpec, isNetwork)
+    override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        if (source.responseHeaders.keys.any { it.equals(PlaylistInterceptor.LOCAL_HEADER, ignoreCase = true) }) local += source
+        else inner.onTransferStart(source, dataSpec, isNetwork)
+    }
+    override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        if (source !in local) inner.onBytesTransferred(source, dataSpec, isNetwork, bytesTransferred)
+    }
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        if (!local.remove(source)) inner.onTransferEnd(source, dataSpec, isNetwork)
+    }
 }

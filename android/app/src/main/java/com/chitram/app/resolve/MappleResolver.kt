@@ -99,9 +99,9 @@ open class MappleResolver(
      * null: no front has this title. Throws when the chain itself failed.
      * `fresh` forces a new session (used to recover a row that failed in playback).
      * `preferred` is the audio language a front must carry to win at once.
-     * `runtimeMin`: the TMDB runtime. A front whose ENDLIST playlist is under 82% of
-     * it (the 15 s bumper, 1384528 front s27, 2026-12-20) is not found and is marked
-     * failed. null: no runtime check (behaviour before).
+     * `runtimeMin`: the TMDB runtime. A front whose ENDLIST playlist no rule would play
+     * ([shortVod]: the 15 s bumper, 1384528 front s27, 2026-12-20) is not found and is
+     * marked failed. null: no runtime check (behaviour before).
      */
     open suspend fun resolve(
         cfg: MappleConfig, type: String, tmdbId: Long, season: Int = 0, episode: Int = 0,
@@ -204,7 +204,8 @@ open class MappleResolver(
         return init?.str("token") ?: throw StepException("mapple media-session", 200, "no streamToken")
     }
 
-    private class Hit(val front: String, val url: String, val master: Master)
+    /** [seconds]: the ENDLIST playlist's length when [tryFront] read it anyway; else null. */
+    private class Hit(val front: String, val url: String, val master: Master, val seconds: Double? = null)
 
     /** media includes pow; fronts = race start to first hit (or to the end); wait = fallback hit to the end. */
     private fun timingLine(t: Timing, total: Long, outcome: String, what: String): String =
@@ -274,11 +275,11 @@ open class MappleResolver(
                     // A bumper is not the title, and this front must not be credited next time.
                     is FrontResult.Short -> {
                         book.failed(front, SHORT, cfg.frontCooldownMs)
-                        android.util.Log.i("Chitram", "mapple: front $front gave a ${r.seconds.toInt()}s ENDLIST playlist, under ${(PlayPolicy.RUNTIME_MIN_RATIO * 100).toInt()}% of ${runtimeMin}m: not found")
+                        android.util.Log.i("Chitram", "mapple: front $front gave a ${r.seconds.toInt()}s ENDLIST playlist against ${runtimeMin}m: not the title (PlayPolicy.resolverDrops)")
                     }
                     else -> book.notHere(front)
                 }
-                (r as? FrontResult.Found)?.let { Hit(front, it.url, it.master) }
+                (r as? FrontResult.Found)?.let { Hit(front, it.url, it.master, it.seconds) }
             }
         } finally {
             val end = System.currentTimeMillis()
@@ -313,11 +314,12 @@ open class MappleResolver(
         codecs = hit.master.codecs,
         variantCodecs = hit.master.variantCodecs,
         key = key,
+        durationSec = hit.seconds,
     )
 
     private sealed interface FrontResult {
         data object NotHere : FrontResult
-        class Found(val url: String, val master: Master) : FrontResult
+        class Found(val url: String, val master: Master, val seconds: Double? = null) : FrontResult
         /** An ENDLIST playlist far shorter than the TMDB runtime (a bumper). */
         class Short(val seconds: Double) : FrontResult
     }
@@ -354,7 +356,10 @@ open class MappleResolver(
         if (runtimeMin != null && runtimeMin > 0) {
             // The media playlist: the answer itself, or the first variant (read only when a runtime is known).
             val media = master.firstVariant?.let { v -> sc.fetch(Request.Builder().url(v).build()).takeIf { it.ok }?.body } ?: mres.body.takeIf { master.firstVariant == null }
-            if (media != null && shortVod(media, runtimeMin)) return FrontResult.Short(com.chitram.app.player.HybridPair.playlistSeconds(media) ?: 0.0)
+            if (media != null && shortVod(media, runtimeMin, movie = type != "tv")) return FrontResult.Short(com.chitram.app.player.HybridPair.playlistSeconds(media) ?: 0.0)
+            // A finished playlist read for the bumper check states the file's length: carry it.
+            val seconds = media?.takeIf { it.contains("#EXT-X-ENDLIST") }?.let(com.chitram.app.player.HybridPair::playlistSeconds)
+            return FrontResult.Found(streamUrl, master, seconds)
         }
         return FrontResult.Found(streamUrl, master)
     }
@@ -401,14 +406,15 @@ open class MappleResolver(
         const val SHORT = "SHORT_VOD"
 
         /**
-         * An ENDLIST (VOD) media playlist whose #EXTINF sum is under 82% of [runtimeMin]
-         * (PlayPolicy.RUNTIME_MIN_RATIO, the player's runtime check). No runtime, no
-         * ENDLIST or no segments: false.
+         * An ENDLIST (VOD) media playlist no rule would play (PlayPolicy.resolverDrops):
+         * a film under 0.6 of [runtimeMin] or under 40 min, an episode under 0.82. A
+         * film's shorter version (0.6 to 0.82) is kept for the player's own rule. No
+         * runtime, no ENDLIST or no segments: false.
          */
-        fun shortVod(media: String, runtimeMin: Int?): Boolean {
+        fun shortVod(media: String, runtimeMin: Int?, movie: Boolean = true): Boolean {
             if (runtimeMin == null || runtimeMin <= 0 || !media.contains("#EXT-X-ENDLIST")) return false
             val sec = com.chitram.app.player.HybridPair.playlistSeconds(media) ?: return false
-            return sec / 60.0 < runtimeMin * PlayPolicy.RUNTIME_MIN_RATIO
+            return PlayPolicy.resolverDrops(runtimeMin, (sec * 1000).toLong(), movie)
         }
 
         const val NAME = "mapple"

@@ -155,6 +155,7 @@ class HubcloudResolver(
                             ?: throw StepException(PROVIDER, 0, "Master has no video variants")
                         // Only a completed video playlist proves a finite shortened file.
                         val variant = Hls.parse(master.body, master.url).firstVariant
+                        var seconds: Double? = null
                         if (runtime != null && runtime > 0 && variant != null) {
                             try {
                                 val probeMs = minOf(3_000L, (deadline - System.nanoTime()) / 1_000_000 - 100).coerceAtLeast(0)
@@ -162,16 +163,20 @@ class HubcloudResolver(
                                 if (media?.ok == true && media.body.contains("#EXT-X-ENDLIST")) {
                                     val ms = Regex("""#EXTINF:([0-9.]+)""").findAll(media.body)
                                         .sumOf { it.groupValues[1].toDoubleOrNull() ?: 0.0 }.times(1000).toLong()
-                                    if (PlayPolicy.runtimeVerdict(runtime, ms) == PlayPolicy.Runtime.MISMATCH)
+                                    // Two levels for films (PlayPolicy.resolverDrops): a shorter version stays.
+                                    if (PlayPolicy.resolverDrops(runtime, ms, movie = !series))
                                         return@async Attempt(null, false)
+                                    // The finished playlist it read states the length: carry it.
+                                    seconds = (ms / 1000.0).takeIf { it > 0 }
                                 }
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 // Unknown duration does not discard an otherwise readable master.
                             }
                         }
-                        accepted.add(row)
-                        Attempt(row, false)
+                        val kept = if (seconds != null) row.copy(durationSec = seconds) else row
+                        accepted.add(kept)
+                        Attempt(kept, false)
                     } catch (error: Exception) {
                         if (error is CancellationException) throw error
                         Attempt(null, true, error)

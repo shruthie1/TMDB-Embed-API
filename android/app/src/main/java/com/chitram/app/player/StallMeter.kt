@@ -29,10 +29,12 @@ class StallMeter {
     /** The viewer sought: the next buffering is the seek's, not a stall. */
     @Synchronized fun onSeek() { seeking = true }
 
-    @Synchronized fun onBuffering(now: Long) {
-        if (!readyOnce || seeking || stallStart >= 0) return
+    /** True when this buffering starts a stall (SegmentRates: the next quality pick goes down). */
+    @Synchronized fun onBuffering(now: Long): Boolean {
+        if (!readyOnce || seeking || stallStart >= 0) return false
         stalls++
         stallStart = now
+        return true
     }
 
     @Synchronized fun onReady(now: Long) {

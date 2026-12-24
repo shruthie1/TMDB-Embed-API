@@ -60,7 +60,7 @@ class ApkDownloader(private val client: OkHttpClient, private val dir: File) {
                 }
             } catch (e: java.io.IOException) {
                 // The .part is kept: the next try resumes from it.
-                return Result.Failed("Download stopped: ${e.message ?: e.javaClass.simpleName}. Try again to resume.")
+                return Result.Failed(stopped(e))
             }
         }
         if (part.length() != r.size) return Result.Failed("Download incomplete. Try again to resume.")
@@ -75,6 +75,15 @@ class ApkDownloader(private val client: OkHttpClient, private val dir: File) {
     }
 
     companion object {
+        /** Why a download stopped, in plain words. The .part is kept either way. */
+        fun stopped(e: java.io.IOException): String = when {
+            e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.NoRouteToHostException ||
+                e is java.net.SocketTimeoutException -> "No connection. Try again to resume."
+            (e.message ?: "").contains("ENOSPC") || (e.message ?: "").contains("No space left", ignoreCase = true) ->
+                "Not enough free space. Free some space and try again."
+            else -> "Download stopped: ${e.message ?: e.javaClass.simpleName}. Try again to resume."
+        }
+
         fun sha256(f: File): String {
             val md = MessageDigest.getInstance("SHA-256")
             f.inputStream().use { inp ->

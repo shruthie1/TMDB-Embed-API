@@ -160,7 +160,9 @@ class V165LangTest {
         assertEquals("[lang] vm languages merged onto device row showsst", StartRace.mergedLine("showsst"))
         // joinVm puts the updated device rows and logs the merge.
         val join = src("player/PlayerVm.kt").substringAfter("private suspend fun joinVm(").substringBefore("\n    }\n")
-        assertTrue(join.contains("putSources(Ranking.merge(shown, kept,"))
+        // tv-freeze 2026-12-24: the merge runs off Main through joinSources (SourceJoin).
+        assertTrue(join.contains("Ranking.merge(d.shown, d.kept,"))
+        assertTrue(join.contains("joinSources(r)"))
         assertTrue(join.contains("StartRace.mergedLine(it)"))
     }
 
@@ -186,7 +188,7 @@ class V165LangTest {
         assertEquals("same id: the playing row is not switched", "vm-showsst", s.id)
         assertEquals(listOf("Tamil"), s.languages)
         assertEquals("mp4-tag", s.languageSource)
-        assertTrue(src("player/PlayerVm.kt").contains("Ranking.mergeMoreLanguages(sources, more,"))
+        assertTrue(src("player/PlayerVm.kt").contains("Ranking.mergeMoreLanguages(list, more,"))
     }
 
     // ---- wiring: background only, after the first frame -------------------------------

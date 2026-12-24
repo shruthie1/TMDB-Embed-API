@@ -639,6 +639,7 @@ class MultiMoviesResolver(
         codecs = m.codecs,
         key = "multimovies-$k",
         dash = true,
+        durationSec = m.durationSec,
     )
 
     /**
@@ -899,7 +900,18 @@ class MultiMoviesResolver(
                 .toSet().singleOrNull()
 
         internal class MpdResult(val ok: Boolean, val lang: String? = null, val error: String? = null,
-                                 val levels: List<com.chitram.app.data.Level> = emptyList(), val codecs: String? = null)
+                                 val levels: List<com.chitram.app.data.Level> = emptyList(), val codecs: String? = null,
+                                 /** MPD `mediaPresentationDuration`, seconds (server lib/media/mpdHls.js isoSeconds); null when absent. */
+                                 val durationSec: Double? = null)
+
+        private val ISO_DURATION = Regex("""^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$""")
+        /** ISO 8601 duration ("PT2H41M28.5S") in seconds, or null (server isoSeconds). */
+        internal fun isoSeconds(v: String?): Double? {
+            val m = ISO_DURATION.matchEntire(v?.trim().orEmpty()) ?: return null
+            val (d, h, mi, sec) = m.destructured
+            val n = { x: String -> x.toDoubleOrNull() ?: 0.0 }
+            return (n(d) * 86400 + n(h) * 3600 + n(mi) * 60 + n(sec)).takeIf { it > 0 }
+        }
 
         private val REPRESENTATION = Regex("""<Representation\b[^>]*>""")
         private fun attr(tag: String, name: String) = Regex("""\s$name="([^"]*)"""").find(tag)?.groupValues?.get(1)
@@ -920,7 +932,8 @@ class MultiMoviesResolver(
                 com.chitram.app.data.Level(height = h, quality = "${h}p", bandwidth = attr(r, "bandwidth")?.toLongOrNull() ?: 0, codecs = attr(r, "codecs"))
             }
             val codecs = (video + reps.filter { it !in video }).mapNotNull { attr(it, "codecs") }.distinct().joinToString(",").ifEmpty { null }
-            return MpdResult(true, lang = mpdAudioLang(text), levels = levels, codecs = codecs)
+            val total = Regex("""<MPD\b[^>]*>""").find(text)?.value?.let { attr(it, "mediaPresentationDuration") }
+            return MpdResult(true, lang = mpdAudioLang(text), levels = levels, codecs = codecs, durationSec = isoSeconds(total))
         }
         internal class SourcePlan(val listed: String?, var language: String?, var drop: Boolean = false, var reason: String? = null, var mpd: String? = null)
         internal class LangPlan(val fallback: Boolean, val why: String?, val claims: Int, val tel: Int, val fixed: Int, val sources: Map<String, SourcePlan>) {

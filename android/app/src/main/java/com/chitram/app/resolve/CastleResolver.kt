@@ -56,7 +56,13 @@ class CastleResolver(
     private class Session(val base: String, val sec: String, @Volatile var suffix: String, val versions: CastleApiVersions)
 
     /** null: Castle has no confident match. Throws when the chain failed. */
-    suspend fun resolve(type: String, title: String, year: Int?, season: Int, episode: Int, preferred: String, alternates: List<String> = emptyList()): Resolved? {
+    /**
+     * [want]: our film's TMDB facts (runtime, countries, original language). With
+     * it, several same-named film rows are scored ([pickSameTitle]); without it the
+     * first match stands, as before.
+     */
+    suspend fun resolve(type: String, title: String, year: Int?, season: Int, episode: Int, preferred: String, alternates: List<String> = emptyList(),
+                        want: FilmIdentity.Want? = null): Resolved? {
         if (title.isBlank()) return null
         val series = type == "tv" || type == "series"
         val cfg = config()
@@ -66,18 +72,23 @@ class CastleResolver(
         val guardYear = if (series) null else year
         var rows: List<Row> = emptyList()
         var match: Row? = null
+        var matches: List<Row> = emptyList()
         // Next spelling while rows come back but none is the title: "Mirayi 2025"
         // returns 30 unrelated rows, "Mirayi" returns Castle's "Mirai" (live, 2026-11-21).
         for (kw in TitleMatch.spellings(title, year)) {
             val got = rows(search(sec, kw))
             if (got.isEmpty()) continue
             rows = got
-            match = TitleMatch.find(got, title, alternates, guardYear, { it.year }) { it.title }
+            matches = TitleMatch.findAll(got, title, alternates, guardYear, { it.year }) { it.title }
+            match = matches.firstOrNull()
             if (match != null) break
         }
         if (rows.isEmpty()) return null.also { log("no search results for \"$title\"") }
         if (match == null) return null.also { log("no confident match for \"$title\" (saw: ${rows.take(6).joinToString(" | ") { it.title }})") }
-        var details = unwrap(parse(details(sec, match.id)))
+        // Two films of one name and year (Leo 2023): score them, as the server does.
+        val picked = if (!series && want != null && matches.size > 1) pickSameTitle(sec, matches, want) else null
+        if (picked != null) match = picked.first
+        var details = picked?.second ?: unwrap(parse(details(sec, match.id)))
         var activeId = match.id
         val s = season.coerceAtLeast(1)
         val e = episode.coerceAtLeast(1)
@@ -135,7 +146,42 @@ class CastleResolver(
             codecs = null,
             muxed = labels(best.languages).size > 1,
             incomplete = partial,
+            // No durationSec: Castle's catalogue length is not the played file's
+            // (Leo: catalogue 9688 s, Telugu file 8126 s; Krack: 9051 s vs 6150 s).
+            // It only scores same-title candidates (pickSameTitle). No playlist is read here.
         )
+    }
+
+    /**
+     * Several rows match equally well (two films of one name and year: Leo 2023,
+     * Vijay's and Netflix's animated one; the animated row came first). Castle rows
+     * carry no TMDB id, so read each candidate's details (at most [SAME_TITLE_MAX],
+     * at once) and score runtime, country and original language against TMDB
+     * ([FilmIdentity.pick], server pickSameTitle). A tie keeps catalogue order.
+     * Returns the row and its details (reused), or null when no details answered.
+     */
+    private suspend fun pickSameTitle(sec: Session, matches: List<Row>, want: FilmIdentity.Want): Pair<Row, JsonObject>? {
+        val cands = matches.take(SAME_TITLE_MAX)
+        val got: List<JsonObject?> = coroutineScope {
+            cands.map { r -> async { try { unwrap(parse(details(sec, r.id))) } catch (x: Exception) {
+                if (x is kotlinx.coroutines.CancellationException) throw x
+                null
+            } } }.awaitAll()
+        }
+        if (got.all { it == null }) return null.also { log("same-title \"${cands[0].title}\": no details answered, kept catalogue order (${cands[0].id})") }
+        val facts = cands.mapIndexed { i, r ->
+            val d = got[i]
+            val ep = (d?.get("episodes") as? JsonArray)?.firstOrNull() as? JsonObject
+            val countries = (d?.get("countries") as? JsonArray)?.let(::strings)?.takeIf { it.isNotEmpty() } ?: r.countries
+            FilmIdentity.Candidate(ep?.let { seconds(it, "duration") }, countries, d?.let { str(it, "firstLanguage") })
+        }
+        val pick = FilmIdentity.pick(facts, want)
+        val line = cands.indices.joinToString(" | ") { i ->
+            "${cands[i].id}:${facts[i].durationSec?.let { Math.round(it) } ?: "?"}s/${facts[i].countries.joinToString("+").ifEmpty { "?" }} score=${pick.scores[i].score}[${pick.scores[i].why.joinToString(",")}]"
+        }
+        val i = if (pick.tie) 0 else pick.best
+        log("same-title \"${cands[0].title}\": $line -> ${if (pick.tie) "tie, kept catalogue order (${cands[0].id})" else "picked ${cands[i].id}"}")
+        return got[i]?.let { cands[i] to it } ?: (cands[i] to unwrap(parse(details(sec, cands[i].id))))
     }
 
     private class Track(val id: String?, val name: String?, val default: Boolean)
@@ -209,7 +255,7 @@ class CastleResolver(
     private fun looksJson(s: String) = s.trimStart().let { it.startsWith("{") || it.startsWith("[") }
 
     /** `year` from publishTime (epoch ms, UTC); null when absent. */
-    data class Row(val id: String, val title: String, val year: Int? = null)
+    data class Row(val id: String, val title: String, val year: Int? = null, val countries: List<String> = emptyList())
     data class Hit(val lang: String, val url: String, val quality: String)
     data class Group(val url: String, val languages: List<String>, val quality: String)
 
@@ -225,6 +271,8 @@ class CastleResolver(
         private const val LANG = "en-US"
         private const val STEP_TIMEOUT_MS = 12_000L
         private val RESOLUTIONS = listOf(3, 2, 1)
+        /** Same-named film rows read and scored at most (server SAME_TITLE_MAX). */
+        private const val SAME_TITLE_MAX = 4
         private val KNOWN_HEIGHTS = setOf(240, 360, 480, 540, 576, 720, 1080, 1440, 2160)
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -271,6 +319,8 @@ class CastleResolver(
                 .distinctBy { it.lowercase() }
 
         private fun str(o: JsonObject, k: String): String? = (o[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
+        private fun strings(a: JsonArray): List<String> = a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        private fun seconds(o: JsonObject, k: String): Double? = (o[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
         private fun num(o: JsonObject, k: String): Int? = (o[k] as? JsonPrimitive)?.let { it.intOrNull ?: it.contentOrNull?.toIntOrNull() }
 
         /** Search rows of a decrypted searchByKeyword answer. */
@@ -278,7 +328,7 @@ class CastleResolver(
             val o = el as? JsonObject ?: return@mapNotNull null
             val id = str(o, "id") ?: str(o, "redirectId") ?: str(o, "redirectIdStr") ?: return@mapNotNull null
             val year = publishYear((o["publishTime"] as? JsonPrimitive)?.contentOrNull)
-            Row(id, str(o, "title") ?: str(o, "name") ?: "", year)
+            Row(id, str(o, "title") ?: str(o, "name") ?: "", year, (o["countries"] as? JsonArray)?.let(::strings).orEmpty())
         }
 
         private fun utcYear(ms: Long) = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }.get(java.util.Calendar.YEAR)

@@ -101,7 +101,17 @@ class ReviewFixes1220Test {
         val at82 = "#EXTM3U\n" + "#EXTINF:6.0,\ns.ts\n".repeat(1460) + "#EXT-X-ENDLIST\n" // 146 min = 82% of 178
         assertFalse(MappleResolver.shortVod(at82, 178))
         val under = "#EXTM3U\n" + "#EXTINF:6.0,\ns.ts\n".repeat(1450) + "#EXT-X-ENDLIST\n"
-        assertTrue(MappleResolver.shortVod(under, 178))
+        // A film's shorter version (145 of 178 min) reaches the list; the player decides.
+        assertFalse(MappleResolver.shortVod(under, 178))
+        // An episode keeps one level (0.82).
+        assertTrue(MappleResolver.shortVod(under, 178, movie = false))
+        val at60 = "#EXTM3U\n" + "#EXTINF:6.0,\ns.ts\n".repeat(1060) + "#EXT-X-ENDLIST\n" // 106 min, 0.596
+        assertTrue("under 0.6: broken or another film", MappleResolver.shortVod(at60, 178))
+        // Floor min(40 min, 0.6 x runtime) since 2026-12-24: 39 of 60 min (0.65) is a shorter version.
+        val floor = "#EXTM3U\n" + "#EXTINF:6.0,\ns.ts\n".repeat(390) + "#EXT-X-ENDLIST\n" // 39 min of 60
+        assertFalse("0.65 of a 60-min film: a shorter version", MappleResolver.shortVod(floor, 60))
+        val frag = "#EXTM3U\n" + "#EXTINF:6.0,\ns.ts\n".repeat(160) + "#EXT-X-ENDLIST\n" // 16 min of 35
+        assertTrue("under 0.6 of a 35-min film", MappleResolver.shortVod(frag, 35))
     }
 
     // ---- vidout: one retry on a cold-segment 404 ----------------------------
