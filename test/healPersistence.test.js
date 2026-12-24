@@ -22,7 +22,7 @@ test('catalog and sibling key heals restore from DB without JSON, expire, and yi
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'heal-restart-'));
  const env={...process.env,TMDB_STORE_PATH:path.join(dir,'learning.sqlite'),UPSTREAM_BASES_FILE:path.join(dir,'heals.json')};
  function child(code) { return execFileSync(process.execPath,['-e',code],{cwd:path.join(__dirname,'..'),env,encoding:'utf8'}); }
- child(`const up=require('./utils/upstreamBase');up.setField('mmhub','site','https://m1.multimovies.bar','publisher',undefined,{ttlMs:6000,evidence:{publisher:'https://multimovies.wtf/'}});up.setField('vidrock','key','public-test-key','bundle');require('./utils/store').getStore().close();`);
+ child(`const up=require('./utils/upstreamBase');up.setField('mmhub','site','https://m1.multimovies.bar','publisher',undefined,{ttlMs:10*60*1000,evidence:{publisher:'https://multimovies.wtf/'}});up.setField('vidrock','key','public-test-key','bundle');require('./utils/store').getStore().close();`);
  // 2026-12-23: the JSON file is no longer written; the DB alone restores.
  assert.equal(fs.existsSync(env.UPSTREAM_BASES_FILE),false);
  child(`const a=require('node:assert/strict'),c=require('./lib/selfheal/config'),up=require('./utils/upstreamBase');a.equal(c.snapshot().mmhub.site,'https://m1.multimovies.bar');a.equal(up.getField('vidrock','key').value,'public-test-key');c.shared._setRemote({version:99,mmhub:{site:'https://operator.example'}});a.equal(c.cfg('mmhub','site','fallback'),'https://operator.example');a.equal(up.getField('mmhub','site'),null);a.equal(up.getField('vidrock','key').value,'public-test-key');`);

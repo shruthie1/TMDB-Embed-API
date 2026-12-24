@@ -33,6 +33,10 @@ function stub(hls){
 
 test('HLS servers are checked beside the files, not after them',async()=>{
  stub([{url:'https://w1.example.workers.dev/a/m.m3u8',body:'OK'}]);
+ // The call opens the learning store lazily (utils/upstreamBase -> utils/store):
+ // 50-140 ms under load (2026-12-24, load avg 36), not a media round. Opened
+ // before the clock starts, so the bound measures the rounds only.
+ require('../utils/store').getStore();
  const t0=Date.now();
  const rows=await nexus.getNexusStreams('1417487','movie');
  const ms=Date.now()-t0;

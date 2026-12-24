@@ -7,7 +7,7 @@
 // language. A proven Telugu row never moves. Nothing is dropped.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { preferredProven, guessDemotion, GUESS_FAILED, UNTAGGED_OK } = require('../lib/media/guessDemotion');
+const { preferredProven, guessDemotion, GUESS_FAILED, UNTAGGED_OK, GUESS_RETRY_MS } = require('../lib/media/guessDemotion');
 
 const row = (o) => ({ provider: 'x', url: 'https://cdn.example/a.mp4', languages: [], audio: [], ...o });
 
@@ -54,4 +54,15 @@ test('guessDemotion: nothing moves without 2 failures, without proof gap, or wit
     assert.deepEqual(guessDemotion([guess, row({ provider: 'vidout', byteCheck: { ok: false, reason: 'timeout' } })], [facts(2), facts()], 'Telugu'), none);
     // A Hindi row that played is not untagged: it never rises because of this.
     assert.deepEqual(guessDemotion([guess, row({ provider: 'hi', languages: ['Hindi'] })], [facts(2), facts(0, true)], 'Telugu'), none);
+});
+
+test('guessDemotion: the guess gets another chance 7 days after its last failure', () => {
+    const now = 1_800_000_000_000;
+    const rows = [row({ provider: 'multimovies', languages: ['Telugu'] }), row({ provider: 'vidout' })];
+    const at = (failedAt, fails = 2) => guessDemotion(rows, [{ ...facts(fails), failedAt }, facts(0, true)], 'Telugu', now);
+    assert.equal(GUESS_RETRY_MS, 7 * 86400000);
+    assert.deepEqual(at(now - GUESS_RETRY_MS + 1), [GUESS_FAILED, UNTAGGED_OK]);
+    assert.deepEqual(at(now - GUESS_RETRY_MS), [null, null]);
+    assert.deepEqual(at(now, 3), [GUESS_FAILED, UNTAGGED_OK], 'one new failure demotes it again');
+    assert.deepEqual(at(null), [GUESS_FAILED, UNTAGGED_OK], 'no end for a wrong length');
 });

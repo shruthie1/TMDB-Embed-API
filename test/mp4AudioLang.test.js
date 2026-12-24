@@ -41,3 +41,22 @@ test('not an mp4, or a read that fails: null', async () => {
     assert.equal(await audioLangOfMp4(async () => Buffer.from('<html>no</html>')), null);
     assert.equal(await audioLangOfMp4(async () => { throw new Error('boom'); }), null);
 });
+
+// The film length from mvhd, read from the same bytes (no extra range).
+// Leo 949229, 2026-12-24: the three VidBolt "Telugu" bcdnt files state
+// 6407.4 s - Netflix's animated Leo, not Vijay's (9686.8 s Kannada file).
+const { mp4InfoOf } = require('../lib/mmhub/mp4AudioLang');
+test('mvhd length comes with the language, in the same reads (v0 and v1)', async () => {
+    const v0 = buildTestMp4({ timescale: 1000, duration: 6407456, tracks: [{ handler: 'vide', lang: 'eng' }, { handler: 'soun', lang: 'tel' }] });
+    const r0 = reader(v0);
+    assert.deepStrictEqual(await mp4InfoOf(r0.read), { lang: 'tel', durationSec: 6407.5 });
+    assert.ok(r0.reads.length <= 2);
+    const v1 = buildTestMp4({ mvhdV1: true, timescale: 90000, duration: 871812000, tracks: [{ handler: 'soun', lang: 'kan' }] });
+    assert.deepStrictEqual(await mp4InfoOf(reader(v1).read), { lang: 'kan', durationSec: 9686.8 });
+});
+test('no mvhd length (zero timescale) or moov at the end: durationSec null', async () => {
+    const zero = buildTestMp4({ tracks: [{ handler: 'soun', lang: 'tel' }] });
+    assert.deepStrictEqual(await mp4InfoOf(reader(zero).read), { lang: 'tel', durationSec: null });
+    const last = buildTestMp4({ moovLast: true, timescale: 1000, duration: 5000, tracks: [{ handler: 'soun', lang: 'tel' }] });
+    assert.deepStrictEqual(await mp4InfoOf(reader(last).read), { lang: null, durationSec: null });
+});

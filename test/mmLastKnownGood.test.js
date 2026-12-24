@@ -159,3 +159,22 @@ test('serve: unknown runtime and unbounded playlists stay available', async () =
   assert.strictEqual(live.length, 1);
   s.close();
 });
+
+// Review 2026-12-24: the store keeps a row as JSON, which loses where its
+// length came from (lib/media/rowLength.js). Length and length verdict are
+// not kept, and a row stored by older code with them has them dropped on read.
+test('length fields: not stored, and dropped from rows stored by older code', async () => {
+    const s = store.openStore(':memory:');
+    const url = signed('cdn5.example', NOW + HOUR);
+    lkg.remember(T, [teRow(url, { durationSec: 6407.4, durationSource: 'mp4-mvhd', lengthSuspect: true })], { store: s, now: NOW });
+    const kept = s.lkgFor(T, NOW)[0].row;
+    for (const k of ['durationSec', 'durationSource', 'lengthSuspect']) assert.ok(!(k in kept), `${k} not stored`);
+    s.lkgPut({ ...T, provider: 'vidrock', mediaIdentity: 'cdn6.example/a/master.m3u8',
+        row: teRow(signed('cdn6.example', NOW + HOUR), { provider: 'vidrock', durationSec: 6407.4, lengthSuspect: true }), expiresAt: NOW + HOUR, storedAt: NOW });
+    const out = await lkg.serveIfMissing(T, [], { store: s, now: NOW, verify: async () => ({ ok: true }) });
+    assert.strictEqual(out.length, 2);
+    for (const r of out) {
+        assert.ok(!('durationSec' in r) && !('lengthSuspect' in r), JSON.stringify(r));
+        assert.deepStrictEqual(r.languages, ['Telugu'], 'tags kept');
+    }
+});

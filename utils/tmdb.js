@@ -26,11 +26,20 @@ async function getExternalIds(type, tmdbId) {
   cache.imdbByTmdb.set(key, { data: json, ts: Date.now() });
   return json;
 }
+// Film details carry their directors (append_to_response=credits, the same
+// one request): lib/media/filmIdentity.js tells one film listed twice from
+// another film of the same name. Only director ids are kept: credits are
+// 7-42 KB per film (measured 2026-12-24), the cache holds them for 6 h.
+function slimCredits(json) {
+  if (!json || typeof json !== 'object' || !('credits' in json)) return json;
+  const crew = json.credits && Array.isArray(json.credits.crew) ? json.credits.crew : [];
+  return { ...json, credits: { crew: crew.filter((c) => c && c.job === 'Director').map((c) => ({ id: c.id, job: 'Director' })) } };
+}
 async function getDetails(type, tmdbId) {
   const key = `${type}:${tmdbId}:details`;
   const cached = cache.details.get(key);
   if (isFresh(cached)) return cached.data;
-  const json = await tmdbFetchJson(`https://api.tmdb.org/3/${type}/${tmdbId}`);
+  const json = slimCredits(await tmdbFetchJson(`https://api.tmdb.org/3/${type}/${tmdbId}${type === 'movie' ? '?append_to_response=credits' : ''}`));
   cache.details.set(key, { data: json, ts: Date.now() });
   return json;
 }
@@ -58,7 +67,24 @@ async function searchTitles(query, mediaType = 'all') {
   cache.searches.set(cacheKey, { data: results, ts: Date.now() });
   return results;
 }
+// Raw TMDB movie search, one page, optional primary release year. Cached like
+// the rest (6 h). Used by lib/media/filmIdentity.js for same-name films.
+async function searchMovies(query, { year = null } = {}) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const cacheKey = `movie-raw:${year || ''}:${q.toLowerCase()}`;
+  const cached = cache.searches.get(cacheKey);
+  if (isFresh(cached)) return cached.data;
+  const y = Number(year) > 0 ? `&primary_release_year=${Number(year)}` : '';
+  const json = await tmdbFetchJson(`https://api.tmdb.org/3/search/movie?query=${encodeURIComponent(q)}&include_adult=false&page=1${y}`);
+  const results = (Array.isArray(json.results) ? json.results : []).map((r) => ({
+    id: r.id, title: r.title || '', original_title: r.original_title || '', release_date: r.release_date || '',
+    original_language: r.original_language || '', runtime: r.runtime,
+  }));
+  cache.searches.set(cacheKey, { data: results, ts: Date.now() });
+  return results;
+}
 async function resolveImdbId(type, tmdbId) {
   try { const ext = await getExternalIds(type, tmdbId); return ext.imdb_id || null; } catch { return null; }
 }
-module.exports = { getExternalIds, getDetails, searchTitles, resolveImdbId };
+module.exports = { getExternalIds, getDetails, searchTitles, searchMovies, resolveImdbId, slimCredits };

@@ -390,6 +390,7 @@ function sqliteBackend(file) {
         ...require('../lib/metrics/storeSection').metricsSqlite(db), // metrics history section
         ...require('../lib/plays/storeSection').playsSqlite(db), // play counts section
         ...require('../lib/selfheal/storeSection').selfhealSqlite(db), // self-heal learning section (drops, variants, header profiles)
+        ...require('../lib/media/lengthStore').lengthSqlite(db), // measured file lengths (lib/media/lengthStore.js)
         // Admin analytics: playback reports (one row per source) updated since `at`.
         playbackSince: (at) => db.prepare('select provider, startup_ms, play_fails, stall_count, updated_at, played_ok_at, audio_lang from source_stats where updated_at>=?').all(at),
         close: () => db.close(),
@@ -509,6 +510,7 @@ function jsonBackend(file) {
         ...require('../lib/metrics/storeSection').metricsJson(), // metrics history section
         ...require('../lib/plays/storeSection').playsJson(), // play counts section
         ...require('../lib/selfheal/storeSection').selfhealJson(() => data, flush), // self-heal learning section
+        ...require('../lib/media/lengthStore').lengthJson(), // measured file lengths: none on the JSON fallback
         playbackSince: (at) => Object.values(data.source_stats).filter((r) => r.updated_at >= at),
         close: () => { if (timer) { clearTimeout(timer); flushNow(); } },
     };
@@ -985,6 +987,11 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         selfhealHistoryMarkPushed: (ids) => b.selfhealHistoryMarkPushed(ids),
         selfhealHistoryUndone: (provider, field, since) => b.selfhealHistoryUndone(lc(provider), field, since),
         selfhealHistoryPrune: (opts) => b.selfhealHistoryPrune(opts),
+        // measured file lengths (lib/media/lengthStore.js): false on the JSON fallback.
+        get lengthHistory() { return b.lengthHistory === true; },
+        lengthGet: (provider, mediaIdentity) => b.lengthGet(lc(provider), String(mediaIdentity || '')),
+        lengthPut: (row) => b.lengthPut({ ...row, provider: lc(row.provider), media_identity: String(row.media_identity || '') }),
+        lengthPrune: (at) => b.lengthPrune(at),
         close: () => b.close(),
     };
 }

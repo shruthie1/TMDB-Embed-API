@@ -703,6 +703,9 @@ async function warmPlaylists(proxyUrl, { lang = 'te' } = {}) {
     } catch { return 0; }
     if (!target || !/^https?:\/\//i.test(target)) return 0;
     const master = await warmOne(target, headers);
+    if (master && !hlsManifest.isMaster(master) && /^#EXT-X-ENDLIST\s*$/m.test(master)) {
+        try { require('../lib/media/rowLength').note(target, hlsManifest.parseDuration(master)); } catch { /* telemetry only */ }
+    }
     if (!master || !hlsManifest.isMaster(master)) return master ? 1 : 0;
     const levels = hlsManifest.parseLevels(master, target).filter((l) => l.url);
     const lowest = levels.reduce((best, l) => (!best || (l.bandwidth || Infinity) < (best.bandwidth || Infinity) ? l : best), null);
@@ -713,6 +716,11 @@ async function warmPlaylists(proxyUrl, { lang = 'te' } = {}) {
         || audio.find((a) => a.isDefault) || null;
     const jobs = [lowest && warmOne(lowest.url, headers), pick && warmOne(pick.url, headers)].filter(Boolean);
     const got = await Promise.all(jobs);
+    // The variant just read states the film length when it is finished
+    // (ENDLIST): noted for the row's durationSec (lib/media/rowLength.js).
+    if (lowest && typeof got[0] === 'string' && /^#EXT-X-ENDLIST\s*$/m.test(got[0])) {
+        try { require('../lib/media/rowLength').note(target, hlsManifest.parseDuration(got[0])); } catch { /* telemetry only */ }
+    }
     return 1 + got.filter((t) => t != null).length;
 }
 

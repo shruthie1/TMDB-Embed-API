@@ -1,11 +1,14 @@
 const { createDecipheriv } = require('crypto');
 const { getDetails } = require('../utils/tmdb');
-const { searchSpellings, findTitleMatch } = require('../utils/titleMatch');
+const { searchSpellings, findTitleMatch, findTitleMatches } = require('../utils/titleMatch');
+const filmIdentity = require('../lib/media/filmIdentity');
+const { canonicalLanguage } = require('../utils/streamSchema');
 
 const upstream = require('../utils/upstreamBase');
 const hls = require('../lib/media/hlsManifest');
 const tsLang = require('../lib/media/tsLanguages');
 const languagesLater = require('../lib/media/languagesLater');
+const rowLength = require('../lib/media/rowLength');
 const { fetchText } = require('../lib/media/taggedHlsRow');
 const { knownLanguage } = require('../utils/streamSchema');
 
@@ -511,6 +514,8 @@ async function readVerdict(s, get, probe) {
     try {
         const r = await get(s.url, s.headers || {}, 5000);
         if (r.status === 200 && hls.isMedia(r.text)) {
+            // The playlist is read anyway: its own length, no extra request.
+            if (/^#EXT-X-ENDLIST\s*$/m.test(r.text)) rowLength.note(s.url, hls.parseDuration(r.text));
             const found = await probe(r.text, s.url, s.headers || {});
             if (found) rememberVerdict(s.url, found);
             return found;
@@ -605,7 +610,9 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         // film with a plausible-looking stream - we served "Beginning" instead
         // of "Bahubali: The Beginning" and reported the film as Tamil-only.
         // Returning nothing lets another provider win instead.
-        const match = matchCastleRow(rows, title, { year, series: type === 'series' });
+        const matches = matchCastleRows(rows, title, { year, series: type === 'series' });
+        const picked = matches.length > 1 && type !== 'series' ? await pickSameTitle(secKey, matches, details, tmdbId) : null;
+        const match = picked ? picked.row : matches[0] || null;
         if (!match) {
             // Log what WAS on offer. A bare "no match" is indistinguishable
             // from a matcher that is too strict, and telling those two apart
@@ -617,7 +624,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         const castleId = (match.id || match.redirectId || match.redirectIdStr || '').toString();
         if (!castleId) return notListed();
 
-        let castleDetails = await getCastleDetails(secKey, castleId);
+        let castleDetails = picked && picked.details ? picked.details : await getCastleDetails(secKey, castleId);
         let activeId = castleId;
 
         if (type === 'series') {
@@ -773,6 +780,14 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             console.log(`[CastleTV] partial ${tmdbId} failed-tracks=${failedTracks.join('/')}: ${why}`);
             streams.upstreamError = `track(s) ${failedTracks.join('/')} failed: ${why}`;
         }
+        // The catalogue's episode length is NOT stamped on the rows: each
+        // language file is its own cut (Leo Telugu 8125.8 s vs catalogue 9688,
+        // Krack Telugu 6150 vs 9051). A row's length comes from its own
+        // playlist (readVerdict, demuxCastleRow); pickSameTitle still uses it.
+        // The catalogue's original language marks a same-title namesake at
+        // answer time (lib/media/rowLength.js languageSuspect; Kalki 610096).
+        const firstLanguage = type === 'movie' ? unwrap(castleDetails).firstLanguage : null;
+        if (firstLanguage) for (const s of streams) rowLength.noteCatalogueLanguage(s.url, firstLanguage);
         const cold = fileLanguagesNow(streams);
         if (cold.length) languagesLater.later('castletv', tmdbId, readColdFiles(cold));
         return streams;
@@ -810,6 +825,41 @@ function castleYear(row, now = Date.now()) {
 // so another provider wins. Series and unknown TMDB years: title only.
 // findTitleMatch's own year option is not used: when nothing has the exact year
 // it falls back to every row, which is the remake again.
+// Several rows match equally well (two films of one name and year: Leo 2023,
+// Vijay's and Netflix's animated one, 2026-12-24 - the animated row came
+// first and was served for 949229). Castle rows carry no TMDB or IMDb id, so
+// read each candidate's details (at most SAME_TITLE_MAX) and score them on
+// runtime, country and original language against TMDB
+// (lib/media/filmIdentity.js pickCandidate). A tie is logged and keeps
+// catalogue order. Returns { row, details } or null (fall back to the first).
+const SAME_TITLE_MAX = 4;
+async function pickSameTitle(secKey, matches, want, tmdbId, { detailsOf = getCastleDetails } = {}) {
+    const cands = matches.slice(0, SAME_TITLE_MAX);
+    const got = await Promise.all(cands.map((r) => detailsOf(secKey, String(r.id || r.redirectId || r.redirectIdStr || ''))
+        .then((d) => unwrap(d), () => null)));
+    const info = filmIdentity.peek('movie', tmdbId) || null;
+    const facts = cands.map((r, i) => {
+        const d = got[i] || {};
+        const ep = (d.episodes || [])[0] || {};
+        return { durationSec: Number(ep.duration) || null, countries: d.countries || r.countries || [], language: d.firstLanguage || null };
+    });
+    const { best, scores, tie } = filmIdentity.pickCandidate(facts, want, info, canonicalLanguage);
+    const line = cands.map((r, i) => `${r.id}:${facts[i].durationSec || '?'}s/${(facts[i].countries || []).join('+') || '?'}`
+        + ` score=${scores[i].score}[${scores[i].why.join(',')}]`).join(' | ');
+    console.log(`[CastleTV] same-title ${tmdbId} "${cands[0].title || cands[0].name}": ${line}`
+        + ` -> ${tie ? `tie, kept catalogue order (${cands[0].id})` : `picked ${cands[best].id}`}`);
+    const i = tie ? 0 : best;
+    return got[i] ? { row: cands[i], details: got[i] } : { row: cands[i], details: null };
+}
+
+function matchCastleRows(rows, title, { year = null, series = false } = {}) {
+    const want = Number(year) || null;
+    if (series || !want) return findTitleMatches(rows, title);
+    const within = (d) => (r) => { const y = castleYear(r); return y == null || Math.abs(y - want) <= d; };
+    const exact = findTitleMatches(rows.filter(within(0)), title);
+    return exact.length ? exact : findTitleMatches(rows.filter(within(1)), title);
+}
+
 function matchCastleRow(rows, title, { year = null, series = false } = {}) {
     const want = Number(year) || null;
     if (series || !want) return findTitleMatch(rows, title);
@@ -822,4 +872,4 @@ function matchCastleRow(rows, title, { year = null, series = false } = {}) {
     return hit || null;
 }
 
-module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { matchCastleRow, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };
+module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { matchCastleRow, matchCastleRows, pickSameTitle, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };

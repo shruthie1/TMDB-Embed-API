@@ -277,15 +277,15 @@ function searchSpellings(title, { year = null, head = true } = {}) {
  * different film. `getTitle` reads the title off a row (default: r.title or
  * r.name), and `year`/`getYear` gate the match when both sides know a year.
  */
-function findTitleMatch(rows, title, { getTitle, year = null, getYear = null } = {}) {
+function findTitleMatch(rows, title, { getTitle, year = null, getYear = null, all = false } = {}) {
     const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
-    if (!list.length || !title) return null;
+    if (!list.length || !title) return all ? [] : null;
 
     const readTitle = getTitle || ((r) => (typeof r === 'string' ? r : (r.title || r.name || '')));
     const want = normalizeTitle(title);
     const wantLoose = looseTitle(title);
     const wantBare = withoutArticle(want);
-    if (!want) return null;
+    if (!want) return all ? [] : null;
 
     // A year mismatch is a hard reject when BOTH sides state one: it is the
     // cheapest way to separate a remake from the original.
@@ -322,10 +322,20 @@ function findTitleMatch(rows, title, { getTitle, year = null, getYear = null } =
         (r) => withoutArticle(normalizeTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r))))) === wantBare,
     ];
     for (const pass of passes) {
-        const hit = pool.find(pass);
-        if (hit) return hit;
+        const hits = pool.filter(pass);
+        if (hits.length) return all ? hits : hits[0];
     }
-    return null;
+    return all ? [] : null;
+}
+
+/**
+ * Every row that matches as well as the best one (the first pass with any
+ * hit), in catalogue order. Two same-named films of one year both come back
+ * (Leo 2023: Vijay's and Netflix's animated one), so a caller can decide on
+ * evidence instead of taking the first (lib/media/filmIdentity.js).
+ */
+function findTitleMatches(rows, title, opts = {}) {
+    return findTitleMatch(rows, title, { ...opts, all: true });
 }
 
 // Adapter for the older call shape still used by onetouchtv.js,
@@ -358,5 +368,5 @@ module.exports = {
     SUFFIX_NOISE,
     deaccent, normalizeTitle, looseTitle, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
     partNumber, conflictingParts, samePart, splitPart,
-    isPrefixWithSuffixNoise, searchSpellings, findTitleMatch,
+    isPrefixWithSuffixNoise, searchSpellings, findTitleMatch, findTitleMatches,
 };

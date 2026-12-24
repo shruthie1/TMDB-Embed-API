@@ -125,6 +125,8 @@ All notable changes to this project will be documented in this file.
   row that played or passed its byte check, and above every other language.
   Tagged and Castle-listed Telugu rows never move; nothing is dropped
   (`lib/media/guessDemotion.js`, `langRank`; Srimathi 1737773).
+  The guess gets another chance 7 days after its last failure; one more failure
+  demotes it again. A file of the wrong length stays demoted.
 - **Web subtitles list Telugu first** (up to 3), then English (up to 6), as the
   APK does. Song, trailer and wrong-cut files are dropped by the listing and by
   cue count and span, so RRR's Telugu song file is never picked.

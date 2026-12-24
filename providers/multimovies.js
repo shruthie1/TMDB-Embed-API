@@ -42,7 +42,8 @@ const vidboltProtocol = require('../lib/media/vidboltProtocol');
 const mmDash = require('../lib/media/mmDash');
 const mpdHls = require('../lib/media/mpdHls');
 const languagesLater = require('../lib/media/languagesLater');
-const { audioLangOfMp4 } = require('../lib/mmhub/mp4AudioLang');
+const { mp4InfoOf } = require('../lib/mmhub/mp4AudioLang');
+const tsLang = require('../lib/media/tsLanguages');
 const partialHeal = require('../lib/mmhub/partialHeal');
 const dropAccount = require('../lib/selfheal/dropAccount');
 const headerProfile = require('../lib/selfheal/headerProfile');
@@ -613,6 +614,33 @@ function listedHeight(src) {
 function listedAudio(language) {
     return language ? [{ language, name: null, channels: null, codec: null }] : [];
 }
+// An untagged row whose first segment's PMT names its audio: the tag labels
+// it (CLAUDE.md rule 1: never lose audio information). A row that already
+// has languages keeps them; und/no PMT changes nothing.
+// `claim` { reason, listed }: the language plan dropped this row's listed
+// claim. 'mpd': its MPD tag disagreed, so the segment tag neither restores
+// nor replaces it: the row keeps its note and stays unverified. 'duplicate'
+// (no tag disagreed; Leo 949229, frame-checked): the tag restores the claim
+// only when it IS the listed language, and the note stays. A bare English
+// tag (encoders write `eng` by default) never labels a row: it would move
+// an untagged row down. Review 2026-12-24.
+function labelFromSegment(row, tracks, tmdbId, claim = null) {
+    const langs = teluguFirst(tsLang.languagesOf(tracks));
+    if (!row || (row.languages && row.languages.length) || !langs.length) return;
+    const host = hostOf(row.url) || '?';
+    const keepOff = (why) => console.log(`[multimovies] segment tag ${langs.join('/')} left off an untagged ${row.quality} row for ${tmdbId} (${host}): ${why}`);
+    if (claim && claim.reason === 'mpd') return keepOff('claim dropped, MPD tag disagrees');
+    if (claim && !(langs.length === 1 && claim.listed && langs[0] === claim.listed)) return keepOff(`claim ${claim.listed || '?'} dropped (${claim.reason || '?'}), tag is not the listed language`);
+    if (langs.every((l) => l === 'English')) return keepOff('bare eng tag, an encoder default');
+    const note = (/ \[[^\]]*\]$/.exec(row.title || '') || [''])[0];
+    row.languages = langs;
+    row.languageSource = 'ts-pmt';
+    if (!row.audio || !row.audio.length) row.audio = langs.map((language) => ({ language, name: null, channels: null, codec: null, tagged: true }));
+    const label = langs.length > 1 ? 'Multi Audio' : langs[0];
+    row.name = `MultiMovies | ${row.quality} | ${label}`;
+    row.title = `MultiMovies · VidBolt · ${label} (${langs.join(', ')})${note}`;
+    console.log(`[multimovies] segment tag ${langs.join('/')} labels an untagged ${row.quality} row for ${tmdbId} (${host})`);
+}
 // The headers a row's playlist, segment and file fetches carry. noReferrer:
 // the VidBolt player sends no Referer, and its file CDN answers 429 to one.
 function rowHeaders(src) {
@@ -736,12 +764,14 @@ function disguisedHost(levelUrl) {
 // and the 6 h per-host disguise guess sank the Tamil and Hindi rows too.
 const SEGMENT_OK = 'ok';
 const SEGMENT_DISGUISED = 'disguised';
-function firstSegmentRefused(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null) {
+// `onTracks(tracks)`: the audio tracks the first segment's own PMT names
+// (lib/media/tsLanguages.js), read from the same response as the check.
+function firstSegmentRefused(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null, onTracks = null) {
     // The cap holds even when a fetch ignores its abort signal.
     let timer;
     // undefined: no answer inside the cap (unknown); null: answered, not refused.
     const cap = new Promise((res) => { timer = setTimeout(() => res(undefined), Math.max(1, capMs)); });
-    const status = masterText == null ? fileStatus(masterUrl, capMs, headers, onHeaders) : segmentStatus(masterText, masterUrl, capMs, headers, onHeaders);
+    const status = masterText == null ? fileStatus(masterUrl, capMs, headers, onHeaders) : segmentStatus(masterText, masterUrl, capMs, headers, onHeaders, onTracks);
     return Promise.race([status, cap]).finally(() => clearTimeout(timer));
 }
 async function fileStatus(url, capMs, headers, onHeaders = null) {
@@ -811,7 +841,10 @@ async function firstUri(resp) {
         reader.cancel().catch(() => {});
     }
 }
-async function segmentStatus(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null) {
+// PAT and PMT sit in the first TS packets (Leo 949229 VidBolt: PMT in packet
+// 3, by byte 564). 20 packets is the same one request, 3.7 KB.
+const SEGMENT_HEAD_BYTES = 188 * 20;
+async function segmentStatus(masterText, masterUrl, capMs, headers = streamHeaders(), onHeaders = null, onTracks = null) {
     const media = isMediaPlaylist(masterText);
     const level = media ? { url: masterUrl } : hls.parseLevels(masterText, masterUrl)[0];
     if (!level || !level.url) return null;
@@ -830,15 +863,20 @@ async function segmentStatus(masterText, masterUrl, capMs, headers = streamHeade
         // One alternate header profile on a 403/429. The row's headers change
         // only when the segment sits on the playlist's own host: one header
         // set must then serve both.
-        const p = await headerProfile.fetchProfiled(fetch, segUrl, headers, { init: { headers: { Range: 'bytes=0-15' }, signal }, refererHeaders: streamHeaders() });
+        const p = await headerProfile.fetchProfiled(fetch, segUrl, headers, { init: { headers: { Range: `bytes=0-${onTracks ? SEGMENT_HEAD_BYTES - 1 : 15}` }, signal }, refererHeaders: streamHeaders() });
         const r = p.res;
         if (!r.ok) {
             if (r.body && r.body.cancel) r.body.cancel().catch(() => {});
             return r.status;
         }
         if (onHeaders && hostOf(segUrl) === hostOf(masterUrl) && JSON.stringify(p.headers) !== JSON.stringify(headers)) onHeaders(p.headers, p.profile);
-        const head = await headBytes(r);
-        return looksLikeImage(head) ? SEGMENT_DISGUISED : looksLikeMedia(head) ? SEGMENT_OK : null;
+        const bytes = await headBytes(r, onTracks ? SEGMENT_HEAD_BYTES : 16);
+        const head = bytes.subarray(0, 16);
+        const verdict = looksLikeImage(head) ? SEGMENT_DISGUISED : looksLikeMedia(head) ? SEGMENT_OK : null;
+        if (verdict === SEGMENT_OK && onTracks && bytes[0] === 0x47) {
+            try { onTracks(tsLang.pmtAudioTracks(bytes)); } catch { /* no tag: unknown */ }
+        }
+        return verdict;
     } catch {
         return null;
     }
@@ -980,7 +1018,15 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     // `late`: a source from an answer after the step cap. Its fetches are not
     // held to the call budget (the call has returned) and it takes the
     // late plan (latePlan) for its language.
-    const masterJob = async (src, late = null) => {
+    const masterJob = (src, late = null) => masterRow(src, late).then(async (row) => {
+        if (!row) return row;
+        const k = masterKey(src.url);
+        if (mpds.has(k)) await mpds.get(k);
+        const len = lengths.get(k);
+        if (len && !(row.durationSec > 0)) { row.durationSec = len.sec; row.durationSource = len.source; }
+        return row;
+    });
+    const masterRow = async (src, late = null) => {
         const planOf = late ? late.plan : langPlan;
         const leftNow = late ? () => Infinity : left;
         const dk = masterKey(src.url);
@@ -1032,11 +1078,17 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             console.log(`[multimovies] master has no variants for ${tmdbId}, dropped`);
             return null;
         }
+        // A one-level playlist already read here states the length when finished.
+        if (isMediaPlaylist(text) && /^#EXT-X-ENDLIST\s*$/m.test(text) && hls.parseDuration(text) > 0) {
+            lengths.set(dk, { sec: Math.round(hls.parseDuration(text) * 10) / 10, source: 'hls-playlist' });
+        }
         const audioCap = Math.max(0, Math.min(_config.audioTimeoutMs, leftNow()));
         // Runs beside the audio check, which already waits for every rendition.
         // Capped at segmentCheckMs: no answer by then is "unknown", not dead.
         let healed = null;
-        const segCheck = firstSegmentRefused(text, src.url, Math.max(1, Math.min(_config.segmentCheckMs, leftNow())), headers, (h, profile) => { healed = { h, profile }; });
+        let segTracks = null;
+        const segCheck = firstSegmentRefused(text, src.url, Math.max(1, Math.min(_config.segmentCheckMs, leftNow())), headers,
+            (h, profile) => { healed = { h, profile }; }, (tracks) => { segTracks = tracks; });
         const dead = await deadAudioUrls(text, src.url, tmdbId, audioCap);
         // The title's language plan (MPD tags, or the last-wins fallback)
         // needs every answer and every MPD: ready after the ask phase plus
@@ -1065,6 +1117,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         // The row's own first segment, when it answered, replaces the host guess above.
         if (refused === SEGMENT_OK) {
             row.byteCheck = { ok: true };
+            labelFromSegment(row, segTracks, tmdbId, d && d.drop ? { reason: d.reason, listed: sourceLanguage(src) } : null);
         } else if (refused === SEGMENT_DISGUISED) {
             row.byteCheck = { ok: false, reason: 'disguised' };
             console.log(`[multimovies] first segment is an image for ${tmdbId} (${hostOf(src.url) || '?'}), row sinks`);
@@ -1099,6 +1152,10 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     const answers = new Map(); // ask label -> result
     const jobs = new Map(); // masterKey -> Promise<row|null>
     const mpds = new Map(); // masterKey -> Promise<{ ok, lang } | { ok: false, error }>
+    // masterKey -> { sec, source }: the film length the evidence reads above
+    // already stated (mp4 mvhd, MPD duration). Put on the row as durationSec
+    // (docs/api/streams.md); no extra request.
+    const lengths = new Map();
     // index.mpd for one source of this title, started as its answer lands.
     const fetchMpd = async (mpdUrl, late = false) => {
         try {
@@ -1110,7 +1167,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             // Kept for the /mm/hls route; throws when no video Representation.
             let parsed;
             try { parsed = mmDash.rememberMpd(mpdUrl, text); } catch (e) { return { ok: false, error: e.message }; }
-            return { ok: true, lang: mpdAudioLang(text), mpdUrl, parsed };
+            return { ok: true, lang: mpdAudioLang(text), mpdUrl, parsed, durationSec: Number(parsed && parsed.duration) || null };
         } catch (e) {
             return { ok: false, error: e && e.name === 'TimeoutError' ? `no answer in ${_config.mpdTimeoutMs}ms` : (e && e.message) || String(e) };
         }
@@ -1133,7 +1190,8 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
             const buf = Buffer.from(await r.arrayBuffer());
             return r.status === 200 ? buf.subarray(start, end + 1) : buf.subarray(0, end - start + 1);
         };
-        const lang = await audioLangOfMp4(read);
+        const { lang, durationSec } = await mp4InfoOf(read);
+        if (durationSec > 0) lengths.set(masterKey(src.url), { sec: durationSec, source: 'mp4-mvhd' });
         const evidence = lang ? MPD_EVIDENCE[lang] || null : null;
         console.log(`[multimovies] mp4-lang ${tmdbId} ${hostOf(src.url) || '?'} ${src.quality || '?'} listed Telugu: header ${lang || '-'}${evidence === TELUGU ? ' - proven' : ' - not proof, label unchanged'}`);
         return evidence === TELUGU ? { ok: true, lang } : null;
@@ -1141,7 +1199,10 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
     const startEvidence = (src, k, late = false) => {
         if (mpds.has(k) || jobs.has(k)) return;
         const mpdUrl = mpdUrlOf(src.url);
-        if (mpdUrl) mpds.set(k, fetchMpd(mpdUrl, late));
+        if (mpdUrl) mpds.set(k, fetchMpd(mpdUrl, late).then((m) => {
+            if (m && m.ok && m.durationSec > 0) lengths.set(k, { sec: m.durationSec, source: 'mpd' });
+            return m;
+        }));
         else if (src.kind === 'mp4' && sourceLanguage(src) === TELUGU) mpds.set(k, fetchMp4Lang(src, late));
     };
     let planP = null;
@@ -1478,6 +1539,7 @@ module.exports = {
     STREAM_HEADERS,
     streamFromMaster,
     streamFromFile,
+    _labelFromSegment: labelFromSegment,
     audioFromMaster,
     teluguClaimWinner,
     mpdLanguagePlan,

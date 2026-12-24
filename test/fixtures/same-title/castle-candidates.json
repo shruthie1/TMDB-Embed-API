@@ -1,0 +1,1103 @@
+{
+  "about": "Shared cases for lib/media/filmIdentity.js pickCandidate/lengthVerdict and the APK resolve/FilmIdentity.kt. Generated from the server code by scratch genfix.cjs on 2026-12-24; expectations are the server answers. Leo 949229 facts: Castle search 2026-12-24 (test/castletvSameTitle.test.js). Updated 2026-12-24 by the server review: a namesake with an unknown runtime is no evidence (expect cut, not suspect); added the Leo Telugu 8125.8 s case. Updated again 2026-12-24: lengthFar (later namesakes) and tiers (length order in a language group) added.",
+  "constants": {
+    "LENGTH_RATIO": 0.82,
+    "TOL_RATIO": 0.08,
+    "TOL_MIN_SEC": 300,
+    "SHORT_RATIO": 0.6,
+    "FEATURE_MIN_SEC": 2400,
+    "TWIN_RUNTIME_SEC": 120
+  },
+  "pick": [
+    {
+      "name": "Leo 949229, server knows the animated namesake (102 min)",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": [
+        {
+          "runtimeSec": 6120
+        }
+      ],
+      "candidates": [
+        {
+          "durationSec": 6407,
+          "countries": [
+            "Australia",
+            "United States"
+          ],
+          "language": null
+        },
+        {
+          "durationSec": 9688,
+          "countries": [
+            "India"
+          ],
+          "language": "Tamil"
+        }
+      ],
+      "expect": {
+        "best": 1,
+        "tie": false,
+        "scores": [
+          -4,
+          5
+        ],
+        "why": [
+          [
+            "namesake-runtime",
+            "other-country"
+          ],
+          [
+            "runtime",
+            "country",
+            "language"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Leo 949229 on the device: namesakes unknown",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": null,
+      "candidates": [
+        {
+          "durationSec": 6407,
+          "countries": [
+            "Australia",
+            "United States"
+          ],
+          "language": null
+        },
+        {
+          "durationSec": 9688,
+          "countries": [
+            "India"
+          ],
+          "language": "Tamil"
+        }
+      ],
+      "expect": {
+        "best": 1,
+        "tie": false,
+        "scores": [
+          -2,
+          5
+        ],
+        "why": [
+          [
+            "short",
+            "other-country"
+          ],
+          [
+            "runtime",
+            "country",
+            "language"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "Leo 949229, right film listed first",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": null,
+      "candidates": [
+        {
+          "durationSec": 9688,
+          "countries": [
+            "India"
+          ],
+          "language": "Tamil"
+        },
+        {
+          "durationSec": 6407,
+          "countries": [
+            "Australia",
+            "United States"
+          ],
+          "language": null
+        }
+      ],
+      "expect": {
+        "best": 0,
+        "tie": false,
+        "scores": [
+          5,
+          -2
+        ],
+        "why": [
+          [
+            "runtime",
+            "country",
+            "language"
+          ],
+          [
+            "short",
+            "other-country"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "details failed for every row: tie, catalogue order",
+      "want": {
+        "title": "Leo"
+      },
+      "namesakes": null,
+      "candidates": [
+        {},
+        {}
+      ],
+      "expect": {
+        "best": 0,
+        "tie": true,
+        "scores": [
+          0,
+          0
+        ],
+        "why": [
+          [],
+          []
+        ]
+      }
+    },
+    {
+      "name": "same length, country decides",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": null,
+      "candidates": [
+        {
+          "durationSec": 9700,
+          "countries": [
+            "United States"
+          ]
+        },
+        {
+          "durationSec": 9700,
+          "countries": [
+            "India"
+          ]
+        }
+      ],
+      "expect": {
+        "best": 1,
+        "tie": false,
+        "scores": [
+          2,
+          4
+        ],
+        "why": [
+          [
+            "runtime",
+            "other-country"
+          ],
+          [
+            "runtime",
+            "country"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "only search-row countries known",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": null,
+      "candidates": [
+        {
+          "countries": [
+            "Australia",
+            "United States"
+          ]
+        },
+        {
+          "countries": [
+            "India"
+          ]
+        }
+      ],
+      "expect": {
+        "best": 1,
+        "tie": false,
+        "scores": [
+          -1,
+          1
+        ],
+        "why": [
+          [
+            "other-country"
+          ],
+          [
+            "country"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "a short cut that fits no namesake still loses to a full-length row",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": [
+        {
+          "runtimeSec": 6120
+        }
+      ],
+      "candidates": [
+        {
+          "durationSec": 7500,
+          "countries": [
+            "India"
+          ]
+        },
+        {
+          "durationSec": 9690,
+          "countries": [
+            "India"
+          ]
+        }
+      ],
+      "expect": {
+        "best": 1,
+        "tie": false,
+        "scores": [
+          0,
+          4
+        ],
+        "why": [
+          [
+            "short",
+            "country"
+          ],
+          [
+            "runtime",
+            "country"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "language alone breaks a tie",
+      "want": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "release_date": "2023-09-18",
+        "runtime": 163,
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "name": "India"
+          }
+        ]
+      },
+      "namesakes": null,
+      "candidates": [
+        {
+          "language": "Hindi"
+        },
+        {
+          "language": "Tamil"
+        }
+      ],
+      "expect": {
+        "best": 1,
+        "tie": false,
+        "scores": [
+          0,
+          1
+        ],
+        "why": [
+          [],
+          [
+            "language"
+          ]
+        ]
+      }
+    }
+  ],
+  "length": [
+    {
+      "name": "animated Leo file vs Vijay Leo, namesake known",
+      "durationSec": 6407,
+      "runtimeSec": 9780,
+      "namesakes": [
+        {
+          "runtimeSec": 6120
+        }
+      ],
+      "expect": "suspect"
+    },
+    {
+      "name": "animated Leo file, namesake runtime unknown: no evidence, a possible cut (device)",
+      "durationSec": 6407,
+      "runtimeSec": 9780,
+      "namesakes": [
+        {
+          "runtimeSec": null
+        }
+      ],
+      "expect": "cut"
+    },
+    {
+      "name": "full-length Vijay Leo",
+      "durationSec": 9688,
+      "runtimeSec": 9780,
+      "namesakes": [
+        {
+          "runtimeSec": 6120
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "short cut fitting no known namesake",
+      "durationSec": 7500,
+      "runtimeSec": 9780,
+      "namesakes": [
+        {
+          "runtimeSec": 6120
+        }
+      ],
+      "expect": "cut"
+    },
+    {
+      "name": "no same-name film",
+      "durationSec": 6407,
+      "runtimeSec": 9780,
+      "namesakes": [],
+      "expect": null
+    },
+    {
+      "name": "length unknown",
+      "durationSec": null,
+      "runtimeSec": 9780,
+      "namesakes": [
+        {
+          "runtimeSec": null
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "Leo Castle Telugu file 8125.8 s of 163 min (0.83): above the ratio, unflagged",
+      "durationSec": 8125.8,
+      "runtimeSec": 9780,
+      "namesakes": [
+        {
+          "runtimeSec": 6120
+        }
+      ],
+      "expect": null
+    }
+  ],
+  "lengthFar": {
+    "about": "Row flag through a LATER namesake (released after our year + 1). fullSeen: another server-measured file of the same answer fits our runtime. Beast 800383 measured 2026-12-24.",
+    "cases": [
+      {
+        "name": "Beast Telugu 6869.9 s, later Crowe Beast 115 min, a full-length row in the answer",
+        "durationSec": 6869.9,
+        "runtimeSec": 9300,
+        "sameNameFilm": true,
+        "namesakes": [
+          {
+            "runtimeSec": 5580
+          }
+        ],
+        "farNamesakes": [
+          {
+            "runtimeSec": 6900
+          }
+        ],
+        "fullSeen": true,
+        "expect": "suspect"
+      },
+      {
+        "name": "same file, no full-length row in the answer (every copy short)",
+        "durationSec": 6869.9,
+        "runtimeSec": 9300,
+        "sameNameFilm": true,
+        "namesakes": [
+          {
+            "runtimeSec": 5580
+          }
+        ],
+        "farNamesakes": [
+          {
+            "runtimeSec": 6900
+          }
+        ],
+        "fullSeen": false,
+        "expect": "cut"
+      },
+      {
+        "name": "later namesake only, no sameNameFilm, full-length row present",
+        "durationSec": 6869.9,
+        "runtimeSec": 9300,
+        "sameNameFilm": false,
+        "namesakes": [],
+        "farNamesakes": [
+          {
+            "runtimeSec": 6900
+          }
+        ],
+        "fullSeen": true,
+        "expect": "suspect"
+      },
+      {
+        "name": "later namesake only, no full-length row",
+        "durationSec": 6869.9,
+        "runtimeSec": 9300,
+        "sameNameFilm": false,
+        "namesakes": [],
+        "farNamesakes": [
+          {
+            "runtimeSec": 6900
+          }
+        ],
+        "fullSeen": false,
+        "expect": null
+      },
+      {
+        "name": "full-length file is never flagged",
+        "durationSec": 9396,
+        "runtimeSec": 9300,
+        "sameNameFilm": false,
+        "namesakes": [],
+        "farNamesakes": [
+          {
+            "runtimeSec": 9300
+          }
+        ],
+        "fullSeen": true,
+        "expect": null
+      }
+    ]
+  },
+  "tiers": {
+    "about": "Length order inside one language group, films only (lib/media/rowLength.js lengthTiers). 0 FULL or unknown, 1 CUT (0.6-0.82, below KNOWN full rows of its group), 2 SHORT (under 0.6, or under min(40 min, 0.6 x runtime) when the runtime is known, else 40 min; below every row of its group). Ratios apply only when some row is known >= 0.82.",
+    "cases": [
+      {
+        "name": "Krack: Castle Telugu 6150 s of 154 min, a full copy present",
+        "runtimeSec": 9240,
+        "type": "movie",
+        "lengths": [
+          6150,
+          9051.6,
+          null
+        ],
+        "expect": [
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "Maharaja: 600.7 s fragment",
+        "runtimeSec": 8460,
+        "type": "movie",
+        "lengths": [
+          600.7,
+          8455.4,
+          null
+        ],
+        "expect": [
+          2,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "Naa Wife Missing: every copy short keeps its order",
+        "runtimeSec": 8280,
+        "type": "movie",
+        "lengths": [
+          5965,
+          5965,
+          4500
+        ],
+        "expect": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "a 10-minute file is short even with no full copy",
+        "runtimeSec": 8280,
+        "type": "movie",
+        "lengths": [
+          5965,
+          600
+        ],
+        "expect": [
+          0,
+          2
+        ]
+      },
+      {
+        "name": "series are not tiered",
+        "runtimeSec": 8280,
+        "type": "tv",
+        "lengths": [
+          8280,
+          600
+        ],
+        "expect": [
+          0,
+          0
+        ]
+      },
+      {
+        "name": "TMDB runtime unknown: only the 40-min floor",
+        "runtimeSec": null,
+        "type": "movie",
+        "lengths": [
+          600,
+          5000
+        ],
+        "expect": [
+          2,
+          0
+        ]
+      },
+      {
+        "name": "a 35-min film: its full 2100 s copy is not short",
+        "runtimeSec": 2100,
+        "type": "movie",
+        "lengths": [
+          2100,
+          null
+        ],
+        "expect": [
+          0,
+          0
+        ]
+      },
+      {
+        "name": "a 35-min film: a 1000 s fragment is short",
+        "runtimeSec": 2100,
+        "type": "movie",
+        "lengths": [
+          2100,
+          1000
+        ],
+        "expect": [
+          0,
+          2
+        ]
+      }
+    ]
+  },
+  "catalogueLanguage": {
+    "about": "Castle firstLanguage against TMDB original_language (filmIdentity.namesakeLanguage; Kalki 610096). True when the catalogue language is not ours AND is the original language of a same-title feature namesake within 1 year that is proven another film: both runtimes known and more than TWIN_RUNTIME_SEC apart, directors known on both sides and none shared. Missing runtime or credits: false. sameNameFilm = namesakes non-empty. Checked 2026-12-24 on 26 titles: 2 of 23 right entries differ from TMDB (Major Hindi, Kushi Tamil), neither a namesake's language. Kalki: 142 vs 152 min, directors 1967161 vs 2375315 (TMDB credits). `pick`: pickCandidate scores namesake-language -3 (in place of +1 language), as `pick` above. `twin`: filmIdentity.twinEntry, a same-title entry proven the same film (runtime within TWIN_RUNTIME_SEC, or a shared director): it is no namesake at all (lookup drops it).",
+    "cases": [
+      {
+        "name": "Kalki: Castle says Malayalam, the ml namesake 619593",
+        "catalogueLanguage": "Malayalam",
+        "ours": "te",
+        "namesakes": [
+          {
+            "id": 619593,
+            "runtimeSec": 9120,
+            "language": "ml",
+            "directors": [
+              2375315
+            ]
+          }
+        ],
+        "expect": true,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "Major: Castle says Hindi, no namesake in Hindi",
+        "catalogueLanguage": "Hindi",
+        "ours": "te",
+        "namesakes": [
+          {
+            "id": 834921,
+            "runtimeSec": 6180,
+            "language": "fa",
+            "directors": [
+              1
+            ]
+          }
+        ],
+        "expect": false,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "Kushi: Castle says Tamil, no namesake",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "namesakes": [],
+        "expect": false,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "Jailer: Castle says Tamil, ours",
+        "catalogueLanguage": "Tamil",
+        "ours": "ta",
+        "namesakes": [
+          {
+            "id": 993982,
+            "runtimeSec": 7260,
+            "language": "ml",
+            "directors": [
+              2
+            ]
+          }
+        ],
+        "expect": false,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "Khiladi: Castle says Telugu, ours",
+        "catalogueLanguage": "Telugu",
+        "ours": "te",
+        "namesakes": [
+          {
+            "id": 1137592,
+            "runtimeSec": 8700,
+            "language": "hi",
+            "directors": [
+              3
+            ]
+          }
+        ],
+        "expect": false,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "no catalogue language: no verdict",
+        "catalogueLanguage": null,
+        "ours": "te",
+        "namesakes": [
+          {
+            "id": 619593,
+            "runtimeSec": 9120,
+            "language": "ml",
+            "directors": [
+              2375315
+            ]
+          }
+        ],
+        "expect": false,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "namesake language unknown: no verdict",
+        "catalogueLanguage": "Malayalam",
+        "ours": "te",
+        "namesakes": [
+          {
+            "id": 619593,
+            "runtimeSec": 9120,
+            "language": null,
+            "directors": [
+              2375315
+            ]
+          }
+        ],
+        "expect": false,
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "twin entry: Tamil entry of our film, same 154 min, same director",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 9240,
+            "language": "ta",
+            "directors": [
+              10
+            ]
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "twin entry: runtime within 2 min, other director listed",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 9300,
+            "language": "ta",
+            "directors": [
+              11
+            ]
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "twin entry: shared director, runtime 14 min apart",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 8400,
+            "language": "ta",
+            "directors": [
+              10
+            ]
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "namesake credits missing: no evidence",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 8400,
+            "language": "ta",
+            "directors": null
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "our credits missing: no evidence",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": null,
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 8400,
+            "language": "ta",
+            "directors": [
+              11
+            ]
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "namesake runtime missing: no evidence",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": null,
+            "language": "ta",
+            "directors": [
+              11
+            ]
+          }
+        ],
+        "expect": false
+      },
+      {
+        "name": "proven another film: 14 min apart, no shared director",
+        "catalogueLanguage": "Tamil",
+        "ours": "te",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 8400,
+            "language": "ta",
+            "directors": [
+              11
+            ]
+          }
+        ],
+        "expect": true
+      }
+    ],
+    "pick": [
+      {
+        "name": "Kalki: the Telugu entry beats the Malayalam one of the same length",
+        "candidates": [
+          {
+            "durationSec": 7987,
+            "countries": [
+              "India"
+            ],
+            "language": "Malayalam"
+          },
+          {
+            "durationSec": 7987,
+            "countries": [
+              "India"
+            ],
+            "language": "Telugu"
+          }
+        ],
+        "want": {
+          "runtime": 142,
+          "original_language": "te",
+          "production_countries": [
+            {
+              "name": "India"
+            }
+          ]
+        },
+        "namesakes": [
+          {
+            "id": 619593,
+            "runtimeSec": 9120,
+            "language": "ml",
+            "directors": [
+              2375315
+            ]
+          }
+        ],
+        "expect": {
+          "best": 1,
+          "tie": false,
+          "scores": [
+            1,
+            5
+          ],
+          "why": [
+            [
+              "runtime",
+              "country",
+              "namesake-language"
+            ],
+            [
+              "runtime",
+              "country",
+              "language"
+            ]
+          ]
+        },
+        "ourDirectors": [
+          1967161
+        ]
+      },
+      {
+        "name": "twin entry: Castle's one Tamil-first entry of our film keeps its score",
+        "candidates": [
+          {
+            "durationSec": 9180,
+            "countries": [
+              "India"
+            ],
+            "language": "Tamil"
+          }
+        ],
+        "want": {
+          "runtime": 154,
+          "original_language": "te",
+          "production_countries": [
+            {
+              "name": "India"
+            }
+          ]
+        },
+        "ourDirectors": [
+          10
+        ],
+        "namesakes": [
+          {
+            "id": 2,
+            "runtimeSec": 9240,
+            "language": "ta",
+            "directors": [
+              10
+            ]
+          }
+        ],
+        "expect": {
+          "best": 0,
+          "tie": false,
+          "scores": [
+            4
+          ],
+          "why": [
+            [
+              "runtime",
+              "country"
+            ]
+          ]
+        }
+      }
+    ],
+    "twin": [
+      {
+        "name": "same runtime",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesake": {
+          "runtimeSec": 9240,
+          "directors": [
+            11
+          ]
+        },
+        "expect": true
+      },
+      {
+        "name": "runtime 2 min apart exactly",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesake": {
+          "runtimeSec": 9360,
+          "directors": [
+            11
+          ]
+        },
+        "expect": true
+      },
+      {
+        "name": "shared director, other runtime",
+        "ourRuntimeSec": 9240,
+        "ourDirectors": [
+          10
+        ],
+        "namesake": {
+          "runtimeSec": 6000,
+          "directors": [
+            10,
+            12
+          ]
+        },
+        "expect": true
+      },
+      {
+        "name": "Kalki 619593: another film",
+        "ourRuntimeSec": 8520,
+        "ourDirectors": [
+          1967161
+        ],
+        "namesake": {
+          "runtimeSec": 9120,
+          "directors": [
+            2375315
+          ]
+        },
+        "expect": false
+      },
+      {
+        "name": "credits missing, runtime apart: not proven a twin (stays a namesake)",
+        "ourRuntimeSec": 8520,
+        "ourDirectors": null,
+        "namesake": {
+          "runtimeSec": 9120,
+          "directors": null
+        },
+        "expect": false
+      }
+    ]
+  }
+}

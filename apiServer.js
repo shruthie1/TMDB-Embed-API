@@ -12,6 +12,8 @@ const { paths: appPaths } = require('./lib/runtime/paths');
 const { metrics, recordProviderOutcome, recordProviderThrottle, throttled, throttledUntil, breakerOpen, budgetFor, latencyEwma, requestCounter } = require('./lib/runtime/metrics');
 const { throttleSeconds, isTitleMiss } = require('./lib/mmhub/upstreamFailure');
 const { getStore, mediaIdentityOf } = require('./utils/store');
+const filmIdentity = require('./lib/media/filmIdentity');
+const rowLength = require('./lib/media/rowLength');
 const runtime = require('./lib/runtime/environment');
 const { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS } = require('./providers/registry');
 const { QUALITIES: STREAM_QUALITIES, normaliseStream, normaliseStreams } = require('./utils/streamSchema');
@@ -987,6 +989,7 @@ function learnedFacts(s, idx, ewmaCache) {
     // For lib/media/guessDemotion.js: failures since the last success, and a
     // play with no failure since.
     fails: st ? (st.play_fails || 0) : 0,
+    failedAt: st && !runtimeBad ? (st.play_failed_at ?? null) : null,
     playedOk: Boolean(st && st.played_ok_at && !st.play_fails),
     sink: st && (st.play_fails >= 2 || runtimeBad) ? 1 : 0,
     degraded: mmRanking.isDegraded(provider) ? 1 : 0,
@@ -1035,25 +1038,64 @@ function vidrockLanguagesFromCastle(streams, tmdbId) {
   });
 }
 
+// Same-name films (lib/media/filmIdentity.js, docs/api/streams.md): a row
+// known to be another film of the same name (lengthSuspect) goes below every
+// row not known to be wrong, across language groups. Its Telugu label is
+// worth nothing here. Never dropped. Otherwise durationSec orders rows only
+// inside their language group (rowLength.lengthTiers, films only).
+// Top-level `sameNameFilm: true` when the TMDB lookup has settled with a
+// namesake; absent otherwise (false, unknown, late or failed). Never waited on.
+function sameNameField(type, tmdbId, { log = false } = {}) {
+  const info = filmIdentity.peek(type, tmdbId);
+  if (log && info === undefined && filmIdentity.pending(type, tmdbId)) {
+    console.log(`[same-name] late tmdbId=${tmdbId} - flag omitted from this answer`);
+  }
+  return info && info.sameNameFilm ? { sameNameFilm: true } : {};
+}
+const lengthLogged = new Map();
+function logLengthSuspects(learn, rows, suspect) {
+  if (!learn || !suspect.includes(true)) return;
+  const line = rows.filter((_, i) => suspect[i]).map((r) => `${r.provider}:${r.durationSec ? `${r.durationSec}s` : 'report'}`).join(',');
+  const k = `${learn.type}:${learn.tmdbId}`;
+  if (lengthLogged.get(k) === line) return;
+  if (lengthLogged.size >= 2000) lengthLogged.delete(lengthLogged.keys().next().value);
+  lengthLogged.set(k, line);
+  console.log(`[rank] length-suspect tmdbId=${learn.tmdbId} rows=${line} - another film of the same name, sorted last`);
+}
 function sortStreamsCanonically(streams, learn = null) {
   const idx = learnedIndex(learn);
   const ewmaCache = new Map();
+  const info = learn && learn.tmdbId ? filmIdentity.peek(learn.type, learn.tmdbId) : undefined;
+  let store = null;
+  try { store = getStore(); } catch { store = null; }
+  const marked = rowLength.annotate(streams, learn, { store, info,
+    reportOf: (s) => (idx ? idx.get(`${String((s && s.provider) || '').toLowerCase()}|${mediaIdentityOf(s && s.url)}`) || null : null) });
+  streams = marked.rows;
+  logLengthSuspects(learn, streams, marked.suspect);
   const entries = streams.map((s, i) => ({ s, i, l: learnedFacts(s, idx, ewmaCache) }));
+  // Measured length inside a language group, films only (lib/media/rowLength.js lengthTiers).
+  const tiers = rowLength.lengthTiers(streams, info, learn && learn.type);
+  const rt = info && info.runtimeSec > 0 ? info.runtimeSec : 0;
+  const knownFull = (e) => rt > 0 && Number(e.s && e.s.durationSec) >= filmIdentity.LENGTH_RATIO * rt;
   // A failed Telugu GUESS goes below a working untagged row, above every
   // other language (lib/media/guessDemotion.js). Groups: Telugu 0,
   // untagged-ok 1, guess-failed 2, the rest 3. No label: as before.
   const ranks = guessRank.guessDemotion(entries.map((e) => e.s), entries.map((e) => e.l), SORT_PREFERRED_LANGUAGE);
-  const group = (e) => (ranks[e.i] === guessRank.UNTAGGED_OK ? 1 : ranks[e.i] === guessRank.GUESS_FAILED ? 2
+  const group = (e) => (marked.suspect[e.i] ? 4 : ranks[e.i] === guessRank.UNTAGGED_OK ? 1 : ranks[e.i] === guessRank.GUESS_FAILED ? 2
     : hasPreferredLanguage(e.s) ? 0 : 3);
   if (ranks.includes(guessRank.GUESS_FAILED) && learn) {
     const names = (k) => entries.filter((e) => ranks[e.i] === k).map((e) => e.s.provider).join(',');
     console.log(`[rank] guess-failed tmdbId=${learn.tmdbId} rows=${names(guessRank.GUESS_FAILED)} below untagged-ok=${names(guessRank.UNTAGGED_OK)}`);
   }
-  return entries
+  const sorted = entries
     .sort((a, b) => {
       const pa = group(a);
       const pb = group(b);
       if (pa !== pb) return pa - pb;
+      // A known fragment (under 0.6 of the runtime, or 40 min) sinks inside its group.
+      const sa = tiers[a.i] === rowLength.TIER.SHORT ? 1 : 0;
+      const sb = tiers[b.i] === rowLength.TIER.SHORT ? 1 : 0;
+      if (sa !== sb) return sa - sb;
       // Proven dead bytes (lib/media/segmentVerify.js provenDead) sink inside
       // their language group. Never across it, and never out of the list.
       // A timeout or 5xx is slow, not dead: it keeps its place.
@@ -1069,7 +1111,10 @@ function sortStreamsCanonically(streams, learn = null) {
       const qb = qualityRank(effectiveQuality(b.s));
       if (qa !== qb) return qa - qb;
       return a.i - b.i; // stable tie-break: preserve original arrival order
-    })
+    });
+  // A known shorter copy (0.6-0.82 of the runtime) goes below the rows of its
+  // group KNOWN to be full length; unknown rows keep their place.
+  return rowLength.sinkCuts(sorted, group, (e) => tiers[e.i], knownFull)
     // langRank tells the web and the APK (their tiers); an old one is removed.
     .map(({ s, i }) => guessRank.withLangRank(s, ranks[i]));
 }
@@ -1188,11 +1233,16 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       // The memo holds the order from when it was built. Re-rank on every
       // read so a playback report that landed since takes effect now, not
       // after STREAMS_MEMO_MS.
+      filmIdentity.start(type, tmdbId);
       const ranked = sortStreamsCanonically(cached.streams, { tmdbId, type, season, episode });
       warmTeluguPlaylists(ranked, tmdbId);
-      return res.json({ ...cached, streams: ranked, cached: true });
+      const { sameNameFilm: _stale, ...rest } = cached;
+      return res.json({ ...rest, streams: ranked, cached: true, ...sameNameField(type, tmdbId) });
     }
     metrics.memoMisses = (metrics.memoMisses || 0) + 1;
+    // Same-name films (lib/media/filmIdentity.js): TMDB, cached 6 h, runs
+    // beside the providers. The answer never waits for it (see sameNameField).
+    filmIdentity.start(type, tmdbId);
     const tmdbType = type === 'movie' ? 'movie' : 'tv';
     const imdbId = await resolveImdbId(tmdbType, tmdbId); if (imdbId) metrics.tmdbToImdbLookups++;
     const selectedProviders = (config.defaultProviders.length ? config.defaultProviders : listProviders().map(p=>p.name))
@@ -1312,8 +1362,14 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // the preferred language.
     const preferredLanguage = String(process.env.PREFERRED_AUDIO_LANGUAGE || 'Telugu');
     const preferredRe = new RegExp(preferredLanguage, 'i');
+    // A row known (now) to be another film of the same name is no Telugu
+    // evidence: it must not end the Telugu wait or skip NetMirror.
+    const notSuspect = (s) => !rowLength.knownSuspect(s, filmIdentity.peek(type, tmdbId), getStore());
     const hasPreferred = (list) => Array.isArray(list)
-      && list.some((s) => s && Array.isArray(s.languages) && s.languages.some((l) => preferredRe.test(l)));
+      && list.some((s) => s && Array.isArray(s.languages) && s.languages.some((l) => preferredRe.test(l)) && notSuspect(s));
+    // The castle demux offers Telugu only if Castle's file is not known to be
+    // another film (the demux is built from Castle's rows).
+    const demuxSuspect = (rows) => Array.isArray(rows) && rows.length > 0 && !rows.some(notSuspect);
     // Providers Castle does not gate start NOW, alongside Castle. They used to
     // start only after Castle (and its demux probe) finished, which put
     // Castle's ~3s in front of every other provider for no reason: the gate
@@ -1411,7 +1467,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
             return false;
           }
           const holds = Boolean(g.demux) && new RegExp(preferredLanguage, 'i')
-            .test(`${g.demux.name || ''} ${g.demux.language || ''}`);
+            .test(`${g.demux.name || ''} ${g.demux.language || ''}`) && !demuxSuspect(g.rows);
           console.log(holds
             ? `[api] castle demux available for ${tmdbId} (has ${preferredLanguage}) - skipping ${GATED_BY_DEMUX.join(', ')}`
             : `[api] castle for ${tmdbId} has no ${preferredLanguage} demux - still querying ${GATED_BY_DEMUX.join(', ')}`);
@@ -1432,7 +1488,10 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       if (demuxed) {
         const covered = new RegExp(preferredLanguage, 'i')
           .test(`${demuxed.name || ''} ${demuxed.language || ''}`);
-        if (!covered) {
+        if (covered && demuxSuspect(castleStreams)) {
+          demuxed.__keepGated = true;
+          console.log(`[api] castle demux for ${tmdbId} is another film of the same name - still querying ${GATED_BY_DEMUX.join(', ')}`);
+        } else if (!covered) {
           demuxed.__keepGated = true;
           console.log(`[api] castle demux for ${tmdbId} lacks ${preferredLanguage} - still querying ${GATED_BY_DEMUX.join(', ')}`);
         } else {
@@ -1654,7 +1713,8 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // 201 of 265 answers no-store, the memo had 0 hits, and clients sent 131
     // ?full=1 follow-ups.
     const quietSkips = [];
-    const teluguRow = [...castleStreams, ...(demuxed ? [normaliseStream(demuxed)] : []), ...results.flat()].some(hasPreferredLanguage);
+    const teluguRow = [...castleStreams, ...(demuxed && !demuxSuspect(castleStreams) ? [normaliseStream(demuxed)] : []), ...results.flat()]
+      .some((x) => hasPreferredLanguage(x) && notSuspect(x));
     const neverTelugu = skippedByBreaker.length && teluguRow && TELUGU_WAIT_ON
       ? (tw || teluguWait.forRequest({ tmdbId, type, season, episode })).noTelugu : new Set();
     for (const name of skippedByBreaker) {
@@ -1797,7 +1857,8 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         providerErrorWhy[name] = 'configuration changed during aggregate lookup';
       }
     }
-    const payload = { success:true, tmdbId, imdbId, count: streams.length, providerTimings, streams };
+    const payload = { success:true, tmdbId, imdbId, count: streams.length, providerTimings, streams,
+      ...sameNameField(type, tmdbId, { log: true }) };
     // Tells a client cache not to keep this answer: a provider was still
     // running when it went out, and the next request will include it.
     if (late.length || changedProviders.length) payload.partial = true;

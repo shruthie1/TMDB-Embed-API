@@ -86,3 +86,14 @@ test('castle year: an unreadable publishTime on every row still matches by title
     const rows = [{ id: 'a', title: 'Jersey', publishTime: 'n/a' }];
     assert.strictEqual(matchCastleRow(rows, 'Jersey', { year: '2019' }).id, 'a');
 });
+
+// getCastletvStreams matches with matchCastleRows since the same-name work
+// (2026-12-24): the year rules above must hold on that path too.
+test('matchCastleRows (the path getCastletvStreams uses) keeps the year rules', () => {
+    const { _internal: { matchCastleRows } } = require('../providers/castletv');
+    assert.deepStrictEqual(matchCastleRows([jersey2022, jersey2019, shore], 'Jersey', { year: '2019' }).map((r) => r.id), [jersey2019.id]);
+    const off = { id: 'off', title: 'Jersey', publishTime: Date.UTC(2020, 0, 3, 10) };
+    assert.deepStrictEqual(matchCastleRows([jersey2022, off], 'Jersey', { year: 2019 }).map((r) => r.id), ['off']);
+    assert.deepStrictEqual(matchCastleRows([jersey2022, shore], 'Jersey', { year: '2019' }), [], 'remake only: no match');
+    assert.deepStrictEqual(matchCastleRows([jersey2022, jersey2019], 'Jersey', { series: true }).map((r) => r.id), [jersey2022.id, jersey2019.id]);
+});

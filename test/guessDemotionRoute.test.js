@@ -101,3 +101,25 @@ test('a played Hindi row never rises above the failed guess', async () => {
     assert.strictEqual(after.providers.indexOf('multimovies') < after.providers.indexOf('OneTouchTV'), true);
     assert.deepStrictEqual(after.ranks, [null, null, null, null], 'no working untagged row: nothing to rank below');
 });
+
+test('a failed guess returns to the Telugu group after 7 days; a wrong length does not', async (t) => {
+    const real = Date.now;
+    t.after(() => { Date.now = real; });
+    const setup = async (id, reason) => {
+        await report({ tmdbId: id, type: 'movie', provider: 'vidout', playedOk: true, startupMs: 1500 });
+        for (let i = 0; i < 2; i++) await report({ tmdbId: id, type: 'movie', provider: 'multimovies', playedOk: false, reason });
+    };
+    await setup(1737776, 'stall');
+    await setup(1737777, 'runtime mismatch: 102.5m vs 154m');
+    const demoted = ['CastleTV', 'vidout', 'multimovies', 'OneTouchTV'];
+    assert.deepStrictEqual((await answer(1737776)).providers, demoted);
+    assert.deepStrictEqual((await answer(1737777)).providers, demoted);
+    Date.now = () => real() + 7 * 86400000 + 1000;
+    const back = await answer(1737776);
+    assert.deepStrictEqual(back.providers, ['CastleTV', 'multimovies', 'vidout', 'OneTouchTV']);
+    assert.deepStrictEqual(back.ranks, [null, null, null, null]);
+    assert.deepStrictEqual((await answer(1737777)).providers, demoted);
+    // One more failure is enough to demote it again.
+    await report({ tmdbId: 1737776, type: 'movie', provider: 'multimovies', playedOk: false, reason: 'stall' });
+    assert.deepStrictEqual((await answer(1737776)).providers, demoted);
+});

@@ -19,9 +19,17 @@ function trak({ handler, lang, pad = 0 }) {
     return box('trak', box('tkhd', Buffer.alloc(84)), box('mdia', box('mdhd', mdhd), box('hdlr', hdlr), box('minf', stbl)));
 }
 // A minimal ISO BMFF file: ftyp, moov (mvhd + traks), mdat.
-function buildTestMp4({ tracks, moovLast = false }) {
+// mvhd: zeros (no length) unless { timescale, duration } is given;
+// version 1 (64-bit times) with { mvhdV1: true }.
+function mvhd({ timescale = 0, duration = 0, mvhdV1 = false } = {}) {
+    const b = Buffer.alloc(mvhdV1 ? 112 : 100);
+    if (mvhdV1) { b[0] = 1; b.writeUInt32BE(timescale, 20); b.writeBigUInt64BE(BigInt(duration), 24); }
+    else { b.writeUInt32BE(timescale, 12); b.writeUInt32BE(duration, 16); }
+    return box('mvhd', b);
+}
+function buildTestMp4({ tracks, moovLast = false, timescale, duration, mvhdV1 }) {
     const ftyp = box('ftyp', Buffer.from('isom\0\0\x02\0isomavc1', 'latin1'));
-    const moov = box('moov', box('mvhd', Buffer.alloc(100)), ...tracks.map(trak));
+    const moov = box('moov', mvhd({ timescale, duration, mvhdV1 }), ...tracks.map(trak));
     const mdat = box('mdat', Buffer.alloc(300000));
     return moovLast ? Buffer.concat([ftyp, mdat, moov]) : Buffer.concat([ftyp, moov, mdat]);
 }

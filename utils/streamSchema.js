@@ -382,6 +382,12 @@ function normaliseStream(raw) {
         ...(raw.byteCheck && typeof raw.byteCheck === 'object' ? { byteCheck: raw.byteCheck } : {}),
         // Survives normalisation so the player can pick its buffering profile.
         ...(raw.hybrid ? { hybrid: true } : {}),
+        // The file's length in seconds when the server already read it (mp4
+        // mvhd, MPD, finished playlist, Castle catalogue). docs/api/streams.md.
+        // durationSource is internal: lib/media/rowLength.js stores it and
+        // strips it before the answer goes out.
+        ...(Number(raw.durationSec) > 0 && Number(raw.durationSec) < 86400 ? { durationSec: Math.round(Number(raw.durationSec) * 10) / 10 } : {}),
+        ...(Number(raw.durationSec) > 0 && typeof raw.durationSource === 'string' ? { durationSource: raw.durationSource.slice(0, 32) } : {}),
         // The upstream server or source the row came from (VidBolt atlas,
         // ShowsSt s4): the canary checks media bytes per variant
         // (lib/selfheal/canary.js, lib/selfheal/variants.js).
