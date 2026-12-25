@@ -239,6 +239,9 @@ test('input checks: private address, slow pattern, cookie header, unknown field,
     r = await bad({ source: { ...draft().source, base: 'http://example.com' } });
     assert.equal(r.status, 400);
     r = await bad({ source: { ...draft().source, hlsPatterns: ['(a+)+$'] } });
+    assert.equal(r.status, 400); assert.ok(r.body.errors.some((e) => /repeated group/.test(e.error)), r.text);
+    // No nested repeat, but slow on the hostile samples.
+    r = await bad({ source: { ...draft().source, hlsPatterns: ['(x|x)+y'] } });
     assert.equal(r.status, 400); assert.ok(r.body.errors.some((e) => /slow/.test(e.error)), r.text);
     r = await bad({ source: { ...draft().source, pageUrls: { movie: '{base}/{nope}' } } });
     assert.equal(r.status, 400);

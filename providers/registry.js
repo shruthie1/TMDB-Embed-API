@@ -36,7 +36,10 @@ const CUSTOM_TYPES = Object.freeze(['embed-hls', 'catalogue-hls', 'linked']);
 /** The resolver of a data-type record ({ resolve, legacy }), built by its type. Throws on a bad record. */
 function customResolver(record, opts = {}) {
   if (!CUSTOM_TYPES.includes(record.type)) throw new Error(`${record.id}: type ${record.type} cannot run from a record`);
-  return require(`./types/${record.type}`).create(record, { deps: opts.deps || customDeps(record), ...(opts.limits ? { limits: opts.limits } : {}) });
+  // sandbox: admin patterns run in the pattern worker with a hard time limit.
+  // trial: an admin test; nothing it learns or counts reaches the live provider.
+  return require(`./types/${record.type}`).create(record, { deps: opts.deps || customDeps(record), sandbox: true, trial: Boolean(opts.trial),
+    ...(opts.limits ? { limits: opts.limits } : {}) });
 }
 const customCache = new Map();
 function customModule(id) {

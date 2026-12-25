@@ -62,7 +62,11 @@ set search_path = public
 as $$
 declare
  cur bigint;
+ n integer;
 begin
+ if (p_provider->>'revision')::bigint <> p_expected + 1 then
+  raise exception 'revision mismatch: new revision must be expected + 1' using errcode = '40001';
+ end if;
  select revision into cur from public.chitram_provider where id = p_provider->>'id' for update;
  if coalesce(cur, 0) <> p_expected then
   raise exception 'revision mismatch: have %, expected %', coalesce(cur, 0), p_expected using errcode = '40001';
@@ -72,7 +76,14 @@ begin
   (p_provider->>'revision')::bigint, p_provider->>'updated_by', coalesce((p_provider->>'updated_at')::timestamptz, now()),
   (p_provider->>'deleted_at')::timestamptz)
  on conflict (id) do update set changes = excluded.changes, is_custom = excluded.is_custom, revision = excluded.revision,
-  updated_by = excluded.updated_by, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at;
+  updated_by = excluded.updated_by, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+  where public.chitram_provider.revision = p_expected;
+ -- Two first writes of one new id: the second waits on the key, then finds
+ -- revision 1 <> 0 and writes nothing. No row written = a lost race.
+ get diagnostics n = row_count;
+ if n <> 1 then
+  raise exception 'revision mismatch: have newer, expected %', p_expected using errcode = '40001';
+ end if;
  insert into public.chitram_provider_audit (id, provider_id, revision, action, actor, reason, before, after, test_result, at)
  values (p_audit->>'id', p_audit->>'provider_id', (p_audit->>'revision')::bigint, p_audit->>'action', p_audit->>'actor',
   p_audit->>'reason', p_audit->'before', p_audit->'after', p_audit->'test_result', coalesce((p_audit->>'at')::timestamptz, now()));

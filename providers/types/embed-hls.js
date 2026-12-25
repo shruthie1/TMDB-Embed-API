@@ -20,6 +20,7 @@
 
 const tagged = require('../../lib/media/taggedHlsRow');
 const template = require('./template');
+const sandbox = require('../../lib/providers/patternSandbox');
 const { fromArray, failure } = require('../../lib/providers/contract');
 
 const ENGINE_DEFAULTS = Object.freeze({ budgetMs: 12000, stepTimeoutMs: 6000 });
@@ -151,6 +152,11 @@ function create(record, opts = {}) {
     const fields = { ...SEASON_FIELDS, ...(shipped.seasons || {}) };
     const notFound = Array.isArray(shipped.notListedStatus) ? shipped.notListedStatus.map(Number) : [];
     const deps = () => opts.deps || defaultDeps(defaults.stepTimeoutMs);
+    // `opts.current()`: the live record, read on each call (label, checks,
+    // limits); a shipped module passes it so an admin edit reaches its rows.
+    const current = () => (typeof opts.current === 'function' && opts.current()) || record;
+    // `opts.sandbox`: a custom provider; its patterns run in the pattern worker.
+    const run = (fn, args) => (opts.sandbox ? sandbox.call('embed-hls', fn, args) : PURE[fn](...args));
 
     /** The older form: an array with marks, or a throw. Same answers as providers/insertunit.js gave. */
     async function legacy(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null, imdbLookup = null) {
@@ -160,7 +166,9 @@ function create(record, opts = {}) {
             console.log(`${tag} tv ${tmdbId} without season/episode - no rows (never guess S1E1)`);
             return [];
         }
-        const config = require('../../lib/mmhub/extractorConfig').current(record.id, defaults, opts.limits || {});
+        const rec = current();
+        const lim = require('../../lib/providers/records').runLimits(rec);
+        const config = require('../../lib/mmhub/extractorConfig').current(record.id, { ...defaults, ...lim }, { ...(opts.limits || {}), ...lim });
         if (!config.enabled) return Object.assign([], { notListed: true });
         const t0 = Date.now();
         const deadline = t0 + config.budgetMs;
@@ -178,6 +186,7 @@ function create(record, opts = {}) {
         const label = imdb || tmdbId;
         const pageUrl = template.fill(pageTemplate, { base: config.base, tmdb: tmdbId, imdb, season: seasonNum, episode: episodeNum });
         const page = await d.fetchText(pageUrl, { 'User-Agent': config.userAgent }, left());
+        if (opts.sandbox) page.text = sandbox.cut(page.text);
         if (notFound.includes(page.status)) {
             console.log(`${tag} not-found ${label} (HTTP ${page.status})`);
             // Upstream says "no such title": not a failure, keep it out of the breaker.
@@ -185,22 +194,22 @@ function create(record, opts = {}) {
         }
         if (!(page.status >= 200 && page.status < 300)) throw new Error(`${record.id}: page HTTP ${page.status} for ${label}`);
         const pats = patterns(record.id, defaults, config);
-        const masterUrl = masterFromPage(page.text, type, seasonNum, episodeNum, pats, fields);
+        const masterUrl = await run('masterFromPage', [page.text, type, seasonNum, episodeNum, pats, fields]);
         if (!masterUrl) {
             console.log(`${tag} no hls master on the page for ${label}${type === 'tv' ? ` S${seasonNum}E${episodeNum}` : ''}`);
             // No pattern matched anything (a series page with no seasons array,
             // or a movie page with no master): keep a redacted copy for diagnosis.
-            if (type !== 'tv' || !seasonsFromPage(String(page.text || ''), patterns(record.id, defaults))) {
+            if (type !== 'tv' || !(await run('seasonsFromPage', [String(page.text || ''), patterns(record.id, defaults)]))) {
                 require('../../lib/mmhub/page').parseFailed(record.id, page.text, { sampleDir: d.sampleDir });
             }
             return [];
         }
         const master = await d.fetchText(masterUrl, { 'User-Agent': config.userAgent }, left());
         if (!(master.status >= 200 && master.status < 300)) throw new Error(`${record.id}: master HTTP ${master.status} for ${label}`);
-        const subs = subtitlesFromPage(page.text, type, seasonNum, episodeNum, pats, config.subtitles || shipped.subtitles, fields);
-        const row = rowFromMaster(record, master.text, masterUrl, config.userAgent, subs);
+        const subs = await run('subtitlesFromPage', [page.text, type, seasonNum, episodeNum, pats, config.subtitles || shipped.subtitles, fields]);
+        const row = rowFromMaster(rec, master.text, masterUrl, config.userAgent, subs);
         if (!row) throw new Error(`${record.id}: master without variants for ${label}`);
-        if (type === 'movie' && !(record.checks && record.checks.runtime === false)) {
+        if (type === 'movie' && !(rec.checks && rec.checks.runtime === false)) {
             const runtime = await d.runtimeMinutes(tmdbId).catch(() => null);
             const rc = await tagged.runtimeCheck(master.text, masterUrl, runtime,
                 (u) => d.fetchText(u, { 'User-Agent': config.userAgent }, left()));
@@ -226,4 +235,5 @@ function create(record, opts = {}) {
     return { resolve, legacy };
 }
 
+const PURE = { masterFromPage, seasonsFromPage, subtitlesFromPage };
 module.exports = { create, patterns, arrayAt, seasonsFromPage, masterFromPage, subtitlesFromPage, ccLanguage, rowFromMaster, SEASON_FIELDS, ENGINE_DEFAULTS };

@@ -31,7 +31,7 @@ function defaultTester(record, title) {
     const custom = !records.isShipped(record.id);
     const httpsOnly = custom;
     const run = async (t) => {
-        if (custom) return registry.customResolver(record).legacy(t.tmdbId, t.type, t.season || null, t.episode || null);
+        if (custom) return registry.customResolver(record, { trial: true }).legacy(t.tmdbId, t.type, t.season || null, t.episode || null);
         const info = registry.providerInfo(record.id);
         const module = info && registry.loadProvider(info.file);
         if (!module) throw new Error(`${record.id}: no code loaded`);
@@ -116,10 +116,10 @@ function registerProviderAdminRoutes(router, opts = {}) {
     // { title? } -> { success, test }
     router.post('/providers/:id/test', json, jsonOnly, idOk, (req, res) => answer(res, async () => ({ test: await admin.testSaved(req.params.id, req.body) })));
 
-    // { revision, reason } -> { success, provider }
+    // { revision, reason } -> { success, provider, notice?: { code: 'RESTORED_OFF', message, contentHash } }
     router.post('/providers/:id/undo', json, jsonOnly, idOk, (req, res) => {
         logWrite(req, 'undo');
-        answer(res, async () => ({ provider: await admin.undo(req.params.id, req.body, actor(req)) }));
+        answer(res, () => admin.undo(req.params.id, req.body, actor(req)));
     });
 
     // -> { success, id, history: [{ revision, action, actor, reason, before, after, test, at, pushed }] }

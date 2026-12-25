@@ -52,7 +52,10 @@ const CONFIG_DEFAULTS = {
     seasonsPatterns: [...SPEC.seasonsPatterns],
 };
 
-const resolver = embedHls.create(RECORD, { deps: _deps, limits: _config });
+// The live record on each call (RECORD is the start-up copy; its source is
+// fixed, but an admin edits label, checks and limits).
+const live = () => require('../lib/providers/records').get('insertunit') || RECORD;
+const resolver = embedHls.create(RECORD, { deps: _deps, limits: _config, current: live });
 const pats = (override) => embedHls.patterns('insertunit', CONFIG_DEFAULTS, override);
 
 // The canary's validation title (providers/registry.js verifyTitleOf): RRR,
@@ -75,7 +78,7 @@ function subtitlesFromPage(html, type, season = null, episode = null, override =
 
 /** Pure: the row for a fetched master. */
 function rowFromMaster(masterText, masterUrl, agent = UA, subtitles = []) {
-    return embedHls.rowFromMaster(RECORD, masterText, masterUrl, agent, subtitles);
+    return embedHls.rowFromMaster(live(), masterText, masterUrl, agent, subtitles);
 }
 
 function getInsertunitStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {

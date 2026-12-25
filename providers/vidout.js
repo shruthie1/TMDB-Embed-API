@@ -46,7 +46,10 @@ const _deps = {
     runtimeMinutes: (tmdbId) => require('../lib/selfheal/proof').runtimeMinutes(tmdbId),
 };
 
-const resolver = catalogueHls.create(RECORD, { deps: _deps, limits: _config });
+// The live record on each call (RECORD is the start-up copy; its source is
+// fixed, but an admin edits label, checks and limits).
+const live = () => require('../lib/providers/records').get('vidout') || RECORD;
+const resolver = catalogueHls.create(RECORD, { deps: _deps, limits: _config, current: live });
 
 // Canary validation title: Pushpa 2, the tagged Telugu master.
 const CANARY_TITLE = { tmdbId: '857598', mediaType: 'movie' };
@@ -82,7 +85,7 @@ function extraDropReason(value) { return catalogueHls.extraDropReason(value, SPE
 function extraLink(value) { return extraDropReason(value) ? null : usableLink(value); }
 
 function rowFromMaster(masterText, masterUrl, headers = HEADERS) {
-    return catalogueHls.rowFromMaster(RECORD, masterText, masterUrl, headers);
+    return catalogueHls.rowFromMaster(live(), masterText, masterUrl, headers);
 }
 
 // A catalogue 404 is the upstream saying "no such title", not a failure. The

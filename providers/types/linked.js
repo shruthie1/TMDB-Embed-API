@@ -27,8 +27,10 @@ const contract = require('../../lib/providers/contract');
 const linkfinder = require('../../lib/linkfinder/multimovies');
 
 const ENGINE_DEFAULTS = Object.freeze({ budgetMs: 16000, stepTimeoutMs: 8000 });
-// id -> { base, key }: what the page taught, process memory only.
-const learned = new Map();
+// What the page taught ({ base, key }) lives in each create(): an admin test
+// builds its own resolver, so it can never change what a live one fetches
+// (review 2026-12-26, finding 2). _reset() forgets every resolver's memory.
+let generation = 0;
 const notListed = (extra = {}) => Object.assign([], { notListed: true }, extra);
 
 /** Pure: the id of the first child service named in a linked error text, or null. */
@@ -73,22 +75,33 @@ function create(record, opts = {}) {
     const usesKey = Object.values(shipped.directUrls).some((t) => template.placeholders(t).includes('key'));
     if (usesKey && !shipped.keyParam) throw new Error(`${record.id}: a {key} template needs config.keyParam`);
     const id = record.id;
-    const label = record.label || id;
     const defaults = { ...ENGINE_DEFAULTS, ...shipped };
     const deps = () => ({ ...defaultDeps(), ...(opts.deps || {}) });
+    // `opts.current()`: the live record, read on each call (label, limits).
+    const current = () => (typeof opts.current === 'function' && opts.current()) || record;
+    // This resolver's own memory of the page's link.
+    let memory = null;
+    let memoryAt = generation;
+    const learnedNow = () => { if (memoryAt !== generation) { memory = null; memoryAt = generation; } return memory; };
+    // `opts.sandbox`: a custom provider; its patterns run in the pattern worker.
+    const sandbox = opts.sandbox ? require('../../lib/providers/patternSandbox') : null;
+    const pick = sandbox ? (names, pattern) => sandbox.call('fns', 'pickIndex', [names.map((n) => sandbox.cut(n, sandbox.VALUE_MAX)), pattern, 'i']) : undefined;
 
     /** The older form: an array with marks, or a throw. */
     async function legacy(tmdbId, mediaType = 'movie', season = null, episode = null) {
         if (mediaType !== 'movie' && !(season && episode)) return notListed();
         const d = deps();
-        const config = require('../../lib/mmhub/extractorConfig').current(id, defaults, {});
+        const rec = current();
+        const label = rec.label || id;
+        const lim = require('../../lib/providers/records').runLimits(rec);
+        const config = require('../../lib/mmhub/extractorConfig').current(id, { ...defaults, ...lim }, lim);
         const signal = AbortSignal.timeout(config.budgetMs);
         const ctx = { tmdbId: String(tmdbId), type: mediaType === 'movie' ? 'movie' : 'tv', season, episode };
         const title = { tmdbId: ctx.tmdbId, type: ctx.type, season, episode };
         const templates = config.directUrls || shipped.directUrls;
         const tpl = ctx.type === 'tv' ? templates.tv : templates.movie;
         const needsImdb = Object.values(templates).some((t) => template.placeholders(t).includes('imdb'));
-        let facts = { base: config.base, key: null, ...(learned.get(id) || {}) };
+        let facts = { base: config.base, key: null, ...(learnedNow() || {}) };
         let pageUsed = false;
 
         const remember = (url) => {
@@ -97,10 +110,11 @@ function create(record, opts = {}) {
             const next = { base: f.base, key: f.key || facts.key };
             const changed = next.base !== facts.base || next.key !== facts.key;
             facts = next;
-            learned.set(id, next);
+            learnedNow();
+            memory = next;
             return changed;
         };
-        const ask = async () => { pageUsed = true; return linkfinder.server(title, config.linkFinderServer, { signal, read: d.read }); };
+        const ask = async () => { pageUsed = true; return linkfinder.server(title, config.linkFinderServer, { signal, read: d.read, ...(pick ? { pick } : {}) }); };
         const unlistedAnswer = (found) => {
             // Prod 2026-12-19: 7 runs said only "returned 0 streams". Name the empty.
             const why = found.status === 'no_server' || found.path ? `MultiMovies page ${found.path} has no ${label} server` : 'MultiMovies catalogue has no page for the title';
@@ -141,8 +155,8 @@ function create(record, opts = {}) {
                     const r = await d.fetchPage(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(config.stepTimeoutMs)]), headers: { 'User-Agent': UA, Referer: new URL(url).origin + '/' } });
                     if (r && r.status === 200) {
                         seedText = String(r.text || '');
-                        const re = new RegExp(template.fillPattern(config.listedPattern, { base: facts.base, tmdb: ctx.tmdbId, imdb: ctx.imdbId || 'none', season: season || 0, episode: episode || 0, key: facts.key || 'none' }));
-                        unlisted = !re.test(seedText);
+                        const src = template.fillPattern(config.listedPattern, { base: facts.base, tmdb: ctx.tmdbId, imdb: ctx.imdbId || 'none', season: season || 0, episode: episode || 0, key: facts.key || 'none' });
+                        unlisted = sandbox ? !(await sandbox.call('fns', 'test', [src, '', sandbox.cut(seedText)])) : !new RegExp(src).test(seedText);
                     }
                 } catch (error) {
                     if (signal.aborted) throw error;
@@ -180,4 +194,4 @@ function create(record, opts = {}) {
     return { resolve, legacy };
 }
 
-module.exports = { create, childFailure, withFailedProvider, linkFacts, ENGINE_DEFAULTS, _reset() { learned.clear(); } };
+module.exports = { create, childFailure, withFailedProvider, linkFacts, ENGINE_DEFAULTS, _reset() { generation++; } };

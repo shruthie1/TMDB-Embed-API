@@ -30,7 +30,7 @@ Evidence is static reading unless a line says measured.
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
 | `source` | map | Addresses, patterns and headers of a data type. Server only, never sent to clients |
-| `limits` | `{budgetMs, stepTimeoutMs, cooldownMs}` | Clamped to safe ranges |
+| `limits` | `{budgetMs, stepTimeoutMs}` for data types, `{segmentTimeoutMs}` for code providers | Clamped to safe ranges |
 | `checks` | `{titleProof, runtime}` | How it proves the right film |
 | `languages` | `{from, mayArriveLate}` | `from`: `master`, `file`, `page`, `api` |
 | `client` | `{race, muxedTs}` | Replaces the hard-coded `NEVER_RACED` and `PMT_TAGGED` lists |

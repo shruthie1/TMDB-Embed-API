@@ -22,6 +22,7 @@
 
 const tagged = require('../../lib/media/taggedHlsRow');
 const template = require('./template');
+const sandbox = require('../../lib/providers/patternSandbox');
 const { fromArray, failure } = require('../../lib/providers/contract');
 const { createDropAccount, attach, record: recordDrops } = require('../../lib/selfheal/dropAccount');
 
@@ -106,6 +107,14 @@ function create(record, opts = {}) {
     const defaults = { enabled: true, ...ENGINE_DEFAULTS, ...shipped };
     const deps = () => opts.deps || defaultDeps(defaults.stepTimeoutMs);
     const notListed = () => Object.assign([], { notListed: true });
+    // `opts.current()`: the live record, read on each call (label, checks, limits).
+    const current = () => (typeof opts.current === 'function' && opts.current()) || record;
+    // `opts.sandbox`: a custom provider; its patterns run in the pattern worker.
+    const run = (fn, args) => (opts.sandbox
+        ? sandbox.call('catalogue-hls', fn, [args[0] == null ? args[0] : sandbox.cut(args[0], sandbox.VALUE_MAX), ...args.slice(1)])
+        : PURE[fn](...args));
+    // `opts.trial`: an admin test; the drop account is logged, not stored.
+    const keepDrops = (summary) => (opts.trial ? summary : recordDrops(summary));
 
     // Runtime gate for films: 'mismatch' drops the row (wrong cut).
     async function runtimeVerdict(tmdbId, masterText, masterUrl, get) {
@@ -114,7 +123,7 @@ function create(record, opts = {}) {
         const mins = rc.seconds ? Math.round(rc.seconds / 60) : '-';
         return { verdict: rc.verdict, note: `${mins}m vs ${runtime || '-'}m` };
     }
-    const runtimeOn = (type) => type === 'movie' && !(record.checks && record.checks.runtime === false);
+    const runtimeOn = (type) => type === 'movie' && !(current().checks && current().checks.runtime === false);
 
     // The primary folder has no usable link: try the extra folders in order. The
     // catalogue reads run in parallel. A failed read or a dead master is kept: if
@@ -131,7 +140,7 @@ function create(record, opts = {}) {
         const failures = [];
         const label = `${type} ${tmdbId}${type === 'tv' ? ` S${seasonNum}E${episodeNum}` : ''}`;
         const acct = createDropAccount(record.id, { tmdbId });
-        const finish = (rows) => attach(rows, recordDrops(acct.summary(rows)));
+        const finish = (rows) => attach(rows, keepDrops(acct.summary(rows)));
         for (let i = 0; i < folders.length; i++) {
             const { folder } = folders[i];
             const r = reads[i];
@@ -142,17 +151,17 @@ function create(record, opts = {}) {
             const value = entryOf(cat.text, type, episodeNum, config.tvEntry);
             if (!String(value || '').trim()) continue;
             acct.found(1, folder);
-            const why = extraDropReason(value, config);
+            const why = await run('extraDropReason', [value, config]);
             if (why) {
                 console.log(`${tag} ${folder} link not playable for ${label} (${why}) - dropped`);
                 acct.drop(why, folder);
                 continue;
             }
-            const masterUrl = usableLink(value, config.rejectLinkPatterns);
+            const masterUrl = await run('usableLink', [value, config.rejectLinkPatterns]);
             let master;
             try { master = await d.fetchText(masterUrl, headers, left()); } catch (e) { failures.push(`${folder} master ${e.message}`); acct.drop('network', folder); continue; }
             if (!(master.status >= 200 && master.status < 300)) { failures.push(`${folder} master HTTP ${master.status}`); acct.drop('master-http', folder); continue; }
-            const row = rowFromMaster(record, master.text, masterUrl, headers);
+            const row = rowFromMaster(current(), master.text, masterUrl, headers);
             if (!row) { failures.push(`${folder} master without variants`); acct.drop('no-variants', folder); continue; }
             if (runtimeOn(type)) {
                 const rv = await runtimeVerdict(tmdbId, master.text, masterUrl, (u) => d.fetchText(u, headers, left()));
@@ -179,7 +188,8 @@ function create(record, opts = {}) {
             console.log(`${tag} tv ${tmdbId} without season/episode - no rows (never guess S1E1)`);
             return [];
         }
-        const config = require('../../lib/mmhub/extractorConfig').current(record.id, defaults, opts.limits || {});
+        const lim = require('../../lib/providers/records').runLimits(current());
+        const config = require('../../lib/mmhub/extractorConfig').current(record.id, { ...defaults, ...lim }, { ...(opts.limits || {}), ...lim });
         if (!config.enabled) return notListed();
         const headers = masterHeaders(config);
         const t0 = Date.now();
@@ -194,14 +204,14 @@ function create(record, opts = {}) {
         }
         if (!(cat.status >= 200 && cat.status < 300)) throw new Error(`${record.id}: catalogue HTTP ${cat.status} for ${tmdbId}`);
         const value = entryOf(cat.text, type, episodeNum, config.tvEntry);
-        const masterUrl = usableLink(value, config.rejectLinkPatterns);
+        const masterUrl = await run('usableLink', [value, config.rejectLinkPatterns]);
         if (!masterUrl) {
             console.log(`${tag} no direct master in ${primary}/ for ${type} ${tmdbId}${type === 'tv' ? ` S${seasonNum}E${episodeNum}` : ''} - trying ${extras}`);
             return fromExtraFolders({ tmdbId, type, seasonNum, episodeNum, config, left, t0 });
         }
         const master = await d.fetchText(masterUrl, headers, left());
         if (!(master.status >= 200 && master.status < 300)) throw new Error(`${record.id}: master HTTP ${master.status} for ${tmdbId}`);
-        const row = rowFromMaster(record, master.text, masterUrl, headers);
+        const row = rowFromMaster(current(), master.text, masterUrl, headers);
         if (!row) throw new Error(`${record.id}: master without variants for ${tmdbId}`);
         if (runtimeOn(type)) {
             const rv = await runtimeVerdict(tmdbId, master.text, masterUrl, (u) => d.fetchText(u, headers, left()));
@@ -224,4 +234,5 @@ function create(record, opts = {}) {
     return { resolve, legacy };
 }
 
+const PURE = { usableLink, extraDropReason };
 module.exports = { create, catalogueUrl, usableLink, folderBase, extraDropReason, entryOf, masterHeaders, rowFromMaster, ENGINE_DEFAULTS };

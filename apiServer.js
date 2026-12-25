@@ -544,7 +544,12 @@ function providerRevision(name = null) {
     base: entry.base && { base: entry.base.base, player: entry.base.player, seed: entry.base.seed },
     fields: Object.fromEntries(Object.entries(entry.fields || {}).map(([field, h]) => [field, h.value])),
   }]));
-  return require('crypto').createHash('sha256').update(JSON.stringify([name ? config[name] || {} : config, heals])).digest('hex');
+  // The provider's content epoch (lib/providers/contentVersion.js): an admin
+  // change of what finds the stream, or a turn off or on, retires its cached
+  // rows; a label, group, order or favourite edit does not.
+  const cv = require('./lib/providers/contentVersion');
+  const content = name ? cv.epochOf(name) : cv.epochs();
+  return require('crypto').createHash('sha256').update(JSON.stringify([name ? config[name] || {} : config, heals, content])).digest('hex');
 }
 const PROVIDER_HIT_TTL_MS = Number(process.env.PROVIDER_HIT_TTL_MS) || 30 * 60 * 1000;
 const providerHitCache = createTtlCache({ ttlMs: PROVIDER_HIT_TTL_MS, maxEntries: 2000, version: (key) => providerRevision(key.split('|')[0]) });
@@ -1082,8 +1087,8 @@ function servedByRecord(s) {
   const r = require('./lib/providers/records').get(String((s && s.provider) || '').toLowerCase());
   return !r || r.state === 'on';
 }
-// A record change can turn a provider off: drop every stored answer at once.
-require('./lib/providers/records').onChange(() => { streamsMemo.deleteWhere(() => true); });
+// A record change that matters (content, off/on) moves providerRevision(),
+// which every cache of rows carries as its version; nothing to drop here.
 // Admin changes from SQLite at once; Supabase joins in start() (real server only).
 require('./lib/providers/store').providerStore().load();
 function sortStreamsCanonically(streams, learn = null) {
@@ -1830,7 +1835,15 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     console.log(`[api] verify-top tmdbId=${tmdbId} at=+${verifyT0 - reqT0}ms took=${Date.now() - verifyT0}ms`);
     // Keep this answer's Telugu rows (any provider) before the routing below
     // strips the upstream headers they need.
-    try { lastKnownGood.remember(learn, streams, { skipPrefix: serverUrl }); } catch (e) {
+    // Not rows of a provider whose content changed while this request ran.
+    const revNow = new Map();
+    const unchangedRows = streams.filter((x) => {
+      const n = String((x && x.provider) || '').toLowerCase();
+      if (!aggregateRevisions.has(n)) return true;
+      if (!revNow.has(n)) revNow.set(n, providerRevision(n));
+      return aggregateRevisions.get(n) === revNow.get(n);
+    });
+    try { lastKnownGood.remember(learn, unchangedRows, { skipPrefix: serverUrl }); } catch (e) {
       console.warn(`[lkg] remember failed ${tmdbId}: ${e.message}`);
     }
     streams = routeStreamsForBrowser(streams, serverUrl);
