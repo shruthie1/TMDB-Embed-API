@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { _resetStreamCache } from '../lib/streamCache';
 import { resolveLive, SERVICE_PROBE, SERVICE_DOWN_REASON, STREAMS_RETRY_DELAYS_MS } from '../lib/backend';
-import { describe as describeEvent } from '../lib/player/useResolve';
 import { loadingView, Phase, Copy } from '../lib/player/loadingModel';
 
 // Uptime audit 2026-12-19: a hung API held the player on "Finding sources"
@@ -123,9 +122,6 @@ describe('service-down probe', () => {
 });
 
 describe('service-down copy', () => {
-  it('log line', () => {
-    expect(describeEvent({ type: 'service-down' })).toBe('Streams service is down · retrying');
-  });
   it('loading view says the service is down instead of Finding sources', () => {
     const v = loadingView({ now: 5000, playAt: 0, title: 'X', sources: null, attempts: [], checks: [], serviceDown: true });
     expect(v.phase).toBe(Phase.SERVICE_DOWN);

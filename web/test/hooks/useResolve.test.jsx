@@ -12,7 +12,7 @@ vi.mock('../../lib/backend', () => ({
   sinkLengthSuspect: (list) => list,
 }));
 
-const { useResolve, describe: describeEvent, bestLabel } =
+const { useResolve, bestLabel } =
   await import('../../lib/player/useResolve');
 const { thumbCandidates } = await import('../../lib/player/seekPreviewRules');
 
@@ -26,39 +26,6 @@ function harness(props = { mediaType: 'movie', tmdbId: 13 }) {
 beforeEach(() => {
   emit.fn = null;
   localStorage.clear();
-});
-
-describe('useResolve — the progress log', () => {
-  it('renders a line for each real server event', () => {
-    // This is the regression: the log stayed empty while events arrived.
-    const api = harness();
-    act(() => emit.fn.onEvent({ type: 'wave-start', providers: ['a', 'b'], t: 1 }));
-    act(() => emit.fn.onEvent({ type: 'extract-start', provider: 'a', t: 2 }));
-    expect(api.log.map(l => l.line)).toEqual(['Trying a, b', 'Opening a']);
-  });
-
-  it('keeps only the last four lines, so the overlay cannot grow forever', () => {
-    const api = harness();
-    for (let i = 0; i < 8; i++) {
-      act(() => emit.fn.onEvent({ type: 'extract-start', provider: `p${i}`, t: i }));
-    }
-    expect(api.log).toHaveLength(4);
-    expect(api.log[3].line).toBe('Opening p7');
-  });
-
-  it('ignores events with no human sentence rather than logging blanks', () => {
-    const api = harness();
-    act(() => emit.fn.onEvent({ type: 'something-internal', t: 1 }));
-    expect(api.log).toHaveLength(0);
-  });
-
-  it('does not clear the log once events have arrived', () => {
-    const api = harness();
-    act(() => emit.fn.onEvent({ type: 'cache-check', provider: 'mapple', t: 1 }));
-    expect(api.log).toHaveLength(1);
-    act(() => emit.fn.onEvent({ type: 'cache-hit', provider: 'mapple', t: 2 }));
-    expect(api.log).toHaveLength(2);
-  });
 });
 
 describe('useResolve — sources', () => {
@@ -182,17 +149,6 @@ describe('useResolve — switching', () => {
     const api = harness();
     act(() => api.switchSource({ provider: 'vidking', masterUrl: 'https://v/1.m3u8' }));
     expect(api.stream.progressive).toBe(false);
-  });
-});
-
-describe('describe()', () => {
-  it('covers every event type the resolver emits', () => {
-    const types = ['cache-check', 'cache-hit', 'wave-start', 'extract-start',
-                   'extract-ok', 'extract-fail', 'validate-ok', 'validate-fail'];
-    for (const type of types) {
-      const line = describeEvent({ type, provider: 'p', providers: ['p'], ms: 1000, t: 1 });
-      expect(line, type).toBeTruthy();
-    }
   });
 });
 

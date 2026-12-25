@@ -19,103 +19,6 @@ import { requestKeyOf, keepRequest, playableFor } from './seekPreviewRules';
 const browserFallback = (type, tmdbId, { season, episode, signal }) =>
   oneTouchRowsCached({ type, tmdbId, season, episode, signal });
 
-/** Real server events -> human sentences. Reports fact, not a timed guess. */
-export function describe(e) {
-  switch (e.type) {
-    case 'cache-check':   return `Validating saved source (${e.provider}) · checking manifest and first segment`;
-    case 'cache-hit':     return `Using saved source (${e.provider})`;
-    case 'wave-start':    return `Trying ${(e.providers || []).join(', ')}`;
-    // "Opening" was a lie whenever the gate was busy: the message appeared the
-    // moment a provider was QUEUED and then sat unchanged for as long as 12
-    // seconds while nothing happened. A viewer reads that as the player being
-    // stuck. Say which it is.
-    case 'extract-start':
-      return e.queued > 0
-        ? `Waiting for a slot — ${e.queued} ahead (${e.provider})`
-        : `Opening ${e.provider}`;
-    case 'extract-ok':    return `Stream found on ${e.provider} · validating playback (${(e.ms / 1000).toFixed(1)}s)`;
-    case 'extract-fail':  return `${e.provider} had nothing — moving on`;
-    case 'validate-ok':   return `Verified ${e.provider}${e.quality ? ` · ${e.quality}` : ''}`;
-    case 'validate-fail': return `${e.provider} failed the check — moving on`;
-    case 'fast-start':    return `Opening fast API (${e.provider})`;
-    case 'fast-miss':     return `${e.provider} had no match · trying browser sources`;
-    case 'fast-fail':     return `${e.provider} unavailable · trying browser sources`;
-    case 'fast-hit':      return `Fast API ready (${e.provider})`;
-    case 'fast-lost':     return `${e.provider} answered but a faster source won`;
-    case 'service-down':  return 'Streams service is down · retrying';
-    case 'service-up':    return 'Streams service is back · waiting for sources';
-    default:              return null;
-  }
-}
-
-/**
- * Fold one server event into the per-provider track.
- *
- * Pure, and exported, so the state machine can be tested without mounting a
- * player. Returns the SAME array reference when nothing changed, so React
- * skips the re-render on the many events that say nothing about a provider.
- *
- * Ordering is the roster order from `wave-start`, not arrival order: rows must
- * not jump around under the viewer's eye as results come back out of order.
- */
-export function trackReducer(rows, e) {
-  // A wave announces its whole roster before any of it runs. Seeding every
-  // provider as `queued` here is what makes the wait legible from the first
-  // frame - otherwise rows pop in one at a time and the viewer cannot tell
-  // how much is still to come.
-  if (e.type === 'wave-start') {
-    const names = e.providers || [];
-    if (!names.length) return rows;
-    const add = names
-      .filter(n => !rows.some(r => r.name === n))
-      .map(n => ({ name: n, state: 'queued', queued: 0, ms: 0 }));
-    return add.length ? [...rows, ...add] : rows;
-  }
-
-  const patch = {
-    // `queued` on extract-start is the gate depth AT THE MOMENT this provider
-    // was submitted. It is why a row can sit at "opening" for ten seconds and
-    // still be healthy - it never started.
-    'extract-start': () => (e.queued > 0
-      ? { state: 'queued', queued: e.queued }
-      : { state: 'opening', queued: 0 }),
-    'extract-ok':    () => ({ state: 'validating', queued: 0, ms: e.ms || 0 }),
-    'extract-fail':  () => ({ state: 'failed', queued: 0, ms: e.ms || 0 }),
-    // A source that extracts but fails validation is not a source. Showing it
-    // as `found` would promise the viewer a stream that will never play.
-    'validate-fail': () => ({ state: 'failed', queued: 0 }),
-    'validate-ok':   () => ({ state: 'ok', queued: 0 }),
-    // The fast tier and the cache never go near the gate, so they emit no
-    // extract events at all. Without these two the track stays empty on the
-    // ~80% of resolves that never open a browser.
-    'fast-hit':      () => ({ state: 'ok', queued: 0, ms: e.ms || 0 }),
-    'fast-start':    () => ({ state: 'opening', queued: 0 }),
-    'fast-miss':     () => ({ state: 'failed', queued: 0, ms: e.ms || 0 }),
-    'fast-fail':     () => ({ state: 'failed', queued: 0, ms: e.ms || 0 }),
-    // A fast source that answered but did not win the race - not a miss, not
-    // a failure, it simply arrived second. Without this its row sat at
-    // "opening" forever: it never received ANY terminal event, since
-    // Promise.any only reports the winner. Measured live, tmdb 617405:
-    // showsst and mappleapi both hit in 1.5-6.2s but the UI showed them
-    // opening at 11s+ because vidzee won the overall race first.
-    'fast-lost':     () => ({ state: 'failed', queued: 0 }),
-    'cache-hit':     () => ({ state: 'ok', queued: 0 }),
-    // Cache validation is a real network check, not a lookup. Keep it visible
-    // while the resolver fetches the manifest, variant and first segment.
-    'cache-check':   () => ({ state: 'validating', queued: 0 }),
-  }[e.type];
-  if (!patch || !e.provider) return rows;
-
-  const at = rows.findIndex(r => r.name === e.provider);
-  const next = { name: e.provider, state: 'queued', queued: 0, ms: 0, ...(rows[at] || {}), ...patch() };
-  if (at === -1) return [...rows, next];
-  const prev = rows[at];
-  if (prev.state === next.state && prev.queued === next.queued && prev.ms === next.ms) return rows;
-  const out = rows.slice();
-  out[at] = next;
-  return out;
-}
-
 /** Best rung a source offers, as a short label — the reason to switch to it. */
 export function bestLabel(variants, quality) {
   const res = variants?.[0]?.resolution || quality;
@@ -127,9 +30,7 @@ export function bestLabel(variants, quality) {
 /**
  * Owns the resolve: the SSE stream and everything it produces.
  *
- * Nothing outside this hook writes `stream`, `log`, `sources` or `error`.
- * That single-owner rule is why the progress log stopped rendering before —
- * an unrelated effect was clearing it mid-flight.
+ * Nothing outside this hook writes `stream`, `sources` or `error`.
  */
 /**
  * Identity of a source row.
@@ -195,16 +96,11 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   // the id identifies the exact row that is playing. The name stays because
   // recovery and the dead-source set are keyed by provider.
   const [currentSourceId, setCurrentSourceId] = useState(null);
-  // True while a forced re-resolve runs, so the loading screen can say so.
-  const [refreshing, setRefreshing] = useState(false);
   const [sourcesPending, setSourcesPending] = useState(true);
   // True while the ?full=1 follow-up of a partial answer runs. Unlike
   // sourcesPending it always ends (rows, no rows or a failure), so the
   // failover can wait on it (lib/player/fullWait.js).
   const [morePending, setMorePending] = useState(false);
-  const [log, setLog] = useState([]);
-  const [providers, setProviders] = useState([]);
-  const [stage, setStage] = useState(0);
   const [error, setError] = useState(null);
   // /api/health failed while the source list was on its way (lib/backend.js
   // SERVICE_PROBE). The loading screen says so instead of "Finding sources".
@@ -252,8 +148,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
     // goes to same-origin `/api/resolve/...`, so the browser can no longer be
     // blocked by scheme mismatch and a misconfigured resolver surfaces as the
     // relay's 502 through onFail instead. See the note in lib/api.js.
-    setError(null); setStage(0); setLog([]); setProviders([]); setServiceDown(false);
-    setRefreshing(Boolean(refresh));
+    setError(null); setServiceDown(false);
     setSourcesPending(true);
     setMorePending(false);
     // Every row this load adds is labelled with the request it was loaded for,
@@ -306,17 +201,9 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
         if (e.type === 'resolved') { setSourcesPending(false); return; }
         if (e.type === 'service-down') setServiceDown(true);
         if (e.type === 'service-up') setServiceDown(false);
-        // Before describe()'s early return: the track cares about events
-        // that produce no log line, and vice versa.
-        setProviders(rows => trackReducer(rows, e));
-        const line = describe(e);
-        if (!line) return;
-        setLog(l => [...l.slice(-3), { id: `${e.type}-${e.provider}-${e.t}`, line }]);
-        if (e.type === 'extract-ok' || e.type === 'cache-check') setStage(1);
       },
       onDone: (d) => {
         setServiceDown(false);
-        setStage(2);
         const play = (row) => {
           setStream(streamFromRow(row) ?? row);
           setCurrentSource(row.provider ?? null);
@@ -553,7 +440,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
     setError(reason);
   }, []);
 
-  return { requestKey, stream, sources, currentSource, currentSourceId, sourcesPending, morePending, log, stage, error, providers, refreshing, serviceDown,
+  return { requestKey, stream, sources, currentSource, currentSourceId, sourcesPending, morePending, error, serviceDown,
            sameNameFilm,
            mergeSources, replaceSource, replaceSources, requestedAt,
            load, switchSource, setError, stop, raceVerdict, hedgeHeadBytes, hedgeHeadFailed };
