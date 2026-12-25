@@ -70,9 +70,10 @@ class MmFullAfterHealTest {
     }
 
     @Test fun theWaitRunsFromTheAskStartNotTheCallStart() = runBlocking {
-        // Asks go out at ~400 ms; slow answers 250 ms later. From the call start a 300 ms cap cuts it.
-        serve(slowMs = 250, embedMs = 400)
-        val mm = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 300, lateAskMs = null)
+        // Asks go out at ~1,200 ms; slow answers 250 ms later. Counted from the call start, a
+        // 1,000 ms cap is over before the ask; from the ask start it leaves 750 ms for a busy machine.
+        serve(slowMs = 250, embedMs = 1_200)
+        val mm = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 1_000, lateAskMs = null)
         val rows = mm.resolveAll("movie", 10, 0, 0)
         assertEquals(setOf("$base/a.m3u8", "$base/late.m3u8"), rows.map { it.url }.toSet())
         assertTrue("every server heard: complete", rows.none { it.incomplete })
