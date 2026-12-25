@@ -30,9 +30,7 @@
   --color-surface-solid:#11131E;                      /* poster placeholder, inputs */
   --color-border:rgb(var(--rgb-white) / .12);       /* the one border; accent never used for borders */
   --color-border-hover:rgb(var(--rgb-white) / .24); /* hover, and controls that need a visible edge */
-  --color-border-strong:var(--color-border-hover);  /* legacy name */
   /* Light fills on the dark page, low to high: hover wash, secondary button, pressed. */
-  --color-fill-0:rgb(var(--rgb-white) / .04);
   --color-fill-1:rgb(var(--rgb-white) / .06);
   --color-fill-2:rgb(var(--rgb-white) / .1);
   --color-fill-3:rgb(var(--rgb-white) / .18);
@@ -50,7 +48,6 @@
   --indicator:var(--text-faint);
   --indicator-active:var(--color-text-primary);                           /* 3.9:1, decorative/large only */
   --color-white:#FFFFFF;
-  --color-black:#000000;
   --color-accent-from:rgb(var(--rgb-accent-from));
   --color-accent-to:rgb(var(--rgb-accent-to));
   /* Use as `background:var(--color-accent-gradient) border-box no-repeat`:
@@ -59,7 +56,6 @@
   --color-accent-gradient:linear-gradient(120deg,var(--color-accent-from),var(--color-accent-to));
   --color-on-accent:#FFFFFF;
   --color-success:rgb(var(--rgb-success));
-  --color-success-bg:rgb(var(--rgb-success) / .12);
   --color-warn:rgb(var(--rgb-warn));
   --color-danger:rgb(var(--rgb-danger));
   --color-success-line:#2E5C45;
@@ -67,7 +63,6 @@
   --color-danger-line:#5C3030;
   --color-danger-bg:#2A1414;
   --color-danger-text:#F0B8B8;
-  --color-focus:var(--color-accent-to);
   --color-player-bg:var(--color-bg);   /* player stage and letterbox: the app ground, so no seam against the page */
   --color-scrim:rgb(var(--rgb-bg) / .66);
   --color-accent:var(--color-accent-to);          /* the one accent: progress, active dot/tab, focus */
@@ -158,7 +153,6 @@
   /* Legacy names, now the one style. */
   --btn-secondary-bg:var(--btn-bg);
   --btn-secondary-bg-hover:var(--btn-bg-hover);
-  --btn-on-art-bg:var(--btn-bg);
   --btn-secondary-fg:var(--btn-fg);
   --chip-on-bg:var(--sel-bg);
   --chip-on-fg:var(--sel-fg);
@@ -201,8 +195,6 @@
   --player-panel-radius:var(--radius-lg);
   --player-panel-w:320px;
   --player-panel-bottom:96px;                           /* panel sits above the control bar, bottom-right */
-  --player-panel-pad:var(--space-4);
-  --player-divider:rgb(var(--rgb-white) / .08);         /* at most one, under the panel title */
   --player-row-h:40px;
   --player-row-h-touch:48px;                            /* phone touch target */
   --player-row-pad-x:var(--space-4);
@@ -261,10 +253,6 @@
   --loader-ring-turn-reduced:2400ms;                    /* prefers-reduced-motion */
   --loader-ring-fade-in:240ms;
 
-  /* Lab demo art: fixed illustrative gradients, not UI colour. */
-  --art-warm:linear-gradient(145deg,#795743,#251B18 66%,#B68C5C);
-  --art-cool:linear-gradient(145deg,#487798,#162C43 64%,#D9A65C);
-
   /* ── Radius ── */
   --radius-sm:6px;     /* badges, menu rows, small controls */
   --radius-md:10px;    /* cards, posters, inputs, tiles */
@@ -295,8 +283,6 @@
   --space-16:64px;
   --space-18:72px;
   --space-20:80px;
-  --space-21:84px;
-  --space-22:88px;
   --space-24:96px;
 
   /* ── Type ── */
@@ -310,7 +296,7 @@
   --text-lg:18px;   --lh-lg:1.4;
   --text-xl:22px;   --lh-xl:1.3;
   --text-2xl:28px;  --lh-2xl:1.2;
-  --text-3xl:40px;  --lh-3xl:1.1;
+  --lh-3xl:1.1;
   --weight-regular:400;
   --weight-medium:500;
   --weight-semibold:600;
@@ -360,7 +346,6 @@
 
   /* ── Glass ── */
   --blur-sm:blur(8px);
-  --blur-glass:blur(18px) saturate(140%);
   --art-blur:24px;            /* player loading backdrop */
 
   /* ── Motion ── */
@@ -379,8 +364,6 @@
   --z-header:20;
   --z-bottom-nav:30;
   --z-player:60;
-  --z-modal:80;
-  --z-toast:90;
 
   /* ── Layout ── */
   --gap:var(--space-4);
@@ -404,7 +387,6 @@
   --control-h:32px;
   --tabbar-h:56px;
   /* Phone home hero (< 640px): 4:5-ish, text stack <= ~32% of it. */
-  --hero-height-phone:min(78svh, 125vw);
   --hero-title-phone:24px;
   --hero-title-phone-lh:1.2;
   --hero-meta-phone:12px;
@@ -437,9 +419,7 @@
   --display:var(--font-display);
   --ui:var(--font-sans);
   --telugu:var(--font-telugu);
-  --radius:var(--radius-md);
   --ease:var(--ease-standard);
-  --focus-ms:var(--duration-slow);
 }
 
 @media (min-width:720px){

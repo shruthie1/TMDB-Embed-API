@@ -401,7 +401,6 @@ html[data-tv="true"] .detail-back{display:none}
 .btn:active{transform:translateY(0)}
 .btn:focus-visible{transform:translateY(-1px)}
 .btn .ico{width:14px;height:14px;flex:none}
-.btn.icon-only{padding:var(--space-3) var(--space-3-5)}
 
 /* ---- Facts ---- */
 .facts{
@@ -419,7 +418,6 @@ html[data-tv="true"] .detail-back{display:none}
 @media (max-width:559px){
   .facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4) var(--space-5);margin-top:var(--space-7);padding-top:var(--space-5)}
 }
-.detail-lines-skel{margin-top:var(--space-9);max-width:420px}
 
 @media (max-width:620px){
   .hero{min-height:auto}
@@ -450,12 +448,6 @@ html[data-tv="true"] .detail-back{display:none}
    which may overhang the stage (.player clips it). Before the frame size is
    known, the rule above shows the whole frame. */
 .player{overflow:hidden}
-.player-close{
-  position:absolute;top:14px;right:14px;z-index:3;padding:var(--space-2) var(--space-4);
-  border:1px solid var(--line);background:rgb(var(--rgb-bg) / .72);font-size:13px;
-  backdrop-filter:blur(6px);
-}
-
 
 .overlay{
   position:absolute;inset:0;display:flex;flex-direction:column;
@@ -497,81 +489,6 @@ html[data-tv="true"] .detail-back{display:none}
 }
 @media (min-width:560px){ .rail.grid{display:grid} .rail.grid > *{flex:initial} }
 
-/* Live resolver log — real server events, newest last, older lines dimmed. */
-.ov-log{
-  list-style:none;margin:var(--space-4) 0 0;padding:0;min-height:66px;
-  display:flex;flex-direction:column;gap:var(--space-1);align-items:center;
-}
-.ov-log li{
-  font-size:13px;color:var(--paper-2);margin:0;
-  font-variant-numeric:tabular-nums;
-}
-/* Newest line full strength, older ones fading back. Driven by --age so the
-   entry animation and the dimming cannot fight over `opacity`. */
-.ov-log-line{
-  opacity:calc(1 - var(--age,0) * 0.26);
-  animation:log-in .3s var(--ease);
-  transition:opacity .3s var(--ease);
-}
-@keyframes log-in{ from{transform:translateY(4px)} to{transform:none} }
-@media (prefers-reduced-motion:reduce){ .ov-log-line{animation:none} }
-
-/* Per-provider track — the queue, made visible.
-
-   The log above is history; this is state. A provider can sit at "opening"
-   for ten seconds while it is really QUEUED behind other extractions on a
-   two-core VM, and the viewer reads that as a hung player. One row per
-   provider, with the queue depth spelled out, turns an opaque wait into a
-   legible one. Rows hold roster order so nothing jumps as results land. */
-.ov-track{
-  list-style:none;margin:var(--space-4-5) 0 0;padding:0;width:min(300px,78vw);
-  display:flex;flex-direction:column;gap:1px;
-  border-top:1px solid var(--color-border);
-}
-.ov-track-row{
-  display:flex;align-items:center;gap:var(--space-2);
-  padding:var(--space-1-5) var(--space-0-5);border-bottom:1px solid var(--color-border);
-  font-size:12.5px;color:var(--mid);
-  /* Opacity travels through --row-op because the entry keyframe below fills
-     to its final value, and a filled animation beats a normal declaration -
-     a plain `opacity` on .is-failed silently never applied. Same collision
-     .ov-log-line documents for --age. */
-  --row-op:1;
-  animation:track-in .26s var(--ease) both;
-}
-.ov-track-name{
-  flex:1;text-align:left;color:var(--paper-2);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.ov-track-state{
-  font-size:11px;letter-spacing:.06em;text-transform:uppercase;
-  color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap;
-}
-.ov-track-num{text-transform:none;letter-spacing:normal}
-.ov-track-dot{
-  width:6px;height:6px;border-radius:var(--radius-pill);flex:none;
-  background:var(--dim);
-}
-/* Only the row that is actually working pulses. If every row animated, the
-   pulse would stop meaning "this one is running". */
-.ov-track-row.is-opening .ov-track-dot{
-  background:var(--paper);animation:track-pulse 1.15s var(--ease) infinite;
-}
-.ov-track-row.is-opening .ov-track-name,
-.ov-track-row.is-opening .ov-track-state{color:var(--paper)}
-.ov-track-row.is-ok .ov-track-dot{background:var(--color-success)}
-.ov-track-row.is-ok .ov-track-name{color:var(--paper)}
-.ov-track-row.is-ok .ov-track-state{color:var(--color-success)}
-.ov-track-row.is-failed{--row-op:.45}
-.ov-track-row.is-failed .ov-track-dot{background:transparent;box-shadow:inset 0 0 0 1px var(--color-border-hover)}
-@keyframes track-in{ from{opacity:0;transform:translateY(3px)} to{opacity:var(--row-op);transform:none} }
-@keyframes track-pulse{ 0%,100%{opacity:1} 50%{opacity:.3} }
-@media (prefers-reduced-motion:reduce){
-  /* No animation means nothing is filling opacity, so set it directly. */
-  .ov-track-row{animation:none;opacity:var(--row-op)}
-  .ov-track-row.is-opening .ov-track-dot{animation:none}
-}
-
 /* ---------------------------------------------------------------
    TV — 10-foot sizing. Everything scales up; focus must read from
    across a room, so the ring is heavier and the scale larger.
@@ -594,10 +511,6 @@ html[data-tv="true"] .detail-back{display:none}
 [data-tv="true"] .btn{padding:var(--space-4) var(--space-7);font-size:18px}
 [data-tv="true"] .detail-overview{font-size:20px}
 [data-tv="true"] .ov-title{font-size:30px}
-[data-tv="true"] .ov-log li{font-size:17px}
-[data-tv="true"] .ov-track{width:min(430px,60vw)}
-[data-tv="true"] .ov-track-row{font-size:16px;padding:var(--space-2-5) var(--space-0-5)}
-[data-tv="true"] .ov-track-state{font-size:14px}
 
 /* Transient player notice — e.g. switching to the relay after a CDN 403. */
 .toast{
@@ -649,7 +562,7 @@ html[data-tv="true"] .detail-back{display:none}
    ROW ENHANCEMENTS — see-all and a quiet continuation cue
    --------------------------------------------------------------- */
 .row-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);margin:0 0 var(--space-3)}
-.row-actions{display:flex;align-items:center;gap:var(--space-0-5)}
+
 .see-all{font-size:11.5px;color:var(--dim);letter-spacing:.03em}
 .see-all:hover,.see-all:focus-visible{color:var(--paper)}
 /* A bigger hit area, same look: the text box is 38x18 on a phone. z-index
@@ -674,12 +587,6 @@ html[data-tv="true"] .detail-back{display:none}
 .rail-mini-arrow.right{right:calc(-1 * var(--rail-gutter))}
 .rail-mini-arrow .flip{transform:rotate(180deg)}
 @media (max-width:559px){.rail-mini-arrow{display:none}}
-
-.q-badge{
-  position:absolute;top:6px;right:6px;
-  background:var(--color-overlay-5);border:1px solid var(--color-border);
-  font-size:9px;padding:var(--space-0-5) var(--space-1-5);letter-spacing:.09em;color:var(--paper-2);
-}
 
 /* ---------------------------------------------------------------
    CAST
@@ -775,10 +682,6 @@ html[data-tv="true"] .detail-back{display:none}
   font-size:12px;color:var(--dim);padding:var(--space-1-5) var(--space-1);background:none;border:0;
 }
 .clear-all:hover,.clear-all:focus-visible{color:var(--paper);text-decoration:underline}
-.result-count{
-  font-size:12px;color:var(--dim);margin:var(--space-3) 0 0;
-  font-variant-numeric:tabular-nums;letter-spacing:.03em;
-}
 
 .grid-titles{
   display:grid;gap:var(--gap);
@@ -808,13 +711,6 @@ html[data-tv="true"] .detail-back{display:none}
    --------------------------------------------------------------- */
 .nav-link.on{color:var(--paper)}
 
-.bottom-nav{
-  position:fixed;left:0;right:0;bottom:0;z-index:var(--z-bottom-nav);
-  display:flex;justify-content:space-around;
-  padding:var(--space-2) 0 calc(var(--space-2) + var(--safe-b));
-  background:var(--color-surface-3);backdrop-filter:blur(12px);
-  border-top:1px solid var(--color-border);
-}
 .tab{
   display:flex;flex-direction:column;align-items:center;gap:var(--space-1);
   font-size:10px;color:var(--dim);letter-spacing:.02em;
@@ -823,12 +719,11 @@ html[data-tv="true"] .detail-back{display:none}
 .tab.on{color:var(--paper)}
 .tab:focus-visible{color:var(--paper)}
 
-@media (min-width:900px){ .bottom-nav{display:none} }
 @media (max-width:899px){
   .nav{display:none}
   main{padding-bottom:calc(var(--tabbar-h) + var(--safe-b) + var(--page-end-phone))}   /* clear the tab bar */
 }
-[data-tv="true"] .bottom-nav{display:none}
+
 [data-tv="true"] .nav{display:flex}
 
 /* ---------------------------------------------------------------
@@ -958,14 +853,6 @@ kbd{
   padding:var(--space-0-5) var(--space-1-5);font-weight:500;
 }
 
-/* Episode number over the video, so you always know where you are. */
-.player-ep{
-  position:absolute;top:18px;left:20px;z-index:3;margin:0;
-  font-size:11px;letter-spacing:.12em;text-transform:uppercase;
-  color:var(--paper-2);text-shadow:0 1px 6px var(--color-overlay-5);
-  pointer-events:none;
-}
-
 /* End-card. Sits over the last frame rather than replacing it, so the
    episode's ending stays visible while the countdown runs. */
 .nextup{
@@ -992,7 +879,6 @@ kbd{
    survive the 10-foot test. */
 [data-tv="true"] .ep-badge{font-size:11px;padding:var(--space-0-5) var(--space-2)}
 [data-tv="true"] .nextup .ov-title{font-size:26px}
-[data-tv="true"] .player-ep{font-size:14px;top:26px;left:30px}
 
 /* ---------------------------------------------------------------
    PLAYER CONTROLS
@@ -1032,13 +918,6 @@ kbd{
   font-variant-numeric:tabular-nums;letter-spacing:.04em;
 }
 .pctl-mid{flex:1;display:grid;place-items:center;cursor:pointer}
-.pctl-big{
-  width:66px;height:66px;border-radius:var(--radius-pill);display:grid;place-items:center;
-  background:rgb(var(--rgb-bg) / .6);border:1px solid var(--line);color:var(--paper);
-  backdrop-filter:blur(8px);transition:transform .18s var(--ease);
-}
-.pctl-big:hover{transform:scale(1.08);border-color:var(--paper)}
-.pctl-big:focus-visible{transform:scale(1.08)}
 
 .pctl-bottom{
   padding:var(--space-3) var(--space-5) var(--space-4-5);
@@ -1121,23 +1000,12 @@ kbd{
 }
 @media (max-width:620px){ .pctl-vol{display:none} }
 
-.pctl-quality{
-  font-size:12px;color:var(--paper-2);border:1px solid var(--line);
-  padding:var(--space-1-5) var(--space-3);background:rgb(var(--rgb-bg) / .5);letter-spacing:.02em;white-space:nowrap;
-}
-.pctl-quality:hover{border-color:var(--paper);color:var(--paper)}
-.pctl-quality:focus-visible{color:var(--paper)}
-.pctl-quality.dim{color:var(--dim);border-color:transparent;cursor:default}
-
 /* Quality / audio menu */
 .pmenu-wrap{position:relative}
 .pmenu::-webkit-scrollbar{width:6px}
 .pmenu::-webkit-scrollbar-thumb{background:var(--line)}
 .pmenu-group + .pmenu-group{border-top:1px solid var(--raised);margin-top:var(--space-1-5);padding-top:var(--space-1-5)}
-.pmenu-label{
-  font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);
-  margin:0;padding:var(--space-1-5) var(--space-3-5) var(--space-1-5);
-}
+
 /* A row this device cannot decode (lib/player/codecSupport.js). Still tappable. */
 .pmenu-item.dim{opacity:.55}
 /* The label takes the slack, so the gap between it and the meta is part of
@@ -1191,8 +1059,6 @@ kbd{
 .pnetwork-retry{border:0;border-radius:var(--radius-pill);padding:var(--space-1) var(--space-2);background:var(--paper);color:var(--ink);font:inherit;cursor:pointer}
 
 /* TV: bigger targets, controls stay visible longer */
-[data-tv="true"] .pctl-quality{font-size:16px;padding:var(--space-2) var(--space-4-5)}
-[data-tv="true"] .pctl-big{width:88px;height:88px}
 
 /* Buffering overlay sits above the controls and owns the centre, so the
    play button never stacks underneath it. */
@@ -1300,7 +1166,6 @@ kbd{
 .person:hover .person-ph{border-color:var(--color-border-hover)}
 .person:hover b{color:var(--paper)}
 
-
 /* ---------------------------------------------------------------
    PLAYER CONTROL VISIBILITY
    .icon-btn defaults to var(--mid) — correct on the page, far too dark
@@ -1345,14 +1210,9 @@ kbd{
    Playback starts on the first validated source while the rest keep
    resolving, so this list GROWS while the video plays. The pending note is
    what stops a single entry reading as "there is only one". */
-.pctl-src{
-  margin-left:var(--space-1-5);padding-left:var(--space-1-5);border-left:1px solid var(--line);
-  color:var(--mid);font-size:11px;letter-spacing:.02em;
-}
 .pmenu-note{
   margin:var(--space-1-5) var(--space-3) var(--space-0-5);font-size:10.5px;color:var(--dim);letter-spacing:.02em;
 }
-[data-tv="true"] .pctl-src{font-size:14px}
 
 /* ── Separate Source / Quality / Audio pickers ─────────────────────────────
    One combined menu implied the options coexisted. They do not: quality is a
@@ -1368,18 +1228,11 @@ kbd{
 .pctl-pick:hover{border-color:var(--paper);color:var(--paper)}
 .pctl-pick:focus-visible{color:var(--paper)}
 .pctl-pick.dim{color:var(--dim);border-color:transparent;cursor:default}
-/* The label stays quiet; the VALUE is what you scan for. */
-.pctl-pick-k{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
-.pctl-pick-v{font-variant-numeric:tabular-nums}
-.pctl-pick.dim .pctl-pick-k{color:var(--line)}
 
 @media (max-width:559px){
-  /* On a phone the row is tight - the value alone still identifies the control. */
-  .pctl-pick-k{display:none}
   .pctl-pick{padding:var(--space-1-5) var(--space-2-5)}
 }
 [data-tv="true"] .pctl-pick{font-size:16px;padding:var(--space-2) var(--space-4-5)}
-[data-tv="true"] .pctl-pick-k{font-size:12px}
 
 /* ── Captions ──────────────────────────────────────────────────────────────
    The browser default is a hard black box behind every cue, which sits badly
@@ -1449,7 +1302,6 @@ kbd{
   white-space:pre-wrap;
 }
 
-
 /* Caption settings, inside the subtitles picker - shown only once a language
    is on, since size and sync are meaningless with captions off. */
 .sub-settings{
@@ -1460,21 +1312,6 @@ kbd{
 .sub-set-k{
   font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);
 }
-.sub-set-v{display:flex;align-items:center;gap:var(--space-1)}
-.sub-chip{
-  min-width:22px;height:22px;padding:0 var(--space-1-5);font-size:11px;line-height:1;
-  border:1px solid var(--line);background:none;color:var(--mid);
-  display:grid;place-items:center;
-}
-.sub-chip:hover{border-color:var(--paper);color:var(--paper)}
-.sub-chip:focus-visible{color:var(--paper)}
-.sub-chip.on{background:var(--paper);color:var(--ink);border-color:var(--paper)}
-.sub-set-num{
-  font-size:11px;color:var(--paper-2);min-width:42px;text-align:center;
-  font-variant-numeric:tabular-nums;
-}
-[data-tv="true"] .sub-chip{min-width:30px;height:30px;font-size:14px}
-[data-tv="true"] .sub-set-num{font-size:14px;min-width:54px}
 
 /* ═══ PORTRAIT (phones) ════════════════════════════════════════════════════
    Measured on a 390x844 phone: Play sat at 595px with browser chrome above it,
@@ -1593,8 +1430,6 @@ kbd{
 /* These popups are short - one list, no sub-settings - so they hug the button
    instead of using the tall .pmenu-sheet frame. */
 
-
-
 @media (max-width:559px){
   /* Everything fits on ONE row now that the three pickers collapsed into a
      single settings button. The old rule gave .pctl-picks a full-width row of
@@ -1628,9 +1463,6 @@ kbd{
      live top-right, and hide only the links the bottom tabs already carry. */
   .nav{ display:flex;gap:0 }
   .nav-link:not(.nav-search){ display:none }
-  .nav-search{ padding:var(--space-2);min-width:40px;min-height:40px;justify-content:center }
-  .nav-search span{ display:none }
-  .nav-search .ico{ width:19px;height:19px }
 
   /* Compact everything a notch: more content per screen without shrinking
      touch targets, which stay at 40px+. */
@@ -1664,10 +1496,8 @@ kbd{
 
 /* Tighter rows than the old single-purpose menus - four groups in one sheet
    is a lot of vertical space to spend. */
-.pmenu-sheet .pmenu-label{ padding:var(--space-2-5) var(--space-3-5) var(--space-1);font-size:9px }
 .pmenu-sheet .pmenu-group + .pmenu-group{ margin-top:var(--space-0-5);padding-top:var(--space-0-5) }
 .pmenu-sheet .sub-settings{ padding:var(--space-2) var(--space-3-5) var(--space-1) }
-
 
 /* ── Subtitle settings inside the sheet ────────────────────────────────────
    Cramped one-letter chips and a bare -/+ said nothing about what they did.
@@ -1741,31 +1571,6 @@ kbd{
 /* The rail is a grid, so stretching the items gives every card equal height. */
 .rail, .grid-titles{ align-items:stretch }
 .rail > *, .grid-titles > *{ height:100% }
-
-/* ── Source language labelling ─────────────────────────────────────────────
-   Nothing in an HLS stream tells us its spoken language: the muxer stamps
-   `TAG:language=eng` on every track (video included), and TMDB describes the
-   film rather than whichever dub a provider serves. So a person labels it
-   once, and that label names the source from then on. */
-.pmenu-tag-btn{
-  display:block;width:calc(100% - 24px);margin:var(--space-1-5) var(--space-3) var(--space-0-5);padding:0;
-  background:none;border:0;text-align:left;cursor:pointer;
-  font-size:10.5px;color:var(--dim);letter-spacing:.02em;
-}
-.pmenu-tag-btn:hover{color:var(--fg)}
-.pmenu-tagger{
-  display:flex;flex-wrap:wrap;gap:var(--space-1-5);margin:var(--space-2) var(--space-3) var(--space-1);
-}
-.pmenu-chip{
-  padding:var(--space-1) var(--space-2-5);border:1px solid var(--line);border-radius:var(--radius-pill);
-  background:none;color:var(--mid);font-size:11px;cursor:pointer;
-  letter-spacing:.02em;
-}
-.pmenu-chip:hover{color:var(--fg);border-color:var(--fg)}
-.pmenu-chip.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-/* Touch targets on TV and phones: 11px chips are unhittable with a D-pad. */
-[data-tv="true"] .pmenu-chip{font-size:14px;padding:var(--space-2) var(--space-3-5)}
-[data-tv="true"] .pmenu-tag-btn{font-size:13px}
 
 /* ── Provider admin ────────────────────────────────────────────────────────
    A maintenance screen, not part of the viewing experience: plain, dense,
@@ -2069,7 +1874,6 @@ kbd{
 .st-note{color:var(--dim);font-size:11.5px;margin:0 0 var(--space-4-5);max-width:74ch;line-height:1.6}
 .st-err{background:var(--color-danger-bg);border:1px solid var(--color-danger-line);color:var(--color-danger-text);
   padding:var(--space-2) var(--space-3);font-size:13px}
-.st-load{color:var(--dim);font-size:13px}
 
 /* Wide tables scroll in their own box; the page itself never scrolls sideways. */
 .st-wrap{overflow-x:auto;border-top:1px solid var(--color-border)}
@@ -2159,12 +1963,6 @@ kbd{
 .st-arrow{display:inline-block;min-width:9px;font-size:9px}
 .st-hint{color:var(--dim);font-size:12px;white-space:nowrap}
 
-.st-sortbtn{padding:var(--space-1-5) var(--space-3);font:inherit;font-size:12px;color:var(--mid);
-  background:none;border:1px solid var(--color-border);cursor:pointer;
-  transition:color .16s var(--ease),border-color .16s var(--ease)}
-.st-sortbtn:hover{color:var(--paper-2)}
-.st-sortbtn.on{color:var(--ink);background:var(--paper);border-color:var(--color-border-hover)}
-
 .st-clickable{cursor:pointer}
 .st-clickable:hover td{background:var(--surface)}
 .st-open td{background:var(--surface)}
@@ -2205,85 +2003,6 @@ kbd{
    row says so rather than showing an empty space. */
 .st-audio{display:flex;gap:var(--space-1-5);flex-wrap:wrap;align-items:center;font-size:11px}
 .st-lang{text-transform:uppercase;letter-spacing:.08em;color:var(--paper-2)}
-
-/* ── Install chip ───────────────────────────────────────────────────────────
-   The PWA install offer. Was inline styles on the element, which cannot
-   express hover, :focus-visible, reduced motion or the dark/light split, and
-   hardcoded raw colour values instead of the tokens - so it drifted the moment
-   the palette moved. */
-.pwa-install{
-  position:fixed;
-  inset-inline:0;
-  /* Clear of the bottom nav AND the phone's home indicator. */
-  bottom:calc(env(safe-area-inset-bottom, 0px) + 72px);
-  z-index:var(--z-player);
-  display:flex;justify-content:center;
-  padding:0 var(--space-4);
-  /* The positioning layer spans the viewport, so it must not swallow taps
-     meant for the page behind it; only the card itself is interactive. */
-  pointer-events:none;
-}
-.pwa-card{
-  pointer-events:auto;
-  display:flex;align-items:center;gap:var(--space-2-5);
-  max-width:min(92vw, 460px);
-  padding:var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-4);
-  border-radius:var(--radius-pill);
-  background:color-mix(in srgb, var(--ink) 88%, transparent);
-  border:1px solid var(--color-border);
-  /* Two shadows:a tight one to seat the card, a wide soft one so it reads
-     against both a bright frame and a dark one. */
-  box-shadow:var(--shadow-md);
-  backdrop-filter:blur(10px) saturate(1.2);
-  -webkit-backdrop-filter:blur(10px) saturate(1.2);
-  animation:pwa-rise .32s var(--ease) both;
-}
-@keyframes pwa-rise{
-  from{opacity:0;transform:translateY(10px) scale(.98)}
-  to{opacity:1;transform:none}
-}
-/* An entrance animation on a surface that appears unprompted is exactly what
-   this setting is for. */
-@media (prefers-reduced-motion:reduce){
-  .pwa-card{animation:none}
-}
-.pwa-label{
-  font-size:14px;line-height:1.2;
-  color:var(--paper);
-  /* Holds the card's shape when the viewport is narrow. */
-  white-space:nowrap;
-}
-.pwa-btn{
-  border:0;border-radius:var(--radius-pill);
-  font:inherit;font-size:14px;line-height:1;
-  padding:var(--space-2) var(--space-4);
-  cursor:pointer;
-  transition:background .18s var(--ease), color .18s var(--ease),
-             opacity .18s var(--ease), transform .18s var(--ease);
-}
-.pwa-btn:active{transform:scale(.97)}
-.pwa-add{
-  background:var(--paper);
-  color:var(--ink);
-  font-weight:500;
-  /* The one emphasised control on the card. */
-  letter-spacing:.01em;
-}
-.pwa-add:hover{background:var(--color-white)}
-.pwa-dismiss{
-  background:transparent;
-  color:var(--paper);
-  opacity:.62;
-  padding:var(--space-2) var(--space-3);
-}
-.pwa-dismiss:hover{opacity:1}
-/* Keyboard and D-pad users need to see where they are; `.focusable` elsewhere
-   supplies this, and the chip must match rather than invent its own. */
-
-.ov-track-row.is-validating .ov-track-dot{background:var(--paper);animation:track-pulse 1.15s var(--ease) infinite}
-.ov-track-row.is-validating .ov-track-name,.ov-track-row.is-validating .ov-track-state{color:var(--paper)}
-/* A television has no rotation to respond to, so this must never appear there
-   even if some future path sets the flag. */
 
 /* Audio timing bar, inside the Audio menu. Built like .pctl-scrub - the same
    drag-to-preview gesture - but centred on zero instead of filling from the
@@ -2464,11 +2183,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
    safe area. Inactive
    items are muted; the active item is plain white icon and label, with a
    heavier icon stroke. No pill, no underline, no glow. */
-.bottom-nav{
-  height:calc(var(--tabbar-h) + var(--safe-b));padding:0 0 var(--safe-b);align-items:stretch;
-  background:var(--glass-bg);border-top:1px solid var(--glass-hairline);
-  -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
-}
+
 .tab{
   flex:1 1 0;justify-content:center;gap:var(--space-1);
   font-size:var(--text-xs);color:var(--color-text-muted);letter-spacing:0;
@@ -2642,8 +2357,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .ov-details summary:hover{color:var(--color-text-primary)}
 .ov-details summary.focusable:focus-visible,.ov-details summary.focusable:focus{transform:none}
 .ov-details[open] summary{margin-bottom:var(--space-2)}
-.ov-details .ov-track,.ov-details .ov-log{margin-inline:0}
-.ov-elapsed{margin:var(--space-2) 0 0;font-variant-numeric:tabular-nums}
+
 .ov-error-icon{
   display:grid;place-items:center;width:var(--space-10);height:var(--space-10);margin-bottom:var(--space-3);
   border-radius:var(--radius-pill);border:1px solid var(--color-border-hover);
@@ -2713,18 +2427,18 @@ html[data-tv="true"] .ov-resolving .ov-card{overflow:visible;max-height:none}
    No border or outline at rest. Hover and focus fill a soft rounded square;
    only keyboard and D-pad focus adds the cyan ring. Menus are glass panels
    with list rows and a check on the selected row. No pills. */
-.tvbar-btn,.sub-chip {
+.tvbar-btn{
   border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;
   transition:background var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard);
 }
-.tvbar-btn:hover,.sub-chip:hover {background:rgb(var(--rgb-white) / .1);color:var(--color-text-primary)}
-.tvbar-btn:focus,.sub-chip:focus {border-color:transparent;transform:none}
+.tvbar-btn:hover{background:rgb(var(--rgb-white) / .1);color:var(--color-text-primary)}
+.tvbar-btn:focus{border-color:transparent;transform:none}
 /* Focus ring: keyboard / D-pad only (:focus-visible), neutral, 2px with a
    2px gap, and it follows the control's own radius. No glow, no pill. */
-.tvbar-btn:focus-visible,.sub-chip:focus-visible,[data-tv="true"] .tvbar-btn:focus {
+.tvbar-btn:focus-visible,[data-tv="true"] .tvbar-btn:focus{
   background:rgb(var(--rgb-white) / .1);color:var(--color-text-primary);transform:none}
 /* Selected option in a row of choices: a light tint and bright text, no fill. */
-.tvbar-btn.on,.sub-chip.on {
+.tvbar-btn.on{
   background:rgb(var(--rgb-white) / .14);color:var(--color-text-primary);font-weight:var(--weight-medium)}
 .sub-seg{border:0;gap:var(--space-1)}
 .pmenu-sheet-head{background:var(--color-surface-3)}
@@ -2906,7 +2620,7 @@ html .sync-bar:focus-visible {outline:none}
 /* ── Player menus: dark glass, not a solid slab ─────────────────────────────
    The settings sheet and the picker menus were near-opaque surface-3, which
    read as a black panel over the picture. Same glass as the header and tabs. */
-.pmenu-label{color:var(--color-text-muted)}
+
 .pmenu-meta{color:var(--color-text-muted)}
 /* Selection marks are white, like the active indicator. No accent. */
 .pmenu-item.on>svg{color:var(--color-text-primary)}
@@ -2920,7 +2634,7 @@ html .sync-bar:focus-visible {outline:none}
   min-height:48px;padding:0 var(--space-2) 0 var(--space-4);color:var(--color-text-secondary);
 }
 /* Every row 48px with 16px sides; section labels share the row inset. */
-.pmenu-sheet .pmenu-label{padding:var(--space-3) var(--space-4) var(--space-1)}
+
 .pmenu-sheet .pmenu-group + .pmenu-group{margin:0;padding:0;border-top:1px solid var(--color-border)}
 .pmenu-sheet .sub-settings{padding:var(--space-2) var(--space-4) var(--space-3)}
 /* Quality / Server / Audio rows: [icon][label] ...... value > */
@@ -2933,9 +2647,7 @@ html .sync-bar:focus-visible {outline:none}
    back row returns to the settings list (its onToggle goes back to 'all'). */
 .pmenu-sheet:has(.sheet-picks .pctl-pick-btn[aria-expanded="true"]) .pmenu-sheet-body > :not(.sheet-picks),
 .pmenu-sheet:has(.sheet-picks .pctl-pick-btn[aria-expanded="true"]) .sheet-picks > .pmenu-wrap:not(:has(> .pctl-pick-btn[aria-expanded="true"])){display:none}
-.sheet-picks .pctl-pick-btn[aria-expanded="true"] .ico:not(.pctl-pick-chev),
-.sheet-picks .pctl-pick-btn[aria-expanded="true"] .pctl-pick-badge,
-.sheet-picks .pmenu-pick .pmenu-label{display:none}
+.sheet-picks .pctl-pick-btn[aria-expanded="true"] .ico:not(.pctl-pick-chev),.sheet-picks .pctl-pick-btn[aria-expanded="true"] .pctl-pick-badge{display:none}
 /* Text size: all four segments sit in one track. */
 .pmenu-sheet .sub-seg{background:var(--color-surface-3);border:0;border-radius:var(--radius-md);padding:2px;gap:2px}
 .pmenu-sheet .sub-seg-btn{border:0;border-radius:var(--radius-sm)}

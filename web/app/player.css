@@ -132,7 +132,7 @@ html[data-tv="true"]:root .player .sheet-picks .pctl-pick-btn:focus{transform:no
 }
 
 /* Section headers: small, muted, desktop weight. */
-:root .player :is(.pmenu-label,.sub-set-k,.tvbar-k){
+:root .player :is(.sub-set-k,.tvbar-k){
   font-size:var(--player-section-font);font-weight:var(--player-weight);letter-spacing:.06em;text-transform:uppercase;
   color:var(--player-fg-muted);padding:var(--space-3) var(--space-3) var(--space-1);margin:0;
 }
@@ -187,15 +187,15 @@ html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta.pmenu-oneline{display:
 :root .player .pmenu-oneline .pmenu-fixed, :root .player .tvbar-oneline .pmenu-fixed{flex:none;white-space:pre}
 
 /* Settings sheet controls (size, sync, reset): plain text, soft focus. */
-:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset,.pmenu-chip,.pmenu-tag-btn){
+:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset){
   background:none;border:0;outline:none;box-shadow:none;transform:none;border-radius:var(--radius-pill);
   color:var(--player-fg-dim);font-weight:var(--weight-regular);
 }
-:root .player :is(.sub-seg-btn,.pmenu-chip).on{color:var(--player-fg);background:none;
+:root .player :is(.sub-seg-btn).on{color:var(--player-fg);background:none;
   text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
 :root .player .sub-seg{background:none;border:0}
-:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset,.pmenu-chip,.pmenu-tag-btn):focus-visible,
-html[data-tv="true"]:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset,.pmenu-chip,.pmenu-tag-btn):focus{
+:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset):focus-visible,
+html[data-tv="true"]:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset):focus{
   background:var(--player-row-focus-bg);color:var(--player-focus-fg);outline:none;box-shadow:none;transform:none;
 }
 
@@ -251,7 +251,7 @@ html[data-tv="true"]:root .player .pmenu-copy .pmenu-text{font-size:var(--player
 html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta{font-size:var(--player-row-meta-font);display:block;-webkit-line-clamp:unset;overflow:visible}
 html[data-tv="true"]:root .player .pmenu-item .pmenu-marker svg{width:var(--player-check);height:var(--player-check)}
 html[data-tv="true"]:root .player .pmenu-item:focus .pmenu-marker{color:var(--player-focus-fg)}
-html[data-tv="true"]:root .player :is(.pmenu-label,.pmenu-sheet-head){font-size:var(--player-section-font)}
+html[data-tv="true"]:root .player :is(.pmenu-sheet-head){font-size:var(--player-section-font)}
 html[data-tv="true"]:root .player .pmenu-heading{font-size:var(--player-row-font)}
 html[data-tv="true"]:root .player .sheet-picks .pctl-pick-btn{
   min-height:var(--player-row-h);padding:0 var(--player-row-pad-x);font-size:var(--player-row-font);
