@@ -580,7 +580,7 @@ module.exports.DESCRIBE_CACHE_MAX = DESCRIBE_CACHE_MAX;
 // Master construction
 //
 // The CODECS placement below is not cosmetic. Both halves of it were paid for
-// in debugging time (see the original utils/audioMerge.js), so neither should
+// in debugging time (see utils/audioMerge.js in git history), so neither should
 // be "tidied":
 //
 //   On the VARIANT: video codec ONLY. The video side is usually NOT video-only
@@ -953,7 +953,7 @@ async function realisePlan(plan, serverUrl, opts = {}) {
         { castSingleAudio: Boolean(opts.castSingleAudio) });
     return {
         playlist,
-        codecs: masterCodecs(playlist),
+        codecs: masterCodecSets(playlist),
         audioCodec: audioCodec || DEFAULT_AUDIO_CODEC,
         ptsOffset,
         videoProvider: plan.video.stream.provider,
@@ -967,7 +967,7 @@ async function realisePlan(plan, serverUrl, opts = {}) {
 // What a built master asks the browser to decode: the distinct variant video
 // codecs, and the DEFAULT rendition's audio codec. /hybrid/pair returns this so
 // the player can check MediaSource support before it switches (H8).
-function masterCodecs(playlist) {
+function masterCodecSets(playlist) {
     const video = [...new Set([...String(playlist).matchAll(/#EXT-X-STREAM-INF:[^\n]*CODECS="([^"]+)"/g)]
         .map((m) => m[1]))];
     const media = String(playlist).split('\n').filter((l) => l.startsWith('#EXT-X-MEDIA:'));
@@ -1044,7 +1044,7 @@ module.exports.languageRenditionIndex = languageRenditionIndex;
 module.exports.knownLanguageName = knownLanguageName;
 module.exports.languageDisplayName = languageDisplayName;
 module.exports.realisePlan = realisePlan;
-module.exports.masterCodecs = masterCodecs;
+module.exports.masterCodecSets = masterCodecSets;
 module.exports.planId = planId;
 module.exports.describePlansAsStreams = describePlansAsStreams;
 module.exports.proxied = proxied;

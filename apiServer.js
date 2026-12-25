@@ -202,7 +202,6 @@ app.post('/api/restart', (req,res) => {
 });
 
 // --- Basic informational endpoints ---
-// --- Basic informational endpoints ---
 
 // Public liveness probe. Every consumer reads only `ok` (web lib/backend.js,
 // APK Api.kt health(), deploy-vm.sh, watchdog, uptime-monitor.yml, Docker

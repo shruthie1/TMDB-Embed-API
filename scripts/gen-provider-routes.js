@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// Writes lib/routing/provider-routes.generated.json from the built-in table in
-// lib/routing/providerRoutes.js (builtInRoutesTable). The APK bakes that file
+// Writes lib/routing/provider-routes.generated.json from builtInRoutesTable()
+// in lib/routing/providerRoutes.js, which reads lib/providers/records.json. The APK bakes that file
 // as BuildConfig.PROVIDER_ROUTES (android/app/build.gradle.kts), its fallback
 // when the fetched resolve config has no `routes`. Never edit the JSON by hand;
 // test/routesTable.test.js fails when it differs from the code.

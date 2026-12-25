@@ -8,8 +8,8 @@ const { normaliseStreams } = require('../utils/streamSchema');
 const providerCache = new Map();
 
 // Which providers exist, and each one's entry function: lib/providers/records.js.
-// One module per record id (providers/<id>.js). Run order is the old file-scan
-// order, by name; it can decide ties.
+// One module per record id (providers/<id>.js). Run order is records.serverOrder(),
+// by id; it can decide ties.
 // A custom record (admin-made, data type) has no file: `custom:<id>`, built
 // from the record by its type's create() (customModule below).
 function getProviderFiles() {

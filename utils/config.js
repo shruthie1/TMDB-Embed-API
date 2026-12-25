@@ -61,8 +61,8 @@ function writeOverrideFile(obj) {
   }
 }
 
-// Provider ids come from the records (lib/providers/records.js), in the old
-// file-scan order. A stray file in providers/ is no longer a provider.
+// Provider ids come from the records (lib/providers/records.js), sorted by id
+// (records.serverOrder()). A stray file in providers/ is no longer a provider.
 function getProviderNames() {
   return require('../lib/providers/records').serverOrder();
 }
@@ -127,7 +127,6 @@ function normalizeConfig(base) {
   // Default values for other flags
   if (cfg.disableCache === undefined) cfg.disableCache = false;
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
-  // Proxy features removed; always use direct connections
   if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
   // TMDB ID used by the dashboard's "Run Provider Functional Checks" feature
   if (!cfg.providerCheckTmdbId) cfg.providerCheckTmdbId = '278';
