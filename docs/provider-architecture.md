@@ -22,7 +22,9 @@ Evidence is static reading unless a line says measured.
 | `state` | `off`, `testing`, `on` | A new provider starts `off`. Only `on` reaches viewers |
 | `surfaces` | `{server, web, apk}`, on or off each | Where it may run |
 | `resolveOn` | `server`, `device`, `both` | Who finds the stream |
-| `route` | `{web, apk}`: `direct` or `proxy`, plus `reason`, `checkedAt` | How video is played |
+| `needsProxy` | `{web, apk}`, each `false` by default | `true` only with proof, see "Proxy rule" |
+| `proxyProof` | `{surface: {reason, evidence, checkedAt}}` | Required when `needsProxy` is `true` |
+| `hostRoutes` | list of `{host, needsProxy, proof}` | For a provider whose hosts differ, as today |
 | `order` | number or empty | Admin order. Empty means no preference |
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
@@ -35,6 +37,14 @@ Evidence is static reading unless a line says measured.
 | `publicParams` | map | Decode values the app needs. Public by design, as today |
 | `secretRef` | text | Name of a server env value. The value is never stored or served |
 | `revision` | number | Rises on each edit. Stops two admins overwriting each other |
+
+**Proxy rule (owner decision 2026-12-25): direct first, proxy only when needed**
+- The default is direct on web and APK. A record with `needsProxy: true` and no proof is rejected.
+- Allowed reasons: `referer_required`, `user_agent_bound`, `cors_blocked`, `ip_bound`, `needs_repackaging`.
+- The admin test tries direct first, as a browser and as the APK. It sets `needsProxy` from the result, not by hand.
+- Proof older than 30 days is flagged for a new test. If direct works by then, the flag is removed.
+- A one-time proxy retry stays allowed after a direct play fails, as today. It never becomes the first try.
+- Step 5 copies today's measured routes and reasons as they are, so no working play changes.
 
 **Which value wins:** proven host repair, then admin change, then shipped record.
 A repair may change `hosts` only. Shipping a new version never wipes an admin change (today it does).
@@ -117,7 +127,8 @@ The 24 cross-provider rules keep their order. A rule with no test gets one befor
 Telugu first stays a fixed rule. Inside each language group, order is weighted.
 
 1. Start from today's order. It already uses live health, learned score and quality.
-2. A favourite or a high admin order gives a row **lift** points. A favourite gives more than admin order.
+2. A row gets **lift** points for direct play, for being a favourite and for admin order.
+   Direct play has a high weight. The device decides it, because one row can be direct on the APK and proxied on web.
 3. To pass the row above it, a row pays a **cost**. The cost grows with the gap between the two rows:
    - known-bad state (dead video, wrong length, failing). It costs most and fades as the evidence gets old;
    - learned score, meaning how often it really plays;
@@ -130,13 +141,15 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 | Favourite with a video that failed minutes ago | Stays below working copies |
 | Same favourite, old failure, no new one | Comes back up by itself |
 | Higher admin order, two quality steps lower | Better picture plays first |
+| Direct and proxied, same language and health, one quality step apart | Direct plays first |
+| Only Telugu copy is proxied | It still plays before a direct Hindi one |
 
-- No favourites and no admin order gives no lift, so the result is identical to today.
+- With all weights at zero the result is identical to today. Steps 5 to 7 run that way. Step 8 turns the weights on.
 - Rows with no lift keep today's order among themselves.
 - Weights live in the config, with safe limits, so they change without a release. Start values are set from
   recorded titles in step 8, and the table above becomes tests.
-- The server applies admin lift. The device applies favourite lift, and the server never receives favourites.
-  Each row carries a new `rankFacts` field (health, score, quality step), so both use the same costs.
+- The server applies admin lift. The device applies direct and favourite lift. The server never receives favourites.
+  Each row carries a new `rankFacts` field (health, score, quality step, needs proxy), so both use the same costs.
 - The server last played for the same title still opens first, inside the Telugu group, as today.
 - A failed favourite falls through to the next row.
 - Favourites: web `localStorage` `chitram:favourite-providers:v1`; APK key `favouriteProviders.v1`.
@@ -158,7 +171,7 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   `state` other than `on` is sent as `enabled: false`. Installed apps have obeyed that for all 11 on-device
   providers since 2026-11-24 (`ResolveConfig.kt:283`).
 - **New web and APK:** the same document gains a `providers` list with `id`, `label`, `group`, `order`,
-  `state`, `surfaces`, `route` and `client`. Old apps ignore unknown fields.
+  `state`, `surfaces`, `needsProxy` and `client`. Old apps ignore unknown fields.
 - **Web static copy:** generated from the records by one script. A test fails if it differs.
 - A provider that runs on the server needs no app update. One that runs on the device does.
 
@@ -195,7 +208,7 @@ Rule: `providers/` may import `lib/`. `lib/` never imports `providers/`. This en
 | 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
 | 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record |
 | 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
-| 8 | Ordering and favourites | Empty settings give today's order; the four cases in section 6 | Clear the order |
+| 8 | Ordering and favourites | Empty settings give today's order; the cases in section 6 | Clear the order |
 | 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |
 
 **Fixtures.** This repo is public. Raw site answers and signed links stay outside git. Git gets cleaned rows:
