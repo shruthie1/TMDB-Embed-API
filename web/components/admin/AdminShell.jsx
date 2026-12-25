@@ -19,9 +19,11 @@ import { ToastProvider } from './Toast';
  * middleware could not reach the API and let the page through.
  */
 export const NAV = [
-  { href: '/admin', label: 'Overview', icon: 'overview', match: (p) => p === '/admin' || p.startsWith('/admin/providers') },
+  { href: '/admin', label: 'Overview', icon: 'overview', match: (p) => p === '/admin' || p.startsWith('/admin/providers/') },
   { href: '/admin/analytics', label: 'Analytics', icon: 'analytics' },
   { href: '/admin/plays', label: 'Plays', icon: 'plays' },
+  // Provider records: create, test, turn on and off, edit, favourites (app/admin/providers/page.jsx).
+  { href: '/admin/providers', label: 'Providers', icon: 'table', match: (p) => p === '/admin/providers' || p === '/admin/providers/' },
 ];
 // The component gallery exists only in development (app/admin/gallery/page.jsx).
 const DEV_NAV = process.env.NODE_ENV === 'production' ? [] : [{ href: '/admin/gallery', label: 'Gallery', icon: 'gallery', dev: true }];

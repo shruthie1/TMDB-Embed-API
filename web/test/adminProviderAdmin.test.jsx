@@ -1,0 +1,248 @@
+// @vitest-environment jsdom
+// Provider admin page (/admin/providers): rows, reasons on every write (in the
+// page, never window.confirm), "Turn on" held until a passing test, escaped
+// server text, a revision conflict reloads, the storage warning, the create
+// form for the three data types, and the test steps in words.
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, cleanup, within, act, fireEvent, waitFor } from '@testing-library/react';
+import AdminProvidersPage from '../app/admin/providers/page';
+import { ShellCtx } from '../components/admin/ShellContext';
+import { diffChanges, formToSource, sourceToForm, stepText, storageWarning, turnOnBlock } from '../lib/adminProviders';
+
+const NOW = Date.now();
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+
+const PASS = { passed: true, videoBytes: true, fresh: true, at: NOW - 60000, steps: [], languages: ['te'], qualities: ['720p'], advice: null };
+const shipped = (over = {}) => ({
+  id: 'castletv', custom: false, deleted: false, type: 'code', state: 'on', revision: 0,
+  record: { id: 'castletv', label: 'CastleTV', group: null, type: 'code', state: 'on', order: null, surfaces: { server: true, web: true, apk: true }, needsProxy: { web: false, apk: false }, proxyReason: null },
+  shipped: {}, changes: {}, editable: ['label', 'group', 'state', 'order', 'favourite', 'needsProxy', 'proxyReason', 'surfaces', 'limits'],
+  lastTest: null, health: { serving: true, quarantined: false, breakerOpen: false, misses: 0 }, ...over,
+});
+const custom = (over = {}) => ({
+  id: 'myembed', custom: true, deleted: false, type: 'embed-hls', state: 'off', revision: 3,
+  record: { id: 'myembed', label: 'My Embed', group: 'Tests', type: 'embed-hls', state: 'off', order: 4, favourite: false,
+    surfaces: { server: true, web: true, apk: true }, needsProxy: { web: false, apk: false }, proxyReason: null,
+    source: { base: 'https://embed.example.com', pageUrls: { movie: '{base}/e/{imdb}' } } },
+  shipped: null, changes: {}, editable: ['label', 'group', 'state', 'order', 'favourite', 'needsProxy', 'proxyReason', 'surfaces', 'limits', 'checks', 'source'],
+  lastTest: null, health: null, ...over,
+});
+const listBody = (providers, storage = { backend: 'sqlite', supabase: 'on', note: null }) => ({
+  success: true, providers, storage, revision: 1, reasons: ['referer_required', 'user_agent_bound', 'cors_blocked', 'ip_bound', 'needs_repackaging'],
+  types: ['embed-hls', 'catalogue-hls', 'linked'],
+});
+
+/** fetch stub: `routes` maps "METHOD path" to a body, a Response, or a function of (body). */
+function stubApi(routes) {
+  const calls = [];
+  const f = vi.fn(async (url, opts = {}) => {
+    const key = `${opts.method || 'GET'} ${String(url)}`;
+    const body = opts.body ? JSON.parse(opts.body) : undefined;
+    calls.push({ key, body });
+    const hit = routes[key];
+    if (hit === undefined) return json({ success: false, error: 'NOT_STUBBED' }, 404);
+    const v = typeof hit === 'function' ? await hit(body) : hit;
+    return v instanceof Response ? v : json(v);
+  });
+  vi.stubGlobal('fetch', f);
+  const confirmSpy = vi.fn(() => true);
+  vi.stubGlobal('confirm', confirmSpy);
+  vi.stubGlobal('alert', vi.fn());
+  return { calls, confirmSpy };
+}
+
+const renderPage = () => render(<ShellCtx.Provider value={{ setHeader: () => {} }}><AdminProvidersPage /></ShellCtx.Provider>);
+const row = async (id) => {
+  await screen.findByText(id);
+  return document.querySelector(`tr[data-provider="${id}"]`);
+};
+async function giveReason(text, label) {
+  const dlg = screen.getAllByRole('dialog').at(-1); // the reason dialog sits over any open drawer
+  const submit = within(dlg).getByRole('button', { name: label });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(within(dlg).getByRole('textbox'), { target: { value: text } });
+  expect(submit.disabled).toBe(false);
+  await act(async () => { fireEvent.click(submit); });
+}
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('provider admin page', () => {
+  it('lists each provider with label, id, state, favourite switch, order, health and last test', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped(), custom({ lastTest: PASS })]) });
+    renderPage();
+    const r = await row('myembed');
+    expect(within(r).getByText('My Embed')).toBeTruthy();
+    expect(within(r).getByText('Off')).toBeTruthy();
+    expect(within(r).getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    expect(within(r).getByText('4')).toBeTruthy();
+    expect(within(r).getByText('No data')).toBeTruthy();
+    expect(within(r).getByText(/^Passed/)).toBeTruthy();
+    const s = await row('castletv');
+    expect(within(s).getByText('Serving')).toBeTruthy();
+    expect(within(s).getByText('Not tested')).toBeTruthy();
+    expect(within(s).getByText('Auto')).toBeTruthy();
+  });
+
+  it('a shipped provider has "Turn off" and no Delete; a custom one has Delete', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped(), custom()]) });
+    renderPage();
+    const s = await row('castletv');
+    expect(within(s).getByRole('button', { name: 'Turn off' })).toBeTruthy();
+    expect(within(s).queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(within(await row('myembed')).getByRole('button', { name: 'Delete' })).toBeTruthy();
+  });
+
+  it('"Turn on" stays disabled with the reason shown until a test passed', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([custom(), custom({ id: 'tested', record: { ...custom().record, id: 'tested', label: 'Tested' }, lastTest: PASS })]) });
+    renderPage();
+    const r = await row('myembed');
+    const btn = within(r).getByRole('button', { name: 'Turn on' });
+    expect(btn.disabled).toBe(true);
+    const why = within(r).getByText(/Test it first/);
+    expect(btn.getAttribute('aria-describedby')).toBe(why.id);
+    expect(within(await row('tested')).getByRole('button', { name: 'Turn on' }).disabled).toBe(false);
+  });
+
+  it('server text is shown as text, never as HTML', async () => {
+    const evil = '<img src=x onerror="window.__pwned=1">';
+    stubApi({ 'GET /api/admin/providers': listBody([custom({ record: { ...custom().record, label: evil, group: '<b>g</b>' } })]) });
+    renderPage();
+    const r = await row('myembed');
+    expect(within(r).getByText(evil)).toBeTruthy();
+    expect(document.querySelector('tr[data-provider="myembed"] img')).toBeNull();
+    expect(document.querySelector('tr[data-provider="myembed"] b:not([class])')).toBeNull();
+  });
+
+  it('favourite: asks for the reason in the page, sends revision and reason, then reloads', async () => {
+    let fav = false;
+    const { calls, confirmSpy } = stubApi({
+      'GET /api/admin/providers': () => listBody([custom({ revision: fav ? 4 : 3, record: { ...custom().record, favourite: fav } })]),
+      'PATCH /api/admin/providers/myembed': () => { fav = true; return { success: true, provider: {} }; },
+    });
+    renderPage();
+    fireEvent.click(within(await row('myembed')).getByRole('switch'));
+    expect(screen.getByRole('dialog').textContent).toMatch(/Viewers never see them/);
+    await giveReason('owner pick', 'Mark favourite');
+    const patch = calls.find((c) => c.key === 'PATCH /api/admin/providers/myembed');
+    expect(patch.body).toEqual({ revision: 3, reason: 'owner pick', changes: { favourite: true } });
+    await waitFor(() => expect(within(document.querySelector('tr[data-provider="myembed"]')).getByRole('switch').getAttribute('aria-checked')).toBe('true'));
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it('a revision conflict reloads the list and says so', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([shipped({ revision: 2 })]),
+      'PATCH /api/admin/providers/castletv': json({ success: false, error: 'REVISION_CONFLICT', revision: 5 }, 409),
+    });
+    renderPage();
+    fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Turn off' }));
+    const gets = () => calls.filter((c) => c.key === 'GET /api/admin/providers').length;
+    const before = gets();
+    await giveReason('stop it', 'Turn off');
+    expect(gets()).toBe(before + 1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toMatch(/Someone changed this provider.*reloaded/);
+  });
+
+  it('delete is confirmed in the page with a reason (never window.confirm), and undo brings it back', async () => {
+    let deleted = false;
+    const { calls, confirmSpy } = stubApi({
+      'GET /api/admin/providers': () => listBody([custom({ deleted, revision: deleted ? 4 : 3 })]),
+      'DELETE /api/admin/providers/myembed': () => { deleted = true; return { success: true, provider: {} }; },
+      'POST /api/admin/providers/myembed/undo': () => { deleted = false; return { success: true, provider: {} }; },
+    });
+    renderPage();
+    fireEvent.click(within(await row('myembed')).getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('dialog').textContent).toMatch(/Delete My Embed\?/);
+    await giveReason('not needed', 'Delete');
+    expect(calls.find((c) => c.key === 'DELETE /api/admin/providers/myembed').body).toEqual({ revision: 3, reason: 'not needed' });
+    const undo = await within(document.querySelector('tr[data-provider="myembed"]')).findByRole('button', { name: 'Undo delete' });
+    fireEvent.click(undo);
+    await giveReason('needed after all', 'Undo delete');
+    expect(calls.find((c) => c.key === 'POST /api/admin/providers/myembed/undo').body).toEqual({ revision: 4, reason: 'needed after all' });
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it('says when changes are saved only on this server because the tables are missing', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped()], { backend: 'sqlite', supabase: 'missing', note: 'x' }) });
+    renderPage();
+    expect(await screen.findByText(/saved only on this server: the database tables are missing/)).toBeTruthy();
+  });
+
+  it('create form: the three data types, a filled example, and a POST with revision 0 and the reason', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([shipped()]),
+      'POST /api/admin/providers': json({ success: true, provider: {} }, 201),
+    });
+    renderPage();
+    await row('castletv');
+    fireEvent.click(screen.getByRole('button', { name: 'New provider' }));
+    const drawer = screen.getByRole('dialog');
+    expect(within(drawer).getAllByRole('radio').map((r) => r.value)).toEqual(['embed-hls', 'catalogue-hls', 'linked']);
+    fireEvent.click(within(drawer).getByRole('radio', { name: /catalogue-hls/ }));
+    expect(within(drawer).getByDisplayValue('https://catalogue.example.com/api')).toBeTruthy();
+    fireEvent.change(within(drawer).getByPlaceholderText('myembed'), { target: { value: 'newcat' } });
+    fireEvent.change(within(drawer).getByPlaceholderText('My Embed'), { target: { value: 'New Cat' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create (starts off)' }));
+    await giveReason('first catalogue', 'Create');
+    const post = calls.find((c) => c.key === 'POST /api/admin/providers');
+    expect(post.body).toMatchObject({ id: 'newcat', label: 'New Cat', type: 'catalogue-hls', revision: 0, reason: 'first catalogue' });
+    expect(post.body.source).toMatchObject({ catalogue: 'https://catalogue.example.com/api', entryUrls: { movie: '{base}/movie/{tmdb}' }, masterHeaders: { Referer: '{base}/' } });
+  });
+
+  it('a shipped provider edit shows no source fields', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped()]) });
+    renderPage();
+    fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Edit' }));
+    const drawer = screen.getByRole('dialog');
+    expect(within(drawer).getByText(/Shipped provider: its code and source stay as shipped/)).toBeTruthy();
+    expect(within(drawer).queryByText(/Source/)).toBeNull();
+  });
+
+  it('the test shows each step in plain words', async () => {
+    const steps = [
+      { step: 'resolve', ok: true, rows: 2, ms: 1200 },
+      { step: 'master', ok: true, at: 'cdn.example.com/master.m3u8', status: 200, variants: 3, languages: ['te', 'hi'] },
+      { step: 'variant', ok: false, at: 'cdn.example.com/*', status: 403 },
+    ];
+    stubApi({
+      'GET /api/admin/providers': listBody([custom()]),
+      'POST /api/admin/providers/myembed/test': { success: true, test: { passed: false, videoBytes: false, steps, title: { tmdbId: '579974', type: 'movie' }, at: NOW } },
+    });
+    renderPage();
+    fireEvent.click(within(await row('myembed')).getByRole('button', { name: 'Test' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run test' })); });
+    const result = await screen.findByRole('region', { name: 'Test result' });
+    expect(result.textContent).toMatch(/Found 2 playable links in 1.2 s/);
+    expect(result.textContent).toMatch(/3 qualities, audio te, hi/);
+    expect(result.textContent).toMatch(/Could not read the quality playlist at cdn.example.com\/\* \(HTTP 403\)/);
+    expect(result.textContent).toMatch(/Video segment\. Not run: an earlier step failed/);
+  });
+});
+
+describe('provider admin rules', () => {
+  it('turnOnBlock needs a fresh passing test that read video', () => {
+    expect(turnOnBlock({ state: 'off', lastTest: null })).toMatch(/Test it first/);
+    expect(turnOnBlock({ state: 'off', lastTest: { ...PASS, fresh: false } })).toMatch(/older than 24 hours/);
+    expect(turnOnBlock({ state: 'off', lastTest: { ...PASS, videoBytes: false } })).toMatch(/no real video/);
+    expect(turnOnBlock({ state: 'off', lastTest: PASS })).toBeNull();
+  });
+  it('stepText words a mismatch', () => {
+    expect(stepText({ step: 'title', ok: false, verdict: 'mismatch', rowMinutes: 10, tmdbMinutes: 160 })).toBe('Wrong film: the playlist runs 10 min, TMDB says 160 min.');
+  });
+  it('source form round trip, header lines and bad JSON', () => {
+    const src = { catalogue: 'https://c.example.com', base: 'https://p.example.com', entryUrls: { movie: '{base}/m/{tmdb}' }, masterHeaders: { Referer: '{base}/' }, primaryFolder: 'hls' };
+    expect(formToSource('catalogue-hls', sourceToForm('catalogue-hls', src))).toEqual(src);
+    expect(() => formToSource('catalogue-hls', { ...sourceToForm('catalogue-hls', src), masterHeaders: 'no colon' })).toThrow(/Name: value/);
+    expect(() => formToSource('catalogue-hls', { ...sourceToForm('catalogue-hls', src), extra: '{bad' })).toThrow(/JSON object/);
+  });
+  it('diffChanges keeps only what differs', () => {
+    const rec = custom().record;
+    expect(diffChanges(rec, { label: 'My Embed', order: 5, favourite: false, surfaces: { server: true, web: true, apk: true } })).toEqual({ order: 5 });
+  });
+  it('storageWarning is null when the database is on', () => {
+    expect(storageWarning({ supabase: 'on' })).toBeNull();
+    expect(storageWarning({ supabase: 'unconfigured' })).toMatch(/only on this server/);
+  });
+});
