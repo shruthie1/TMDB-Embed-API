@@ -524,7 +524,7 @@ no download bottleneck.
   `GITHUB_TOKEN` with `contents: write`; checkout pinned by SHA; uploads with
   `gh`. A tag made by `GITHUB_TOKEN` triggers no workflow, and `chitram-apk`
   does not match docker-publish's `v*` filter.
-- Publish (`scripts/publish-apk.sh`, VM side `lib/appRelease/publish-remote.sh`):
+- Publish (`scripts/publish-apk.sh`, VM side `scripts/publish-apk-remote.sh`):
   1. Build, copy to `releases/android/Chitram-<v>.apk`, commit, push to `main`.
   2. `scripts/publish-apk.sh --dry-run`: package, version, pinned cert
      `54d3b357...0ee3`. No VM contact.

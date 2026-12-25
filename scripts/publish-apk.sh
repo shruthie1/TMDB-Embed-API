@@ -7,7 +7,7 @@
 # The APK is NOT copied to the VM. Push releases/android/Chitram-<version>.apk
 # to main first: .github/workflows/chitram-apk-release.yml uploads it to the
 # GitHub release `chitram-apk`. This script then, on VM1
-# (lib/appRelease/publish-remote.sh): checks the live API answers 302 to the
+# (scripts/publish-apk-remote.sh): checks the live API answers 302 to the
 # asset, waits up to --wait seconds (default 900) for the asset, downloads it
 # anonymously and compares size and sha256 with the local file, and only then
 # writes manifest.json atomically. The check runs on the VM because the
@@ -108,7 +108,7 @@ SSH_OPTS=(-o StrictHostKeyChecking=no -o ConnectTimeout=25)
 sshpass -e ssh "${SSH_OPTS[@]}" "$HOST" mkdir -p "$REMOTE_DIR"
 sshpass -e scp "${SSH_OPTS[@]}" "$MANIFEST" "$HOST:$REMOTE_DIR/.manifest.json.part"
 sshpass -e ssh "${SSH_OPTS[@]}" "$HOST" bash -s -- "$REMOTE_DIR" "$NAME" "$CODE" "$SHA" "$SIZE" "$FORCE" "$URL" "$ROUTE" "$WAIT" "$INTERVAL" \
-  < "$ROOT/lib/appRelease/publish-remote.sh"
+  < "$ROOT/scripts/publish-apk-remote.sh"
 
 echo "public manifest (fetched on the VM):"
 sshpass -e ssh "${SSH_OPTS[@]}" "$HOST" curl -fsS --max-time 10 "${PUBLIC_API%/}/api/app/latest" || echo "(public check failed)"

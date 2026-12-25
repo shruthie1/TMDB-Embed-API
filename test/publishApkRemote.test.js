@@ -1,5 +1,5 @@
 'use strict';
-// lib/appRelease/publish-remote.sh, the VM side of scripts/publish-apk.sh, run
+// scripts/publish-apk-remote.sh, the VM side of scripts/publish-apk.sh, run
 // locally against a stand-in for the live API and for GitHub (a 302 to an
 // asset host, as github.com does). The manifest is written only when the API
 // redirects to the asset, the asset downloads, and size + sha256 match.
@@ -12,7 +12,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const SCRIPT = path.resolve(__dirname, '..', 'lib', 'appRelease', 'publish-remote.sh');
+const SCRIPT = path.resolve(__dirname, '..', 'scripts', 'publish-apk-remote.sh');
 const apk = crypto.randomBytes(200000);
 const sha = crypto.createHash('sha256').update(apk).digest('hex');
 
