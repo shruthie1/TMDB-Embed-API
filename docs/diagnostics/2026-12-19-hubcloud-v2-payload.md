@@ -38,7 +38,7 @@ HDPlay4u no longer ships master URLs in plain sight. `streams[].m3u8_url` and `i
 4. Plaintext: `base64decode(b) XOR keystream`. There is no IV, no MAC, and no length change.
 5. Parse the plaintext as JSON.
 
-X = `f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926`
+X = `<secret>` (the current value lives in the hubcloud record, lib/providers/records.json)
 
 The obfuscated inline bundle builds X at runtime. It does not appear in the HTML as a literal. The same X decoded 3 titles, including one page whose bundle hash differed (`279202790f6b` against `7c5f32726d1c`), so X survives re-obfuscation. A site deploy can still rotate it. Treat X as config, not code.
 

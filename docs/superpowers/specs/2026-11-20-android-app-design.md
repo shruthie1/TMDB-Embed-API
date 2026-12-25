@@ -61,7 +61,7 @@ MediaSession (media3-session): the remote's media keys pass through the system t
 - 1.1.0 unit tests: 35 pass, 0 fail (`./build-release.sh -q` runs `testReleaseUnitTest`). New: HomeV110Test 8 (cast, person, seasons, similar, discover, dedupe, hero pool, recent searches) on fixtures fetched 2026-11-20.
 - 1.1.0 phone emulator (1080x2400, 3-button nav): Home hero and rows, detail top and cast, series detail with episodes, person, search, browse with filters, My list empty state, player controls, Server menu, "Switching to CastleTV…" note. The scrolled detail and home now show a solid top bar.
 - 1.1.0 TV emulator: Home with Telugu chosen, header chips, detail with cast and More like this, person, search "pushpa" (7 results), browse filters, player icon row, Audio menu with Telugu selected. NetMirror stalled at 0:00 (net79.cc connect timeout from the emulator); the stall guard logged `failover: NetMirror: stalled -> mapple` and playback started.
-- 1.1.0 real phone: not verified. Wireless debugging at 192.168.31.181 answered on ports 37189 and 46888, but both stayed `offline` after connect. The phone needs re-pairing.
+- 1.1.0 real phone: not verified. Wireless debugging at <phone-lan-ip> answered on ports 37189 and 46888, but both stayed `offline` after connect. The phone needs re-pairing.
 
 ### 1.0.1
 
@@ -69,7 +69,7 @@ MediaSession (media3-session): the remote's media keys pass through the system t
 - TV emulator (Android 14 TV), 1.0.1: Search "peddi", Search key on the on-screen keyboard closed it and focused the first card. Down from the field (keyboard closed) focused the first card, not the nearest. Peddi played, position 60.5 s to 69.5 s in 10 s. KEYCODE_MEDIA_PLAY_PAUSE paused and resumed through the session ("Media button session is com.chitram.app"). Continue watching hero showed two overview lines.
 - Phone emulator (Pixel 6, Android 14), 1.0.1: Detail, Resume, position 244.8 s to 254.8 s in 10 s, media pause through the session. The video surface now fits a 20:9 landscape screen (1920x1080 at x=240). Before, it overflowed the bottom.
 - Earlier (1.0.0): TV Home, row focus, Detail, HEVC playback, Audio menu, Back order. Phone Home, My list, Server menu, Resume.
-- Fire TV: 1.0.0 installed and launched in 986 ms. 1.0.1 not installed: `adb connect 192.168.31.242:5555` timed out at 15:13:43 and 15:15:19 IST, and ping reported "Host is down" (the stick was off or off the network).
+- Fire TV: 1.0.0 installed and launched in 986 ms. 1.0.1 not installed: `adb connect <firetv-lan-ip>:5555` timed out at 15:13:43 and 15:15:19 IST, and ping reported "Host is down" (the stick was off or off the network).
 
 ## Left to do
 

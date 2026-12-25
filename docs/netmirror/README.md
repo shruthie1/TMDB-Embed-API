@@ -4,14 +4,14 @@
 
 Android resolves NetMirror's authenticated TV catalog directly on the device's
 IP alongside its other cooperative providers. Discovery, OTP exchange,
-search/post/episode/player requests form one session. `111111`, supplied and
+search/post/episode/player requests form one session. `<otp>`, supplied and
 verified by the owner, is the initial device OTP; a local `netmirror.otp` value
 can override it. The token is memory-only, scoped to the discovered API, and is
 never sent to the Chitram backend, public configuration, logs or media CDN.
 The supplied OTP is not guaranteed to remain accepted upstream.
 
 Backend `providers/netmirror.js` uses the same TV protocol when
-`NETMIRROR_OTP=111111` is configured in its deployment environment. It exchanges
+`NETMIRROR_OTP=<otp>` is configured in its deployment environment. It exchanges
 on an explicit `status: otp` challenge, caches the issued token in memory,
 and renews once per challenged operation. When unset, the previous backend
 behavior is retained. This change does not clear an existing IP refusal,
@@ -88,7 +88,7 @@ configuration rotation, season selection, bad-video cooldown, sibling dub
 failure, audio/subtitle metadata, cancellation, multirow race behavior,
 VM-title fallback, and preservation of earlier catalogs on timeout.
 
-Earlier live evidence proved `111111` issued a TV token. This implementation
+Earlier live evidence proved `<otp>` issued a TV token. This implementation
 has not yet been verified with real playback on Xperia; Xperia was not
 connected during this work. Token issuance alone does not prove the upstream
 will serve the correct video or every claimed audio language.

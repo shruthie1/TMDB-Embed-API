@@ -26,7 +26,7 @@ H2. APK plays collapse per IP + title. `lib/plays/counter.js:82`, `:115-124`.
 
 M1. TMDB API key leaks into the log. `lib/plays/titles.js:52`.
 - `utils/tmdb.js` puts `api_key` in the URL. node-fetch 2.7.0 network errors quote the URL. The log keeps 80 chars.
-- Probe (closed local port, same URL shape): log line ends `?api_key=0123456789abcdef0123456789a`, 27 of 32 key chars. With `https://api.tmdb.org` the prefix is 2 chars longer: 25 chars leak. Error rows retry hourly, so each TMDB outage repeats it.
+- Probe (closed local port, same URL shape): log line ends `?api_key=<key-fragment>`, 27 of 32 key chars. With `https://api.tmdb.org` the prefix is 2 chars longer: 25 chars leak. Error rows retry hourly, so each TMDB outage repeats it.
 - Fix: log `e.code` or a redacted message (`replace(/api_key=[^&\s]+/g, 'api_key=***')`).
 
 M2. The per-IP play guard drops counts. `apiServer.js:388-391`, `lib/events/ingest.js` (`how !== 'ip_cap'`).

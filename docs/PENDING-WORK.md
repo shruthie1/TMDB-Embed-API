@@ -137,7 +137,7 @@ Start APK items after C4 (1.2.0) lands; web player items after C3 lands.
 - [x] **A11. mapple Telugu-first front choice (Kubera 1171101)** DONE 1.2.7 (bb25440, 2026-11-21): a language-less front hit no longer wins at betterWaitMs 2500; it waits while fronts run, up to max(betterWaitMs, betterWaitMaxMs=12000, config-overridable, clamp 0..30000), or until all fronts settle. Hindi-only "mapple" front (TS, no SPS/PPS, media3 crash) won before s12 (Telugu, 9th of 13) started. KEY_FRONT now stores only a preferred-language front. V127Test reproduces the race (fails on the old policy). APK ~/Documents/Projects/local/chitram-android/Chitram-1.2.7.apk built from c6f9f7f + fix (no NetMirror), installed 00:45 IST. Kubera on the phone unverified. SPS/PPS injection not done (not needed if s12 wins).
 
 ## NetMirror authenticated device path (2026-11-21)
-- [x] Implement TV OTP session lifecycle in backend (opt-in `NETMIRROR_OTP`) and Android (owner-supplied `111111`, local override), all catalog/episode/player paths.
+- [x] Implement TV OTP session lifecycle in backend (opt-in `NETMIRROR_OTP`) and Android (owner-supplied `<otp>`, local override), all catalog/episode/player paths.
 - [x] Preserve device catalog/dub rows, audio languages and embedded HLS subtitles; retain completed rows on timeout and refresh all rows on playback recovery.
 - [x] Trace mobile cookie/hash flow and native browser handoff: server-issued challenge, no Chrome cookie import; completion not observed. See `docs/netmirror/README.md`.
 - [ ] Verify real title/season, playback, audio switching and token renewal on Xperia; device was not connected during implementation.

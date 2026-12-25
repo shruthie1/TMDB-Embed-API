@@ -158,7 +158,7 @@ APK 1.2.83 (96), sha256 `c4c2bc8390c5770266b78f9b52c93cb8ffac363b3708b47d8863f18
 | 21:14:48.8 | vidrock | played | 1.4 s |
 | 21:14:54.4 | mapple | landed on a 0-minute bumper, runtime check moved to HubCloud | 2.4 s, HubCloud 2.0 s later |
 
-Not verified: VaPlayer was not picked on 1.2.83, so the back-to-previous path for a generic error is checked only by tests. Its CONTAINER_MALFORMED cause is open. The TV install is blocked: no TV is reachable on 192.168.0.0/24.
+Not verified: VaPlayer was not picked on 1.2.83, so the back-to-previous path for a generic error is checked only by tests. Its CONTAINER_MALFORMED cause is open. The TV install is blocked: no TV is reachable on <home-lan>/24.
 
 ## TV "playing very delayed" on 1.2.84 (2026-12-19, night)
 
