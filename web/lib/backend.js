@@ -718,21 +718,6 @@ export function resolveLive(type, id, {
 }
 
 /**
- * URL handed to hls.js / <video>.
- *
- * Chitram wrapped every master in its resolver's `/api/m3u8?u=...` relay so the
- * server could attach the provider's Referer. This backend has already done
- * that: proxy/proxyServer.js rewrote each url to `/m3u8-proxy?url=...` (and
- * `/ts-proxy` for progressive files) before the browser ever saw it, and it
- * strips the upstream headers from the payload for the same reason.
- *
- * Wrapping again would produce `/api/m3u8?u=/m3u8-proxy?url=...` - a relay
- * pointed at a relay - so these are pass-throughs. They exist as functions so
- * useHls keeps its original shape.
- */
-export function playableUrl(masterUrl) { return masterUrl; }
-
-/**
  * Ask the backend to play one source's picture with another's audio.
  *
  * Called when the viewer has picked a language that does not exist inside the
@@ -791,4 +776,3 @@ export async function pairSources(video, audio, opts = {}) {
     return null;
   }
 }
-export function proxiedSegment(url) { return url; }

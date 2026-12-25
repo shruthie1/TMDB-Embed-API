@@ -22,7 +22,6 @@ class FakeHls {
   loadSource() {} attachMedia() {} destroy() {}
 }
 vi.mock('hls.js', () => ({ default: FakeHls }));
-vi.mock('../../lib/api', () => ({ playableUrl: (u) => u }));
 vi.mock('../../lib/subtitles', async (orig) => await orig());
 
 const { useHls } = await import('../../lib/player/useHls');

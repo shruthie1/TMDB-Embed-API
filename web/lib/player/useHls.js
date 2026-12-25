@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { playableUrl, proxiedSegment, PREFERRED_LANGUAGE } from '../backend';
+import { PREFERRED_LANGUAGE } from '../backend';
 import { getPrefs, PREF_LANGS } from '../prefs';
 import { languageName } from '../subtitles';
 import { withoutHlsSubtitles, muteHlsSubtitles, ourTrack } from './strayTracks';
@@ -361,7 +361,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
       if (stream.progressive) {
         // planPlayUrl already sends a progressive file that needs a Referer
         // to the proxy: <video src> has no per-request referrer policy.
-        video.src = mode === 'direct' ? url : proxiedSegment(url, stream.referer);
+        video.src = url;
         watchBuffered();
         armDirect(mode, true);
         return;
@@ -382,7 +382,9 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
         start(stream.masterUrl, 'proxy');
         return;
       }
-      const src = mode === 'direct' ? url : playableUrl(url, stream.referer);
+      // A proxy row's url is already the backend's /m3u8-proxy or /ts-proxy
+      // address (proxy/proxyServer.js), so both modes load it as it is.
+      const src = url;
       // A direct CDN that needs a Referer (row webReferrer 'origin'): XHR
       // cannot set a referrer policy, so these requests go through hls.js's
       // FetchLoader with referrerPolicy 'origin'. The browser then sends OUR

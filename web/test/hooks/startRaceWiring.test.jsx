@@ -8,8 +8,6 @@ import { act, render } from '@testing-library/react';
 const emit = { fn: null };
 vi.mock('../../lib/backend', () => ({
   PREFERRED_LANGUAGE: 'Telugu',
-  playableUrl: (u) => u,
-  proxiedSegment: (u) => u,
   resolveLive: (type, id, opts) => { emit.fn = opts; return () => {}; },
   sinkLengthSuspect: (list) => list,
 }));

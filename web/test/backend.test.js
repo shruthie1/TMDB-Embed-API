@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toSource, rankSources, sourceHeight, playableUrl, proxiedSegment, sourcesFromResponse } from '../lib/backend';
+import { toSource, rankSources, sourceHeight, sourcesFromResponse } from '../lib/backend';
 
 // Real shapes from GET /api/streams/movie/1441228 (Irumudi), captured
 // 2026-09-21 against the Express API in this repo.
@@ -140,14 +140,6 @@ describe('sourceHeight', () => {
   });
 });
 
-describe('url helpers', () => {
-  it('pass through - the backend already proxied these', () => {
-    const u = 'http://localhost:8790/m3u8-proxy?url=abc';
-    // Wrapping again would produce a relay pointed at a relay.
-    expect(playableUrl(u)).toBe(u);
-    expect(proxiedSegment(u)).toBe(u);
-  });
-});
 
 
 describe('NetMirror catalog metadata and partial coverage', () => {

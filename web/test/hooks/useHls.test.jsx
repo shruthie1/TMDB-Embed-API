@@ -15,7 +15,6 @@ class FakeHls {
   loadSource(){} attachMedia(){} destroy(){}
 }
 vi.mock('hls.js', () => ({ default: FakeHls }));
-vi.mock('../../lib/api', () => ({ playableUrl: (u) => u }));
 // Use the REAL languageName. Mocking it to know only 'tel' hid the fact that
 // HLS manifests carry ISO-639-1 ('te'), so live renditions rendered as "TE".
 vi.mock('../../lib/subtitles', async (orig) => await orig());
