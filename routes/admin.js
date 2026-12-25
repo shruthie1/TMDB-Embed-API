@@ -386,6 +386,8 @@ function registerAdminRoutes(app, opts = {}) {
     const router = express.Router();
     router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     router.use(requireAuth);
+    // Provider records: list, create, edit, test, undo (routes/providerAdmin.js).
+    require('./providerAdmin').registerProviderAdminRoutes(router, opts);
 
     const send = (res, fn) => {
         try { res.json(fn()); }

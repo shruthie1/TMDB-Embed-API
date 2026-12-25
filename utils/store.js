@@ -390,6 +390,7 @@ function sqliteBackend(file) {
         ...require('../lib/metrics/storeSection').metricsSqlite(db), // metrics history section
         ...require('../lib/plays/storeSection').playsSqlite(db), // play counts section
         ...require('../lib/selfheal/storeSection').selfhealSqlite(db), // self-heal learning section (drops, variants, header profiles)
+        ...require('../lib/providers/storeSection').providerSqlite(db), // provider admin section (lib/providers/store.js)
         ...require('../lib/media/lengthStore').lengthSqlite(db), // measured file lengths (lib/media/lengthStore.js)
         // Admin analytics: playback reports (one row per source) updated since `at`.
         playbackSince: (at) => db.prepare('select provider, startup_ms, play_fails, stall_count, updated_at, played_ok_at, audio_lang from source_stats where updated_at>=?').all(at),
@@ -510,6 +511,8 @@ function jsonBackend(file) {
         ...require('../lib/metrics/storeSection').metricsJson(), // metrics history section
         ...require('../lib/plays/storeSection').playsJson(), // play counts section
         ...require('../lib/selfheal/storeSection').selfhealJson(() => data, flush), // self-heal learning section
+        // provider admin section: written at once, the last good copy must survive a crash.
+        ...require('../lib/providers/storeSection').providerJson(() => data, () => { if (timer) clearTimeout(timer); flushNow(); }),
         ...require('../lib/media/lengthStore').lengthJson(), // measured file lengths: none on the JSON fallback
         playbackSince: (at) => Object.values(data.source_stats).filter((r) => r.updated_at >= at),
         close: () => { if (timer) { clearTimeout(timer); flushNow(); } },
@@ -987,6 +990,15 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         selfhealHistoryMarkPushed: (ids) => b.selfhealHistoryMarkPushed(ids),
         selfhealHistoryUndone: (provider, field, since) => b.selfhealHistoryUndone(lc(provider), field, since),
         selfhealHistoryPrune: (opts) => b.selfhealHistoryPrune(opts),
+        // provider admin section (lib/providers/storeSection.js): created on open, no user_version bump.
+        providerAdminRows: () => b.providerAdminRows(),
+        providerAdminWrite: (row, audit, expected) => b.providerAdminWrite(row, audit, expected),
+        providerAdminAuditAdd: (a) => b.providerAdminAuditAdd(a),
+        providerAdminAudit: (id, limit) => b.providerAdminAudit(lc(id), limit),
+        providerAdminUnpushed: (limit) => b.providerAdminUnpushed(limit),
+        providerAdminMarkPushed: (ids) => b.providerAdminMarkPushed(ids),
+        providerAdminTestGet: (hash) => b.providerAdminTestGet(hash),
+        providerAdminTestPut: (hash, providerId, result) => b.providerAdminTestPut(hash, lc(providerId), result),
         // measured file lengths (lib/media/lengthStore.js): false on the JSON fallback.
         get lengthHistory() { return b.lengthHistory === true; },
         lengthGet: (provider, mediaIdentity) => b.lengthGet(lc(provider), String(mediaIdentity || '')),

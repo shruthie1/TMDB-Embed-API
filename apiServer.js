@@ -1066,11 +1066,26 @@ function rankFactsOf(e, tier) {
 function weightedOrder(entries, group, tierOf) {
   const { cfg } = require('./lib/selfheal/config');
   const weights = lift.weightsOf(Object.fromEntries(Object.keys(lift.DEFAULTS).map((k) => [k, cfg('ordering', k)])));
-  const admin = lift.adminLifts(require('./lib/providers/records').all(), weights);
+  const recs = require('./lib/providers/records');
+  const admin = lift.adminLifts(recs.all(), weights);
+  // Admin favourite (owner 2026-12-26): the server adds the favourite weight,
+  // so installed apps that know nothing of favourites get it too.
+  const liftOf = (id) => (admin.get(id) || 0) + ((recs.get(id) || {}).favourite === true ? weights.favourite : 0);
   const items = entries.map((e) => ({ group: group(e), facts: rankFactsOf(e, tierOf(e)),
-    lift: admin.get(String((e.s && e.s.provider) || '').toLowerCase()) || 0 }));
+    lift: liftOf(String((e.s && e.s.provider) || '').toLowerCase()) }));
   return lift.order(items, weights).map((i) => ({ ...entries[i], s: { ...entries[i].s, rankFacts: items[i].facts } }));
 }
+// Only `on` reaches viewers (lib/providers/records.js): a row of a provider
+// that is off or testing is never served, from the memo, a late answer or
+// last-known-good either. Rows named after no record are kept as before.
+function servedByRecord(s) {
+  const r = require('./lib/providers/records').get(String((s && s.provider) || '').toLowerCase());
+  return !r || r.state === 'on';
+}
+// A record change can turn a provider off: drop every stored answer at once.
+require('./lib/providers/records').onChange(() => { streamsMemo.deleteWhere(() => true); });
+// Admin changes from SQLite at once; Supabase joins in start() (real server only).
+require('./lib/providers/store').providerStore().load();
 function sortStreamsCanonically(streams, learn = null) {
   const idx = learnedIndex(learn);
   const ewmaCache = new Map();
@@ -1244,7 +1259,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       // read so a playback report that landed since takes effect now, not
       // after STREAMS_MEMO_MS.
       filmIdentity.start(type, tmdbId);
-      const ranked = sortStreamsCanonically(cached.streams, { tmdbId, type, season, episode });
+      const ranked = sortStreamsCanonically(cached.streams.filter(servedByRecord), { tmdbId, type, season, episode });
       warmTeluguPlaylists(ranked, tmdbId);
       const { sameNameFilm: _stale, ...rest } = cached;
       return res.json({ ...rest, streams: ranked, cached: true, ...sameNameField(type, tmdbId) });
@@ -1798,6 +1813,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     } catch (e) {
       console.warn(`[lkg] serve failed ${tmdbId}: ${e.message}`);
     }
+    streams = streams.filter(servedByRecord);
     // Byte checks the providers ran themselves (multimovies segment check)
     // count toward their host; then rows on a host proven dead lately, with
     // no check of their own, sink in their language group (lib/media/deadHosts).
@@ -2020,6 +2036,8 @@ if (require.main === module) {
   // MultiMovies hub per-server canary: 6 h, RRR / Pushpa 2 / one series.
   require('./lib/mmhub/canary').startMmCanary({ getProvider, store: getStore() });
   require('./lib/selfheal/titlePage').useCatalogReader(require('./lib/mmhub/page').read);
+  // Provider admin changes: SQLite now, Supabase when configured and its tables exist.
+  require('./lib/providers/store').providerStore().start();
   installGracefulShutdown(server, { exit: (code) => { allowControlledExit = true; realProcessExit(code); } });
 }
 

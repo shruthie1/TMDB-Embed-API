@@ -10,12 +10,54 @@ const providerCache = new Map();
 // Which providers exist, and each one's entry function: lib/providers/records.js.
 // One module per record id (providers/<id>.js). Run order is the old file-scan
 // order, by name; it can decide ties.
+// A custom record (admin-made, data type) has no file: `custom:<id>`, built
+// from the record by its type's create() (customModule below).
 function getProviderFiles() {
-  return records.serverOrder().map((id) => ({ name: id, file: `${id}.js`, functionName: records.get(id).entry }));
+  return records.serverOrder().map((id) => (records.isCustom(id)
+    ? { name: id, file: `custom:${id}`, functionName: 'legacy', custom: true }
+    : { name: id, file: `${id}.js`, functionName: records.get(id).entry }));
+}
+// The list follows admin changes (records.live): the same list while none lands.
+const providerInfos = records.live(getProviderFiles);
+
+// Custom providers fetch only through the address guard, https only, at every
+// redirect (lib/providers/safeFetch.js). The TMDB lookups are the shared ones.
+function customDeps(record) {
+  const safe = require('../lib/providers/safeFetch');
+  const step = (record.limits && record.limits.stepTimeoutMs) || 6000;
+  return {
+    fetchText: (url, headers, timeoutMs = step) => safe.fetchText(url, headers, timeoutMs),
+    imdbOf: (type, tmdbId) => require('../utils/tmdb').resolveImdbId(type, tmdbId),
+    runtimeMinutes: (tmdbId) => require('../lib/selfheal/proof').runtimeMinutes(tmdbId),
+    fetchPage: (url, options = {}) => safe.fetchPage(url, options),
+  };
+}
+const CUSTOM_TYPES = Object.freeze(['embed-hls', 'catalogue-hls', 'linked']);
+/** The resolver of a data-type record ({ resolve, legacy }), built by its type. Throws on a bad record. */
+function customResolver(record, opts = {}) {
+  if (!CUSTOM_TYPES.includes(record.type)) throw new Error(`${record.id}: type ${record.type} cannot run from a record`);
+  return require(`./types/${record.type}`).create(record, { deps: opts.deps || customDeps(record), ...(opts.limits ? { limits: opts.limits } : {}) });
+}
+const customCache = new Map();
+function customModule(id) {
+  const record = records.get(id);
+  if (!record || !records.isCustom(id)) return null;
+  const hit = customCache.get(id);
+  if (hit && hit.record === record) return hit.module;
+  let module = null;
+  try {
+    const r = customResolver(record);
+    module = { resolve: r.resolve, legacy: r.legacy };
+  } catch (e) {
+    console.error(`Failed to build custom provider ${id}:`, e.message);
+  }
+  customCache.set(id, { record, module });
+  return module;
 }
 
 // Load a provider module
 function loadProvider(providerFile) {
+  if (String(providerFile).startsWith('custom:')) return customModule(String(providerFile).slice(7));
   if (!providerCache.has(providerFile)) {
     try {
       providerCache.set(providerFile, require(path.join(__dirname, providerFile)));
@@ -225,7 +267,7 @@ function noteProxyStatus(url, status) {
   const gone = s === 404 || s === 410;
   const ok = s >= 200 && s < 300;
   if (!gone && !ok) return;
-  for (const info of providerFiles) {
+  for (const info of providerInfos()) {
     const module = loadProvider(info.file);
     const u = module && module.UPSTREAM;
     if (!u) continue;
@@ -248,7 +290,7 @@ function noteProxyStatus(url, status) {
  * path (noteUpstream). Returns { applied, how }. Logs `[heal] <name> canary <kind> ...`.
  */
 async function healNow(name, kind) {
-  const info = providerFiles.find((p) => p.name === String(name).toLowerCase());
+  const info = providerInfos().find((p) => p.name === String(name).toLowerCase());
   const module = info && loadProvider(info.file);
   const u = module && module.UPSTREAM;
   if (!u) { console.warn(`[heal] ${name} canary ${kind} skip (no UPSTREAM)`); return { applied: false }; }
@@ -275,7 +317,7 @@ async function healNow(name, kind) {
  * heal, insertunit/vidout), or null (the canary's validation title).
  */
 function verifyTitleOf(name) {
-  const info = providerFiles.find((p) => p.name === String(name).toLowerCase());
+  const info = providerInfos().find((p) => p.name === String(name).toLowerCase());
   const module = info && loadProvider(info.file);
   return (module && module.UPSTREAM && module.UPSTREAM.verifyTitle) || (module && module.CANARY_TITLE) || null;
 }
@@ -286,7 +328,7 @@ function verifyTitleOf(name) {
  * calls it at most once per run when the main path kept nothing playable.
  */
 function exploreOf(name) {
-  const info = providerFiles.find((p) => p.name === String(name).toLowerCase());
+  const info = providerInfos().find((p) => p.name === String(name).toLowerCase());
   const module = info && loadProvider(info.file);
   return module && typeof module.exploreVariants === 'function' ? module.exploreVariants : null;
 }
@@ -448,17 +490,19 @@ function withDeadline(promise, ms, name) {
   return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
 }
 
-// Initialize providers - always load all; enabled state is checked dynamically from live config
-const providerFiles = getProviderFiles();
-const providers = [];
-
-for (const providerInfo of providerFiles) {
-  providers.push({
-    name: providerInfo.name,
-    fetch: createFetchFunction(providerInfo)
-  });
-  console.log(`[registry] ${providerInfo.name} provider loaded`);
-}
+// Initialize providers - always load all; enabled state is checked dynamically from live config.
+// The list follows the records: a custom provider added, edited or deleted by
+// an admin is in (or out of) the next call. One fetch function per name and entry.
+const fetchers = new Map();
+const providersNow = records.live(() => providerInfos().map((providerInfo) => {
+  const key = `${providerInfo.name}|${providerInfo.file}|${providerInfo.functionName}`;
+  if (!fetchers.has(key)) {
+    fetchers.set(key, createFetchFunction(providerInfo));
+    console.log(`[registry] ${providerInfo.name} provider loaded`);
+  }
+  return { name: providerInfo.name, fetch: fetchers.get(key) };
+}));
+providersNow();
 
 // On only when the record says `on` AND neither enable flag says off.
 function isProviderEnabled(name) {
@@ -467,9 +511,9 @@ function isProviderEnabled(name) {
   return config[flag] !== false && require('../lib/selfheal/config').cfg(name, 'enabled', true) !== false;
 }
 
-function listProviders() { return providers.map(p => ({ name: p.name, enabled: isProviderEnabled(p.name) })); }
+function listProviders() { return providersNow().map(p => ({ name: p.name, enabled: isProviderEnabled(p.name) })); }
 function getProvider(name) {
-  const p = providers.find(p => p.name === name.toLowerCase());
+  const p = providersNow().find(p => p.name === String(name).toLowerCase());
   if (!p) return null;
   // Heal ledger quarantine (lib/selfheal/ledger.js): out of the request
   // fan-out until one verified canary pass. listProviders keeps the config
@@ -482,4 +526,4 @@ function isQuarantined(name) {
 }
 
 
-module.exports = { engineOf, runEngine, listProviders, getProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
+module.exports = { engineOf, runEngine, listProviders, getProvider, customResolver, providerInfo: (name) => providerInfos().find((p) => p.name === String(name).toLowerCase()) || null, loadProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };

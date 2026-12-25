@@ -38,6 +38,7 @@ function literal(src) {
   if (consts[s] !== undefined) return consts[s];
   if (/^\w+\(\)$/.test(s)) return null; // nested config, checked on its own
   if (s === 'DEFAULT_PREWARM') return null; // per-section `prewarm`, checked on its own
+  if (/Lift\.DEFAULTS$/.test(s)) return null; // `ordering` weights, android WeightedOrderTest.defaultsAreTheServersFile
   if (/RouteTable\.BAKED$/.test(s)) return null; // `routes` table, test/routesTable.test.js
   if (/^listOf\(/.test(s)) return [...s.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   if (/^mapOf\(/.test(s)) {
