@@ -8,7 +8,7 @@ import { repairFrameTimes } from './tsFrameTimes';
 import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
 import { cachedPlaylistLoader } from './playlistCache';
 import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segmentCache';
-import { badSegmentCounter } from './fatalPolicy';
+import { badSegmentCounter, audioSegmentFailCounter } from './fatalPolicy';
 import { qualityName } from './qualityName';
 import { RACE_MIN_SEGMENT_BYTES } from './startRace';
 
@@ -573,8 +573,25 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // Escalate a repeatedly failing MANIFEST ourselves. Segment errors are
       // left alone: those are recoverable mid-playback and hls.js handles them.
       let manifestFails = 0;
+      // Audio segment guard (fatalPolicy.audioSegmentFailCounter): the same
+      // audio fragment failing three times in a row leaves the row, before or
+      // after the first frame. hls.js keeps those errors non-fatal.
+      const audioFails = audioSegmentFailCounter();
+      hls.on(Hls.Events.FRAG_LOADED, (_e, data) => { audioFails.onLoaded(data?.frag); });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (hlsRef.current !== hls) return;
+        // A lost connection (no HTTP status) during play is not the source's fault.
+        const lostNet = firstFrame && !(Number(data?.response?.code) >= 400);
+        const audioLabel = lostNet ? null : audioFails.onError(data);
+        if (audioLabel) {
+          console.info(`[switch] ${stream?.provider || 'source'} audio segments failing ${audioLabel}, failing over`);
+          fellBack = true; // the proxy serves the same failing segment
+          clearTimeout(frameTimer);
+          stopByteWatch();
+          try { hls.stopLoad(); } catch { /* torn down */ }
+          cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'audioSegments', reason: `audio segments failing ${audioLabel}` }, hls, stream);
+          return;
+        }
         if (mode === 'direct' && isEarlyFailure(data, firstFrame)) {
           fallBack(`hls-${data?.details || 'error'}${data?.response?.code ? `-${data.response.code}` : ''}`);
           return;

@@ -123,6 +123,89 @@ async function probeStartPts(segmentBuffer, kind = 'a') {
     }
 }
 
+// Elementary-stream bytes per PID: every PES payload of the segment, PES
+// headers stripped, concatenated in order. Pure, so it is testable on a buffer.
+function pidPayloads(buf) {
+    const out = new Map();
+    for (let o = 0; o + 188 <= buf.length; o += 188) {
+        if (buf[o] !== 0x47) break;
+        const pid = ((buf[o + 1] & 0x1f) << 8) | buf[o + 2];
+        const afc = (buf[o + 3] >> 4) & 3;
+        if (!(afc & 1)) continue;
+        let p = o + 4;
+        if (afc & 2) p += 1 + buf[p];
+        if (p >= o + 188) continue;
+        let payload = buf.subarray(p, o + 188);
+        if (buf[o + 1] & 0x40) {
+            // PES start: 00 00 01, stream id, length (2), flags (2), header length.
+            if (payload.length < 9 || payload[0] !== 0 || payload[1] !== 0 || payload[2] !== 1) continue;
+            payload = payload.subarray(Math.min(payload.length, 9 + payload[8]));
+        }
+        if (!out.has(pid)) out.set(pid, []);
+        out.get(pid).push(payload);
+    }
+    const joined = new Map();
+    for (const [pid, parts] of out) joined.set(pid, Buffer.concat(parts));
+    return joined;
+}
+
+// CastleTV declares every language PID in the PMT, but some carry NO packets
+// for the opening of a film. Measured 2026-12-25 on Vikram (743563), 720p and
+// 480p: segments 0, 1, 2, 5 and 20 hold no packets on tel/tam/hin (PIDs
+// 0x101/0x102/0x104), while mal and kan (0x103/0x105) carry byte-identical
+// audio; by segment 200 all five carry their own audio. ffprobe reports
+// sample_rate 0 for the empty PIDs and `ffmpeg -map 0:1 -c copy` fails with
+// "sample rate not set", so the Telugu rendition's segment 0 was a 502 on
+// every retry and the film never started.
+//
+// Returns how to fill such a track, or null when the track is not measurably
+// absent (the caller then rethrows the real error):
+// - 'shared': two or more other audio tracks carry byte-identical audio in
+//   this segment, so it belongs to no one language (logos, music). It is
+//   served under the requested track's language tag. Nothing is relabelled
+//   that differs between languages.
+// - 'silence': otherwise, silent AAC at the segment's rate and timing, so the
+//   track plays on through the gap and its own audio follows when it starts.
+async function absentTrackPlan(inFile, segmentBuffer, streamIndex) {
+    let streams;
+    try {
+        const { stdout } = await execFileAsync(FFPROBE, [
+            '-v', 'error',
+            '-show_entries', 'stream=index,id,codec_type,sample_rate,channels,start_time,duration:stream_tags=language',
+            '-of', 'json', inFile,
+        ], { maxBuffer: 4 * 1024 * 1024 });
+        streams = JSON.parse(stdout).streams || [];
+    } catch {
+        return null;
+    }
+    const pidOf = (s) => parseInt(s.id, 16);
+    const target = streams.find((s) => s.index === Number(streamIndex));
+    if (!target || target.codec_type !== 'audio' || !Number.isFinite(pidOf(target))) return null;
+    const payloads = pidPayloads(segmentBuffer);
+    const bytesOf = (s) => payloads.get(pidOf(s)) || Buffer.alloc(0);
+    if (bytesOf(target).length > 0) return null;
+    const language = (target.tags && target.tags.language) || null;
+    const donors = streams.filter((s) => s !== target && s.codec_type === 'audio'
+        && Number(s.sample_rate) > 0 && bytesOf(s).length > 0);
+    for (const d of donors) {
+        const same = donors.filter((o) => bytesOf(o).equals(bytesOf(d)));
+        if (same.length >= 2) {
+            return { kind: 'shared', donorIndex: d.index, language, sharedBy: same.map((o) => o.index) };
+        }
+    }
+    const video = streams.find((s) => s.codec_type === 'video');
+    const timed = [...donors, video].filter((s) => s && Number.isFinite(Number(s.start_time)) && Number(s.duration) > 0);
+    if (!timed.length) return null;
+    const start = Math.min(...timed.map((s) => Number(s.start_time)));
+    const end = Math.max(...timed.map((s) => Number(s.start_time) + Number(s.duration)));
+    const ref = donors[0] || {};
+    return {
+        kind: 'silence', language, start, duration: end - start,
+        sampleRate: Number(ref.sample_rate) || 48000,
+        channels: Number(ref.channels) || 2,
+    };
+}
+
 // `ptsOffsetSeconds` rebases the output onto a DIFFERENT stream's timeline.
 //
 // Only a hybrid needs it. A Castle stream played on its own is already
@@ -140,27 +223,54 @@ async function extractTrack(segmentBuffer, streamIndex, ptsOffsetSeconds = 0) {
     const id = crypto.randomBytes(8).toString('hex');
     const inFile = path.join(os.tmpdir(), `castle-in-${id}.ts`);
     const outFile = path.join(os.tmpdir(), `castle-out-${id}.ts`);
+    const offsetArgs = (seconds) => (seconds ? ['-output_ts_offset', String(seconds)] : []);
+    const copyArgs = (index, language) => [
+        '-v', 'error',
+        '-i', inFile,
+        '-map', `0:${index}`,
+        '-c', 'copy',
+        // Keeping the original timestamps is what lets hls.js line the
+        // separated audio and video back up. Letting ffmpeg regenerate
+        // them would slide the tracks apart across segment boundaries.
+        '-copyts',
+        // Applied on top of -copyts, which preserves the source timestamps
+        // and keeps the track self-consistent across segment boundaries.
+        // This shifts that whole preserved timeline by a constant so it
+        // lines up with the video provider's baseline.
+        ...offsetArgs(ptsOffsetSeconds),
+        ...(language ? ['-metadata:s:a:0', `language=${language}`] : []),
+        '-muxdelay', '0', '-muxpreload', '0',
+        '-f', 'mpegts', outFile, '-y',
+    ];
     try {
         await fs.writeFile(inFile, segmentBuffer);
-        await execFileAsync(FFMPEG, [
-            '-v', 'error',
-            '-i', inFile,
-            '-map', `0:${streamIndex}`,
-            '-c', 'copy',
-            // Keeping the original timestamps is what lets hls.js line the
-            // separated audio and video back up. Letting ffmpeg regenerate
-            // them would slide the tracks apart across segment boundaries.
-            '-copyts',
-            // Applied on top of -copyts, which preserves the source timestamps
-            // and keeps the track self-consistent across segment boundaries.
-            // This shifts that whole preserved timeline by a constant so it
-            // lines up with the video provider's baseline.
-            ...(ptsOffsetSeconds
-                ? ['-output_ts_offset', String(ptsOffsetSeconds)]
-                : []),
-            '-muxdelay', '0', '-muxpreload', '0',
-            '-f', 'mpegts', outFile, '-y',
-        ], { maxBuffer: 64 * 1024 * 1024 });
+        try {
+            await execFileAsync(FFMPEG, copyArgs(streamIndex), { maxBuffer: 64 * 1024 * 1024 });
+        } catch (copyError) {
+            // Only a track MEASURED as absent from this segment is filled in;
+            // any other failure is rethrown unchanged (see absentTrackPlan).
+            const plan = await absentTrackPlan(inFile, segmentBuffer, streamIndex);
+            if (!plan) throw copyError;
+            if (plan.kind === 'shared') {
+                await execFileAsync(FFMPEG, copyArgs(plan.donorIndex, plan.language), { maxBuffer: 64 * 1024 * 1024 });
+            } else {
+                // AAC priming: the encoder starts 1024 samples early, so the
+                // offset is moved by that much to start where the segment does.
+                const start = plan.start + 1024 / plan.sampleRate + (Number(ptsOffsetSeconds) || 0);
+                await execFileAsync(FFMPEG, [
+                    '-v', 'error',
+                    '-f', 'lavfi', '-i', `anullsrc=r=${plan.sampleRate}:cl=${plan.channels === 1 ? 'mono' : 'stereo'}`,
+                    '-t', String(plan.duration),
+                    '-c:a', 'aac', '-b:a', '64k',
+                    ...offsetArgs(start),
+                    ...(plan.language ? ['-metadata:s:a:0', `language=${plan.language}`] : []),
+                    '-muxdelay', '0', '-muxpreload', '0',
+                    '-f', 'mpegts', outFile, '-y',
+                ], { maxBuffer: 64 * 1024 * 1024 });
+            }
+            console.log(`[castle-demux] track ${streamIndex} (${plan.language || 'und'}) has no packets in this segment:`
+                + ` served ${plan.kind === 'shared' ? `the audio tracks ${plan.sharedBy.join('+')} share` : `${plan.duration.toFixed(2)}s of silence`}`);
+        }
         return await fs.readFile(outFile);
     } finally {
         fs.unlink(inFile).catch(() => {});
@@ -214,4 +324,5 @@ setInterval(() => {
 module.exports = {
     FFMPEG, FFPROBE, LANG_NAMES, langName,
     probeTracks, probeStartPts, extractTrack, getProbe, setProbe, audioCodecString,
+    pidPayloads, absentTrackPlan,
 };

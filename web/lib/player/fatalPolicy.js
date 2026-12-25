@@ -30,6 +30,10 @@ export function fatalAction(data) {
     return { kind: 'badsegments', failover: true, reason: data.reason || 'bad segments',
       message: 'This server sent no video.' };
   }
+  if (d === 'audioSegments') {
+    return { kind: 'noaudio', failover: true, reason: data.reason || 'audio segments failed',
+      message: 'This server sent no sound.' };
+  }
   if (d === 'manifestLoadError' || d === 'manifestLoadTimeOut' || d === 'manifestParsingError') {
     return { kind: 'unreachable', failover: true, reason: code ? `${d} http ${code}` : d };
   }
@@ -69,6 +73,48 @@ export function badSegmentCounter(count = BAD_SEGMENT_COUNT) {
       if (run < count) return null;
       fired = true;
       return `${run}x${largest}B`;
+    },
+  };
+}
+
+/**
+ * Audio segment guard. 2026-12-25 CastleTV demux, Vikram (743563): the video
+ * rendition's segment 0 was 200, the Telugu rendition's segment 0 was 502
+ * "demux failed" on every retry. hls.js reports those as NON-fatal
+ * fragLoadErrors, so no onFatal came, readyState stayed 0 for over 60 s and the
+ * player never left the row.
+ *
+ * Counts failed loads of the SAME audio fragment in a row (any status, or a
+ * timeout). An audio fragment that loads, or a failure on another fragment,
+ * starts the count again, so one blip on a healthy row never fires. With the
+ * player's config (hls.js retry delays 1 s then 2 s, fragLoadingRetryDelay
+ * default 1000 ms, exponential) the third failure lands about 3 s plus three
+ * response times after the first. Video and subtitle errors do not count:
+ * hls.js and the bad-segment guard handle those. Fires once.
+ */
+export const AUDIO_SEGMENT_FAILS = 3;
+
+export function audioSegmentFailCounter(count = AUDIO_SEGMENT_FAILS) {
+  let run = 0;
+  let key = null;
+  let fired = false;
+  return {
+    onError(data) {
+      if (fired || data?.fatal) return null;
+      const d = data?.details;
+      if (d !== 'fragLoadError' && d !== 'fragLoadTimeOut') return null;
+      const frag = data?.frag;
+      if (frag?.type !== 'audio') return null;
+      const k = `${frag.level ?? ''}/${frag.sn ?? ''}`;
+      run = k === key ? run + 1 : 1;
+      key = k;
+      if (run < count) return null;
+      fired = true;
+      const code = Number(data?.response?.code) || 0;
+      return `${run}x ${code ? `http ${code}` : d} audio/${frag.sn}`;
+    },
+    onLoaded(frag) {
+      if (frag?.type === 'audio') { run = 0; key = null; }
     },
   };
 }

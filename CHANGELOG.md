@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **CastleTV films with an empty audio track at the start now play.** Vikram's Telugu track
+  has no sound data for about the first 80 s, so the split failed with a 502. The server
+  now sends the intro audio the other tracks share, or silence, under the same language.
+  Web leaves a source whose audio segment fails three times in a row.
 - **Focused player control is a solid white fill with dark ink** (web and APK): bar
   buttons, server, audio, settings and overlay buttons. It was 12% white, not visible
   over a film. Rest and mouse hover are unchanged.
