@@ -126,7 +126,7 @@ class OnDeviceResolver(
             SHOWSST.takeIf { showsst != null }, ONETOUCH.takeIf { onetouch != null }, VIDRIFT.takeIf { vidrift != null },
             INSERTUNIT.takeIf { insertunit != null }, VIDOUT.takeIf { vidout != null }, HUBCLOUD.takeIf { hubcloud != null })
 
-    fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null): List<Deferred<Source?>> =
+    fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null): List<Deferred<Source?>> =
         names().map { n -> scope.async(kotlinx.coroutines.Dispatchers.Default) { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
 
     /** Providers may return several distinct catalogs/dubs; keep every row. */
@@ -140,7 +140,7 @@ class OnDeviceResolver(
      * as its job runs, as the Check path's providerCheck does: a drift reaches the
      * `provider` event as "page shape changed", never as "no rows".
      */
-    internal fun launchAll(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null, originalLang: String? = null,
+    internal fun launchAll(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null, originalLang: String? = null,
                   late: kotlinx.coroutines.CompletableDeferred<List<Source>>? = null, lateScope: CoroutineScope = scope,
                   outcomes: MutableMap<String, Outcome>? = null): List<Deferred<List<Source>>> =
         names().map { n ->
@@ -157,7 +157,7 @@ class OnDeviceResolver(
      * then a details-page prewarm job; else a resolve, whose rows are kept. `fresh`
      * (a row failed in playback) drops the kept rows and resolves once more.
      */
-    suspend fun resolveAll(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", fresh: Boolean = false, title: String? = null, originalLang: String? = null,
+    suspend fun resolveAll(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, fresh: Boolean = false, title: String? = null, originalLang: String? = null,
                            later: MappleResolver.Later? = null): List<Source> {
         if (kotlin.coroutines.coroutineContext[ResolveLeaseContext] != null) {
             val lease=kotlin.coroutines.coroutineContext[ResolveLeaseContext]!!.value
@@ -183,7 +183,7 @@ class OnDeviceResolver(
         return emptyList()
     }
 
-    private suspend fun resolveAllLeased(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", fresh: Boolean = false, title: String? = null, originalLang: String? = null,
+    private suspend fun resolveAllLeased(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, fresh: Boolean = false, title: String? = null, originalLang: String? = null,
                            later: MappleResolver.Later? = null): List<Source> {
         val lease = kotlin.coroutines.coroutineContext[ResolveLeaseContext]?.value ?: config.lease(name)
         if (!lease.cfg.enabled(name)) return emptyList()
@@ -288,7 +288,7 @@ class OnDeviceResolver(
     private fun netmirrorEmpty(titleKey: String): Boolean = netmirrorNoRows[titleKey]?.let { now() - it in 0 until NETMIRROR_NO_ROWS_MS } == true
 
     /** Every VidBolt source as its own row (one per language master): never only the first. */
-    private suspend fun resolveMultiMovies(type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, originalLang: String?, preferred: String = "Telugu"): List<Source> {
+    private suspend fun resolveMultiMovies(type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, originalLang: String?, preferred: String = PREFERRED_DEFAULT): List<Source> {
         val m = multimovies ?: return emptyList()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(MULTIMOVIES, titleKey)) return emptyList()
@@ -429,7 +429,7 @@ class OnDeviceResolver(
      * One provider, bounded by its budget, never throws. `fresh` = recovery after a
      * playback error: a new mapple session, a new vaplayer token for the current IP.
      */
-    suspend fun resolveOne(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", fresh: Boolean = false, title: String? = null,
+    suspend fun resolveOne(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, fresh: Boolean = false, title: String? = null,
                            later: MappleResolver.Later? = null): Source? =
         try { resolveOneNow(name, type, id, season, episode, codecs, preferred, fresh, title, later) }
         // No background search live (skipped, failed, Telugu first, cancelled): nothing more will come.
@@ -541,7 +541,7 @@ class OnDeviceResolver(
      * never delays another. Another title's unclaimed jobs are cancelled: one
      * title is prewarmed at a time, so at most one NetMirror prewarm is in flight.
      */
-    fun prewarm(type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null, originalLang: String? = null,
+    fun prewarm(type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null, originalLang: String? = null,
                 first: String? = null): List<String> {
         val t = warmTitle(type, id, season, episode, preferred)
         val at = now()
@@ -665,7 +665,7 @@ class OnDeviceResolver(
      * provider's count goes to [onProvider] as it lands. The rows are kept again
      * (StreamCache) by [resolveAll].
      */
-    suspend fun refreshAll(names: List<String>, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = "Telugu", title: String? = null, originalLang: String? = null,
+    suspend fun refreshAll(names: List<String>, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null, originalLang: String? = null,
                            onProvider: (String, Int) -> Unit = { _, _ -> }): List<Source> = kotlinx.coroutines.coroutineScope {
         val late = kotlinx.coroutines.CompletableDeferred<List<Source>>()
         // mapple's background search lives here; cancelled once the wait below ends.
@@ -922,6 +922,8 @@ class OnDeviceResolver(
     }
 
     companion object {
+        /** The language asked for when the caller names none (the standing Telugu rule). */
+        const val PREFERRED_DEFAULT = "Telugu"
         const val MAPPLE = "mapple"
         const val VAPLAYER = "vaplayer"
         private const val RUNTIMES_MAX = 256

@@ -898,14 +898,8 @@ class MultiMoviesResolver(
                                  /** MPD `mediaPresentationDuration`, seconds (server lib/media/mpdHls.js isoSeconds); null when absent. */
                                  val durationSec: Double? = null)
 
-        private val ISO_DURATION = Regex("""^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$""")
-        /** ISO 8601 duration ("PT2H41M28.5S") in seconds, or null (server isoSeconds). */
-        internal fun isoSeconds(v: String?): Double? {
-            val m = ISO_DURATION.matchEntire(v?.trim().orEmpty()) ?: return null
-            val (d, h, mi, sec) = m.destructured
-            val n = { x: String -> x.toDoubleOrNull() ?: 0.0 }
-            return (n(d) * 86400 + n(h) * 3600 + n(mi) * 60 + n(sec)).takeIf { it > 0 }
-        }
+        /** ISO 8601 duration ("PT2H41M28.5S") in seconds, or null when absent or zero (server isoSeconds). */
+        internal fun isoSeconds(v: String?): Double? = com.chitram.app.player.MpdHls.isoSeconds(v)?.takeIf { it > 0 }
 
         private val REPRESENTATION = Regex("""<Representation\b[^>]*>""")
         private fun attr(tag: String, name: String) = Regex("""\s$name="([^"]*)"""").find(tag)?.groupValues?.get(1)

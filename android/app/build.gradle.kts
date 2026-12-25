@@ -24,21 +24,18 @@ android {
         targetSdk = 35
         versionCode = 121
         versionName = "1.2.108"
+        // A repo JSON file as a Java string literal for buildConfigField.
+        fun jsonField(path: String): String = "\"" + rootProject.file(path).readText()
+            .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
         // One versioned discovery descriptor for the web, phone and TV.
-        val discoveryContract = rootProject.file("../web/lib/contracts/discovery.v1.json").readText()
-            .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-        buildConfigField("String", "DISCOVERY_CONTRACT", "\"$discoveryContract\"")
+        buildConfigField("String", "DISCOVERY_CONTRACT", jsonField("../web/lib/contracts/discovery.v1.json"))
         // Per-provider proxy/direct table, generated from lib/routing/providerRoutes.js
         // (node scripts/gen-provider-routes.js; test/routesTable.test.js guards drift).
         // RouteTable.BAKED reads it when the fetched resolve config has no `routes`.
-        val providerRoutes = rootProject.file("../lib/routing/provider-routes.generated.json").readText()
-            .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-        buildConfigField("String", "PROVIDER_ROUTES", "\"$providerRoutes\"")
+        buildConfigField("String", "PROVIDER_ROUTES", jsonField("../lib/routing/provider-routes.generated.json"))
         // Start weights of the weighted order (docs/provider-architecture.md section 6).
         // The live resolve-config `ordering` replaces them (data/Lift.kt).
-        val orderDefaults = rootProject.file("../lib/ordering/defaults.json").readText()
-            .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
-        buildConfigField("String", "ORDER_DEFAULTS", "\"$orderDefaults\"")
+        buildConfigField("String", "ORDER_DEFAULTS", jsonField("../lib/ordering/defaults.json"))
         // Only ship the locales and densities we use.
         resourceConfigurations += listOf("en")
     }

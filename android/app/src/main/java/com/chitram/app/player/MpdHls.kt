@@ -53,9 +53,11 @@ object MpdHls {
     private fun element(body: String, name: String): El? = re(name).find(body)?.let { El(attrsOf(it.groupValues[1]), it.groupValues[3]) }
     private fun elements(body: String, name: String): List<El> = re(name).findAll(body).map { El(attrsOf(it.groupValues[1]), it.groupValues[3]) }.toList()
 
+    private val ISO_DURATION = Regex("""^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$""")
+
     /** ISO 8601 duration (PT2H45M57.2S) -> seconds, or null. */
     fun isoSeconds(v: String?): Double? {
-        val m = Regex("""^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$""").find(v?.trim() ?: return null) ?: return null
+        val m = ISO_DURATION.find(v?.trim() ?: return null) ?: return null
         val (d, h, mi, s) = (1..4).map { m.groupValues[it].toDoubleOrNull() ?: 0.0 }
         return d * 86400 + h * 3600 + mi * 60 + s
     }
