@@ -22,7 +22,7 @@ export async function GET(req, { params }) {
   const hit = cache.get(key);
   if (hit && !hit.stale) return Response.json({ kind, ...hit.value,
     fetchedAt: hit.fetchedAt, expiresAt: hit.expiresAt, servedAt: Date.now(), cached: true }, {
-    headers: catalogHeaders(hit.value.status, ttl, hit.expiresAt, swrOf(kind)),
+    headers: catalogHeaders(hit.value.status, ttl, hit.expiresAt, swrOf(kind), 0),
   });
   const info = {};
   const result = await collectCatalog(() => buildHomeRow(kind, langs, { info }));
@@ -42,6 +42,6 @@ export async function GET(req, { params }) {
   // move fetchedAt/expiresAt onto its own (lib/homeCache deviceTimes).
   return Response.json({ kind, ...body, servedAt: now }, {
     status: status === 'error' ? 503 : 200,
-    headers: catalogHeaders(status, ttl, body.expiresAt, swrOf(kind)),
+    headers: catalogHeaders(status, ttl, body.expiresAt, swrOf(kind), 0),
   });
 }

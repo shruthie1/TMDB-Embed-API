@@ -85,6 +85,10 @@ describe('hero row on the server', () => {
     const cc = res.headers.get('cache-control');
     expect(Number(cc.match(/s-maxage=(\d+)/)[1])).toBeLessThanOrEqual(600);
     expect(cc).toContain('stale-while-revalidate=60');
+    // The browser must not keep it: a copy from its own HTTP cache keeps its old
+    // Age, so Home would count the life from the wrong moment (Chrome,
+    // 2026-12-25: planned 581 s, true 478 s). The CDN still caches it.
+    expect(cc).toMatch(/^public, max-age=0, s-maxage=\d+,/);
     expect(upstreamTtlMs('https://api.tmdb.org/3/trending/all/day?page=1')).toBe(600e3);
     expect(upstreamTtlMs('https://api.tmdb.org/3/discover/movie?page=1')).toBe(6 * 3600e3);
   });
@@ -98,6 +102,17 @@ describe('hero row on the server', () => {
     const { buildHomeRow } = await import('../lib/catalogRows');
     const row = await buildHomeRow('hero', ['te', 'hi']);
     expect(ids(row)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+  it('every home row is edge-cached but never browser-cached', async () => {
+    vi.resetModules();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ results: [], total_pages: 1 }) })));
+    const { GET } = await import('../app/api/rows/[kind]/route');
+    for (const kind of ['top10', 'recent', 'series']) {
+      const res = await GET(new Request(`https://chitram.test/api/rows/${kind}?langs=te`), { params: { kind } });
+      const cc = res.headers.get('cache-control');
+      if (cc === 'no-store') continue;
+      expect(cc, kind).toMatch(/^public, max-age=0, s-maxage=\d+, stale-while-revalidate=\d+$/);
+    }
   });
   it('keeps the last good hero when TMDB fails', async () => {
     vi.resetModules();

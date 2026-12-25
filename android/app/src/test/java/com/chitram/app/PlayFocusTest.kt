@@ -51,10 +51,12 @@ class PlayFocusTest {
 
     @Test fun focusOnLoadOnlyWhenPlayNeverHadIt() {
         // Play held focus already: do not re-request.
-        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 1, contentHasFocus = false))
-        assertTrue(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = false))
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 1, contentHasFocus = false, focusElsewhere = false))
+        assertTrue(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = false, focusElsewhere = false))
         // The viewer already moved to content below (web rule, review 2026-12-25): leave it.
-        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = true))
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = true, focusElsewhere = false))
+        // The viewer is in the rail or the update bar: leave it there too.
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = false, focusElsewhere = true))
     }
 
     // Review 2026-12-25: the count lived in a plain remember, so it carried from
@@ -64,7 +66,7 @@ class PlayFocusTest {
         val l = PlayFocusLedger()
         l.reset("movie:1:0"); assertEquals(1, l.focused())
         l.reset("movie:2:0")
-        assertTrue("B lands: Play takes focus", l.focusOnLoad(contentHasFocus = false))
+        assertTrue("B lands: Play takes focus", l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
     }
 
     @Test fun ledgerBBackToACached() {
@@ -72,20 +74,20 @@ class PlayFocusTest {
         l.reset("movie:1:0"); l.focused()
         l.reset("movie:2:0"); l.focused()
         l.reset("movie:1:0")
-        assertTrue("A again (cached record): Play takes focus", l.focusOnLoad(contentHasFocus = false))
+        assertTrue("A again (cached record): Play takes focus", l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
         // A cached record composes Play at once and entry focus lands: no second request.
         assertEquals(1, l.focused())
-        assertFalse(l.focusOnLoad(contentHasFocus = false))
+        assertFalse(l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
     }
 
     @Test fun ledgerTryAgainThenSuccess() {
         val l = PlayFocusLedger()
         l.reset("movie:1:0"); l.focused()           // "Try again" took focus on the failed load
         l.reset("movie:1:1")                        // pressed: a new attempt
-        assertTrue(l.focusOnLoad(contentHasFocus = false))
+        assertTrue(l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
         l.reset("movie:1:1")                        // recomposition with the same key keeps the count
         l.focused(); l.reset("movie:1:1")
-        assertFalse(l.focusOnLoad(contentHasFocus = false))
+        assertFalse(l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
     }
 
     @Test fun tvDetailKeysTheLedgerPerTitleAndAttempt() {
@@ -94,7 +96,34 @@ class PlayFocusTest {
         assertTrue(d.contains("focusLedger.reset(\"\$type:\$id:\$attempt\")"))
         assertTrue("Try again starts a new attempt", Regex("""DetailFocus\.Press\.RETRY -> \{ attempt\+\+; vm\.retry\(\) \}""").containsMatchIn(d))
         assertTrue("content focus is tracked", d.contains("contentHasFocus = it.hasFocus"))
-        assertTrue(d.contains("focusLedger.focusOnLoad(contentHasFocus)"))
+    }
+
+    // Review 2026-12-25: LaunchedEffect(type, id) focused Play on its own when the
+    // title loaded within ~0.5 s, even after the viewer moved. One rule for every path.
+    @Test fun everyPlayFocusGoesThroughTheOneRule() {
+        val d = tvDetail()
+        assertEquals("one focus request for Play", 1, Regex("""playFocus\.focusWhenAttached\(""").findAll(d).count())
+        val claim = d.substringAfter("suspend fun claimPlay()").substringBefore("\n        }")
+        assertTrue(claim.contains("focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value)"))
+        // It stops as soon as Play holds focus or the viewer moves.
+        assertTrue(claim.contains("landed = { !focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value) }"))
+        assertTrue(Regex("""LaunchedEffect\(type, id\) \{ claimPlay\(\)""").containsMatchIn(d))
+        assertTrue(Regex("""LaunchedEffect\(t\.tmdbId\) \{\s*claimPlay\(\)""").containsMatchIn(d))
+        assertTrue(Regex("""LaunchedEffect\(vm\.error\) \{ claimPlay\(\) \}""").containsMatchIn(d))
+    }
+
+    // Review 2026-12-25: both titles list the same card; going Back kept focus on it, off screen.
+    @Test fun eachTitleGetsItsOwnDetailsPage() {
+        val s = src("ui/tv/TvApp.kt")
+        assertTrue(s.contains("is Screen.Detail -> key(s.type, s.id) { TvDetail(nav, s.type, s.id) }"))
+        assertEquals("no other way in", 1, Regex("""(?<!fun )TvDetail\(""").findAll(s).count())
+    }
+
+    @Test fun shellTellsThePageWhenTheRailOrBarHoldsFocus() {
+        val s = src("ui/tv/TvApp.kt")
+        assertTrue(s.contains("LocalFocusElsewhere provides"))
+        assertTrue(s.contains("railHas || barHolding.value"))
+        assertTrue(s.contains("TvRail(nav, s, railArmed) { railHas = it }"))
     }
 
     @Test fun tvActionRowIsSkeletonShapesWhileLoading() {
@@ -111,8 +140,8 @@ class PlayFocusTest {
 
     @Test fun tvPlayTakesFocusWhenTheTitleLandsOrFails() {
         val d = tvDetail()
-        assertTrue(Regex("""if \(t != null\) LaunchedEffect\(t\.tmdbId\) \{[^}]*playFocus\.focusWhenAttached""").containsMatchIn(d))
-        assertTrue("Try again takes focus on a failed load", Regex("""LaunchedEffect\(vm\.error\) \{[^}]*playFocus\.focusWhenAttached""").containsMatchIn(d))
+        assertTrue(Regex("""if \(t != null\) LaunchedEffect\(t\.tmdbId\) \{\s*claimPlay\(\)""").containsMatchIn(d))
+        assertTrue("Try again takes focus on a failed load", Regex("""LaunchedEffect\(vm\.error\) \{ claimPlay\(\) \}""").containsMatchIn(d))
     }
 
     @Test fun primaryActionRoutesLeftToRailWithoutChangingItsPressAction() {

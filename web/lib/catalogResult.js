@@ -108,8 +108,12 @@ export function createCatalogCache({ freshMs, staleMs = 48 * 3600e3, max = 200 }
 // max-age: Vercel strips s-maxage, so the browser needs its own (edgeCache.js BROWSER_MAX_AGE_S).
 // `swr`: how long the edge may serve an expired answer while it refetches.
 // One hour for the rows; the hero passes 60 s so it is never an hour behind.
-export const catalogHeaders = (status, maxAge, expiresAt, swr = 3600) => {
+// browserMaxAge 0 (home rows): Home dates a row from its HTTP Age, and a copy
+// from the browser's own cache keeps its old Age, so it looked up to 5 min
+// fresher than it was (Chrome 2026-12-25: planned 581 s, true 478 s). Home
+// keeps its own copy (lib/homeCache), so the browser one adds nothing.
+export const catalogHeaders = (status, maxAge, expiresAt, swr = 3600, browserMaxAge = BROWSER_MAX_AGE_S) => {
   if (status !== 'success' && status !== 'empty') return { 'Cache-Control': 'no-store' };
   const sMaxAge = Number.isFinite(expiresAt) ? Math.max(0, Math.min(maxAge, Math.floor((expiresAt - Date.now()) / 1000))) : maxAge;
-  return { 'Cache-Control': `public, max-age=${Math.min(sMaxAge, BROWSER_MAX_AGE_S)}, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}` };
+  return { 'Cache-Control': `public, max-age=${Math.min(sMaxAge, browserMaxAge)}, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}` };
 };

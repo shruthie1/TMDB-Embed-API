@@ -354,7 +354,12 @@ async function staleWhileRevalidateCatalog(event) {
   // Explicit user retries must reach the network and return the repaired body
   // to this caller, rather than refreshing only a future visit.
   if (request.cache === 'no-store') return fetch(request);
-  const force = request.cache === 'reload' || request.cache === 'no-cache';
+  // Home rows always ask the network: Home dates a row from its HTTP Age, and
+  // a stored copy keeps the Age it came with, so it looked fresher than it was
+  // (hero refresh 105 s late, Chrome 2026-12-25). Home keeps its own copy
+  // (lib/homeCache); this one is only the outage fallback.
+  const force = request.cache === 'reload' || request.cache === 'no-cache'
+    || /^\/api\/rows\//.test(new URL(request.url).pathname);
   const typed = isCatalogList(request);
   const cache = await caches.open(API_CACHE);
   let hit = await cache.match(request);

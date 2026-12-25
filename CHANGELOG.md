@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **TV details page**: focus goes to Play only when nothing else holds it (page, rail or update
+  bar), once per title and attempt. A fast load no longer pulls focus back to Play (APK). Each
+  title has its own page, so Back never leaves focus on a card that is off screen.
+- **Home rows on the device** (APK): a row is no longer kept for 1 hour when the server says 10 minutes.
+- **The Home banner is no longer late after a browser-cached answer** (web): the browser and the
+  service worker no longer serve stored Home rows; the CDN still does.
+
 ### Added
 
 - **The Home banner shows what is trending now** (web and APK): TMDB's trending-today list, in

@@ -73,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +81,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.semantics
@@ -329,6 +332,8 @@ fun TvApp(nav: Nav) = TvScaled {
             val content = remember { FocusRequester() }
             var contentHas by remember { mutableStateOf(false) }
             var railArmed by remember(s) { mutableStateOf(false) }
+            // The rail holds focus: with the update bar, "focus is elsewhere" for a page's own claim.
+            var railHas by remember { mutableStateOf(false) }
             // In-app update bar (update/UpdateBar.kt): top of the page, never over the
             // player, never takes focus by itself. Up from the page's top row enters it;
             // Down or Back returns to the item focused before (saveFocusedChild).
@@ -361,6 +366,7 @@ fun TvApp(nav: Nav) = TvScaled {
                 LocalLastFocus provides remember(s) { mutableStateOf<FocusRequester?>(null) },
             LocalContentEntry provides remember(s) { mutableStateOf<FocusRequester?>(null) },
                 LocalRailEntry provides remember { mutableStateOf<FocusRequester?>(null) },
+                LocalFocusElsewhere provides rememberUpdatedState(railHas || barHolding.value),
             ) {
                 Box(
                     Modifier.fillMaxSize().padding(start = if (rail) RAIL_W else 0.dp)
@@ -398,7 +404,10 @@ fun TvApp(nav: Nav) = TvScaled {
                         Screen.MyList -> TvGrid(nav, "My list", App.instance.myList.all(), empty = "Titles you add show up here.")
                         Screen.Settings -> TvSettings(nav, settingsAt)
                         is Screen.Langs -> TvLangs { nav.pop() }
-                        is Screen.Detail -> TvDetail(nav, s.type, s.id)
+                        // Keyed per title: with one shared slot, a "More like this" card (or cast,
+                        // episode 1) that both titles have kept focus on A -> B or Back, off screen
+                        // after the scroll to the top, and Play never took it (review 2026-12-25).
+                        is Screen.Detail -> key(s.type, s.id) { TvDetail(nav, s.type, s.id) }
                         is Screen.Person -> TvPerson(nav, s.id, s.name)
                         is Screen.Player -> PlayerScreen(s.req, isTv = true, onBack = { nav.pop() })
                     }
@@ -409,7 +418,7 @@ fun TvApp(nav: Nav) = TvScaled {
                     TvUpdateBar(updater, barModel, barEntry, barHolding, toPage = ::barToPage,
                         modifier = Modifier.padding(start = if (rail) RAIL_W else 0.dp).fillMaxWidth().onSizeChanged { barH = it.height })
                 }
-                if (rail) TvRail(nav, s, railArmed)
+                if (rail) TvRail(nav, s, railArmed) { railHas = it }
             }
         }
     }
@@ -1049,6 +1058,8 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
     focusLedger.reset("$type:$id:$attempt")
     // True while focus is on the page content (Play, seasons, rows): a viewer there stays.
     var contentHasFocus by remember { mutableStateOf(false) }
+    // The rail or the update bar holds focus (the app shell).
+    val focusElsewhere = LocalFocusElsewhere.current
     Box(Modifier.fillMaxSize()) {
         // Hero backdrop, matched to the web .hero-art (owner, 2026-11-21: rewrite,
         // stop patching; refined to match the HOME carousel fade, which the owner
@@ -1088,12 +1099,20 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
         // (DetailFocus.skeleton), so a press plays nothing. Play takes focus when
         // the title lands, from wherever a D-pad key put it during loading; a
         // failed load focuses "Try again" in Play's place. Play -> Resume keeps the node.
-        LaunchedEffect(type, id) { playFocus.focusWhenAttached(); detailList.scrollToItem(0) }
+        // One rule for every path (review 2026-12-25: the entry effect focused Play on
+        // its own when the title landed within ~0.5 s): only while nothing real holds
+        // focus, and only until Play has held it once for this title and attempt.
+        // It stops as soon as Play holds focus or the viewer moves.
+        suspend fun claimPlay() {
+            if (!focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value)) return
+            playFocus.focusWhenAttached(landed = { !focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value) })
+        }
+        LaunchedEffect(type, id) { claimPlay(); detailList.scrollToItem(0) }
         if (t != null) LaunchedEffect(t.tmdbId) {
-            if (focusLedger.focusOnLoad(contentHasFocus)) playFocus.focusWhenAttached()
+            claimPlay()
             detailList.scrollToItem(0)
         }
-        if (t == null && vm.error != null) LaunchedEffect(vm.error) { playFocus.focusWhenAttached() }
+        if (t == null && vm.error != null) LaunchedEffect(vm.error) { claimPlay() }
         // Compose's TV default pivots the focused item to 30% of the height,
         // which pushed the title off the top. Scroll only as far as needed and
         // return to the very top when Play takes focus.
@@ -1847,7 +1866,7 @@ private fun RailDest.matches(s: Screen) = AppTabs.of(s) == tab
  */
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
-private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
+private fun TvRail(nav: Nav, top: Screen, armed: Boolean, onFocus: (Boolean) -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
     val railTween = tween<Dp>(TvWeb.RAIL_MS, easing = ControlEase)
     val width by animateDpAsState(if (open) RAIL_OPEN_W else RAIL_W, railTween, label = "rail")
@@ -1890,7 +1909,7 @@ private fun TvRail(nav: Nav, top: Screen, armed: Boolean) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = openness }.background(openFade))
         Column(
             Modifier.fillMaxSize()
-                .onFocusChanged { open = it.hasFocus }
+                .onFocusChanged { open = it.hasFocus; onFocus(it.hasFocus) }
                 .focusProperties { enter = { reqs[entryIdx] } }
                 .focusGroup()
                 .onPreviewKeyEvent { e ->
@@ -1983,6 +2002,8 @@ private val LocalLastFocus = staticCompositionLocalOf { mutableStateOf<FocusRequ
 
 /** The rail's current destination, so Left from a control with nothing beside it opens the rail. */
 private val LocalRailEntry = staticCompositionLocalOf { mutableStateOf<FocusRequester?>(null) }
+/** The rail or the update bar holds focus (shell); a page claims focus only when it is false. */
+private val LocalFocusElsewhere = compositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
 
 /** Marks a focusable as a place the rail can hand focus back to. */
 @Composable

@@ -61,10 +61,11 @@ object DetailFocus {
 
     /**
      * Ask for focus when the title lands only if Play never had it and the viewer
-     * has not moved to content on the page (web claimPlay, review 2026-12-25).
+     * has not moved anywhere real: content on the page, the rail or the update
+     * bar (web claimPlay, review 2026-12-25). Every path that focuses Play uses it.
      */
-    fun focusOnLoad(playFocusedBefore: Int, contentHasFocus: Boolean): Boolean =
-        playFocusedBefore == 0 && !contentHasFocus
+    fun focusOnLoad(playFocusedBefore: Int, contentHasFocus: Boolean, focusElsewhere: Boolean): Boolean =
+        playFocusedBefore == 0 && !contentHasFocus && !focusElsewhere
 }
 
 /**
@@ -78,5 +79,6 @@ class PlayFocusLedger {
     fun reset(newKey: Any) { if (newKey != key) { key = newKey; count = 0 } }
     /** Play took focus; returns how many times for this key. */
     fun focused(): Int = ++count
-    fun focusOnLoad(contentHasFocus: Boolean): Boolean = DetailFocus.focusOnLoad(count, contentHasFocus)
+    fun focusOnLoad(contentHasFocus: Boolean, focusElsewhere: Boolean): Boolean =
+        DetailFocus.focusOnLoad(count, contentHasFocus, focusElsewhere)
 }

@@ -319,9 +319,9 @@ class Api(
             val policy = when {
                 !cacheable -> "no-store"
                 res.cacheControl.maxAgeSeconds > 0 -> res.header("Cache-Control")!!
-                // The hero (TMDB trending today) lives 10 min: an answer sent at or past
-                // its expiry (max-age=0) must not become a 1 h copy on the device.
-                path.startsWith("/api/rows/hero") -> res.header("Cache-Control") ?: "no-cache"
+                // Home rows live as short as 10 min (hero, top10) and are sent with max-age=0:
+                // that must not become a 1 h copy on the device. Home has its own saved rows.
+                path.startsWith("/api/rows/") -> res.header("Cache-Control") ?: "no-cache"
                 else -> "public, max-age=$CATALOG_MAX_AGE_S"
             }
             res.newBuilder().removeHeader("Pragma").removeHeader("Expires")

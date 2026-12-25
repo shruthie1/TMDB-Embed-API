@@ -92,7 +92,11 @@ class OnDeviceResolveTest {
         v/1080.m3u8
     """.trimIndent()
 
-    private fun mappleSite(frontDelayMs: Map<String, Long> = emptyMap(), hasOn: Set<String> = setOf("s12"), bare: Set<String> = emptySet(), sessionOk: () -> Boolean = { true }, failKinds: Map<String, String> = emptyMap(), rejectToken: () -> Boolean = { false }, mediaDown: () -> Boolean = { false }, encryptGate: () -> java.util.concurrent.CountDownLatch? = { null }, gateDelayMs: Long = 0, bumper: Set<String> = emptySet(), variant: String? = null) = serve { r ->
+    private fun mappleSite(frontDelayMs: Map<String, Long> = emptyMap(), hasOn: Set<String> = setOf("s12"), bare: Set<String> = emptySet(), sessionOk: () -> Boolean = { true }, failKinds: Map<String, String> = emptyMap(), rejectToken: () -> Boolean = { false }, mediaDown: () -> Boolean = { false }, encryptGate: () -> java.util.concurrent.CountDownLatch? = { null }, gateDelayMs: Long = 0, bumper: Set<String> = emptySet(), variant: String? = null,
+        /** A front's stream answer waits for its latch: orders fronts by event, not by clock. */
+        frontGate: Map<String, java.util.concurrent.CountDownLatch> = emptyMap(),
+        /** Called with the front name when its master playlist is served. */
+        masterServed: (String) -> Unit = {}) = serve { r ->
         val path = r.requestUrl!!.encodedPath
         when {
             path.startsWith("/watch/") -> MockResponse().addHeader("Set-Cookie", "_mapple_site=c1; Path=/; HttpOnly").setBody("<html/>").setHeadersDelay(gateDelayMs, TimeUnit.MILLISECONDS)
@@ -116,13 +120,14 @@ class OnDeviceResolveTest {
             path == "/api/encrypt" -> {
                 // Optional gate: hold every encrypt until N have arrived, so no front can
                 // finish (and free a slot) before the whole first wave has started.
-                encryptGate()?.let { g -> g.countDown(); g.await(5, TimeUnit.SECONDS) }
+                encryptGate()?.let { g -> g.countDown(); check(g.await(20, TimeUnit.SECONDS)) { "first wave never reached 4 encrypts" } }
                 val b = bodyJson(r)
                 if (b["requestToken"]?.jsonPrimitive?.content != "RT") json("""{"error":"no top-level token"}""")
                 else json("""{"url":"/api/stream-encrypted?src=${b["data"]!!.jsonObject["source"]!!.jsonPrimitive.content}&id=${b["data"]!!.jsonObject["mediaId"]!!.jsonPrimitive.content}"}""")
             }
             path == "/api/stream-encrypted" -> {
                 val src = r.requestUrl!!.queryParameter("src")!!
+                frontGate[src]?.let { check(it.await(20, TimeUnit.SECONDS)) { "gate for $src never opened" } }
                 val okTokens = r.requestUrl!!.queryParameter("token") == "ST" && r.requestUrl!!.queryParameter("requestToken") == "RT"
                 val resp = when {
                     !okTokens -> json("""{"error":"bad tokens"}""")
@@ -138,10 +143,12 @@ class OnDeviceResolveTest {
             }
             path.startsWith("/m/") && path.split('/')[2] in bumper -> MockResponse().setBody(mappleBumper)
             path.startsWith("/m/") && variant != null && path.contains("/v/") -> MockResponse().setBody(variant)
-            path.startsWith("/m/") ->
+            path.startsWith("/m/") -> {
+                masterServed(path.split('/')[2])
                 if (r.getHeader("Origin").let { it == base || it == "https://mapple.test" } && r.getHeader("Referer") == r.getHeader("Origin") + "/")
                     MockResponse().setBody(if (path.split('/')[2] in bare) masterBare else masterTe)
                 else MockResponse().setResponseCode(404).setBody("""{"error":"Not found"}""")
+            }
             else -> MockResponse().setResponseCode(404)
         }
     }
@@ -343,9 +350,16 @@ class OnDeviceResolveTest {
         mappleSite(hasOn = setOf("s7"), failKinds = mapOf("s7/2" to "SCRAPE_FAILED", "s7/3" to "SCRAPE_FAILED"), encryptGate = { gate })
         val kv = MemoryKeyValue()
         var clock = 1_000_000L
+        // The app's own read timeout (Api.buildClient, 30 s), not the class's 5 s: a 5 s loopback
+        // stall in a cold, busy test JVM failed title 1 once. The app's front and step caps still apply.
+        val client = client.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
         val m = MappleResolver(client, HostBook(kv), kv) { clock }
         val cfg = MappleConfig(bases = listOf(base), frontParallelism = 4)
-        assertEquals("$base/m/s7/master.m3u8", m.resolve(cfg, "movie", 1)!!.url)
+        val t1 = System.currentTimeMillis()
+        val r1 = m.resolve(cfg, "movie", 1)
+        assertNotNull("title 1 null after ${System.currentTimeMillis() - t1} ms; requests: " +
+            seen.joinToString { it.requestUrl!!.encodedPath + (it.requestUrl!!.queryParameter("src")?.let { s -> "?$s" } ?: "") }, r1)
+        assertEquals("$base/m/s7/master.m3u8", r1!!.url)
         clock += 10_000; assertNull(m.resolve(cfg, "movie", 2))
         clock += 10_000; assertNull(m.resolve(cfg, "movie", 3))
         kv.put(MappleResolver.KEY_FRONT, null) // the front memory alone must keep s7 first
@@ -373,8 +387,9 @@ class OnDeviceResolveTest {
     }
 
     @Test fun mappleTeluguFrontBeatsFasterNoAudioFront() = runBlocking {
-        // s4 answers first with no audio list; s12 answers 600 ms later with Telugu.
-        mappleSite(hasOn = setOf("s4", "s12"), bare = setOf("s4"), frontDelayMs = mapOf("s12" to 600L))
+        // s4 answers first with no audio list; s12 answers only after s4's master is out, with Telugu.
+        val s4Out = java.util.concurrent.CountDownLatch(1)
+        mappleSite(hasOn = setOf("s4", "s12"), bare = setOf("s4"), frontGate = mapOf("s12" to s4Out), masterServed = { if (it == "s4") s4Out.countDown() })
         val kv = MemoryKeyValue()
         val cfg = MappleConfig(bases = listOf(base), fronts = listOf("s4", "s12"), frontParallelism = 2, betterWaitMs = 2500)
         val r = MappleResolver(client, HostBook(kv), kv).resolve(cfg, "movie", 1)!!
@@ -417,17 +432,19 @@ class OnDeviceResolveTest {
      * front found later joins as its own row, never replacing the first.
      */
     @Test fun mappleFirstFrontPlaysAtOnceAndTeluguJoinsAsItsOwnRow() = runBlocking {
-        mappleSite(hasOn = setOf("s4", "s12"), bare = setOf("s4"), frontDelayMs = mapOf("s12" to 2000L))
+        // s12 (Telugu) is held until the first row is out: the first row cannot have waited for it.
+        val s12 = java.util.concurrent.CountDownLatch(1)
+        mappleSite(hasOn = setOf("s4", "s12"), bare = setOf("s4"), frontGate = mapOf("s12" to s12))
         val od = deviceOn("""{"bases":["https://mapple.test"],"fronts":["s4","s12"],"frontParallelism":2,"betterWaitMs":2500,"betterWaitMaxMs":12000}""")
         val late = kotlinx.coroutines.CompletableDeferred<List<Source>>()
-        val t0 = System.currentTimeMillis()
         val jobs = od.launchAll(this, "movie", 1, 0, 0, noCodecs, late = late)
-        val first = jobs[0].await()
-        val firstMs = System.currentTimeMillis() - t0
+        // A blocking race would hold s4 for betterWaitMaxMs (12 s); 8 s tells the two apart under load.
+        val first = kotlinx.coroutines.withTimeout(8000) { jobs[0].await() }
         assertEquals(listOf("device-mapple"), first.map { it.id })
         assertEquals("$base/m/s4/master.m3u8", first.single().url)
-        assertTrue("first row in ${firstMs}ms, before s12's 2000 ms", firstMs < 1800)
+        assertEquals("s12 not answered yet", 1L, s12.count)
         assertFalse("Telugu still being looked for", late.isCompleted)
+        s12.countDown()
 
         val more = kotlinx.coroutines.withTimeout(6000) { late.await() }
         assertEquals(listOf("device-mapple-s12"), more.map { it.id })
@@ -443,23 +460,29 @@ class OnDeviceResolveTest {
 
     @Test fun mappleNoTeluguFrontNoLongerHoldsTheFirstRow() = runBlocking {
         // RRR: one front has it with no audio list, the others are not there (slowly).
-        mappleSite(hasOn = setOf("s4"), bare = setOf("s4"), frontDelayMs = mapOf("s12" to 2500L))
+        // s12 is held until the first row is out, so the first row cannot have waited for it to settle.
+        val s12 = java.util.concurrent.CountDownLatch(1)
+        mappleSite(hasOn = setOf("s4"), bare = setOf("s4"), frontGate = mapOf("s12" to s12))
         val od = deviceOn("""{"bases":["https://mapple.test"],"fronts":["s4","s12"],"frontParallelism":2,"betterWaitMs":2500,"betterWaitMaxMs":12000}""")
         val late = kotlinx.coroutines.CompletableDeferred<List<Source>>()
-        val t0 = System.currentTimeMillis()
-        val first = od.launchAll(this, "movie", 1, 0, 0, noCodecs, late = late)[0].await()
-        val firstMs = System.currentTimeMillis() - t0
+        val jobs = od.launchAll(this, "movie", 1, 0, 0, noCodecs, late = late)
+        val first = kotlinx.coroutines.withTimeout(8000) { jobs[0].await() }
         assertEquals("$base/m/s4/master.m3u8", first.single().url)
-        assertTrue("first row in ${firstMs}ms, not after s12 settles", firstMs < 2000)
+        assertEquals("s12 not settled yet", 1L, s12.count)
+        assertFalse("s12 still being looked at", late.isCompleted)
+        s12.countDown()
         assertEquals(emptyList<Source>(), kotlinx.coroutines.withTimeout(6000) { late.await() })
     }
 
     @Test fun mappleTeluguFirstFrontNeedsNoBackgroundRow() = runBlocking {
-        mappleSite(hasOn = setOf("s12", "s4"), bare = setOf("s4"), frontDelayMs = mapOf("s4" to 3000L))
+        // s4 (no audio list) is held until the first row is out, so s12 is first by event, not by clock.
+        val s4 = java.util.concurrent.CountDownLatch(1)
+        mappleSite(hasOn = setOf("s12", "s4"), bare = setOf("s4"), frontGate = mapOf("s4" to s4))
         val od = deviceOn("""{"bases":["https://mapple.test"],"fronts":["s12","s4"],"frontParallelism":2}""")
         val late = kotlinx.coroutines.CompletableDeferred<List<Source>>()
         val first = od.launchAll(this, "movie", 1, 0, 0, noCodecs, late = late)[0].await()
         assertEquals("$base/m/s12/master.m3u8", first.single().url)
+        s4.countDown()
         assertEquals(emptyList<Source>(), kotlinx.coroutines.withTimeout(1000) { late.await() })
     }
 

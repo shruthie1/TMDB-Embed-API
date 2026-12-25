@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Catalog calls are cached for 1 h on disk; streams and errors never are.
+ * Catalog calls are cached for 1 h on disk; Home rows follow the server; streams and errors never are.
  * A local server sends the same headers as the live backend (max-age=0 / no-store).
  */
 class HttpCacheTest {
@@ -77,12 +77,17 @@ class HttpCacheTest {
     }
 
     @Test fun catalogServedFromCacheOnRevisit() = runBlocking {
-        api.row("top10")
-        api.row("top10")
         api.season(1399, 1)
         api.season(1399, 1)
-        assertEquals(1, hits("/api/rows/top10"))
         assertEquals(1, hits("/api/season/1399/1"))
+    }
+
+    /** Home rows are sent with max-age=0; the 1 h rule for other catalog calls must not hold them. */
+    @Test fun homeRowsSentWithMaxAgeZeroAreAskedAgain() = runBlocking {
+        for (kind in listOf("top10", "trending", "hero")) {
+            api.row(kind); api.row(kind)
+            assertEquals(kind, 2, hits("/api/rows/$kind"))
+        }
     }
 
     @Test fun streamsNeverCached() = runBlocking {

@@ -391,12 +391,28 @@ describe('service worker: bounded typed catalog runtime', () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response('unavailable', {
       status: 503, headers: { 'cache-control': 'no-store' },
     })).mockResolvedValueOnce(json(healthy()));
-    const sw = loadSw(origin, fetcher), url = `${origin}/api/rows/recent?langs=te`;
+    // A list Home does not date by Age (home rows always ask the network: test below).
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/discover?row=recent`;
     expect((await run(sw, url)).status).toBe(503);
     expect(sw.puts).toEqual([]);
     expect((await (await run(sw, url)).json()).status).toBe('success');
     expect((await (await run(sw, url)).json()).fetchedAt).toBe(now);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  // Home dates a row from its HTTP Age. A stored copy keeps the Age it came
+  // with, so serving one as fresh made the hero refresh late by the time it
+  // sat here. Home keeps its own copy; the worker's is only an outage fallback.
+  it('a home row always asks the network; the stored copy is only the outage fallback', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(now);
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...healthy(), titles: [{ tmdbId: 8 }] }, { age: '0' }))
+      .mockRejectedValueOnce(new Error('offline'));
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/rows/hero?langs=te`;
+    await seed(sw, url, healthy(now - 60e3, now + 540e3), now - 60e3);
+    expect((await (await run(sw, url)).json()).titles[0].tmdbId).toBe(8);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const fallback = await (await run(sw, url)).json();
+    expect(fallback).toMatchObject({ status: 'degraded', stale: true, titles: [{ tmdbId: 8 }] });
   });
 
   for (const path of ['/api/rows/recent', '/api/discover?row=recent', '/api/similar/movie/7']) {
@@ -458,7 +474,7 @@ describe('service worker: bounded typed catalog runtime', () => {
     vi.useFakeTimers(); vi.setSystemTime(now);
     const repaired = { ...healthy(), titles: [{ tmdbId: 99 }] };
     const fetcher = vi.fn().mockResolvedValue(json(repaired));
-    const sw = loadSw(origin, fetcher), url = `${origin}/api/rows/recent`;
+    const sw = loadSw(origin, fetcher), url = `${origin}/api/discover?row=recent`;
     await seed(sw, url, healthy(now - 2 * hour, now - hour));
     const res = await run(sw, url, 'reload');
     expect(await res.json()).toMatchObject({ status: 'success', stale: false, titles: [{ tmdbId: 99 }] });
