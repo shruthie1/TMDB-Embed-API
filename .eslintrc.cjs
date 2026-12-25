@@ -6,7 +6,7 @@ module.exports = {
   },
   parserOptions: {
     ecmaVersion: 2022,
-    sourceType: 'module',
+    sourceType: 'script',
   },
   ignorePatterns: ["public/*"],
   extends: [
@@ -18,6 +18,11 @@ module.exports = {
     'no-console': 'off',
     'prefer-const': 'warn',
     'eqeqeq': ['warn', 'smart'],
-    'no-var': 'warn'
+    'no-var': 'warn',
+    // Control characters in regexes are deliberate: sanitisers strip them.
+    'no-control-regex': 'off',
+    // A needless escape matches the same text; report it, do not fail on it.
+    'no-useless-escape': 'warn',
+    'no-empty': ['error', { allowEmptyCatch: true }],
   }
 };

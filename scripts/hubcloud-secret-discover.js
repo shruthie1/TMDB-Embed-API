@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global window */ // page-side code runs in the browser
 'use strict';
 // Find the HubCloud (HDPlay4u) v2 seal secret X from the live page, and prove it.
 //
