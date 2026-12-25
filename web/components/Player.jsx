@@ -8,16 +8,15 @@ import { useRefreshSources } from '../lib/player/useRefreshSources';
 import { refreshAutoStart } from '../lib/player/refreshModel';
 import TvBar from './player/TvBar';
 import Icon from './Icon';
-import { listSources, poster, reportPlayback } from '../lib/api';
+import { poster, reportPlayback } from '../lib/api';
 import { planPlayUrl, reportReason } from '../lib/player/directRoute';
 import { isTv as isTvMode, readOverride } from '../lib/dpad';
 import { isVidaa, mediaKeyAction, tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
 import { scrubDir, clockText } from '../lib/player/tvScrub';
-import { requestKeyOf, playableFor } from '../lib/player/seekPreviewRules';
+import { playableFor } from '../lib/player/seekPreviewRules';
 import { useTvScrub, useTvScrubState } from '../lib/player/useTvScrub';
 import { forgetProvider, rememberProvider, playedTimer } from '../lib/lastProvider';
 import { lateTeluguTarget, preferredState } from '../lib/player/lateTelugu';
-import { abortReason } from '../lib/abortReason';
 import useAudioSync from '../lib/player/useAudioSync';
 import useNetmirrorSources from '../lib/player/useNetmirrorSources';
 import useSwitchGuard from '../lib/player/useSwitchGuard';
@@ -1105,48 +1104,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Controls stay up while a menu is open or playback is paused — hiding them
   // mid-interaction is the classic player annoyance.
   const [menuOpen, setMenuOpen] = useState(false);
-
-  /**
-   * Refresh the source list each time the settings sheet opens.
-   *
-   * The background quality upgrade lands seconds after playback starts, so a
-   * list built only from the resolve response shows one entry forever - a
-   * viewer on the fast 800p source never saw the 4K ladder appear. Asking on
-   * open means the menu is always current as of the moment it was opened,
-   * which is the only moment it is read.
-   *
-   * Read-only on the server: this never starts a resolve.
-   */
-  useEffect(() => {
-    // On a TV there is no settings sheet to open, so gating on menuOpen alone
-    // left TvBar showing whatever the first resolve returned - one source,
-    // with nothing to switch to. The native path asks once playback starts and
-    // again a few seconds later, which is when the background providers land.
-    if (!menuOpen && !(useNative && stream)) return;
-    const ac = new AbortController();
-    // The rows' label: the request this lookup was started for.
-    const request = requestKeyOf(title.mediaType, title.tmdbId, season, episode);
-    const ask = () => listSources(title.mediaType, title.tmdbId,
-                                  { season, episode, signal: ac.signal })
-      .then(found => {
-        // null means the request failed; keep what we already have rather
-        // than emptying a menu the viewer is looking at.
-        if (found?.length) mergeSources(found, request);
-      })
-      .catch(() => { /* a stale list is better than an empty one */ });
-    ask();
-    // The extra providers finish after the winner, so one later look catches
-    // them without polling.
-    const again = useNative ? setTimeout(ask, 9000) : null;
-    return () => { ac.abort(abortReason('embed lookup superseded or unmounted')); if (again) clearTimeout(again); };
-    // `mergeSources`, NOT `resolve`. useResolve returns a fresh object literal
-    // every render, so depending on it re-ran this effect on every render -
-    // and the effect calls mergeSources, which sets state, which renders again.
-    // That loop is what made the settings sheet flicker and swallow clicks:
-    // every row was being replaced faster than a press could land on it.
-    // mergeSources is a useCallback with no deps, so it is stable.
-  }, [menuOpen, useNative, stream, title.mediaType, title.tmdbId, season, episode,
-      mergeSources]);
 
   /**
    * NetMirror, as its own flow.

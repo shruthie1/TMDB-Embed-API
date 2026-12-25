@@ -185,30 +185,6 @@ export const searchTitles = (q, opts = {}) =>
 
 
 /**
- * Every source the resolver currently holds for a title.
- *
- * Read-only: it reports what has landed, and never starts a resolve. Opening
- * the settings sheet to check the quality should not spend a browser context.
- *
- * This replaces relying on the live progress feed to populate the source
- * picker. The background quality upgrade finishes seconds AFTER playback
- * starts, and a bounded poller could miss it three ways - its 45s window
- * expiring, the server's 60s progress retention lapsing, or a cursor
- * desyncing - each of them silently. Fetching when the sheet opens has one
- * failure mode, and reopening the sheet retries it.
- */
-export async function listSources() {
-  // The resolver that held a source inventory is gone, and the local backend
-  // has no read-only equivalent - `/api/sources/...` 404s on :8790 (measured
-  // 2026-09-22). Every call spent a request to learn nothing.
-  //
-  // Returns null, which this function has always used to mean "could not ask"
-  // as distinct from "none exist", so the settings sheet keeps showing the
-  // sources it already resolved instead of blanking to an empty list.
-  return null;
-}
-
-/**
  * Tell the resolver what actually happened when we tried to play a source.
  *
  * The resolver's own `validated_at` only means a segment range request
