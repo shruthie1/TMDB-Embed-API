@@ -8,6 +8,7 @@ import { videoIdOf, videoLabels } from '../../lib/player/trackChoices';
 import { languageSummary } from '../../lib/player/languageSummary';
 import { audioLanguageOrder } from '../../lib/player/useHls';
 import { PREFERRED_LANGUAGE } from '../../lib/backend';
+import { providerGroup, providerLabel } from '../../lib/providers';
 import { getPrefs } from '../../lib/prefs';
 
 /**
@@ -100,7 +101,9 @@ export default function VideoMenu({
     : (currentSource || labels[0]);
   const incomplete = choices.some(c => c.source?.incomplete);
   const only = false;
-  const providerName = c => c.source?.providerGroup || c.source?.provider || c.label || 'Stream';
+  // The row's own group wins; else the record's group, else its label ("VidRock").
+  const providerName = c => c.source?.providerGroup || providerGroup(c.source?.provider)
+    || providerLabel(c.source?.provider) || c.source?.provider || c.label || 'Stream';
   const groups = new Map();
   orderMenuChoices(choices).forEach(c => { const name = providerName(c); if (!groups.has(name)) groups.set(name, []); groups.get(name).push(c); });
   if (onCheckSources && ![...groups.keys()].some(k => k.toLowerCase() === 'netmirror')) groups.set('NetMirror', []);

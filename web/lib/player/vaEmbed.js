@@ -12,6 +12,8 @@
  * quality, audio and subtitles, and our watch position is not recorded. So it
  * is manual, except when nothing of ours can play at all.
  */
+import { providerStateOn } from '../providers';
+
 export const VA_EMBED_ID = 'vaplayer-embed';
 export const VA_EMBED_LABEL = 'VaPlayer (embed)';
 const ORIGIN = 'https://vaplayer.ru';
@@ -40,6 +42,7 @@ export function vaEmbedChoice() {
 
 /** The row shape the embed wiring expects, for tests of that wiring only. */
 export function vaEmbedRow(title = {}) {
+  if (!providerStateOn('vaplayer')) return null;
   const url = vaEmbedUrl(title);
   return url ? { id: VA_EMBED_ID, label: VA_EMBED_LABEL, quality: null, embed: true, url } : null;
 }
@@ -55,5 +58,8 @@ export function vaEmbedRow(title = {}) {
  */
 export function shouldAutoEmbed({ embed, error, sources = [] }) {
   if (!embed || !error) return false;
+  // Gated on the record's state only: the embed is VaPlayer's own page, not a
+  // web resolve, so its `surfaces.web` false does not apply.
+  if (!providerStateOn('vaplayer')) return false;
   return !(sources || []).some((s) => s?.masterUrl);
 }

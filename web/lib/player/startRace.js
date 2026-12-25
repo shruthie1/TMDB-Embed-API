@@ -6,6 +6,7 @@ import { planPlayUrl } from './directRoute';
 import { putPlaylist } from './playlistCache';
 import { putSegment } from './segmentCache';
 import { lengthVerdict } from './runtimeCheck';
+import { rowNeverRaced } from '../providers';
 
 /**
  * Hedged start (RACE-SPEC-V2.md, 2026-12-24; rows and proof from RACE-SPEC.md,
@@ -48,9 +49,10 @@ const SEGMENT_READ_CAP = 32 * 1024 * 1024;
 export const HEDGE_START_MS = 800;
 export const HEDGE_SWITCH_MS = 2500;
 
-// NetMirror and its newtv path: never fetched from here (CLAUDE.md rule 5).
-// VaPlayer links are single-use and IP-bound (providers/vaplayer.js).
-const NEVER_RACED = /netmirror|newtv|vaplayer/i;
+// Record `client.race` false: never fetched from here. NetMirror (CLAUDE.md
+// rule 5) and VaPlayer (single-use, IP-bound links, providers/vaplayer.js).
+// NetMirror's newtv path has no record of its own and stays here.
+const NEWTV = /newtv/i;
 
 const langKey = (l) => String(languageName(l) || '').trim().toLowerCase();
 const PREF = langKey(PREFERRED_LANGUAGE);
@@ -74,7 +76,8 @@ export function rowHost(row) {
 }
 
 function neverRaced(row) {
-  return NEVER_RACED.test(String(row?.provider || '')) || Boolean(row?.netmirrorCatalog)
+  const name = String(row?.provider || '');
+  return rowNeverRaced(name) || NEWTV.test(name) || Boolean(row?.netmirrorCatalog)
     || /^netmirror-/i.test(String(row?.id || ''));
 }
 

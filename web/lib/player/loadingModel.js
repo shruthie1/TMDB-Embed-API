@@ -1,5 +1,6 @@
 import { PREFERRED_LANGUAGE } from '../backend';
 import { heightOf } from './trackChoices';
+import { providerLabel } from '../providers';
 
 /**
  * The player's loading screen as a pure function (loading-ux spec, shared with
@@ -154,10 +155,11 @@ const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * The name a viewer sees for a row: the server's own name ("VidBolt"), as the
- * Server sheet shows it, else the provider. Never the provider id
- * ("multimovies") when the row has a server name. APK: LoadingModel.displayName.
+ * Server sheet shows it, else the provider record's label ("vidrock" ->
+ * "VidRock"), else the provider. Never the provider id ("multimovies") when
+ * the row has a server name. APK: LoadingModel.displayName.
  */
-export const displayName = (s) => s?.serverLabel || s?.provider || 'Server';
+export const displayName = (s) => s?.serverLabel || providerLabel(s?.provider) || s?.provider || 'Server';
 
 /**
  * One stable label per row id over the full list, dead rows included: a label

@@ -138,7 +138,8 @@ describe('loadingModel rows', () => {
     expect(v.rows[0].status).toBe('Failed: no picture in 20s · 20s');
     expect(v.rows[1].status).toBe('Starting… 6s');
     expect(v.rows[2].status).toBe('Waiting');
-    expect(v.rows[4].title).toBe('showsst · Hindi · 720p');
+    // Record label, not the raw id (lib/providers.js).
+    expect(v.rows[4].title).toBe('ShowsSt · Hindi · 720p');
     expect(v.rows.map((r) => r.clickable)).toEqual([true, false, true, true, true]);
     expect(v.rows[0].description).toBe('CastleTV 1, Telugu, 1080p, failed: no picture in 20 seconds · 20 seconds');
   });
@@ -156,12 +157,12 @@ describe('loadingModel rows', () => {
 describe('loadingModel labels and notices', () => {
   it('labels stay put when rows join or leave', () => {
     const first = labelRows({}, [src('a', 'showsst'), src('b', 'CastleTV')]);
-    expect(first.a).toBe('showsst');
+    expect(first.a).toBe('ShowsSt');
     const more = labelRows(first, [src('c', 'showsst'), src('a', 'showsst'), src('b', 'CastleTV')]);
-    expect(more.a).toBe('showsst');
-    expect(more.c).toBe('showsst 2');
+    expect(more.a).toBe('ShowsSt');
+    expect(more.c).toBe('ShowsSt 2');
     const less = labelRows(more, [src('c', 'showsst')]);
-    expect(less.a).toBe('showsst');
+    expect(less.a).toBe('ShowsSt');
     expect(less.a).not.toBe(less.c);
   });
   // 2026-12-20: the card names the server as the Server sheet does, never the
@@ -179,7 +180,7 @@ describe('loadingModel labels and notices', () => {
     // No label map: the fallback still uses the server name.
     expect(loadingView({ now: 3000, playAt: 0, title: 'O.M', sources: rows, labels: {}, firstListSize: rows.length,
       attempts: [A(mm[0].id, 1000)], checks: [] }).headline).toBe('Starting VidBolt');
-    expect(displayName({ provider: 'vidrock' })).toBe('vidrock');
+    expect(displayName({ provider: 'vidrock' })).toBe('VidRock');
   });
   it('advanceNotice names two different servers (regression: "showsst 1 … playing showsst 1")', () => {
     expect(advanceNotice('CastleTV 1', 'CastleTV 2')).toBe("CastleTV 1 didn't start. Trying CastleTV 2.");

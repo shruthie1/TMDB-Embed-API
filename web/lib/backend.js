@@ -31,6 +31,7 @@ import { preferFullLength } from './player/lengthFacts';
 import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, PARTIAL_CACHE_TTL_MS } from './streamCache';
 import { clearPlaylists } from './player/playlistCache';
 import { rowThumbnails } from './player/seekThumbs';
+import { rowProviderOnWeb } from './providers';
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -457,10 +458,11 @@ export function endpoint(type, id, { season, episode, provider, refresh, capabil
 }
 
 /**
- * mapple and VaPlayer are APK-only (owner rule 2026-11-21). The server no longer
+ * A row whose provider record is off, or off for the web (mapple and VaPlayer
+ * are APK-only, owner rule 2026-11-21), never plays here. The server no longer
  * sends them to the web; this also drops them from an old or cached answer.
  */
-const APK_ONLY = /^(mapple|vaplayer)\b/i;
+const offForWeb = (raw) => !rowProviderOnWeb(String(raw?.provider || raw?.name || '').trim());
 
 /** Keep partial catalog coverage visible instead of turning it into a complete source list. */
 /** Stable: lengthSuspect rows move to the end, every row kept (useResolve merges). */
@@ -478,7 +480,7 @@ export function sourcesFromResponse(d) {
   const pending = Boolean(d?.partial || d?.providerError)
     || (Array.isArray(d?.providerErrors) && d.providerErrors.some((p) => String(p).toLowerCase() === 'netmirror'));
   return rankSources((Array.isArray(d?.streams) ? d.streams : [])
-    .filter((raw) => !APK_ONLY.test(String(raw?.provider || raw?.name || '').trim())).map((raw, i) => {
+    .filter((raw) => !offForWeb(raw)).map((raw, i) => {
     const s = toSource(raw, i);
     return s && pending && String(s.provider).toLowerCase() === 'netmirror' ? { ...s, incomplete: true } : s;
   }).filter(Boolean));

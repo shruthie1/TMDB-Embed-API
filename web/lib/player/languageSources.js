@@ -1,4 +1,5 @@
 import { languageName } from '../subtitles';
+import { providerMuxedTs } from '../providers';
 
 // mul (several) and zxx (no speech) name no language: the APK and server hide them too.
 export const isKnownAudioLanguage = value => Boolean(value && !/^(?:track|audio|default|unknown|und|original|mul|zxx)(?:\s*[-#]?\s*\d+)?$/i.test(String(value).trim()));
@@ -178,11 +179,8 @@ export function singleAudioLanguage(renditionLanguages = [], languages = []) {
   return pick == null ? [] : [pick];
 }
 
-/**
- * Providers whose muxed rows take `languages` from the segment's PMT tags
- * (server vidrock withSegmentLanguages, CastleTV). Same list as APK TsAudioSwap.
- */
-const PMT_TAGGED = new Set(['castletv', 'vidrock']);
+// Providers whose muxed rows take `languages` from the segment's PMT tags
+// (server vidrock withSegmentLanguages, CastleTV): record `client.muxedTs`.
 
 /**
  * A muxed source: one HLS file whose TS carries several PMT-tagged audio tracks
@@ -193,7 +191,7 @@ const PMT_TAGGED = new Set(['castletv', 'vidrock']);
 export function isMuxedSource(source) {
   if (!source || source.selectableAudio || source.hybrid || source.progressive) return false;
   if (!Array.isArray(source.languages) || source.languages.length < 2) return false;
-  return source.languageSource === 'ts-pmt' || PMT_TAGGED.has(String(source.provider || '').toLowerCase());
+  return source.languageSource === 'ts-pmt' || providerMuxedTs(source.provider);
 }
 
 /** Playable audio evidence, never catalog availability alone. */

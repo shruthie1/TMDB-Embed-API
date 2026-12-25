@@ -150,7 +150,8 @@ describe('settings sheet rows are clickable across their whole width', () => {
     const checked = [...container.querySelectorAll('.pmenu-pick [role="menuitemradio"]')]
       .filter((r) => r.getAttribute('aria-checked') === 'true');
     expect(checked).toHaveLength(1);
-    expect(checked[0].textContent).toContain('mapple');
+    // The record label (lib/providers.js), not the raw id.
+    expect(checked[0].textContent).toContain('Mapple');
   });
 
   it('never leaves a dangling separator on a row with no extra detail', () => {

@@ -15,6 +15,7 @@
 import { resolveOneTouchRows } from './oneTouchClient';
 import { titleKey, getSlot, hasSlot, putSlot } from './streamCache';
 import { logPrewarm, browserOffline } from './backend';
+import { providerOnWeb } from './providers';
 
 const SLOT = 'c:onetouchtv';
 const running = new Map();
@@ -37,6 +38,8 @@ function shared(key, args, resolver) {
 
 /** OneTouchTV rows for a title: kept rows first (0 requests), else one resolve. */
 export function oneTouchRowsCached({ type, tmdbId, season = 0, episode = 0, signal, resolver = resolveOneTouchRows }) {
+  // Record off, or off for the web: no request and no kept rows.
+  if (!providerOnWeb('onetouchtv')) return Promise.resolve([]);
   const key = titleKey(type, tmdbId, season, episode);
   const kept = getSlot(key, SLOT);
   if (kept) return Promise.resolve(kept);
@@ -52,6 +55,7 @@ export function oneTouchRowsCached({ type, tmdbId, season = 0, episode = 0, sign
 /** Details-page prewarm of the browser-side providers. Fire-and-forget. */
 export function prewarmClientProviders(type, tmdbId, { season = 0, episode = 0, resolver = resolveOneTouchRows } = {}) {
   if (!tmdbId) return;
+  if (!providerOnWeb('onetouchtv')) { logPrewarm('onetouchtv', 'skip off'); return; }
   const key = titleKey(type, tmdbId, season, episode);
   if (browserOffline()) { logPrewarm('onetouchtv', `skip offline ${key}`); return; }
   if (hasSlot(key, SLOT) || running.has(key)) { logPrewarm('onetouchtv', `skip kept-or-running ${key}`); return; }

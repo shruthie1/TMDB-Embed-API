@@ -15,6 +15,7 @@
  * showsst is NOT here: its api answers 403 "forbidden" to any Origin but its
  * own player, and a browser cannot change Origin.
  */
+import { providerOnWeb } from './providers';
 
 const BASE = 'https://api3.devcorp.me';
 const CINEMETA = 'https://v3-cinemeta.strem.io';
@@ -208,12 +209,14 @@ function httpError(status, path) {
  * @param {string} [o.cinemeta]
  * @param {number} [o.retryDelayMs]
  * @returns {Promise<object[]>} rows in the server's /api/streams shape; [] = not there.
- *   Throws when the upstream failed.
+ *   Throws when the upstream failed. [] with no request when the record is off
+ *   or its web surface is off.
  */
 export async function resolveOneTouchRows({
   type, tmdbId, season = 0, episode = 0, fetchImpl = (...a) => fetch(...a), signal,
   base = BASE, cinemeta = CINEMETA, retryDelayMs = 400,
 } = {}) {
+  if (!providerOnWeb('onetouchtv')) return [];
   const series = type === 'tv';
   const timed = () => {
     const t = AbortSignal.timeout(STEP_TIMEOUT_MS);

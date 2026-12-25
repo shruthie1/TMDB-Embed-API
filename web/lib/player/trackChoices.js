@@ -1,4 +1,5 @@
 import { audioLanguageKey, displayLanguage, isMuxedSource, isResolvedLanguage, singleAudioLanguage, withLanguageFloor, languageFromTrackName, sourceAudioRenditions } from './languageSources';
+import { providerLabel } from '../providers';
 
 /**
  * Video and audio as two INDEPENDENT choices.
@@ -194,7 +195,8 @@ export function videoIdOf(currentSourceId, sources = []) {
  * "CastleTV 1" twice on movie/912649 (2026-09-22).
  */
 export function videoLabels(choices = []) {
-  const nameOf = (c) => c?.label || c?.provider || 'Server';
+  // The provider record's label ("vidrock" -> "VidRock") when the name is a known id.
+  const nameOf = (c) => providerLabel(c?.label || c?.provider) || c?.label || c?.provider || 'Server';
   const total = new Map();
   for (const c of choices) total.set(nameOf(c), (total.get(nameOf(c)) || 0) + 1);
   const shown = new Map();
