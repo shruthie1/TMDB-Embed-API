@@ -1,7 +1,6 @@
 require('dotenv').config();
 const fs = require('fs');
-const path = require('path');
-const { fromRoot, paths: appPaths } = require('../lib/runtime/paths');
+const { fromRoot } = require('../lib/runtime/paths');
 const { features } = require('../lib/runtime/environment');
 // Relocated user-config.json into utils directory; maintain backward-compatible fallback
 const NEW_OVERRIDE_PATH = fromRoot('utils', 'user-config.json');
@@ -62,17 +61,10 @@ function writeOverrideFile(obj) {
   }
 }
 
+// Provider ids come from the records (lib/providers/records.js), in the old
+// file-scan order. A stray file in providers/ is no longer a provider.
 function getProviderNames() {
-  try {
-    const providersDir = appPaths.providers;
-    if (!fs.existsSync(providersDir)) return [];
-    return fs.readdirSync(providersDir)
-      .filter(file => file.endsWith('.js') && file !== 'registry.js')
-      .map(file => path.parse(file).name.toLowerCase());
-  } catch (e) {
-    console.warn('[config] Failed to scan providers directory:', e.message);
-    return [];
-  }
+  return require('../lib/providers/records').serverOrder();
 }
 
 function normalizeConfig(base) {
@@ -226,4 +218,4 @@ function saveConfigPatch(patch) {
   return false;
 }
 
-module.exports = { config, reloadConfig: () => Object.assign(config, loadConfig()), saveConfigPatch, OVERRIDE_PATH, CONFIG_SCHEMA_VERSION, overrideReadPath };
+module.exports = { getProviderNames, config, reloadConfig: () => Object.assign(config, loadConfig()), saveConfigPatch, OVERRIDE_PATH, CONFIG_SCHEMA_VERSION, overrideReadPath };

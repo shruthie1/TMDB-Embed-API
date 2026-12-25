@@ -1,42 +1,16 @@
 const { config } = require('../utils/config');
-const fs = require('fs');
 const path = require('path');
+const records = require('../lib/providers/records');
 const { normaliseStreams } = require('../utils/streamSchema');
 
 // Lazy load cache for providers
 const providerCache = new Map();
 
-// Function name mappings for existing providers
-const providerFunctionMap = {
-  'vaplayer.js': 'getVaplayerStreams',
-  'castletv.js': 'getCastletvStreams',
-  'netmirror.js': 'getNetmirrorStreams',
-  'onetouchtv.js': 'getOnetouchtvStreams',
-  'showsst.js': 'getShowsstStreams',
-  'mapple.js': 'getMappleStreams',
-  'multimovies.js': 'getMultimoviesStreams',
-  'vidrock.js': 'getVidrockStreams',
-  'vidrift.js': 'getVidriftStreams',
-  'insertunit.js': 'getInsertunitStreams',
-  'vidout.js': 'getVidoutStreams',
-  'cineverse.js': 'getCineverseStreams',
-  'gdmirror.js': 'getGdMirrorStreams',
-  'nexus.js': 'getNexusStreams',
-  'hubcloud.js': 'getHubcloudStreams',
-};
-
-// Get all provider files
+// Which providers exist, and each one's entry function: lib/providers/records.js.
+// One module per record id (providers/<id>.js). Run order is the old file-scan
+// order, by name; it can decide ties.
 function getProviderFiles() {
-  const providersDir = path.join(__dirname);
-  return fs.readdirSync(providersDir)
-    // Only files with an entry function. An unmapped file (providers/__nm_s.js,
-    // an old netmirror copy) otherwise ran on every request and returned [].
-    .filter(file => file.endsWith('.js') && file !== 'registry.js' && providerFunctionMap[file])
-    .map(file => ({
-      name: path.parse(file).name.toLowerCase(),
-      file: file,
-      functionName: providerFunctionMap[file]
-    }));
+  return records.serverOrder().map((id) => ({ name: id, file: `${id}.js`, functionName: records.get(id).entry }));
 }
 
 // Load a provider module
@@ -453,7 +427,9 @@ for (const providerInfo of providerFiles) {
   console.log(`[registry] ${providerInfo.name} provider loaded`);
 }
 
+// On only when the record says `on` AND neither enable flag says off.
 function isProviderEnabled(name) {
+  if (!records.isOn(name)) return false;
   const flag = `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`;
   return config[flag] !== false && require('../lib/selfheal/config').cfg(name, 'enabled', true) !== false;
 }

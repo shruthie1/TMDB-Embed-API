@@ -36,6 +36,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Server provider lists come from the records.** Names, entry functions, labels, groups, routes,
+  device-only surfaces, language, canary and heal flags are read from `lib/providers/records.json`
+  in place of about 15 hand-kept lists. No behaviour changes: tests compare each list with its
+  frozen value, and the fixture replay of 33 provider answers loses no row. One accepted change:
+  the MultiMovies canary name is `VidBolt` (was `Vidbolt`).
+- **A record that is not `on` stops its provider on the server**: out of the all-providers route,
+  503 on its own route, and `enabled: false` in `/api/providers`.
 - **The picture always fills the screen width** (web and APK 1.2.107, versionCode 120, every
   screen). The phone app showed black side bars because the default fell back to the whole picture
   when filling the width cut more than 10% of its height. That limit (`MAX_CROP`) is gone. The

@@ -71,3 +71,62 @@ test('an unknown provider is not on', () => {
 test('generated files are current', { skip: !fs.existsSync(path.join(__dirname, '..', 'android')) }, () => {
     assert.deepEqual(require('../tools/build-provider-files').stale(), [], 'run: node tools/build-provider-files.js');
 });
+
+// Each server list that used to be written by hand, read from where it is used now.
+const sorted = (xs) => [...xs].sort();
+
+test('the server runs the same providers, in the old file order, with the same entry functions', () => {
+    const order = sorted(Object.keys(before.functionMap));
+    assert.deepEqual(records.serverOrder(), order);
+    assert.deepEqual(require('../providers/registry').listProviders().map((p) => p.name), order);
+    assert.deepEqual(require('../utils/config').getProviderNames(), order);
+});
+
+test('server route and surface tables are unchanged', () => {
+    const R = require('../lib/routing/providerRoutes');
+    assert.deepEqual(plain(R.PROVIDER_ROUTES), before.routes);
+    assert.deepEqual(plain(R.PROVIDER_SURFACES), before.surfaces);
+});
+
+test('MultiMovies servers, labels, groups and scored providers are unchanged', () => {
+    const identity = require('../lib/mmhub/identity');
+    assert.deepEqual(identity.SERVERS, before.servers);
+    for (const [id, meta] of Object.entries(before.metadata)) assert.deepEqual(identity.metadata(id), meta, id);
+    assert.deepEqual(identity.metadata('nosuch'), {});
+    const ranking = require('../lib/mmhub/ranking');
+    assert.deepEqual(sorted(ranking.MM_PROVIDERS), sorted(before.mmProviders));
+    assert.deepEqual(sorted(ranking.SCORED), sorted(before.scored));
+    const { labelOf } = require('../lib/mmhub/linkedResolver');
+    for (const id of ['multimovies', 'vidrift', 'insertunit', 'vidout']) assert.equal(labelOf(id), before.servers[id], id);
+});
+
+test('language lists are unchanged', () => {
+    assert.deepEqual(sorted(require('../lib/media/guessDemotion').LISTING_PROVIDERS), before.listing);
+    assert.deepEqual(sorted(require('../lib/mmhub/lastKnownGood').TAGS_ONLY), sorted(before.audioTagsOnly));
+});
+
+test('canary lists are unchanged; the VidBolt label gains one capital letter', () => {
+    const c = require('../lib/selfheal/canary');
+    assert.deepEqual(sorted(c.EXCLUDED), sorted(before.canary.excluded));
+    assert.deepEqual(sorted(c.APK_ONLY_ON_VM), sorted(before.canary.apkOnlyOnVm));
+    assert.deepEqual(sorted(c.TELUGU_EXTRA), sorted(before.canary.teluguExtra));
+    assert.deepEqual(c.SECOND_TITLE, before.canary.secondTitle);
+    assert.deepEqual(sorted(c.RUNTIME_CHECK), sorted(before.canary.runtimeCheck));
+    const { displayName } = require('../lib/mmhub/canary');
+    // Accepted change 2026-12-25: the record label 'VidBolt' replaces 'Vidbolt'.
+    const want = { ...before.canary.mmLabels, multimovies: 'VidBolt' };
+    for (const [id, label] of Object.entries(want)) assert.equal(displayName({ extractor: id }), label, id);
+});
+
+test('heal lists are unchanged', () => {
+    const { capabilities } = require('../lib/selfheal/runtimeSnapshot');
+    for (const id of Object.keys(before.functionMap)) {
+        const want = ['host', 'key', 'path'].filter((k) => before.heal[k].includes(id));
+        assert.deepEqual(capabilities(id), { autoHeal: want, catalogLinked: before.heal.catalogLinked.includes(id) }, id);
+    }
+    const cfg = require('../lib/selfheal/config');
+    assert.deepEqual(cfg.BASE_FIELD, before.heal.baseField);
+    assert.deepEqual(sorted(cfg.SERVED_HOST_HEALS), sorted(before.heal.servedHostHeals));
+    assert.deepEqual(cfg.GROW_CAPPED, before.heal.growCapped);
+    assert.deepEqual(require('../lib/selfheal/redirectMove').COVERAGE, before.heal.coverage);
+});

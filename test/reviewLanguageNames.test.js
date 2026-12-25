@@ -35,7 +35,9 @@ async function webLanguageSources() {
     const { pathToFileURL } = require('node:url');
     const root = path.join(__dirname, '..', 'web', 'lib');
     const src = fs.readFileSync(path.join(root, 'player', 'languageSources.js'), 'utf8')
-        .replace(/from '\.\.\/subtitles'/g, `from '${pathToFileURL(path.join(root, 'subtitles.js')).href}'`);
+        .replace(/from '\.\.\/subtitles'/g, `from '${pathToFileURL(path.join(root, 'subtitles.js')).href}'`)
+        // Provider flags play no part in language names; the module needs a bundler for its JSON.
+        .replace(/import \{ providerMuxedTs \} from '\.\.\/providers';/, 'const providerMuxedTs = () => false;');
     assert.ok(!/from '\.{1,2}\//.test(src), 'languageSources.js has another relative import');
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'langsrc-')), 'languageSources.mjs');
     fs.writeFileSync(file, src);

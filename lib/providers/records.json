@@ -316,7 +316,8 @@
           "needsProxy": {
             "web": false,
             "apk": false
-          }
+          },
+          "why": "VidBolt dash-hls-bridge (CloudFront Policy in the url): its account label rotates (johndoesdmc / johndoesjkc / john1mc); only measured labels."
         },
         {
           "host": "gzip.rousav.tech",
@@ -330,7 +331,8 @@
           "needsProxy": {
             "web": false,
             "apk": false
-          }
+          },
+          "why": "2026-12-20: MP4 206 + ACAO * with our Origin and no Referer (the site sends none); 429 WITH a chtrm Referer."
         }
       ],
       "client": {
@@ -469,14 +471,16 @@
           "needsProxy": {
             "web": false,
             "apk": false
-          }
+          },
+          "why": "2026-12-20: playlist and first TS segment 200 + ACAO * with our Origin and no Referer (O.M 1384528, img1/img.<cdn>)."
         },
         {
           "host": "fcxmb.com",
           "needsProxy": {
             "web": false,
             "apk": false
-          }
+          },
+          "why": "2026-12-20: playlist and first TS segment 200 + ACAO * with our Origin and no Referer (O.M 1384528, img1/img.<cdn>)."
         }
       ],
       "client": {
@@ -541,7 +545,8 @@
             "web": false,
             "apk": false
           },
-          "webReferrer": "origin"
+          "webReferrer": "origin",
+          "why": "404 with no Referer or an http one; 200 + ACAO = our origin with any https Referer. Chrome 159 and WebKit 26.4 played via referrerPolicy origin (2026-12-20)."
         },
         {
           "pathPattern": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$",
@@ -549,7 +554,8 @@
             "web": false,
             "apk": false
           },
-          "webReferrer": "origin"
+          "webReferrer": "origin",
+          "why": "The VIDOUT CDN rotates its root domain per title (21 domains in prod last_known_good, 2026-12-21) but keeps one master shape: /<token>/hls3/01/<n>/<id>_,l,n,h,.urlset/master.txt. 10 of 10 domains measured: 404 with no or an http Referer, 200 + ACAO = our origin with any https one; Chrome 159 played master, variant and TS on 5 of them via referrerPolicy origin. docs/diagnostics/2026-12-21-gdmirror.md. pathPatterns is server-only (the web reads the row's route); the APK table does not carry it and the APK route is direct either way."
         }
       ],
       "client": {
@@ -680,7 +686,8 @@
             "web": false,
             "apk": false
           },
-          "webReferrer": "origin"
+          "webReferrer": "origin",
+          "why": "Same VIDOUT CDN and URL as the vidout row."
         },
         {
           "pathPattern": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$",
@@ -688,7 +695,8 @@
             "web": false,
             "apk": false
           },
-          "webReferrer": "origin"
+          "webReferrer": "origin",
+          "why": "The VIDOUT CDN rotates its root domain per title (21 domains in prod last_known_good, 2026-12-21) but keeps one master shape: /<token>/hls3/01/<n>/<id>_,l,n,h,.urlset/master.txt. 10 of 10 domains measured: 404 with no or an http Referer, 200 + ACAO = our origin with any https one; Chrome 159 played master, variant and TS on 5 of them via referrerPolicy origin. docs/diagnostics/2026-12-21-gdmirror.md. pathPatterns is server-only (the web reads the row's route); the APK table does not carry it and the APK route is direct either way."
         }
       ],
       "client": {
@@ -746,7 +754,8 @@
             "web": false,
             "apk": false
           },
-          "webReferrer": "origin"
+          "webReferrer": "origin",
+          "why": "s36.* masters 403 with no Referer, 200 + ACAO * with any https Referer; Chrome 159 and WebKit 26.4 played via referrerPolicy origin (2026-12-20)."
         },
         {
           "host": "metrostrikefit.cfd",
@@ -754,7 +763,8 @@
             "web": false,
             "apk": false
           },
-          "webReferrer": "origin"
+          "webReferrer": "origin",
+          "why": "Same measurement as silvercrestlaw.online (2026-12-20)."
         }
       ],
       "client": {
@@ -860,7 +870,8 @@
       },
       "routeCheckedAt": "2026-12-19",
       "limits": {
-        "segmentTimeoutMs": 35000
+        "segmentTimeoutMs": 35000,
+        "why": "segmentTimeoutMs (selfheal E, 2026-12-19): an uncached OneTouchTV segment takes about 30 s on first read, then plays. A 20 s cut-off called a working provider dead. The APK reads this per provider."
       },
       "client": {
         "race": true,

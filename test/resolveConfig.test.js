@@ -18,7 +18,9 @@ process.env.RESOLVE_CONFIG_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir()
 // value is edited on purpose.
 
 const KT = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'chitram', 'app', 'resolve', 'ResolveConfig.kt');
-const kt = fs.readFileSync(KT, 'utf8');
+// `providers` is not a config section: its shipped value is generated from the records (test/providerRecords.test.js).
+const kt = fs.readFileSync(KT, 'utf8')
+  .replace(/^\s*val providers: .*ProviderRecords\.SHIPPED,\n/m, '');
 
 // Every `name = o.<reader>("key")` inside a parse function.
 function readsIn(fnName) {

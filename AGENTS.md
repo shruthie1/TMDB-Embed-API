@@ -767,3 +767,18 @@ matrix: only implemented discovery contracts are marked automatic.
   The loader ignores unknown keys; clean them by hand. `.env` `FEBBOX_CLIENT_ID`/`_SECRET` are unused.
 - Only the registry's AsyncLocalStorage was Showbox code. The others (`lib/mmhub/resolveContext.js`,
   multimovies, vidrift, `utils/upstreamBase.js`, `lib/runtime/requestId.js`) serve live providers.
+
+## Provider records (2026-12-25)
+
+- `lib/providers/records.json` is the only list of providers. The server reads names, labels,
+  groups, entry functions, routes, language, canary and heal flags from it through
+  `lib/providers/records.js`. Do not write a provider list in server code again.
+- On/off: a provider runs on the server only when its record `state` is `on` AND its
+  `enable<Name>Provider` and `enabled` config flags are not false (`providers/registry.js`).
+- Run order is the old `providers/` file scan, by name (`records.serverOrder()`). Order can decide ties.
+- Route measurements moved with the values: each host entry's `why`, and `limits.why`.
+- Guards: `test/providerRecords.test.js` (each list equals `test/fixtures/provider-tables-before.json`),
+  `test/providerRecordOff.test.js` (a record set `off` stops the provider on every server route).
+- Accepted change: the MultiMovies canary name is `VidBolt` (was `Vidbolt`).
+- Still code, by design: Castle gate, VidRock languages from Castle, demux, the linked-resolver
+  host map, `lib/events/ingest.js` `OFFER_TO`, and labels a provider writes on its own rows.

@@ -16,7 +16,8 @@ beforeEach(() => { state._reset(); });
 
 test('canary names for the shipped server config match the MultiMovies page spelling', () => {
     const got = Object.fromEntries(page.DEFAULTS.servers.map((e) => [e.extractor, canary.displayName(e)]));
-    assert.deepStrictEqual(got, { multimovies: 'Vidbolt', vidrift: 'Vidrift', vidout: 'VIDOUT', hubcloud: 'HubCloud',
+    // multimovies: the record label 'VidBolt' (accepted 2026-12-25; state.js folds case).
+    assert.deepStrictEqual(got, { multimovies: 'VidBolt', vidrift: 'Vidrift', vidout: 'VIDOUT', hubcloud: 'HubCloud',
         gdmirror: 'GD mirror', cineverse: 'Cineverse', nexus: 'Nexus' });
 });
 
