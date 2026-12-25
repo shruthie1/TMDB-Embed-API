@@ -1,6 +1,7 @@
 const { config } = require('../utils/config');
 const path = require('path');
 const records = require('../lib/providers/records');
+const contract = require('../lib/providers/contract');
 const { normaliseStreams } = require('../utils/streamSchema');
 
 // Lazy load cache for providers
@@ -290,6 +291,38 @@ function exploreOf(name) {
   return module && typeof module.exploreVariants === 'function' ? module.exploreVariants : null;
 }
 
+// Which code answers for a provider (docs/provider-architecture.md, section 4).
+//   contract  the module's own resolve(ctx), or its older function through the bridge
+//   legacy    the older function, called as before the redesign; a provider whose code
+//             moved into a shared type has its old file in providers/legacy/
+// The record's `engine` decides (default contract). PROVIDER_ENGINE_LEGACY, a
+// comma list of ids or `all`, puts a provider back without a code change.
+function engineOf(name) {
+  const forced = String(process.env.PROVIDER_ENGINE_LEGACY || '').toLowerCase().split(',').map((x) => x.trim());
+  if (forced.includes('all') || forced.includes(name)) return 'legacy';
+  return (records.get(name) || {}).engine === 'legacy' ? 'legacy' : 'contract';
+}
+const TMDB_LOOKUPS = {
+  imdbId: (type, tmdbId) => require('../utils/tmdb').resolveImdbId(type, tmdbId),
+  about: async (type, tmdbId) => {
+    const d = await require('../utils/tmdb').getDetails(type, tmdbId) || {};
+    const year = Number(String(d.release_date || d.first_air_date || '').slice(0, 4)) || null;
+    return { name: d.title || d.name || null, originalName: d.original_title || d.original_name || null, year, runtimeMinutes: Number(d.runtime) || null };
+  },
+};
+/** One run as the array with marks the code below reads, or a throw. */
+async function runEngine(info, module, title) {
+  const old = module[info.functionName];
+  if (engineOf(info.name) === 'legacy') {
+    const kept = path.join(__dirname, 'legacy', info.file);
+    const fn = require('fs').existsSync(kept) ? require(kept)[info.functionName] : old;
+    return fn(title.tmdbId, title.type, title.season, title.episode);
+  }
+  const resolve = typeof module.resolve === 'function' ? module.resolve : contract.fromLegacy(old);
+  const ctx = contract.createContext({ title, record: records.get(info.name), lookups: TMDB_LOOKUPS });
+  return contract.toLegacy(await resolve(ctx));
+}
+
 // Create fetch function for a provider. wrapProviderFetch counts every call
 // for the admin API (lib/metrics/history.js) and changes nothing else.
 function createFetchFunction(providerInfo) {
@@ -321,7 +354,7 @@ function createFetchFunction(providerInfo) {
       // everyone. It is a LATENCY bound, not a correctness one: a slow
       // provider's streams are dropped for this request only, and the fast
       // providers' results still reach the player.
-      const pending = Promise.resolve(module[funcName](ctx.tmdbId, mediaType, ctx.season || null, ctx.episode || null));
+      const pending = Promise.resolve(runEngine(providerInfo, module, { type: mediaType, tmdbId: ctx.tmdbId, season: ctx.season || null, episode: ctx.episode || null }));
       const result = await withDeadline(
         pending,
         PROVIDER_DEADLINE_MS,
@@ -449,4 +482,4 @@ function isQuarantined(name) {
 }
 
 
-module.exports = { listProviders, getProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
+module.exports = { engineOf, runEngine, listProviders, getProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
