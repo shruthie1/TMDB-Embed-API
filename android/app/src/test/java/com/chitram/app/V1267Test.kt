@@ -95,7 +95,7 @@ class V1267Test {
 
     /** Every breaker skip in OnDevice logs: no bare `isOpen(..)) return`. */
     @Test fun noSilentBreakerSkip() {
-        val src = listOf(File("src/main/java/com/chitram/app/resolve/OnDevice.kt"), File("app/src/main/java/com/chitram/app/resolve/OnDevice.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/resolve/OnDevice.kt")
         assertFalse(Regex("""isOpen\([A-Za-z_]+\)\)\s*return""").containsMatchIn(src))
         assertTrue(src.contains("[breaker] skip \$name \$titleKey: open"))
         assertTrue(Regex("""skipOpen\(""").findAll(src).count() >= 7)

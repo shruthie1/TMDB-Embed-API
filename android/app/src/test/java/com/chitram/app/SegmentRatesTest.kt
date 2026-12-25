@@ -323,7 +323,7 @@ class SegmentRatesTest {
     }
 
     @Test fun `PlayerVm wires the selection, the per-play reset and real stalls`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("RealRateSelection.Factory(segRates)"))
         assertTrue(src.contains("segRates.reset()"))
         assertTrue(src.contains("if (stallMeter.onBuffering(at)) segRates.onStall()"))

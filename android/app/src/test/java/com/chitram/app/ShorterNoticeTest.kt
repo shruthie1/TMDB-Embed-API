@@ -24,7 +24,7 @@ class ShorterNoticeTest {
 
     /** PlayerVm writes no per-row state after a call that already started the next row. */
     @Test fun nothingIsMarkedDoneAfterLeavingForAnotherRow() {
-        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val after = Regex("""leaveShorter\([^)]*\)\)\s*\{?\s*(runtimeDone|judged|landed|okPlayedMs|deliveredThisPlay)\s*=""")
         assertFalse(after.find(vm)?.value ?: "", after.containsMatchIn(vm))
     }

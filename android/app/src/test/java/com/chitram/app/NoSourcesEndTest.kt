@@ -16,7 +16,7 @@ import java.io.File
  * source existed. The search now ends: every path done with 0 rows, or 45 s.
  */
 class NoSourcesEndTest {
-    private fun vmSrc() = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+    private fun vmSrc() = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
     private fun src(id: String) = Source(id, id, id, "https://x/$id.m3u8", false, "1080p", emptyList(), listOf("Telugu"), false, false, emptyList(), null, null, false)
     private fun input(now: Long, sources: List<Source>?, failed: Boolean, attempts: List<Attempt> = emptyList()) = LoadingModel.Input(
         now = now, playAt = 0, title = "Gopala Gopala", preferred = "Telugu", sources = sources, labels = emptyMap(),
@@ -73,7 +73,7 @@ class NoSourcesEndTest {
         assertTrue(vm.contains("LoadingModel.noSourceEnd(System.currentTimeMillis() - playAt, 0, pathsActive = lateJobs.any { it.isActive } || fullJob?.isActive == true)"))
         // Try again on the end card is a full re-resolve (no refresh cooldown).
         assertTrue(LoadingModel.retryPlan(failed = true).refresh)
-        val screen = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt"), File("app/src/main/java/com/chitram/app/ui/common/PlayerScreen.kt")).first { it.exists() }.readText()
+        val screen = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         assertTrue(screen.contains("PillButton(LoadingModel.Copy.TRY_AGAIN, primary = true, icon = Glyphs.restart, modifier = Modifier.focusRequester(retryFocus), onClick = { vm.retry() })"))
     }
 }

@@ -80,7 +80,7 @@ class RowRaceTest {
         val rows = listOf(row("a", "castletv"), row("b", "hubcloud"))
         assertEquals("viewer-pick", RowRace.hedgeRows(rows, rows[0], "Telugu", picked = true).why)
         assertEquals("one-row", RowRace.hedgeRows(rows.take(1), rows[0], "Telugu", false).why)
-        val vm = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue("a pick cancels the race", Regex("""if \(p\[0] in setOf\([^)]*"src"[^)]*\)\) \{ raceRun\?\.cancel\(\)""").containsMatchIn(vm))
     }
 
@@ -200,7 +200,7 @@ class RowRaceTest {
         assertNull(RowRace.provenNoFrameMs(proven = true, lastPlayable = true))
         assertNull(RowRace.provenNoFrameMs(proven = false, lastPlayable = false))
         // judgeDead takes the next row before any re-resolve or device twin, and has no proxy retry.
-        val vm = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val body = vm.substringAfter("private fun judgeDead(").substringBefore("private fun ")
         assertTrue(body.indexOf("aliveNoFrameNext") in 1 until body.indexOf("FailPolicy.onError("))
         assertFalse(body.contains("FallBack("))

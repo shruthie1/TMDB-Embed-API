@@ -308,7 +308,7 @@ class MultiMoviesApkTest {
     // ---- Fix 2e: a row judged dead is never reported ok ------------------------
 
     @Test fun deadVerdictDoesNotMarkTheRowLanded() {
-        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertFalse("DEAD must not set landed (checkRuntime would report ok)", Regex("""landed\s*=\s*true\s*//\s*judged""").containsMatchIn(vm))
         val runtime = vm.substringAfter("private fun checkRuntime()").substringBefore("report(s, ok = true")
         assertTrue("checkRuntime must skip a judged row", runtime.contains("judged"))
@@ -668,7 +668,7 @@ class MultiMoviesApkTest {
         assertTrue("throttled: plain resolve only", MultiMoviesResolver(OkHttpClient(), origin = base).resolveAll("movie", 579974, 0, 0).all { it.incomplete })
     }
     @Test fun runtimeMismatchEvictsKeptRowsBeforeFailoverOrTheFinalFailureReport() {
-        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val runtime = vm.substringAfter("private fun checkRuntime()").substringBefore("private fun report(s: Source")
         val mismatch = runtime.indexOf("PlayPolicy.Runtime.MISMATCH")
         val eviction = runtime.indexOf("dropKept(s)", mismatch)

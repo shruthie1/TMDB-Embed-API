@@ -62,7 +62,7 @@ class V165LangTest {
         Source(id, provider, provider, url, progressive, "1080p", emptyList(), langs, false, false, emptyList(), null, null, false,
             onDevice = if (device) provider else null, languageSource = source, audioLanguages = audio)
 
-    private fun src(path: String) = listOf(File("src/main/java/com/chitram/app/$path"), File("app/src/main/java/com/chitram/app/$path")).first { it.exists() }.readText()
+    private fun src(path: String) = SourceText.app(path)
 
     // ---- item 3: MP4 moov (ShowsSt) -------------------------------------------------
 

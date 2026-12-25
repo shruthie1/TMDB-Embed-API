@@ -154,8 +154,7 @@ class TvScrubTest {
     }
 
     // Source guards: every TV key path goes through the scrub, never a direct seek.
-    private val screen = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt"),
-        File("app/src/main/java/com/chitram/app/ui/common/PlayerScreen.kt")).first { it.exists() }.readText()
+    private val screen = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
 
     @Test fun tvKeysNeverSeekOrPauseDirectly() {
         assertFalse("hidden-bar and RW/FF keys scrub", "PlayerRemote.Action.SEEK_BACK -> vm.seekBy" in screen)

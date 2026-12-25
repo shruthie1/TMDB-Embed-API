@@ -15,7 +15,7 @@ import java.io.File
  * advance line from them. leave() and every start now clear the loading state.
  */
 class StaleLoadingTextTest {
-    private fun vm() = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+    private fun vm() = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
     private fun body(src: String, head: String) = src.substringAfter(head).substringBefore("\n    }\n")
 
     /** What leave() left behind in 1.2.98 gives the TV's stale line. */

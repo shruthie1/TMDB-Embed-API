@@ -285,7 +285,7 @@ class FastSecondPlayTest {
         assertFalse(cache.has("https://h.test/a.m3u8"))
         fill(); assertEquals("RUNNING_CRITICAL", 2, cache.trim(15))
         fill(); assertEquals("BACKGROUND and up", 2, cache.trim(40))
-        val app = java.io.File("src/main/java/com/chitram/app/App.kt").readText()
+        val app = SourceText.read("java/com/chitram/app/App.kt")
         assertTrue("App.onTrimMemory trims the playlist cache", Regex("""fun onTrimMemory\([^)]*\)[\s\S]{0,300}playlists\.trim\(""").containsMatchIn(app))
     }
 

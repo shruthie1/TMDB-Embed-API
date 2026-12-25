@@ -43,7 +43,7 @@ class AudioMenuMemoTest {
     }
 
     @Test fun playerVmAsksTheMemo() {
-        val vm = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val body = vm.substringAfter("fun audioItems(): List<MenuItem>").substringBefore("fun audioLabel(): String?")
         assertTrue("audioItems goes through AudioMenuMemo", body.contains("audioMemo.get(tracks, sources,"))
     }

@@ -39,7 +39,7 @@ class BackHoldTest {
         play(); assertTrue(playing)
     }
     @Test fun thePlayerUsesIt() {
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(vm.contains("override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (playWhenReady) backHold.onPlayAsked(framed) }"))
         assertTrue(vm.contains("backHold.onHidden(player.playWhenReady, framed)"))
         assertTrue(vm.contains("backHold.onShown()"))

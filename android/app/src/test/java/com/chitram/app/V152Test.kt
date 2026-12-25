@@ -68,7 +68,7 @@ class V152Test {
     }
 
     @Test fun playerVmPassesTheRememberedJobAndLogsNotReady() {
-        val src = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("pinned = pinnedJobs"))
         assertTrue(src.contains("LastPlayed.notReady(r.type, r.id, saved.provider, startRow.provider)"))
         assertTrue(LastPlayed.notReady("movie", 605153, "netmirror", "mapple") == "[last] movie/605153 provider=netmirror not ready, started mapple")
@@ -109,7 +109,7 @@ class V152Test {
         val api = Api(Api.buildClient())
         assertEquals(10_000, api.catalogJsonClient.callTimeoutMillis)
         assertEquals(2_500L, Api.CATALOG_HEDGE_MS)
-        val src = listOf(File("src/main/java/com/chitram/app/data/Api.kt"), File("app/src/main/java/com/chitram/app/data/Api.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/data/Api.kt")
         assertTrue(src.contains("\"[http] hedged \${req.url.encodedPath} after \${hedgeMs}ms\""))
     }
 

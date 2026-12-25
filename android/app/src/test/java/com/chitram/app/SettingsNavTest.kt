@@ -23,8 +23,7 @@ import java.io.File
  * the Settings groups and their rows, and the row values. Web twin: web/test.
  */
 class SettingsNavTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     private val rel = Release(versionCode = 111, versionName = "1.2.98", sha256 = "a".repeat(64), size = 10, url = "https://x/y.apk")
 

@@ -17,8 +17,7 @@ import java.io.File
  * harness here, so the UI parts check the source.
  */
 class UxFollowupsTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     private fun fn(s: String, name: String) = s.substringAfter("fun $name(").substringBefore("\n    }\n")
 

@@ -72,7 +72,7 @@ class RowSubsTest {
     }
 
     @Test fun `PlayerVm uses the language pick, not the first 12`() {
-        val src = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(!src.contains("sideloadable(s.subtitles).take(12)"))
         assertTrue(src.contains("RowSubs.pick(s.subtitles)"))
         assertTrue(src.contains("RowSubs.startIndex(allSubs, subs)"))

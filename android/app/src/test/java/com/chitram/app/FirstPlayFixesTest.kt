@@ -99,7 +99,7 @@ class FirstPlayFixesTest {
     }
 
     @Test fun playerVmWiresExtrasIntoTheRaceAndJoinsThemLate() {
-        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(vm.contains("firstMany(vm, device, preferred, warm = warmJobs, pinned = pinnedJobs)"))
         assertTrue("late joins cover jobs started in the race", vm.contains("lateJobs = (deviceJobs + listOfNotNull(deviceLate))"))
     }

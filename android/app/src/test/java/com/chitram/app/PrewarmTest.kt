@@ -280,7 +280,7 @@ class PrewarmTest {
         assertEquals(listOf("Telugu"), lateRows.single().languages)
         assertEquals("Play continued the prewarm: one mapple resolve", 1, calls.get())
         // PlayerVm joins late rows as list entries; never play() from here.
-        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val join = vm.substringAfter("private suspend fun joinLate(").substringBefore("\n    }\n")
         assertEquals(0, Regex("""\bplay\(""").findAll(join).count())
         // 2026-11-24: a late row after the end card waits for Try again (no auto-start).
@@ -298,7 +298,7 @@ class PrewarmTest {
     }
 
     @Test fun netmirrorPrewarmLogsOneGreppableLine() {
-        val src = listOf(File("src/main/java/com/chitram/app/resolve/OnDevice.kt"), File("app/src/main/java/com/chitram/app/resolve/OnDevice.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/resolve/OnDevice.kt")
         assertTrue(src.contains("\"prewarm: netmirror \$type/\$id result=\${if (rows.isNotEmpty()) \"rows\" else if (netmirror?.throttled == true) \"throttled\" else \"error\"} ms=\${now() - t0}"))
     }
 
@@ -349,7 +349,7 @@ class PrewarmTest {
         assertTrue(merged.map { it.id }.containsAll(listOf("mm-te", "vm-te", "vm-hi")))
         assertEquals(listOf("Telugu"), merged.first { it.id == "mm-te" }.languages)
         // joinVm only merges; it plays only when the start had failed (no switch while playing).
-        val vm = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val join = vm.substringAfter("private suspend fun joinVm(").substringBefore("\n    }\n")
         assertEquals(0, Regex("""\bplay\(""").findAll(join).count())
         assertTrue(join.contains("lateAfterEnd(r, kept.size)"))

@@ -644,7 +644,7 @@ class NetmirrorTest {
 
     /** Item 1: the skip is marked on the outcome; any other NetMirror empty prewarm is still reused. */
     @Test fun unusableTreatsASelfImposedSkipAsUnusable() {
-        val src = java.io.File("src/main/java/com/chitram/app/resolve/OnDevice.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/resolve/OnDevice.kt")
         assertTrue(src.contains("if (w.outcome.skipped) return true"))
         assertTrue(src.contains("out?.apply { skipped = true;"))
     }

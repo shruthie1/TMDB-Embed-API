@@ -515,7 +515,7 @@ class UpdateBarTest {
      * runtime on this JVM classpath.
      */
     @Test fun tvSavesThePageItemOnUpKeyDownBeforeFocusCanMove() {
-        val src = listOf(File("src/main/java/com/chitram/app/ui/tv/TvApp.kt"), File("app/src/main/java/com/chitram/app/ui/tv/TvApp.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/ui/tv/TvApp.kt")
         val up = src.indexOf("e.key == Key.DirectionUp && barModel != null")
         assertTrue("TvApp handles Up for the bar in the page's preview handler", up > 0)
         val branch = src.substring(up, src.indexOf("} else if (rail && s != Screen.Search && e.key == Key.Back)", up))

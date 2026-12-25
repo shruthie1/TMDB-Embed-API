@@ -31,7 +31,7 @@ class SeekPreviewSizeTest {
     // Column there is capped at that height, so the 78 dp tile was measured at
     // 32 dp and FillBounds stretched it to 140x32 (4.4:1), with no room for the time.
     @Test fun previewColumnIsNotCappedByTheBarHeight() {
-        val src = File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         val body = src.substringAfter("private fun SeekPreview(").substringBefore("\n}\n")
         assertTrue("SeekPreview sizes from ThumbVtt.previewDp", "ThumbVtt.previewDp(" in body)
         assertTrue("the Column takes its full height: requiredHeight(total)", ".requiredHeight(total)" in body)

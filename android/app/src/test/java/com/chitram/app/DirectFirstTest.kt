@@ -107,7 +107,7 @@ class DirectFirstTest {
 
     /** Owner decision 2026-12-26: a direct 403 segment goes to the next row, never the same row via the proxy. */
     @Test fun direct403SegmentBeforeFrameIsNotRetriedViaProxy() {
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val body = vm.substringAfter("private fun onLoadFailed(").substringBefore("\n    private fun ")
         assertFalse("no refusedFallsBack", body.contains("refusedFallsBack"))
         assertFalse("no proxy play of the refused row", body.contains("FallBack("))

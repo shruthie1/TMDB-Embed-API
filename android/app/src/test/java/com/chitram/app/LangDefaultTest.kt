@@ -15,8 +15,7 @@ import java.io.File
  * FirstRunLangFocusTest (the first-run picker and its Done focus are gone).
  */
 class LangDefaultTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     @Test fun firstRunSeedsEveryLanguageTeluguFirst() {
         val p = LanguagePrefs(MemoryKeyValue())

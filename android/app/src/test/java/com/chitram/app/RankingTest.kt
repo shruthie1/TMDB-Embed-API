@@ -139,9 +139,9 @@ class RankingTest {
         // The tags stay as they came (unknown over wrong needs evidence, not a guess).
         assertEquals(listOf("Telugu"), a.languages)
         // tv-freeze 2026-12-24: computed off Main in SourceJoin.prepare, logged by PlayerVm.applyPrepared.
-        val join = java.io.File("src/main/java/com/chitram/app/player/SourceJoin.kt").readText()
+        val join = SourceText.read("java/com/chitram/app/player/SourceJoin.kt")
         assertTrue("SourceJoin computes the check", join.contains("Ranking.sharedTeluguMasters("))
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue("PlayerVm logs the check", vm.contains("p.sharedLines.filter { sharedLogged.add(it) }"))
     }
 }

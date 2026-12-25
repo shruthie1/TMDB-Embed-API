@@ -162,7 +162,7 @@ class LogoBookTest {
         } finally { server.shutdown() }
     }
 
-    private fun src(path: String) = listOf(File("src/main/java/com/chitram/app/$path"), File("app/src/main/java/com/chitram/app/$path")).first { it.exists() }.readText()
+    private fun src(path: String) = SourceText.app(path)
 
     @Test fun heroAndPlayerUseTheBookAndTheHold() {
         val common = src("ui/common/Common.kt")

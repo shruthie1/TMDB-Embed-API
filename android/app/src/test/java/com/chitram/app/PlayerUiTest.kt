@@ -85,15 +85,13 @@ class PlayerUiTest {
 
     // 2026-12-20, user: "Player V2 as default ... We can remove player V1". One player style, no gate.
     @Test fun playerScreenHasOnePlayerStyleAndNoGate() {
-        val src = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt"),
-            File("app/src/main/java/com/chitram/app/ui/common/PlayerScreen.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         assertFalse("no v1/v2 gate left", src.contains("PlayerUi.ENABLED"))
         val generic = src.lines().filter { "Btn.container" in it || "Btn.content" in it || "Focus.ink" in it }
         assertTrue("generic button style inside the player: $generic", generic.isEmpty())
         assertTrue(src.contains("PlayerRemote.back("))
         assertTrue(src.contains("PlayerUi.hideMs(isTv)"))
-        val ui = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerUi.kt"),
-            File("app/src/main/java/com/chitram/app/ui/common/PlayerUi.kt")).first { it.exists() }.readText()
+        val ui = SourceText.read("java/com/chitram/app/ui/common/PlayerUi.kt")
         assertFalse(ui.contains("ENABLED"))
     }
 }

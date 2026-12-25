@@ -12,8 +12,7 @@ import java.io.File
  * backdrop as a 43% strip and Play below the screen edge.
  */
 class DetailRotationTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     @Test fun layoutModeFollowsTheWindowShape() {
         // CPH2447 at density 640: 360 x 804 dp portrait, 804 x 360 dp landscape.
@@ -65,7 +64,7 @@ class DetailRotationTest {
         val d = s.substringAfter("private fun PhoneDetail(").substringBefore("\n}\n")
         assertFalse("no separate Refresh sources text line", d.contains("TextButton(onClick = { vm.refreshSources() }"))
         // Rotation does not re-create the activity, so nothing re-fetches.
-        val manifest = listOf(File("src/main/AndroidManifest.xml"), File("app/src/main/AndroidManifest.xml")).first { it.exists() }.readText()
+        val manifest = SourceText.read("AndroidManifest.xml")
         assertTrue(manifest.contains("orientation|screenSize"))
     }
 

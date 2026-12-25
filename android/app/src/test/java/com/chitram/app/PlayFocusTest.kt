@@ -21,8 +21,7 @@ import java.io.File
  * Web twin: web/test/components/playFocus.test.jsx.
  */
 class PlayFocusTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     private fun tvDetail(): String {
         val s = src("ui/tv/TvApp.kt")

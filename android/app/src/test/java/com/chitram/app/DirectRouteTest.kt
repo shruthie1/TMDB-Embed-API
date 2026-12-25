@@ -69,7 +69,7 @@ class DirectRouteTest {
     @Test fun forPlayHasNoDirectFailureMemory() {
         val s = Ranking.toSource(parse(castle), 0, codecs)!!
         assertTrue(DirectRoute.isDirect(DirectRoute.forPlay(s)))
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertFalse("PlayerVm keeps no directFailed set", vm.contains("directFailed"))
     }
 
@@ -108,7 +108,7 @@ class DirectRouteTest {
         assertEquals("Vidrift: segment http 404", DirectRoute.reportReason("Vidrift: segment http 404", direct = true, framed = true))
         assertEquals("certificate check failed", DirectRoute.reportReason("certificate check failed", direct = true, framed = false))
         assertNull(DirectRoute.reportReason(null, direct = true, framed = false))
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val report = vm.substringAfter("private fun report(s: Source").substringBefore("\n    private fun ")
         assertTrue(report.contains("reason = DirectRoute.reportReason(reason, DirectRoute.isDirect(s), framed = current?.id != s.id || framedThisPlay)?.take(60)"))
     }
@@ -118,7 +118,7 @@ class DirectRouteTest {
         val dr = DirectRoute::class.java.declaredMethods.map { it.name }
         assertFalse(dr.any { it.startsWith("noteCertFailed") || it.startsWith("certBlocked") })
         assertFalse(com.chitram.app.player.FailPolicy::class.java.declaredMethods.any { it.name == "onCertError" })
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val cert = vm.substringAfter("private fun onCertError(").substringBefore("\n    private fun ").substringBefore("\n    /**")
         assertTrue(cert.contains("failover(\"${'$'}{s.provider}: certificate check failed\""))
         assertTrue(cert.indexOf("hedgeHeld(") in 1 until cert.indexOf("next()"))
@@ -126,7 +126,7 @@ class DirectRouteTest {
     }
 
     @Test fun noProxyRetryOfADirectRow() {
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertFalse("no same-row proxy play", vm.contains("play(DirectRoute.proxyOf("))
         assertFalse("no certificate proxy retry", vm.contains("certFallBack") || vm.contains("CertStep") || vm.contains("certBlocked"))
         assertFalse(vm.contains("shouldFallBack") || vm.contains("refusedFallsBack"))
@@ -146,7 +146,7 @@ class DirectRouteTest {
         assertEquals("no-first-segment-6s", DirectRoute.stallReason(8_000, framed = false, segmentLoaded = false, idleMs = 6_000))
         // The 10 s no-frame rule stays, bytes or not.
         assertEquals("no-first-frame-10s", DirectRoute.stallReason(10_000, framed = false, segmentLoaded = false, idleMs = 100))
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue("every stream data source reports bytes", Regex("""addTransferListener|setTransferListener""").findAll(vm).count() >= 1)
         assertTrue("the timer passes the idle time", vm.contains("idleMs ="))
     }

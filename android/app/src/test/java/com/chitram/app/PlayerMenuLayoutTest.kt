@@ -53,13 +53,13 @@ class PlayerMenuLayoutTest {
         assertEquals(listOf("fit:FitWidth"), def.filter { it.selected }.map { it.key })
     }
     @Test fun noSeparateAutoFitAnyMore() {
-        val src = java.io.File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         assertFalse(src.contains("autoAs"))
         assertFalse(src.contains("VideoFit.Auto"))
     }
     /** Below four quality rows the picture options were off screen (TV, 1.2.98): they get their own bar button. */
     @Test fun tvPictureOptionsHaveTheirOwnBarButtonAndLeaveTheQualitySheet() {
-        val src = java.io.File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         assertTrue(src.contains("Menu.Quality -> vm.qualityItems()\n"))
         assertTrue(src.contains("Menu.Picture -> fitItems(fit)\n"))
         assertTrue(Regex("""if \(isTv\) CtlButton\(fitGlyph, "Picture: .*anchor\(Menu\.Picture\).*onMenu\(Menu\.Picture\)""").containsMatchIn(src))

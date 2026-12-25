@@ -237,7 +237,7 @@ class DeviceEventsTest {
     }
 
     @Test fun playerReportsHeardAudioAndSuccessWithoutTmdbRuntime() {
-        val vm = listOf(java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt"), java.io.File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val report = vm.substringAfter("private fun report(s: Source").substringBefore("private fun connectionKind")
         assertTrue(report.contains("discoveredAudio[s.id]"))
         assertTrue(report.contains("DeviceEvents.langOk(want, heard)"))

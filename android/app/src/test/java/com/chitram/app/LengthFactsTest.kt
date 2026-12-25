@@ -100,7 +100,7 @@ class LengthFactsTest {
 
     // ---- PlayerVm wiring (guard tests on the source) ------------------------
 
-    private val src = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+    private val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
     private fun fn(name: String): String {
         val i = src.indexOf("private fun $name(")
         assertTrue("$name exists", i >= 0)

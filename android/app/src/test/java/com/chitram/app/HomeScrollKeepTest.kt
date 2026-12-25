@@ -12,8 +12,7 @@ import java.io.File
  * this checks the order in the source.
  */
 class HomeScrollKeepTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     @Test fun phoneHomeListStateIsRememberedBeforeThePlayerReturn() {
         val body = src("ui/phone/PhoneApp.kt").substringAfter("fun PhoneApp(nav: Nav)").substringBefore("\n}\n")

@@ -268,7 +268,7 @@ class RefreshSourcesTest {
         val none = RefreshModel.apply(emptyList(), failed = true, current = a, errored = false, keep = keep)
         assertNull(none.list); assertNull(none.start)
         // PlayerVm.applyRefresh uses this helper and plays only its `start`.
-        val vm = listOf(java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt"), java.io.File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val body = vm.substringAfter("private fun applyRefresh(").substringBefore("\n    }\n")
         assertTrue(body.contains("RefreshModel.apply("))
         assertEquals(1, Regex("""\bplay\(""").findAll(body).count())

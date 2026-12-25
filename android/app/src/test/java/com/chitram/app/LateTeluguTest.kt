@@ -55,7 +55,7 @@ class LateTeluguTest {
     }
 
     @Test fun playerVmWiresTheSwitchAfterEveryLateMerge() {
-        val src = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertEquals(3, Regex("""lateSwitch\(r, preferred\)""").findAll(src).count())
         assertTrue(src.contains("if (p[0] in setOf(\"add\", \"lang\", \"src\", \"pair\", \"trk\")) viewerChose = true"))
         assertTrue(src.contains("LastPlayed.remembers(row,"))

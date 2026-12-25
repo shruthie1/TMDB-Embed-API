@@ -43,7 +43,7 @@ class DeviceFirstTest {
         Source(id, provider, provider, url, false, "1080p", emptyList(), listOf(lang), false, false, emptyList(), null, null, false,
             onDevice = if (device) provider else null, audioLanguages = listOf(lang))
 
-    private fun vmSource() = listOf(File("src/main/java/com/chitram/app/player/PlayerVm.kt"), File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+    private fun vmSource() = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
 
     @Test fun everyDeviceProviderStartsWithNoVmGate() {
         assertEquals(listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER, OnDeviceResolver.MULTIMOVIES, OnDeviceResolver.SHOWSST, OnDeviceResolver.ONETOUCH,
@@ -151,7 +151,7 @@ class DeviceFirstTest {
         // Or on the next VM success before then.
         h.forceDown(); h.onSuccess()
         assertTrue(h.allow())
-        val act = listOf(File("src/main/java/com/chitram/app/MainActivity.kt"), File("app/src/main/java/com/chitram/app/MainActivity.kt")).first { it.exists() }.readText()
+        val act = SourceText.read("java/com/chitram/app/MainActivity.kt")
         assertTrue(act.contains("const val EXTRA_VM_DOWN = \"vmDown\""))
         assertTrue(act.contains("getBooleanExtra(EXTRA_VM_DOWN, false)") && act.contains("api.forceVmDown()"))
         assertTrue(act.contains("override fun onNewIntent("))

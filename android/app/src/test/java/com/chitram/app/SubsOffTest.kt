@@ -76,7 +76,7 @@ class SubsOffTest {
     }
 
     @Test fun `PlayerVm routes start and both menu picks through SubsPolicy`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("SubsPolicy.start("))
         assertEquals(2, Regex("SubsPolicy\\.picked\\(").findAll(src).count())
         // No other path may re-enable text on its own.

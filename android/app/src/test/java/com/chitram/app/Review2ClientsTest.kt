@@ -74,7 +74,7 @@ class Review2ClientsTest {
     }
 
     @Test fun f1_playReportUsesEveryTrackOfTheFile() {
-        val vm = listOf(java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt"), java.io.File("app/src/main/java/com/chitram/app/player/PlayerVm.kt")).first { it.exists() }.readText()
+        val vm = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         val report = vm.substringAfter("private fun report(s: Source").substringBefore("private fun connectionKind")
         assertTrue(report.contains("fileAudio[s.id]"))
         val record = vm.substringAfter("private fun recordAudio(t: Tracks)").substringBefore("if (known.isEmpty()) return")

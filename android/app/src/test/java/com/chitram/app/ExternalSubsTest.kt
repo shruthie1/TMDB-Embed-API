@@ -101,7 +101,7 @@ class ExternalSubsTest {
     }
 
     @Test fun `PlayerVm never puts subtitle files on the media item`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertFalse(src.contains("setSubtitleConfigurations("))
         assertFalse(src.contains("SubtitleConfiguration.Builder"))
         assertTrue(src.contains("extSubs.reset(allSubs, startSub)"))
@@ -141,7 +141,7 @@ class ExternalSubsTest {
     }
 
     @Test fun `play never waits for the subtitle list, the late list goes through relist for the same request only`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertFalse(src.contains("SUBS_WAIT_MS"))
         assertTrue(src.contains("if (request == r) {"))
         assertTrue(src.contains("extSubs.relist("))
@@ -192,7 +192,7 @@ class ExternalSubsTest {
     // S3 and S4 live in PlayerVm wiring (AndroidViewModel + ExoPlayer, no JVM harness here): source-reading tests.
 
     @Test fun `review 4 S3 - a file that fails before READY keeps its notice through READY`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue("held when not READY", src.contains(
             "if (extSubs.failed(t.url)) { notice = ExternalSubs.FAILED_NOTICE; if (player.playbackState != Player.STATE_READY) extNotice = notice }"))
         assertTrue("READY shows it", src.contains("if (!offline) { notice = addedNotice ?: extNotice ?: \"\"; addedNotice = null; extNotice = null }"))
@@ -201,7 +201,7 @@ class ExternalSubsTest {
     }
 
     @Test fun `review 4 S4 - a late list lands on the playing row only, and the next play takes it`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("if (request == r) { subs = t; android.util.Log.i(\"Chitram\", \"[subs] ${'$'}{t.size} tracks: ${'$'}{t.joinToString { it.label }}\"); if (phase == Phase.Playing) current?.let { lateSubs(it, t) } } }"))
         // Not Playing means the new title has not started: play() merges subs and only then sets Playing.
         val play = src.substringAfter("    fun play(row: Source,").substringBefore("\n    }\n")
@@ -223,7 +223,7 @@ class ExternalSubsTest {
         x.pick(0) // the viewer may try it again
         assertEquals(te, x.track())
         assertEquals("That subtitle could not be loaded.", ExternalSubs.FAILED_NOTICE)
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("if (extSubs.failed(t.url)) { notice = ExternalSubs.FAILED_NOTICE;"))
     }
 
@@ -237,16 +237,16 @@ class ExternalSubsTest {
         assertEquals(listOf("l700"), ix.at(700_100_000))
         assertEquals(emptyList<CharSequence?>(), ix.at(700_950_000))
         assertEquals(ExternalSubs.at(ls, 5_500_000), ix.at(5_500_000))
-        assertFalse(File("src/main/java/com/chitram/app/player/ExternalSubs.kt").readText().contains("lines.filter {"))
+        assertFalse(SourceText.read("java/com/chitram/app/player/ExternalSubs.kt").contains("lines.filter {"))
     }
 
     @Test fun `review 6 - the overlay follows the position only while playing and on screen, and once after a seek`() {
-        val src = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("while (player.isPlaying && uiVisible && extTick()) delay(ExternalSubs.TICK_MS)"))
         assertTrue("seek: one update", Regex("""DISCONTINUITY_REASON_SEEK_ADJUSTMENT\) \{ stallMeter\.onSeek\(\); extTick\(\) \}""").containsMatchIn(src))
         assertTrue("playing again restarts it", src.contains("if (playing) extFollow()"))
         assertFalse("no loop while (true) any more", src.contains("while (true) {\n                val now = extSubs.textsAt("))
-        val ui = File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
+        val ui = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         assertTrue(ui.contains("vm.onUiVisible(true)") && ui.contains("vm.onUiVisible(false)"))
     }
 }

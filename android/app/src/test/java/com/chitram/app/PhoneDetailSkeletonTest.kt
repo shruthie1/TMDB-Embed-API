@@ -11,8 +11,7 @@ import java.io.File
  * and backdrop. No Compose test harness here, so this checks the source.
  */
 class PhoneDetailSkeletonTest {
-    private fun src(rel: String) =
-        listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+    private fun src(rel: String) = SourceText.app(rel)
 
     @Test fun detailLoadsIntoASkeletonWithTheCardData() {
         val s = src("ui/phone/PhoneApp.kt")

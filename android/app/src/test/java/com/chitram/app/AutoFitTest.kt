@@ -83,7 +83,7 @@ class AutoFitTest {
             val r = c[0].jsonPrimitive.content.toFloat()
             assertEquals("par $r", c[1].jsonPrimitive.double.toFloat(), AutoFit.safePar(r), 0f)
         }
-        val src = listOf(File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt"), File("app/src/main/java/com/chitram/app/ui/common/PlayerScreen.kt")).first { it.exists() }.readText()
+        val src = SourceText.read("java/com/chitram/app/ui/common/PlayerScreen.kt")
         assertFalse("raw pixel ratio reaches layout", src.contains("vs.pixelWidthHeightRatio.toDouble()") || src.contains("vz.pixelWidthHeightRatio.toDouble()"))
     }
 

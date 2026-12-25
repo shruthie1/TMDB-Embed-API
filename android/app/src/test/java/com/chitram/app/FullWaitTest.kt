@@ -103,7 +103,7 @@ class FullWaitTest {
         assertEquals("gdmirror", FailPolicy.failoverStep(list, dead, "Hindi", 1080, want, morePending = false).next?.provider)
     }
 
-    private fun src(path: String) = listOf(File("src/main/java/com/chitram/app/$path"), File("app/src/main/java/com/chitram/app/$path")).first { it.exists() }.readText()
+    private fun src(path: String) = SourceText.app(path)
 
     @Test fun playerVmFailoverAsksFailoverStep() {
         val vm = src("player/PlayerVm.kt")

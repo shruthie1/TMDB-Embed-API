@@ -297,7 +297,7 @@ class ClientCacheTest {
         println("[X10] streamCache.v1 at the 50-title cap: $bytes chars")
         assertTrue("a blob this size ($bytes) is rewritten on every put", bytes > 100_000)
         assertFalse(StreamCache.PREFS_FILE == "chitram")
-        val app = java.io.File("src/main/java/com/chitram/app/App.kt").readText()
+        val app = SourceText.read("java/com/chitram/app/App.kt")
         assertTrue("App gives the StreamCache its own prefs file", app.contains("PrefsKeyValue(this, StreamCache.PREFS_FILE)"))
         assertTrue("the old copy in the shared file is removed", app.contains("kv.put(StreamCache.KV_KEY, null)"))
     }

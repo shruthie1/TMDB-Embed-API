@@ -48,7 +48,7 @@ class FrameTimesTest {
         run(odd).zipWithNext { a, b -> assertTrue("$a then $b", b >= a - 2_000) }
     }
     @Test fun bothDevicesUseTheRepair() {
-        val src = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val src = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         assertTrue(src.contains("ChitramRenderersFactory(app, tv = Device.isTv(app))"))
         assertTrue(src.contains("frameTimes.peek(bufferPresentationTimeUs)"))
     }
