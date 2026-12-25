@@ -6,7 +6,9 @@ import com.chitram.app.data.PersonResponse
 import com.chitram.app.data.Progress
 import com.chitram.app.data.ProgressStore
 import com.chitram.app.data.RecentSearchStore
-import com.chitram.app.data.RowResponse
+import com.chitram.app.data.CatalogTitles
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import com.chitram.app.data.SeasonResponse
 import com.chitram.app.data.Title
 import com.chitram.app.data.TitleFull
@@ -60,13 +62,13 @@ class HomeV110Test {
     }
 
     @Test fun similarAndExtraRows() {
-        val sim = json.decodeFromString(RowResponse.serializer(), Fixtures.read("similar.json"))
+        val sim = json.decodeFromString(CatalogTitles.serializer(), Fixtures.read("similar.json"))
         assertEquals(18, sim.titles.size)
         assertEquals("Irumudi", sim.titles.first().title)
-        val genre = json.decodeFromString(RowResponse.serializer(), Fixtures.read("row_genre_28.json"))
-        assertEquals("genre-28", genre.kind)
+        val genre = json.decodeFromString(CatalogTitles.serializer(), Fixtures.read("row_genre_28.json"))
+        assertEquals("genre-28", json.parseToJsonElement(Fixtures.read("row_genre_28.json")).jsonObject["kind"]?.jsonPrimitive?.content)
         assertEquals(30, genre.titles.size)
-        val up = json.decodeFromString(RowResponse.serializer(), Fixtures.read("row_upcoming.json"))
+        val up = json.decodeFromString(CatalogTitles.serializer(), Fixtures.read("row_upcoming.json"))
         assertEquals(18, up.titles.size)
     }
 

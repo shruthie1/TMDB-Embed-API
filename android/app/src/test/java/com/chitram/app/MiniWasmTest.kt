@@ -6,6 +6,7 @@ import com.chitram.app.resolve.WasmModule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -15,7 +16,9 @@ import java.security.MessageDigest
  *   decrypt length 280, sha256 1a7556e1...b48, seed(5)=4184144587, hash(5)=1345146845.
  */
 class MiniWasmTest {
-    private fun bytes(name: String) = javaClass.classLoader!!.getResource("fixtures/$name")!!.readBytes()
+    /** The module the APK ships (assets/va.wasm), so the test checks the real bundled bytes. */
+    private fun bytes(name: String) =
+        listOf(File("src/main/assets/$name"), File("app/src/main/assets/$name")).first { it.exists() }.readBytes()
 
     @Test fun decryptMatchesNodeOnRealModule() {
         val module = WasmModule.parse(bytes("va.wasm"))

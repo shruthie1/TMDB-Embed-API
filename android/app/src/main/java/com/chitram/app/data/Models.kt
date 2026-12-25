@@ -20,12 +20,6 @@ data class Title(
 }
 
 @Serializable
-data class RowResponse(val kind: String = "", val titles: List<Title> = emptyList())
-
-@Serializable
-data class SearchResponse(val q: String = "", val titles: List<Title> = emptyList())
-
-@Serializable
 data class SeasonInfo(val number: Int, val name: String = "", val episodes: Int = 0)
 
 /** /api/title/:type/:id/full */

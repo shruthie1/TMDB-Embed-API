@@ -1,8 +1,7 @@
 package com.chitram.app
 
 import com.chitram.app.data.Api
-import com.chitram.app.data.RowResponse
-import com.chitram.app.data.SearchResponse
+import com.chitram.app.data.CatalogTitles
 import com.chitram.app.data.SeasonResponse
 import com.chitram.app.data.StreamsResponse
 import com.chitram.app.data.TitleFull
@@ -10,6 +9,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Parses real responses saved from https://chtrm2.vercel.app on 2026-11-20. */
 class ApiParsingTest {
@@ -17,17 +18,17 @@ class ApiParsingTest {
 
     @Test fun rows() {
         for (f in listOf("top10.json", "row_te.json", "row_series_te.json", "trending.json")) {
-            val r = json.decodeFromString(RowResponse.serializer(), Fixtures.read(f))
+            val r = json.decodeFromString(CatalogTitles.serializer(), Fixtures.read(f))
             assertTrue("$f has titles", r.titles.isNotEmpty())
             assertTrue(r.titles.all { it.tmdbId > 0 && it.title.isNotEmpty() })
         }
-        val top = json.decodeFromString(RowResponse.serializer(), Fixtures.read("top10.json"))
-        assertEquals("top10", top.kind)
+        val top = json.decodeFromString(CatalogTitles.serializer(), Fixtures.read("top10.json"))
+        assertEquals("top10", json.parseToJsonElement(Fixtures.read("top10.json")).jsonObject["kind"]?.jsonPrimitive?.content)
         assertEquals(1376856L, top.titles.first().tmdbId)
     }
 
     @Test fun search() {
-        val r = json.decodeFromString(SearchResponse.serializer(), Fixtures.read("search.json"))
+        val r = json.decodeFromString(CatalogTitles.serializer(), Fixtures.read("search.json"))
         assertEquals(770906L, r.titles.first().tmdbId)
         assertEquals("te", r.titles.first().originalLang)
     }
