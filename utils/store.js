@@ -999,6 +999,12 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         providerAdminMarkPushed: (ids) => b.providerAdminMarkPushed(ids),
         providerAdminTestGet: (hash) => b.providerAdminTestGet(hash),
         providerAdminTestPut: (hash, providerId, result) => b.providerAdminTestPut(hash, lc(providerId), result),
+        providerAdminPendingAll: () => b.providerAdminPendingAll(),
+        providerAdminPendingGet: (id) => b.providerAdminPendingGet(lc(id)),
+        providerAdminPendingPut: (p) => b.providerAdminPendingPut({ ...p, id: lc(p.id) }),
+        providerAdminPendingDel: (id) => b.providerAdminPendingDel(lc(id)),
+        providerSeenGet: (id) => b.providerSeenGet(lc(id)),
+        providerSeenPut: (id, stamp, on, at) => b.providerSeenPut(lc(id), stamp, on, at),
         // measured file lengths (lib/media/lengthStore.js): false on the JSON fallback.
         get lengthHistory() { return b.lengthHistory === true; },
         lengthGet: (provider, mediaIdentity) => b.lengthGet(lc(provider), String(mediaIdentity || '')),

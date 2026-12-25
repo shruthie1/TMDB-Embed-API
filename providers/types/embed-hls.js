@@ -156,7 +156,9 @@ function create(record, opts = {}) {
     // limits); a shipped module passes it so an admin edit reaches its rows.
     const current = () => (typeof opts.current === 'function' && opts.current()) || record;
     // `opts.sandbox`: a custom provider; its patterns run in the pattern worker.
-    const run = (fn, args) => (opts.sandbox ? sandbox.call('embed-hls', fn, args) : PURE[fn](...args));
+    // The pattern queue key: one per provider, an admin test apart from live calls.
+    const patternKey = { key: opts.trial ? `${record.id}:trial` : record.id };
+    const run = (fn, args) => (opts.sandbox ? sandbox.call('embed-hls', fn, args, patternKey) : PURE[fn](...args));
 
     /** The older form: an array with marks, or a throw. Same answers as providers/insertunit.js gave. */
     async function legacy(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null, imdbLookup = null) {

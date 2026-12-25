@@ -85,7 +85,9 @@ function create(record, opts = {}) {
     const learnedNow = () => { if (memoryAt !== generation) { memory = null; memoryAt = generation; } return memory; };
     // `opts.sandbox`: a custom provider; its patterns run in the pattern worker.
     const sandbox = opts.sandbox ? require('../../lib/providers/patternSandbox') : null;
-    const pick = sandbox ? (names, pattern) => sandbox.call('fns', 'pickIndex', [names.map((n) => sandbox.cut(n, sandbox.VALUE_MAX)), pattern, 'i']) : undefined;
+    // The pattern queue key: one per provider, an admin test apart from live calls.
+    const patternKey = { key: opts.trial ? `${record.id}:trial` : record.id };
+    const pick = sandbox ? (names, pattern) => sandbox.call('fns', 'pickIndex', [names.map((n) => sandbox.cut(n, sandbox.VALUE_MAX)), pattern, 'i'], patternKey) : undefined;
 
     /** The older form: an array with marks, or a throw. */
     async function legacy(tmdbId, mediaType = 'movie', season = null, episode = null) {
@@ -156,7 +158,7 @@ function create(record, opts = {}) {
                     if (r && r.status === 200) {
                         seedText = String(r.text || '');
                         const src = template.fillPattern(config.listedPattern, { base: facts.base, tmdb: ctx.tmdbId, imdb: ctx.imdbId || 'none', season: season || 0, episode: episode || 0, key: facts.key || 'none' });
-                        unlisted = sandbox ? !(await sandbox.call('fns', 'test', [src, '', sandbox.cut(seedText)])) : !new RegExp(src).test(seedText);
+                        unlisted = sandbox ? !(await sandbox.call('fns', 'test', [src, '', sandbox.cut(seedText)], patternKey)) : !new RegExp(src).test(seedText);
                     }
                 } catch (error) {
                     if (signal.aborted) throw error;

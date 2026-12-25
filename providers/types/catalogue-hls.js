@@ -110,8 +110,10 @@ function create(record, opts = {}) {
     // `opts.current()`: the live record, read on each call (label, checks, limits).
     const current = () => (typeof opts.current === 'function' && opts.current()) || record;
     // `opts.sandbox`: a custom provider; its patterns run in the pattern worker.
+    // The pattern queue key: one per provider, an admin test apart from live calls.
+    const patternKey = { key: opts.trial ? `${record.id}:trial` : record.id };
     const run = (fn, args) => (opts.sandbox
-        ? sandbox.call('catalogue-hls', fn, [args[0] == null ? args[0] : sandbox.cut(args[0], sandbox.VALUE_MAX), ...args.slice(1)])
+        ? sandbox.call('catalogue-hls', fn, [args[0] == null ? args[0] : sandbox.cut(args[0], sandbox.VALUE_MAX), ...args.slice(1)], patternKey)
         : PURE[fn](...args));
     // `opts.trial`: an admin test; the drop account is logged, not stored.
     const keepDrops = (summary) => (opts.trial ? summary : recordDrops(summary));
