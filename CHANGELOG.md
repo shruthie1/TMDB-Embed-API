@@ -21,7 +21,9 @@ All notable changes to this project will be documented in this file.
   title has its own page, so Back never leaves focus on a card that is off screen.
 - **TV details page opens on Play again** (APK, broke in 1.2.104): it opened on the first actor.
   The shell no longer focuses the first control on a details page, and only an arrow key press
-  counts as the viewer moving away from Play.
+  counts as the viewer moving away from Play. An arrow pressed while the page is still loading no
+  longer moves focus to the side menu (APK and web TV). On desktop, Play is not focused when the
+  viewer scrolled while the page loaded, so Space never starts the film by surprise.
 - **CastleTV finds titles whose words are joined or split differently** (server): "Aakasamlo Oka
   Tara" now matches Castle's "Aakasam Lo Oka Tara". A film TMDB lists under an English title is
   also searched by its romanised other names, with the year checked.

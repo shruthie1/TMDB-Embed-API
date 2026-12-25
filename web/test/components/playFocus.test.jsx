@@ -121,7 +121,8 @@ describe('Play holds focus on the title page', () => {
     expect(active()).toBe(stray);
   });
 
-  it('focus free while the page is scrolled down: Play takes focus and is brought into view', async () => {
+  const scrolledDown = async (tv, scrollY = 400, top = -229) => {
+    window.scrollY = scrollY;
     const seen = [];
     const proto = window.HTMLElement.prototype;
     const rect = proto.getBoundingClientRect;
@@ -129,15 +130,40 @@ describe('Play holds focus on the title page', () => {
     proto.scrollIntoView = function (o) { seen.push([this.className, o]); };
     // Play sits above the viewport (review: top -229px after 8 Downs).
     proto.getBoundingClientRect = function () {
-      return this.hasAttribute?.('data-play-focus') ? { top: -229, bottom: -183, left: 0, right: 100, width: 100, height: 46 } : rect.call(this);
+      return this.hasAttribute?.('data-play-focus') ? { top, bottom: top + 46, left: 0, right: 100, width: 100, height: 46 } : rect.call(this);
     };
+    if (tv) localStorage.setItem('chitram.tv', JSON.stringify({ v: '1', until: Date.now() + 60000 }));
     try {
       const { container } = render(<TitlePage />);
       await settle();
       await release();
-      expect(active()).toBe(play(container));
-      expect(seen.some(([c, o]) => c.includes('btn-play') && o?.block === 'nearest')).toBe(true);
-    } finally { proto.getBoundingClientRect = rect; proto.scrollIntoView = into; }
+      return { container, seen };
+    } finally { proto.getBoundingClientRect = rect; proto.scrollIntoView = into; window.scrollY = 0; localStorage.removeItem('chitram.tv'); }
+  };
+
+  it('TV, focus free while the page is scrolled down: Play takes focus and is brought into view', async () => {
+    const { container, seen } = await scrolledDown(true);
+    expect(active()).toBe(play(container));
+    expect(seen.some(([c, o]) => c.includes('btn-play') && o?.block === 'nearest')).toBe(true);
+  });
+
+  it('desktop, scrolled away while loading: no focus off screen, so Space never starts the film', async () => {
+    const { container, seen } = await scrolledDown(false);
+    expect(play(container)).not.toBeNull();
+    expect(active()).toBe(document.body);
+    expect(seen.length).toBe(0);
+  });
+
+  it('desktop, scrolled while loading, Play still on screen: no focus either', async () => {
+    const { container } = await scrolledDown(false, 726, 101);
+    expect(play(container)).not.toBeNull();
+    expect(active()).toBe(document.body);
+  });
+
+  it('desktop, not scrolled, Play off screen while the page settles: Play takes focus, no scroll', async () => {
+    const { container, seen } = await scrolledDown(false, 0);
+    expect(active()).toBe(play(container));
+    expect(seen.length).toBe(0);
   });
 
   it('full record fails, fast record in: the real row replaces the skeleton', async () => {

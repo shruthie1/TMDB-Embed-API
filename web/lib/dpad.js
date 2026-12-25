@@ -223,6 +223,15 @@ export function initDpad() {
     const content = all.filter((el) => !el.closest('[data-nav]'));
 
     if (!active || !active.matches?.(FOCUSABLE)) {
+      // TV, title page still a bare skeleton: moving focus now put it on the
+      // side menu (measured with the title API held 4 s), and Play, arriving
+      // later, never took it. Keep focus free: Play takes it when it lands.
+      // Once the page shows content the arrows work, even while the full
+      // record is still loading (it can take 20 s to fail).
+      if (tvMode() && document.querySelector('article.title-skeleton')) {
+        e.preventDefault();
+        return;
+      }
       // Nothing focused yet (a page just opened): start on the page's main
       // action when one is on screen, else the first visible control. The
       // first element in the DOM is the logo, which is never what OK means.

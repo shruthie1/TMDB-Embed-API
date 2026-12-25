@@ -249,7 +249,7 @@ export default function TitlePage() {
   // Play holds focus from the first frame (lib/playFocus.js): the skeleton's
   // Play, then this one when the record lands, then again when the player
   // closes (the player's own buttons unmount and focus fell to <body>).
-  const playRef = usePlayFocus();
+  const playRef = usePlayFocus(`${type}/${id}`);
   const playNode = playRef.node;
   const wasPlaying = useRef(false);
   useEffect(() => {
