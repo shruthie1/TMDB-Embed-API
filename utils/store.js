@@ -1030,12 +1030,9 @@ function safeParse(s) { try { return JSON.parse(s); } catch { return null; } }
  */
 //   trusted   the positive languages some non-device source stated
 //             (provider, ffprobe-grade manifest from the server). Review 2
-//             2026-12-19 N1: device evidence (`viewer`, or detail.by='device')
+//             2026-12-19 N1: device evidence (`viewer`, or a manifest row with detail.by='device', isDeviceEvidenceRow)
 //             comes from the open report endpoints, so it may only name a
 //             track nothing trusted names; it never changes or clears one.
-function isDeviceEvidence(r) {
-    return r.source === 'viewer' || Boolean(r.detail && r.detail.by === 'device');
-}
 function resolveAudioEvidence(rows, kind) {
     let probe = null;
     const positive = new Set();
@@ -1051,7 +1048,7 @@ function resolveAudioEvidence(rows, kind) {
         if (r.refuted) { refuted.add(key); continue; }
         if (r.confidence < MIN_SKIP_CONFIDENCE && r.source !== 'provider') continue;
         positive.add(key);
-        if (!isDeviceEvidence(r)) trusted.add(key);
+        if (!isDeviceEvidenceRow(r)) trusted.add(key);
     }
     return { probe, positive, trusted, refuted };
 }
