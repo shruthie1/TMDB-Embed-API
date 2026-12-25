@@ -156,8 +156,8 @@ class App : Application(), ImageLoaderFactory {
 
     /** Prewarm's top row: its master and first playlists into memory, no segments. Never a VM url. */
     private suspend fun warmPlaylists(top: com.chitram.app.data.Source, preferred: String) {
-        // Direct-first (2026-12-19): warm the form the player will play (no directFailed yet).
-        val row = com.chitram.app.player.DirectRoute.forPlay(top, emptySet())
+        // Direct-first (2026-12-19): warm the form the player will play.
+        val row = com.chitram.app.player.DirectRoute.forPlay(top)
         val host = com.chitram.app.player.DirectRoute.host(row.url)
         if (host == com.chitram.app.player.DirectRoute.host(com.chitram.app.data.Api.VM) || row.progressive || row.dash) return
         val t0 = System.currentTimeMillis()

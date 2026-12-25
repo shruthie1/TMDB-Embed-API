@@ -332,7 +332,8 @@ object RowRace {
      * and the first to run won. The order is now fixed: with the proven limit in force
      * ([provenNoFrameMs] non-null), "no frame by 10 s" yields to it, so the row is left
      * for the next one and never repeated via its proxy (RACE-SPEC "No repeats").
-     * No bytes at all ("no-first-segment-6s") keeps the proxy try: that is no answer.
+     * Since 2026-12-26 the direct timer only logs a stall (no proxy retry), so either
+     * way the watchdogs move to the next row.
      */
     fun directTimerYields(provenNoFrameMs: Long?, why: String?): Boolean =
         provenNoFrameMs != null && why == "no-first-frame-10s"
@@ -415,8 +416,8 @@ object RowRace {
         }
 
         /**
-         * The head failed outright (on all its own routes: the caller tries its proxy and
-         * retry first). False when the hedge is over (the caller fails over as before);
+         * The head failed outright (on its own route: the caller tries its retry first;
+         * no proxy retry follows, owner decision 2026-12-26). False when the hedge is over (the caller fails over as before);
          * else [cont] runs exactly once: with the row to go to, or null with no proof,
          * or null with [Outcome.headRecovered] or [Outcome.cancelled]. The newest failure
          * owns the hold: a continuation it replaces is never called (review 2026-12-25:
@@ -429,7 +430,7 @@ object RowRace {
             return true
         }
 
-        /** The head plays again (its proxy, a retry): a failure held for the older play is dropped, unanswered. */
+        /** The head plays again (a retry of the same route): a failure held for the older play is dropped, unanswered. */
         fun release() {
             if (state == State.OVER || failCont == null) return
             failCont = null

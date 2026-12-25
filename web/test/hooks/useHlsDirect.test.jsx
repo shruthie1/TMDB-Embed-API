@@ -19,18 +19,16 @@ vi.mock('hls.js', () => ({ default: FakeHls }));
 vi.mock('../../lib/subtitles', async (orig) => await orig());
 
 const { useHls } = await import('../../lib/player/useHls');
-const { _resetDirectFailures } = await import('../../lib/player/directRoute');
 
 const PROXY = 'https://vm.example/m3u8-proxy?url=x';
 const DIRECT = 'https://img1.hscow.com/a.m3u8';
 
 function harness(stream) {
   const onFatal = vi.fn();
-  const onRouteFallback = vi.fn();
   const video = Object.assign(document.createElement('video'), { canPlayType: () => '' });
   const videoRef = { current: video };
-  const out = { onFatal, onRouteFallback, video, api: null };
-  function Probe() { out.api = useHls({ videoRef, stream, onFatal, onRouteFallback }); return null; }
+  const out = { onFatal, video, api: null };
+  function Probe() { out.api = useHls({ videoRef, stream, onFatal }); return null; }
   render(<Probe />);
   return out;
 }
@@ -39,7 +37,7 @@ const last = () => made.all[made.all.length - 1];
 
 let logs;
 beforeEach(() => {
-  made.all = []; _resetDirectFailures();
+  made.all = [];
   logs = [];
   vi.spyOn(console, 'info').mockImplementation((...a) => logs.push(a.join(' ')));
 });
@@ -65,34 +63,44 @@ describe('useHls web-direct routing', () => {
     expect(onFatal).not.toHaveBeenCalled();
   });
 
-  it('a direct failure before the first frame retries the SAME row via proxy, not failover', async () => {
-    const { onFatal, onRouteFallback } = harness(stream);
+  it('a direct failure before the first frame goes to onFatal (next server), never the same row via proxy', async () => {
+    const { onFatal } = harness(stream);
     await flush();
     const first = last();
-    // Two manifest failures escalate to fatal (existing rule); on direct that
-    // becomes the same-row proxy retry.
+    // Two manifest failures escalate to fatal (existing rule). The 403 reaches
+    // onFatal as is, so the player's stale-link and failover rules apply.
     act(() => first.emit('e', { fatal: false, details: 'manifestLoadError', response: { code: 403 } }));
     act(() => first.emit('e', { fatal: false, details: 'manifestLoadError', response: { code: 403 } }));
     await flush();
-    expect(onRouteFallback).toHaveBeenCalledTimes(1);
-    expect(first.destroyed).toBe(true);
-    expect(made.all.length).toBe(2);
-    expect(last().src).toBe(PROXY);
-    expect(onFatal).not.toHaveBeenCalled();
-    expect(logs.some((l) => /\[route\] web direct-failed .*fallback=proxy/.test(l))).toBe(true);
-    // The proxy attempt failing is a normal fatal: failover proceeds.
-    act(() => last().emit('e', { fatal: true, details: 'manifestLoadError' }));
+    expect(made.all.length).toBe(1);
+    expect(made.all.some((h) => h.src === PROXY)).toBe(false);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    const [data, inst, src] = onFatal.mock.calls[0];
+    expect(data).toMatchObject({ fatal: true, details: 'manifestLoadError', response: { code: 403 } });
+    expect(inst).toBe(first);
+    expect(src).toBe(stream);
+    expect(logs.some((l) => /\[route\] web direct-failed .*fallback=none next=failover/.test(l))).toBe(true);
+    expect(logs.some((l) => /fallback=proxy/.test(l))).toBe(false);
+  });
+
+  it('a fatal hls.js error on direct reaches onFatal once', async () => {
+    const { onFatal } = harness(stream);
+    await flush();
+    act(() => last().emit('e', { fatal: true, details: 'levelLoadError', response: { code: 0 } }));
+    act(() => last().emit('e', { fatal: true, details: 'levelLoadError', response: { code: 0 } }));
+    await flush();
+    expect(made.all.length).toBe(1);
     expect(onFatal).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes the attempt mode: direct, then proxy after the fallback', async () => {
+  it('the attempt mode stays direct: there is no proxy attempt', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const { api } = harness(stream);
     await flush();
     expect(api.routeRef.current).toBe('direct');
     await act(async () => { vi.advanceTimersByTime(10001); });
     await flush();
-    expect(api.routeRef.current).toBe('proxy');
+    expect(api.routeRef.current).toBe('direct');
   });
 
   it('a stream with no masterUrl does not keep the previous direct route', async () => {
@@ -110,9 +118,9 @@ describe('useHls web-direct routing', () => {
     expect(out.api.routeRef.current).toBeNull();
   });
 
-  it('no first frame within 10 s on direct -> proxy fallback', async () => {
+  it('no first frame within 10 s on direct: no proxy retry, the switch clocks decide', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
-    const { video } = harness(stream);
+    const { video, onFatal } = harness(stream);
     await flush();
     expect(last().src).toBe(DIRECT);
     // Bytes keep arriving (slow, not stalled), so only the 10 s cap applies.
@@ -121,8 +129,20 @@ describe('useHls web-direct routing', () => {
     }
     await act(async () => { vi.advanceTimersByTime(1); });
     await flush();
-    expect(last().src).toBe(PROXY);
-    expect(logs.some((l) => /reason=no-first-frame-10s/.test(l))).toBe(true);
+    expect(made.all.length).toBe(1);
+    expect(last().src).toBe(DIRECT);
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(logs.some((l) => /direct-stalled .*reason=no-first-frame-10s fallback=none/.test(l))).toBe(true);
+  });
+
+  it('a fatal after a stall still reaches onFatal (failover)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const { onFatal } = harness(stream);
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(4200); });
+    act(() => last().emit('e', { fatal: true, details: 'fragLoadError', response: { code: 404 } }));
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    expect(made.all.length).toBe(1);
   });
 
   it('after the first frame a direct error is a normal error (no proxy retry)', async () => {
@@ -140,37 +160,37 @@ describe('useHls web-direct routing', () => {
     expect(last().src).toBe(PROXY);
   });
 
-  it('progressive direct: video error before loadeddata switches the src to the proxy', async () => {
+  it('progressive direct: video error before loadeddata goes to onFatal, the src never moves to the proxy', async () => {
     const { video, onFatal } = harness({ ...stream, progressive: true, masterUrl: 'https://vm.example/ts-proxy?url=y', webDirectUrl: 'https://cdn.example/v.mp4' });
     await flush();
     expect(video.getAttribute('src')).toBe('https://cdn.example/v.mp4');
     act(() => { video.dispatchEvent(new Event('error')); });
-    expect(video.getAttribute('src')).toBe('https://vm.example/ts-proxy?url=y');
-    expect(onFatal).not.toHaveBeenCalled();
+    expect(video.getAttribute('src')).toBe('https://cdn.example/v.mp4');
+    expect(onFatal).toHaveBeenCalledTimes(1);
+    expect(onFatal.mock.calls[0][0]).toMatchObject({ fatal: true, message: 'CastleTV did not play.' });
   });
 });
 
 // P6 (2026-11-22): a direct row with NO bytes for 4 s before the first frame
-// goes to the proxy at 4 s, not at the 10 s cap. A slow row that is receiving
-// bytes keeps going.
+// once went to the proxy at 4 s. Now it is only logged: no proxy retry, the
+// startup and switch clocks move to the next server.
 describe('useHls direct stall: no bytes for 4 s', () => {
   const stream = { id: 'MultiMovies-0', provider: 'MultiMovies', masterUrl: PROXY, webDirectUrl: DIRECT };
 
-  it('no bytes at all -> proxy at 4 s', async () => {
+  it('no bytes at all for 4 s: logged, no proxy retry', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
-    const { onRouteFallback } = harness(stream);
+    const { onFatal } = harness(stream);
     await flush();
     expect(last().src).toBe(DIRECT);
-    await act(async () => { vi.advanceTimersByTime(3900); });
-    expect(last().src).toBe(DIRECT);
-    await act(async () => { vi.advanceTimersByTime(200); });
+    await act(async () => { vi.advanceTimersByTime(4200); });
     await flush();
-    expect(last().src).toBe(PROXY);
-    expect(onRouteFallback).toHaveBeenCalledWith('no-bytes-4s');
-    expect(logs.some((l) => /direct-failed .*reason=no-bytes-4s fallback=proxy/.test(l))).toBe(true);
+    expect(made.all.length).toBe(1);
+    expect(last().src).toBe(DIRECT);
+    expect(onFatal).not.toHaveBeenCalled();
+    expect(logs.some((l) => /direct-stalled .*reason=no-bytes-4s fallback=none/.test(l))).toBe(true);
   });
 
-  it('a playlist arrived, then nothing for 4 s -> proxy', async () => {
+  it('a playlist arrived, then nothing for 4 s: still the direct url', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     harness(stream);
     await flush();
@@ -180,7 +200,8 @@ describe('useHls direct stall: no bytes for 4 s', () => {
     expect(last().src).toBe(DIRECT);
     await act(async () => { vi.advanceTimersByTime(200); });
     await flush();
-    expect(last().src).toBe(PROXY);
+    expect(made.all.length).toBe(1);
+    expect(last().src).toBe(DIRECT);
   });
 
   it('fragment bytes flowing (loader stats) keep the direct row past 4 s', async () => {

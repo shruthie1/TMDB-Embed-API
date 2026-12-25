@@ -102,15 +102,6 @@ object FailPolicy {
      */
     fun aliveNoFrameNext(alive: Boolean, lastPlayable: Boolean): Boolean = alive && !lastPlayable
 
-    enum class CertStep { PROXY, NEXT }
-
-    /**
-     * A row failed its certificate check before its first frame. A direct row with
-     * a proxy form goes there at once while the VM is up; anything else goes to the
-     * next row at once. Never the same direct route again.
-     */
-    fun onCertError(direct: Boolean, vmUp: Boolean): CertStep = if (direct && vmUp) CertStep.PROXY else CertStep.NEXT
-
     /** Wait before the one vidout segment retry ([segmentRetryOnce]). */
     const val SEGMENT_RETRY_MS = 2_000L
 

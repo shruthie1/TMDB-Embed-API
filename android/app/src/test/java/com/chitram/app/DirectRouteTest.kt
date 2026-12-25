@@ -56,7 +56,7 @@ class DirectRouteTest {
 
     @Test fun forPlayPicksDirectWithHeaders() {
         val s = Ranking.toSource(parse(castle), 0, codecs)!!
-        val p = DirectRoute.forPlay(s, emptySet())
+        val p = DirectRoute.forPlay(s)
         assertEquals(direct, p.url)
         assertEquals("https://r.example/", p.directHeaders["Referer"])
         assertEquals(s.directHeaders, p.headers)
@@ -65,22 +65,24 @@ class DirectRouteTest {
         assertTrue(DirectRoute.isDirect(p))
     }
 
-    @Test fun forPlayKeepsProxyAfterADirectFailure() {
+    /** Owner decision 2026-12-26: no session memory of direct failures; the row plays direct again. */
+    @Test fun forPlayHasNoDirectFailureMemory() {
         val s = Ranking.toSource(parse(castle), 0, codecs)!!
-        val failed = setOf(DirectRoute.key(s))
-        assertSame(s, DirectRoute.forPlay(s, failed))
+        assertTrue(DirectRoute.isDirect(DirectRoute.forPlay(s)))
+        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        assertFalse("PlayerVm keeps no directFailed set", vm.contains("directFailed"))
     }
 
     @Test fun forPlayLeavesRowsWithoutDirectAndOnDeviceRowsAlone() {
         val s = Ranking.toSource(parse("""{"url":"$direct","provider":"CastleTV"}"""), 0, codecs)!!
-        assertSame(s, DirectRoute.forPlay(s, emptySet()))
+        assertSame(s, DirectRoute.forPlay(s))
         val dev = Ranking.toSource(parse(castle), 0, codecs)!!.copy(onDevice = "castle")
-        assertSame(dev, DirectRoute.forPlay(dev, emptySet()))
+        assertSame(dev, DirectRoute.forPlay(dev))
     }
 
     @Test fun proxyOfRestoresTheProxiedRowWithoutHeaders() {
         val s = Ranking.toSource(parse(castle), 0, codecs)!!
-        val back = DirectRoute.proxyOf(DirectRoute.forPlay(s, emptySet()))
+        val back = DirectRoute.proxyOf(DirectRoute.forPlay(s))
         assertEquals(proxy, back.url)
         assertEquals(emptyMap<String, String>(), back.headers)
         assertNull(back.proxyUrl)
@@ -88,12 +90,50 @@ class DirectRouteTest {
         assertEquals(DirectRoute.key(s), DirectRoute.key(back))
     }
 
-    @Test fun fallBackOnlyForDirectBeforeTheFirstFrame() {
-        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
-        assertTrue(DirectRoute.shouldFallBack(d, framed = false))
-        assertFalse(DirectRoute.shouldFallBack(d, framed = true))
-        assertFalse(DirectRoute.shouldFallBack(DirectRoute.proxyOf(d), framed = false))
-        assertFalse(DirectRoute.shouldFallBack(null, framed = false))
+    /**
+     * Owner decision 2026-12-26: a direct play that fails is never retried through
+     * the proxy, a certificate failure included (this device's clock).
+     */
+    /**
+     * A direct failure before the frame is one viewer's network, not host
+     * evidence: the server's dead-host rule (lib/media/deadHosts.js
+     * CLIENT_REFUSED) must not match it. Proxied and mid-film reasons keep it.
+     */
+    @Test fun aDirectFailureBeforeTheFrameIsNotHostEvidence() {
+        val server = Regex("""\bhttp (403|404|410)\b""")
+        val pre = DirectRoute.reportReason("Vidrift: segment http 403", direct = true, framed = false)
+        assertEquals("Vidrift: segment direct 403", pre)
+        assertFalse(server.containsMatchIn(pre!!))
+        assertEquals("Vidrift: segment http 403", DirectRoute.reportReason("Vidrift: segment http 403", direct = false, framed = false))
+        assertEquals("Vidrift: segment http 404", DirectRoute.reportReason("Vidrift: segment http 404", direct = true, framed = true))
+        assertEquals("certificate check failed", DirectRoute.reportReason("certificate check failed", direct = true, framed = false))
+        assertNull(DirectRoute.reportReason(null, direct = true, framed = false))
+        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val report = vm.substringAfter("private fun report(s: Source").substringBefore("\n    private fun ")
+        assertTrue(report.contains("reason = DirectRoute.reportReason(reason, DirectRoute.isDirect(s), framed = current?.id != s.id || framedThisPlay)?.take(60)"))
+    }
+
+    /** A certificate failure leaves no memory: the next play of that host's rows is direct, as configured. */
+    @Test fun aCertificateFailureDoesNotMoveRowsToTheProxy() {
+        val dr = DirectRoute::class.java.declaredMethods.map { it.name }
+        assertFalse(dr.any { it.startsWith("noteCertFailed") || it.startsWith("certBlocked") })
+        assertFalse(com.chitram.app.player.FailPolicy::class.java.declaredMethods.any { it.name == "onCertError" })
+        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val cert = vm.substringAfter("private fun onCertError(").substringBefore("\n    private fun ").substringBefore("\n    /**")
+        assertTrue(cert.contains("failover(\"${'$'}{s.provider}: certificate check failed\""))
+        assertTrue(cert.indexOf("hedgeHeld(") in 1 until cert.indexOf("next()"))
+        assertFalse(cert.contains("proxy", ignoreCase = true))
+    }
+
+    @Test fun noProxyRetryOfADirectRow() {
+        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        assertFalse("no same-row proxy play", vm.contains("play(DirectRoute.proxyOf("))
+        assertFalse("no certificate proxy retry", vm.contains("certFallBack") || vm.contains("CertStep") || vm.contains("certBlocked"))
+        assertFalse(vm.contains("shouldFallBack") || vm.contains("refusedFallsBack"))
+        // The stall timer only logs; the watchdogs move on.
+        val play = vm.substringAfter("fun play(row: Source").substringBefore("\n    private fun ")
+        assertTrue(play.contains("\"direct-stalled\""))
+        assertFalse(play.contains("FallBack("))
         assertEquals(10_000L, DirectRoute.FIRST_FRAME_MS)
     }
 
@@ -111,59 +151,24 @@ class DirectRouteTest {
         assertTrue("the timer passes the idle time", vm.contains("idleMs ="))
     }
 
-    /** Gap 6.4: the VM is known down: a direct row does not fall back to the dead proxy. */
-    @Test fun noProxyFallBackWhenTheVmIsDown() {
-        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
-        assertTrue(DirectRoute.shouldFallBack(d, framed = false, vmUp = true))
-        assertFalse(DirectRoute.shouldFallBack(d, framed = false, vmUp = false))
-        assertFalse(DirectRoute.timerShouldFallBack(playing = d, started = d, framedThisPlay = false, vmUp = false))
-        assertTrue(DirectRoute.timerShouldFallBack(playing = d, started = d, framedThisPlay = false, vmUp = true))
-        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
-        assertEquals("every fallback check is told the VM state", 3, Regex("""FallBack\([^)]*vmUp = """).findAll(vm).count())
-    }
-
     @Test fun netmirrorUnchangedRetryComparesTheProxiedIdentity() {
         val nm = Ranking.toSource(parse("""{"url":"https://vm.example/ts-proxy?url=a","provider":"NetMirror","container":"mp4",
             "directUrl":"https://bcdn.example/a.mp4","directHeaders":{"Referer":"https://r/"},"route":{"web":"proxy","apk":"direct"}}"""), 0, codecs)!!
-        val playing = DirectRoute.forPlay(nm, emptySet())
+        val playing = DirectRoute.forPlay(nm)
         assertTrue(FailPolicy.unchangedNetmirrorRetry(playing, nm))
     }
 
     @Test fun logLineIsGreppable() {
-        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
+        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!)
         assertEquals("[route] apk direct provider=CastleTV host=img1.hscow.com reason=config-direct",
             DirectRoute.logLine("direct", d, "reason=config-direct"))
-    }
-
-    // Review I4: "before the first frame" is a per-play flag, not object identity.
-    // recordAudio replaces `current` with a copy on every tracks change.
-    @Test fun aTracksChangeCopyKeepsTheTenSecondTimerArmed() {
-        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
-        val copy = d.copy(languages = listOf("Telugu"), audioLanguages = listOf("Telugu"), selectableAudio = false)
-        assertTrue(DirectRoute.timerShouldFallBack(playing = copy, started = d, framedThisPlay = false))
-    }
-
-    @Test fun noFallBackAfterTheFirstFrameEvenOnACopy() {
-        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
-        val copy = d.copy(languages = listOf("Telugu"))
-        assertFalse(DirectRoute.timerShouldFallBack(playing = copy, started = d, framedThisPlay = true))
-        assertFalse(DirectRoute.shouldFallBack(copy, framed = true))
-        assertTrue(DirectRoute.shouldFallBack(copy, framed = false))
-    }
-
-    @Test fun timerIgnoresARowThatIsNoLongerPlaying() {
-        val d = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
-        val other = d.copy(id = "other-1")
-        assertFalse(DirectRoute.timerShouldFallBack(playing = other, started = d, framedThisPlay = false))
-        assertFalse(DirectRoute.timerShouldFallBack(playing = DirectRoute.proxyOf(d), started = d, framedThisPlay = false))
-        assertFalse(DirectRoute.timerShouldFallBack(playing = null, started = d, framedThisPlay = false))
     }
 
     // Re-review m-B: on-device merge, the DONOR's request failed before the
     // first frame. That is the donor's fault: pairFailed (next donor) runs, and
     // the picture keeps its direct route.
     @Test fun aDonorRequestFailureIsBlamedOnTheDonorNotThePictureRoute() {
-        val picture = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
+        val picture = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!)
         val donor = Ranking.toSource(parse("""{"url":"https://vm.example/m3u8-proxy?url=https%3A%2F%2Fother.cdn%2Fte.m3u8","provider":"NetMirror","container":"hls","languages":["Telugu"]}"""), 1, codecs)!!
         assertTrue(DirectRoute.isDirect(picture))
         assertTrue(DirectRoute.donorAtFault("https://vm.example/ts-proxy?url=x&seg=1", picture, donor))
@@ -181,7 +186,7 @@ class DirectRouteTest {
     // m-C: the donor plays from its pairAudio url, never its directUrl, so a
     // failure on the donor's direct host is not the donor's request.
     @Test fun aDonorsDirectHostIsNotTheDonorsRequest() {
-        val picture = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!, emptySet())
+        val picture = DirectRoute.forPlay(Ranking.toSource(parse(castle), 0, codecs)!!)
         val donor = Ranking.toSource(parse("""{"url":"https://vm.example/m3u8-proxy?url=d","provider":"NetMirror","container":"hls",
             "directUrl":"https://donor.cdn/te.m3u8","route":{"web":"proxy","apk":"direct"}}"""), 1, codecs)!!
         assertEquals("https://donor.cdn/te.m3u8", donor.directUrl)

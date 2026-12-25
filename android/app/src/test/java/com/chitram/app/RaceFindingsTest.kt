@@ -39,7 +39,7 @@ class RaceFindingsTest {
             emptyList(), null, null, false, directUrl = "https://$host/m.m3u8")
     private val ts: ByteArray = ByteArray(188 * 40).also { b -> for (i in b.indices step 188) b[i] = 0x47 }
     private val srv = MockWebServer()
-    @After fun stop() { runCatching { srv.shutdown() }; DirectRoute.resetCertForTest() }
+    @After fun stop() { runCatching { srv.shutdown() } }
     private fun root() = listOf(File("src/main/java/com/chitram/app"), File("app/src/main/java/com/chitram/app")).first { it.isDirectory }
     private fun vmText() = File(root(), "player/PlayerVm.kt").readText()
     private fun body(text: String, name: String): String {
@@ -130,14 +130,11 @@ class RaceFindingsTest {
         assertEquals(0L, cache.segments.size())
     }
 
-    // F5: a certificate failure on a segment host also blocks the row's own direct host.
-    @Test fun f5_aCertFailureOnTheSegmentHostBlocksTheRowsDirectTry() {
-        DirectRoute.resetCertForTest()
+    // F5 (changed 2026-12-26): a certificate failure blocks nothing; the row fails over, the host keeps its direct try.
+    @Test fun f5_aCertFailureLeavesTheHostsDirectTry() {
         val s = row("a", "castletv", listOf("Telugu"), host = "master.example")
-        DirectRoute.noteCertFailed(s, "https://cdn-seg.example/s0.ts")
-        assertFalse(DirectRoute.isDirect(DirectRoute.forPlay(s, emptySet())))
-        assertTrue(DirectRoute.certBlocked("castletv", "https://cdn-seg.example/x.ts"))
-        assertTrue(body(vmText(), "onCertError").contains("DirectRoute.noteCertFailed(s, uri)"))
+        assertTrue(DirectRoute.isDirect(DirectRoute.forPlay(s)))
+        assertFalse(body(vmText(), "onCertError").contains("noteCertFailed"))
     }
 
     // F6: a proven direct row at 10 s with no frame: the next row, not the proxy (RACE-SPEC "no repeats").

@@ -12,7 +12,7 @@ vi.mock('../../lib/backend', async (importOriginal) => ({
 }));
 
 const { useResolve } = await import('../../lib/player/useResolve');
-const { planPlayUrl, markDirectFailed, _resetDirectFailures } = await import('../../lib/player/directRoute');
+const { planPlayUrl } = await import('../../lib/player/directRoute');
 const { toSource } = await import('../../lib/backend');
 const { advanceTarget } = await import('../../lib/player/switchFlow');
 const { pairedStream } = await import('../../components/player/addAudioJourney');
@@ -34,7 +34,7 @@ function harness() {
   return api;
 }
 
-beforeEach(() => { emit.fn = null; localStorage.clear(); _resetDirectFailures(); });
+beforeEach(() => { emit.fn = null; localStorage.clear(); });
 
 describe('one stream builder for every path', () => {
   it('initial play of a direct row goes direct', () => {
@@ -76,14 +76,13 @@ describe('one stream builder for every path', () => {
     expect(planPlayUrl(api.stream)).toEqual({ url: proxyRow.masterUrl, mode: 'proxy', reason: 'config-proxy' });
   });
 
-  it('a switch back to a row whose direct attempt failed goes to the proxy', () => {
+  it('a switch back to a direct row plays direct again: no proxy route from an earlier failure', () => {
     const api = harness();
     act(() => emit.fn.onDone({ ...proxyRow, sources: [proxyRow, vidrock] }));
     act(() => api.switchSource(vidrock));
-    markDirectFailed(api.stream);
     act(() => api.switchSource(proxyRow));
     act(() => api.switchSource(vidrock));
-    expect(planPlayUrl(api.stream)).toMatchObject({ mode: 'proxy', url: vidrock.masterUrl, reason: 'direct-failed-before' });
+    expect(planPlayUrl(api.stream)).toMatchObject({ mode: 'direct', url: vidrock.webDirectUrl, reason: 'config-direct' });
   });
 
   it('a revert to the snapshot of a direct stream stays direct', () => {

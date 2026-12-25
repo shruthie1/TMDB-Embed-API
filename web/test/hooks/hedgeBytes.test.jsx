@@ -23,7 +23,6 @@ vi.mock('hls.js', () => ({ default: FakeHls }));
 vi.mock('../../lib/subtitles', async (orig) => await orig());
 
 const { useHls } = await import('../../lib/player/useHls');
-const { _resetDirectFailures } = await import('../../lib/player/directRoute');
 const { RACE_MIN_SEGMENT_BYTES } = await import('../../lib/player/startRace');
 const { putSegment, segmentCacheBytes, clearSegments, SEGMENT_STEADY_MS } = await import('../../lib/player/segmentCache');
 
@@ -54,7 +53,7 @@ const frag = (over = {}) => {
 };
 const load = (d) => act(() => { last().emit('fl', d); });
 
-beforeEach(() => { made.all = []; _resetDirectFailures(); vi.spyOn(console, 'info').mockImplementation(() => {}); });
+beforeEach(() => { made.all = []; vi.spyOn(console, 'info').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('media bytes for the hedge', () => {
@@ -111,7 +110,7 @@ describe('bytes but no frame', () => {
     expect(last().stopped).toBe(0);
   });
 
-  it('no other row left on a direct row: the 10 s proxy retry still runs', async () => {
+  it('no other row left on a direct row: it keeps its direct attempt, no proxy retry', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const h = harness({
       stream: { id: 'Stub-0', provider: 'Stub', masterUrl: PROXY, webDirectUrl: 'https://cdn.example/a/master.m3u8' },
@@ -123,8 +122,8 @@ describe('bytes but no frame', () => {
     expect(last().stopped).toBe(0);
     await act(async () => { vi.advanceTimersByTime(10500); });
     await flush();
-    expect(made.all.length).toBe(2);
-    expect(last().src).toBe(PROXY);
+    expect(made.all.length).toBe(1);
+    expect(last().src).toBe('https://cdn.example/a/master.m3u8');
   });
 
   it('slow separate audio: video appended but nothing playable yet is not caught', async () => {

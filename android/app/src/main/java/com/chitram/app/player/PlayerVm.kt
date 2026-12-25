@@ -323,8 +323,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private val twinTried = HashSet<String>()
     /** On-device providers already re-resolved once for this title. */
     private val reresolved = HashSet<String>()
-    /** Rows (DirectRoute.key) whose direct play failed before a frame: proxy from now on. */
-    private val directFailed = HashSet<String>()
     /** Rows (id) whose first-segment 404 already had its one retry in this title (FailPolicy.segmentRetryOnce). */
     private val segmentRetried = HashSet<String>()
     /** The pending vidout segment retry; 404s of the same play are ignored while it waits. */
@@ -1071,14 +1069,17 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun play(row: Source, startMs: Long = player.currentPosition.coerceAtLeast(0), pairAudio: Source? = null, audioLanguage: String? = selectedAudioLanguage, fused: Boolean = false) {
         if (otherRequest(row)) return // every switch path: a row of another request never plays
         stopPreviews() // the preview decoder goes before the main source changes
-        // Direct when the server's provider config allows it and this row has
-        // not failed direct before; else the proxied url, as before (DirectRoute).
+        // Direct when the server's provider config allows it, else the proxied url
+        // (DirectRoute). A direct failure never moves the row to its proxy.
         stopHedgeUnless(row)
-        // The same row again (its proxy, a retry): a failure held for the older play is dropped (play() resets judged).
+        // The same row again (a retry): a failure held for the older play is dropped (play() resets judged).
         raceRun?.takeIf { it.head.id == row.id }?.release()
-        val s = DirectRoute.forPlay(row, directFailed)
+        val s = DirectRoute.forPlay(row)
         if (row.directUrl != null) android.util.Log.i("Chitram", DirectRoute.logLine(if (DirectRoute.isDirect(s)) "direct" else "proxy", s,
-            "reason=" + if (DirectRoute.isDirect(s)) "config-direct" else "direct-failed-before"))
+            "reason=" + when {
+                DirectRoute.isDirect(s) -> "config-direct"
+                else -> "config-proxy"
+            }))
         framedThisPlay = false
         headBytesSeen = false
         playSeq++
@@ -1155,8 +1156,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         status = ""
         startNoPictureGuard(s)
         if (DirectRoute.isDirect(s)) directJob = viewModelScope.launch {
-            // No segment and no byte for 6 s, or no frame by 10 s: the same row via the proxy
+            // No segment and no byte for 6 s, or no frame by 10 s: logged as stalled
             // (DirectRoute.stallReason). Checked every 500 ms from 6 s to 10 s (gap 6.3).
+            // No proxy retry (owner decision 2026-12-26): the watchdogs (checkSwitch,
+            // the no-picture guard) move to the next row, as for any row.
             delay(DirectRoute.FIRST_SEGMENT_MS - (System.currentTimeMillis() - playStartedAt).coerceAtLeast(0))
             while (true) {
                 val t = System.currentTimeMillis()
@@ -1168,10 +1171,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                         android.util.Log.i("Chitram", DirectRoute.logLine("direct-stalled", s, "reason=$why fallback=none proven=next-row"))
                         return@launch
                     }
-                    val playing = current
-                    val up = g.api.vmUp
-                    if (!up) android.util.Log.i("Chitram", DirectRoute.logLine("direct-stalled", s, "reason=$why fallback=none vm=down"))
-                    if (playing != null && DirectRoute.timerShouldFallBack(playing, s, framedThisPlay, vmUp = up)) directFallBack(playing, player.currentPosition.coerceAtLeast(0), why)
+                    android.util.Log.i("Chitram", DirectRoute.logLine("direct-stalled", s, "reason=$why fallback=none next=watchdog"))
                     return@launch
                 }
                 val cap = if (s.progressive) PlayPolicy.SWITCH_FLOWING_MAX_MS else DirectRoute.FIRST_FRAME_MS
@@ -1191,8 +1191,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /**
      * RACE-SPEC-V2 rule 5: the head failed outright (error, refused, certificate) on
-     * all its own routes while its hedge runs: callers try its proxy and the vidout
-     * retry first. The best proven row plays at once; none yet, the first proof within
+     * its own route while its hedge runs: callers try the vidout retry first. The best proven row plays at once; none yet, the first proof within
      * RowRace.RACE_MAX_MS of the probes; none, [rerun] runs today's handler. Media
      * bytes, a frame or a cancel meanwhile end the hold and the play is judged again
      * (watchdogs, length check, ok report). False when there is no hedge for [s].
@@ -1227,18 +1226,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         if (!held) judged = false
         return held
-    }
-
-    /**
-     * A direct play failed before its first frame: the SAME row once more via
-     * its proxied url, before any refresh, device twin or failover. The row
-     * stays on the proxy for this session.
-     */
-    private fun directFallBack(cur: Source, pos: Long, why: String) {
-        directJob?.cancel()
-        directFailed += DirectRoute.key(cur)
-        android.util.Log.i("Chitram", DirectRoute.logLine("direct-failed", cur, "reason=$why fallback=proxy"))
-        play(DirectRoute.proxyOf(cur), pos, pairAudio = pairedAudio, fused = pairFused)
     }
 
     /**
@@ -1319,11 +1306,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // On-device merge: a donor request failed. The donor's fault, not the
         // picture's route: next donor first, the picture stays direct (m-B).
         if (!pairFused && DirectRoute.donorAtFault(http?.dataSpec?.uri?.toString(), cur, pairedAudio) && pairFailed("${e.errorCodeName}", pos)) return
-        if (DirectRoute.shouldFallBack(cur, framed = framedThisPlay, vmUp = g.api.vmUp, segmentRefused = cur?.bytesRefused == true) && cur != null) {
-            directFallBack(cur, pos, "${e.errorCodeName}${http?.responseCode?.let { "-$it" } ?: ""}")
-            return
-        }
-        // Rule 5: the row failed on its own routes (direct and proxy): the hedge's proven row, if any.
+        // No proxy retry of a direct row (owner decision 2026-12-26): FailPolicy decides below.
+        if (cur != null && DirectRoute.isDirect(cur) && !framedThisPlay) android.util.Log.i("Chitram", DirectRoute.logLine("direct-failed", cur, "reason=${e.errorCodeName}${http?.responseCode?.let { "-$it" } ?: ""} fallback=none next=$action"))
+        // Rule 5: the row failed on its own route: the hedge's proven row, if any.
         if (hedgeHeld(cur, "${cur?.provider ?: "Source"}: $errName", why) { handleError(e) }) return
         // A pair the device cannot play: the next donor, or back to what played before. Never the donor alone.
         if (pairFailed("${e.errorCodeName}", pos)) return
@@ -1675,13 +1660,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /** One raced row by the route it would play on, through the player's own client for it. */
     private suspend fun raceProbe(s: Source): RowRace.Result {
-        val f = DirectRoute.forPlay(s, directFailed)
+        val f = DirectRoute.forPlay(s)
         val res = RowRace.probe(probeClient(f), f.url, s.progressive, System.currentTimeMillis() + RowRace.RACE_MAX_MS, record = g.playlists.segments.ticket())
-        if (res.cert && DirectRoute.isDirect(f)) {
-            // Never relaxed: this provider's rows on this host skip the direct try for the session.
-            DirectRoute.noteCertFailed(f, f.url)
-            android.util.Log.i("Chitram", DirectRoute.logLine("cert-failed", f, "in=race next=proxy"))
-        }
+        // Never relaxed, and no proxy retry (owner decision 2026-12-26): the race ranks it like any unproven row.
+        if (res.cert && DirectRoute.isDirect(f)) android.util.Log.i("Chitram", DirectRoute.logLine("cert-failed", f, "in=race next=none"))
         return res
     }
 
@@ -1732,7 +1714,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun lastPlayable(s: Source): Boolean =
         PlayPolicy.nextAlive(sources, tried + s.id, ctxLang ?: desiredAudio(), ctxHeight) == null
 
-    /** The row on screen is dead before its first frame: direct fallback, pair, device, or the next server. */
+    /** The row on screen is dead before its first frame: pair, device, or the next server (no proxy retry). */
     private fun judgeDead(s: Source, alive: Boolean, reason: String, why: String, directWhy: String) {
         judged = true // play() resets it; never `landed` (checkRuntime would report ok)
         android.util.Log.i("Chitram", "[switch] ${s.provider} dead: $reason")
@@ -1743,10 +1725,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             failover("${s.provider}: $reason", player.currentPosition.coerceAtLeast(0), why)
             return
         }
-        if (!isOffline() && DirectRoute.shouldFallBack(s, framed = framedThisPlay, vmUp = g.api.vmUp, segmentRefused = s.bytesRefused)) {
-            directFallBack(s, player.currentPosition.coerceAtLeast(0), directWhy)
-            return
-        }
+        if (DirectRoute.isDirect(s) && !framedThisPlay) android.util.Log.i("Chitram", DirectRoute.logLine("direct-failed", s, "reason=$directWhy fallback=none"))
         if (!isOffline()) dropKept(s)
         if (!isOffline() && pairFailed(reason, player.currentPosition.coerceAtLeast(0))) return
         val action = FailPolicy.onError(s, null, refreshedOnce, s.onDevice in reresolved, offline = isOffline(), twinTried = s.provider.lowercase() in twinTried, languageSelection = languageTrial != null, rowDelivered = alive || deliveredThisPlay)
@@ -1786,16 +1765,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 }
                 return
             }
-            // Direct-first (2026-12-19): a direct 403 tries the SAME row once via the proxy.
-            if (!isOffline() && DirectRoute.refusedFallsBack(s, framed = framedThisPlay, vmUp = g.api.vmUp, code = code)) {
-                judged = true
-                directFallBack(s, player.currentPosition.coerceAtLeast(0), "segment-$code")
-                return
-            }
+            // A direct 403 is not retried via the proxy (owner decision 2026-12-26): the next row.
             if (hedgeHeld(s, "${s.provider}: segment http $code", LoadingModel.reasonFor(code, decoder = false)) { onLoadFailed(uri, error, dataType, trackType) }) return
             onSegmentRefused(s, code!!, uri); return
         }
-        // Certificate check failed (TV clock behind): never relaxed, never the same direct route again.
+        // Certificate check failed (TV clock behind): never relaxed, no proxy retry, the next row.
         if (!framedThisPlay && pairedAudio == null && subs.none { it.url == uri } && RowRace.isCertError(error)) { onCertError(s, uri, error); return }
         if (offline || isOffline()) return
         val replied = generateSequence<Throwable>(error) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException }
@@ -1806,17 +1780,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /**
      * The row failed its certificate check before a frame (Fire TV clock 17 days
-     * behind, 2026-12-24). A direct row goes to its proxy at once; anything else to
-     * the next row at once. The provider's direct rows on that host skip direct for
-     * the session (DirectRoute.certBlocked).
+     * behind, 2026-12-24). Never relaxed, never retried via the proxy (owner
+     * decision 2026-12-26): the row fails over like any other failed row.
      */
     private fun onCertError(s: Source, uri: String, error: Throwable) {
-        val direct = DirectRoute.isDirect(s)
-        if (direct || s.onDevice != null) DirectRoute.noteCertFailed(s, uri)
-        val step = FailPolicy.onCertError(direct, g.api.vmUp)
-        android.util.Log.i("Chitram", DirectRoute.logLine("cert-failed", s, "error=${error.javaClass.simpleName} next=${step.name.lowercase()}"))
+        android.util.Log.i("Chitram", DirectRoute.logLine("cert-failed", s, "error=${error.javaClass.simpleName} host=${DirectRoute.host(uri)} next=failover"))
         judged = true
-        if (step == FailPolicy.CertStep.PROXY) { directFallBack(s, player.currentPosition.coerceAtLeast(0), "cert"); return }
         val next = { judged = true; dropKept(s); failover("${s.provider}: certificate check failed", player.currentPosition.coerceAtLeast(0), LoadingModel.Reason.NO_ANSWER) }
         if (hedgeHeld(s, "${s.provider}: certificate check failed", LoadingModel.Reason.NO_ANSWER, next)) return
         next()
@@ -1884,7 +1853,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (landed || judged || framedThisPlay || phase != Phase.Playing) return
         judged = true
         directJob?.cancel()
-        directFailed += DirectRoute.key(s)
         android.util.Log.i("Chitram", "[switch] ${s.provider} bad segments $label, failing over")
         dropKept(s)
         val reason = "${s.provider}: bad segments $label"
@@ -2102,7 +2070,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val freeze = FreezeWatch.meter.since(if (requestedAt > 0) requestedAt else now)
         val rep = PlaybackReport(
             type = if (r.type == "tv") "tv" else "movie", tmdbId = r.id, season = r.season, episode = r.episode,
-            provider = s.provider, ok = ok, reason = reason?.take(60),
+            provider = s.provider, ok = ok,
+            // A direct failure before the frame is not host evidence for other viewers (DirectRoute.reportReason).
+            reason = DirectRoute.reportReason(reason, DirectRoute.isDirect(s), framed = current?.id != s.id || framedThisPlay)?.take(60),
             startupMs = if (playStartedAt > 0) now - playStartedAt else 0,
             waitMs = if (requestedAt > 0) now - requestedAt else 0,
             stallCount = stalls.stalls, stallMs = stalls.stallMs, recoveryCount = stalls.recoveries,

@@ -4,7 +4,7 @@
 // requests (fetch referrerPolicy 'origin'), overriding the site's
 // no-referrer meta for these requests only. Nothing is spoofed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { planPlayUrl, markDirectFailed, _resetDirectFailures } from '../lib/player/directRoute';
+import { planPlayUrl } from '../lib/player/directRoute';
 import { warmSource } from '../lib/player/warmSources';
 import { toSource } from '../lib/backend';
 
@@ -13,7 +13,6 @@ const PROXY = 'https://vm.example/m3u8-proxy?url=x';
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nv720.m3u8\n';
 const MEDIA = '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\ns0.ts\n#EXTINF:4,\ns1.ts\n#EXT-X-ENDLIST\n';
 
-beforeEach(() => _resetDirectFailures());
 
 describe('toSource: webReferrer', () => {
   it('web-direct row with route.webReferrer origin keeps it', () => {
@@ -33,9 +32,8 @@ describe('planPlayUrl: referrerPolicy', () => {
   it('direct attempt carries referrerPolicy origin', () => {
     expect(planPlayUrl(src)).toEqual({ url: DIRECT, mode: 'direct', reason: 'config-direct', referrerPolicy: 'origin' });
   });
-  it('proxy attempt after a direct failure has none', () => {
-    markDirectFailed(src);
-    expect(planPlayUrl(src).referrerPolicy).toBeUndefined();
+  it('a proxied row carries none', () => {
+    expect(planPlayUrl({ ...src, webDirectUrl: null }).referrerPolicy).toBeUndefined();
   });
   it('a progressive row cannot set a Referer on <video src>: proxy', () => {
     expect(planPlayUrl({ ...src, progressive: true })).toEqual({ url: PROXY, mode: 'proxy', reason: 'referrer-needs-fetch' });

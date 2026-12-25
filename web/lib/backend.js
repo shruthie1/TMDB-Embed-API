@@ -292,7 +292,7 @@ export function toSource(s, i = 0) {
     masterUrl: s.url,
     // The upstream url, only when the server's provider config says a browser
     // can fetch it without the proxy (lib/routing/providerRoutes.js). useHls
-    // tries it first and falls back to masterUrl on the same row.
+    // plays it, and only it: a direct failure goes to the next server.
     webDirectUrl: s.route?.web === 'direct' && typeof s.directUrl === 'string' && s.directUrl
       ? s.directUrl : null,
     // 'origin': this direct CDN needs a Referer; the player sends our own

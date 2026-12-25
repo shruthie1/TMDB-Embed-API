@@ -9,6 +9,7 @@ import { refreshAutoStart } from '../lib/player/refreshModel';
 import TvBar from './player/TvBar';
 import Icon from './Icon';
 import { listSources, poster, reportPlayback } from '../lib/api';
+import { planPlayUrl, reportReason } from '../lib/player/directRoute';
 import { isTv as isTvMode, readOverride } from '../lib/dpad';
 import { isVidaa, mediaKeyAction, tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
 import { scrubDir, clockText } from '../lib/player/tvScrub';
@@ -36,7 +37,7 @@ import { lengthVerdict, confirmVerdict, judgeBeforeFrame, shorterNote } from '..
 import { strictLength, shorterExit } from '../lib/player/lengthFacts';
 import { playRuntime, useEpisodeRuntime } from '../lib/player/episodeRuntime';
 import {
-  SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, rearmSourceSwitch, tickSourceSwitch,
+  SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, tickSourceSwitch,
 } from '../lib/player/switchFlow';
 import { createWarmScheduler } from '../lib/player/warmSources';
 import { createLongFrameMonitor } from '../lib/player/longFrames';
@@ -149,6 +150,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // The stream that fired `playing`, so a frame from the OLD stream can never
   // count as a server switch landing (see startSourceSwitch).
   const playedStreamRef = useRef(null);
+  // How a failed row played, for its report (reportReason): set after useHls.
+  const reportRouteRef = useRef(() => ({ direct: false, framed: true }));
 
   // A film's play runtime, for the first pick: a known-short first row gives
   // way to a known full-length one (lengthFacts.preferFullLength). Set below,
@@ -497,9 +500,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   // Every failure report goes through here: one failure of one row (provider +
   // file) is reported once per play, however often the row is retried.
-  const reportFailure = useCallback((r) => {
-    if (!reportOnceRef.current.first(r)) return;
-    reportPlayback(r);
+  // `row`: the row that failed (default: the stream playing). A direct play that
+  // failed before its frame is not host evidence for other viewers (reportReason).
+  const reportFailure = useCallback((r, row) => {
+    const out = { ...r, reason: reportReason(r.reason, reportRouteRef.current(row)) };
+    if (!reportOnceRef.current.first(out)) return;
+    reportPlayback(out);
   }, []);
 
   // Every row has failed. Re-resolve once per play (a refresh can find new
@@ -850,10 +856,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // paired/substituted language never goes through hls.pickAudio at all.
   const [wantLang, setWantLang] = useState(null);
 
-  // Bumped by useHls when a web-direct row retries via its proxied url.
-  const [routeFallbacks, setRouteFallbacks] = useState(0);
-  // "Alive, no frame" on a direct row: the next row at once, no proxy retry
-  // of the same row (RACE-SPEC.md). Set with the switch flow below.
+  // "Alive, no frame" on a direct row: the next row at once (RACE-SPEC.md).
+  // Set with the switch flow below. A direct row is never retried through
+  // the proxy (owner decision 2026-12-26).
   const aliveNoFrameRef = useRef(null);
   const hls = useHls({ videoRef, stream, onFatal, config: hlsConfig,
     // An old row's verdict after the hedge moved rows: not the new row's.
@@ -861,10 +866,15 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // Real media on the playing row: the start hedge stands down (RACE-SPEC-V2.md).
     onMediaBytes: () => resolve.hedgeHeadBytes(currentSourceIdRef.current),
     audioTagsOnly: sources?.find(source => source.id === currentSourceId)?.audioTagsOnly,
-    onRouteFallback: () => setRouteFallbacks((n) => n + 1),
     preferredLanguage: wantLang, onLanguage: setWantLang,
     onHlsReady: (h) => { hlsInstance.current = h; } });
-  const hlsRouteRef = hls.routeRef;
+  reportRouteRef.current = (row = stream) => {
+    const playing = Boolean(row && stream && row.id === stream.id);
+    return {
+      direct: playing ? hls.routeRef.current === 'direct' : planPlayUrl(row).mode === 'direct',
+      framed: playing ? startedRef.current : false,
+    };
+  };
   // The level playing (or loading) has no ENDLIST: a live or growing playlist.
   lengthGrowingRef.current = () => {
     const h = hls.hlsRef.current;
@@ -1732,7 +1742,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   // Startup server switch (15 s, longer while bytes arrive, cap 45 s; once per
   // stream): lib/player/useStartupSwitch.js.
-  // A direct->proxy fallback on the same row bumps routeFallbacks and re-arms it.
   // One row, no picture, nothing to switch to by 45 s: the end card ("Couldn't
   // play any source": Try again, Pick a source), not "Starting <server>" forever.
   const startupGiveUpRef = useRef(null);
@@ -1741,7 +1750,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     if (recoverBySwitchingRef.current?.(reason)) return;
     resolve.setError({ message: `${label} didn't start, and no other server is left.` });
   };
-  useStartupSwitch({ stream, restartKey: routeFallbacks, videoRef, usedRef: startupFallbackUsedRef,
+  useStartupSwitch({ stream, videoRef, usedRef: startupFallbackUsedRef,
     startedRef, sourceListRef, currentSourceRef, recoverBySwitchingRef, giveUpRef: startupGiveUpRef,
     isProven: () => resolve.raceVerdict(currentSourceIdRef.current) === 'proven', isHeld });
 
@@ -1980,7 +1989,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
         streamKey: streamRef.current,
         frames: playedStreamRef.current != null && playedStreamRef.current === streamRef.current,
         alive: hasLife(videoRef.current),
-        direct: hlsRouteRef.current === 'direct',
         lastProgressAt: switchProgressAt.current,
         // A target proven in the start race gets PROVEN_NO_FRAME_MS, unless
         // it is the last playable row (today's patience then).
@@ -1994,7 +2002,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       const took = Date.now() - (srcSwitch.current?.startedAt ?? Date.now());
       failSwitchRef.current?.('switch timeout', took >= SWITCH_HARD_MS ? Reason.NO_PICTURE : Reason.NO_ANSWER);
     }, SWITCH_TICK_MS);
-  }, [warm, endSourceSwitch, switchGuard, videoRef, beginAttempt, hlsRouteRef, isHeld]);
+  }, [warm, endSourceSwitch, switchGuard, videoRef, beginAttempt, isHeld]);
   useEffect(() => () => clearInterval(srcTick.current), []);
   // Bytes arriving for the stream being judged (a `progress` event): the switch
   // watchdog waits while they flow (switchFlow SWITCH_FLOWING_MAX_MS).
@@ -2005,11 +2013,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     v.addEventListener('progress', onProgress);
     return () => v.removeEventListener('progress', onProgress);
   }, [videoRef, stream]);
-  // A web-direct row retried via its proxied url: that attempt gets its own
-  // 8 s / 20 s switch window (re-review I-A), like the 15 s startup switch.
-  useEffect(() => {
-    if (routeFallbacks) srcSwitch.current = rearmSourceSwitch(srcSwitch.current);
-  }, [routeFallbacks]);
 
   // The server being switched to failed (timeout or a fatal error). Mark it
   // dead, take it out of the menus, and play the next alive row in the
@@ -2028,7 +2031,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     forgetProvider(title.mediaType, title.tmdbId, failed.provider, season, episode);
     forgetTitleStreams(title.mediaType, title.tmdbId, { season, episode, reason: 'switch-failed' });
     reportFailure({ ...reportCtx.current, ...reportMetrics(), provider: failed.provider,
-      mediaUrl: failed.masterUrl || null, ok: false, reason: `switch: ${reason}` });
+      mediaUrl: failed.masterUrl || null, ok: false, reason: `switch: ${reason}` }, failed);
     if (failed.masterUrl) setFailedUrls((prev) => new Set(prev).add(failed.masterUrl));
     let alt = advanceTarget(sourceListRef.current, deadSources.current, failed, m.ctx);
     // An automatic advance (not a language pick) keeps the wanted language and
@@ -2078,8 +2081,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     return row?.id != null && resolve.raceVerdict(row.id) === 'proven' && otherAlive(row);
   }
   // Bytes arrived on a direct row but no frame by its 10 s check: leave the
-  // row now (no repeat lookup, no proxy retry). false = last playable row,
-  // or not ours to judge: useHls keeps today's proxy retry.
+  // row now (no repeat lookup). false = last playable row, or not ours to
+  // judge: the startup and switch clocks keep today's patience.
   aliveNoFrameRef.current = () => {
     const row = sourceListRef.current.find((s) => s.id === currentSourceIdRef.current) || null;
     if (!row || !otherAlive(row) || !canFailOver(globalThis.navigator?.onLine)) return false;

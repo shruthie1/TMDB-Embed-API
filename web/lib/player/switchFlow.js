@@ -91,7 +91,7 @@ export function beginSourceSwitch({ target, label, at = 0, ctx = {}, streamKey =
 // `held`: the viewer paused, or play() was refused (autoplay blocked; iOS
 // native HLS loads nothing until play). That time does not count toward any
 // verdict here: the clock start moves forward by the held interval.
-export function tickSourceSwitch(state, { streamKey, frames = false, alive = false, direct = false, lastProgressAt = 0, now = Date.now(), proven = false, held = false }) {
+export function tickSourceSwitch(state, { streamKey, frames = false, alive = false, lastProgressAt = 0, now = Date.now(), proven = false, held = false }) {
   if (!state) return { state: null, verdict: 'wait' };
   const last = state.tickAt ?? now;
   state = held ? { ...state, startedAt: state.startedAt + (now - last), tickAt: now } : { ...state, tickAt: now };
@@ -101,24 +101,14 @@ export function tickSourceSwitch(state, { streamKey, frames = false, alive = fal
   const elapsed = now - state.startedAt;
   // Before attach (a pairing still running on the backend) there is nothing
   // to look at yet, so only the hard cap applies.
-  // `direct`: the row is still on its web-direct attempt. Its own 10 s timer
-  // (useHls, DIRECT_FIRST_FRAME_MS) moves it to the proxied url and the clock is
-  // re-armed then, so the no-life rule must not kill it first (re-review I-A).
+  // A web-direct row is judged like any other: it has no proxy retry to wait
+  // for (owner decision 2026-12-26).
   const flowing = attached && bytesFlowing({ since: state.startedAt, lastProgressAt, now });
   if (proven && attached && elapsed >= PROVEN_NO_FRAME_MS) return { state: null, verdict: 'dead' };
-  if (elapsed >= (flowing ? SWITCH_FLOWING_MAX_MS : SWITCH_HARD_MS) || (attached && !direct && elapsed >= SWITCH_NO_LIFE_MS && !alive && !flowing)) {
+  if (elapsed >= (flowing ? SWITCH_FLOWING_MAX_MS : SWITCH_HARD_MS) || (attached && elapsed >= SWITCH_NO_LIFE_MS && !alive && !flowing)) {
     return { state: null, verdict: 'dead' };
   }
   return { state: next, verdict: 'wait' };
-}
-
-/**
- * The row being judged moved from its direct url to its proxied url (same
- * row). That attempt gets the full SWITCH_NO_LIFE_MS / SWITCH_HARD_MS window
- * from now; the phase is kept.
- */
-export function rearmSourceSwitch(state, now = Date.now()) {
-  return state ? { ...state, startedAt: now } : state;
 }
 
 /**

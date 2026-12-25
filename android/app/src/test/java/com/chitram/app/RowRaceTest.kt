@@ -44,7 +44,6 @@ class RowRaceTest {
 
     private val tsSegment: ByteArray = ByteArray(188 * 40).also { b -> for (i in b.indices step 188) b[i] = 0x47 }
 
-    @After fun clear() = DirectRoute.resetCertForTest()
 
     // ---- Which rows race ----
 
@@ -200,30 +199,24 @@ class RowRaceTest {
         assertEquals(RowRace.PROVEN_NO_FRAME_MS, RowRace.provenNoFrameMs(proven = true, lastPlayable = false))
         assertNull(RowRace.provenNoFrameMs(proven = true, lastPlayable = true))
         assertNull(RowRace.provenNoFrameMs(proven = false, lastPlayable = false))
-        // judgeDead takes the next row before any proxy retry, re-resolve or device twin.
+        // judgeDead takes the next row before any re-resolve or device twin, and has no proxy retry.
         val vm = File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
         val body = vm.substringAfter("private fun judgeDead(").substringBefore("private fun ")
-        assertTrue(body.indexOf("aliveNoFrameNext") in 1 until body.indexOf("directFallBack"))
+        assertTrue(body.indexOf("aliveNoFrameNext") in 1 until body.indexOf("FailPolicy.onError("))
+        assertFalse(body.contains("FallBack("))
     }
 
     // ---- Certificate errors (TV clock 17 days behind) ----
 
-    @Test fun aCertificateFailureGoesToTheProxyAtOnceAndTheHostSkipsDirect() {
+    @Test fun aCertificateFailureIsDetectedAndTheHostKeepsItsDirectTry() {
         val chain = javax.net.ssl.SSLHandshakeException("Chain validation failed")
         val anchor = javax.net.ssl.SSLHandshakeException("java.security.cert.CertPathValidatorException: Trust anchor for certification path not found.")
         assertTrue(RowRace.isCertError(java.io.IOException(chain)))
         assertTrue(RowRace.isCertError(anchor))
         assertFalse(RowRace.isCertError(java.net.SocketTimeoutException("timeout")))
-        assertEquals(FailPolicy.CertStep.PROXY, FailPolicy.onCertError(direct = true, vmUp = true))
-        assertEquals(FailPolicy.CertStep.NEXT, FailPolicy.onCertError(direct = true, vmUp = false))
-        assertEquals(FailPolicy.CertStep.NEXT, FailPolicy.onCertError(direct = false, vmUp = true))
-        val a = row("a", "vidrift", host = "cdn.example")
+        // Owner decision 2026-12-26: no proxy retry and no learned proxy switch after a certificate failure.
         val b = row("b", "vidrift", host = "cdn.example").copy(directUrl = "https://cdn.example/other.m3u8")
-        val other = row("c", "castletv", host = "cdn.example")
-        assertTrue(DirectRoute.isDirect(DirectRoute.forPlay(b, emptySet())))
-        DirectRoute.noteCertFailed("vidrift", DirectRoute.forPlay(a, emptySet()).url)
-        assertFalse("same provider, same host: no direct try", DirectRoute.isDirect(DirectRoute.forPlay(b, emptySet())))
-        assertTrue("another provider keeps its direct try", DirectRoute.isDirect(DirectRoute.forPlay(other, emptySet())))
+        assertTrue(DirectRoute.isDirect(DirectRoute.forPlay(b)))
     }
 
     // ---- Same constants as the web (guard) ----

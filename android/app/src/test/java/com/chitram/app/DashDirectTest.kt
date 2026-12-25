@@ -230,8 +230,8 @@ class DashDirectTest {
 
     @Test fun aFailedDashRowHasNoProxyAndMovesOn() {
         val d = devRow(mpdA, dash = true)
-        assertEquals(d, DirectRoute.forPlay(d, emptySet()))
-        assertFalse(DirectRoute.shouldFallBack(d, framed = false, vmUp = true))
+        assertEquals(d, DirectRoute.forPlay(d))
+        assertFalse(DirectRoute.isDirect(DirectRoute.forPlay(d)))
         assertEquals(FailPolicy.Action.RERESOLVE, FailPolicy.onError(d, 403, refreshedOnce = false))
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onError(d, 403, refreshedOnce = false, deviceRetried = true))
     }

@@ -20,7 +20,6 @@ vi.mock('hls.js', () => ({ default: FakeHls }));
 vi.mock('../../lib/subtitles', async (orig) => await orig());
 
 const { useHls } = await import('../../lib/player/useHls');
-const { _resetDirectFailures } = await import('../../lib/player/directRoute');
 const { fatalAction, audioSegmentFailCounter, AUDIO_SEGMENT_FAILS } = await import('../../lib/player/fatalPolicy');
 
 const PROXY = 'https://vm.example/castle-demux/abc/master.m3u8';
@@ -41,7 +40,7 @@ const fragErr = (type, sn, code = 502, details = 'fragLoadError') =>
 const err = (d) => act(() => { last().emit('e', d); });
 const loaded = (type, sn) => act(() => { last().emit('fl', { frag: { type, sn, stats: { loaded: 300000 } }, payload: new ArrayBuffer(300000) }); });
 
-beforeEach(() => { made.all = []; _resetDirectFailures(); vi.spyOn(console, 'info').mockImplementation(() => {}); });
+beforeEach(() => { made.all = []; vi.spyOn(console, 'info').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('audio segments that keep failing leave the row', () => {

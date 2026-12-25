@@ -7,7 +7,7 @@ import { withoutHlsSubtitles, muteHlsSubtitles, ourTrack } from './strayTracks';
 import { videoKey } from './videoSubs';
 import { probeTsAudio, swapPids } from './tsAudio';
 import { repairFrameTimes } from './tsFrameTimes';
-import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
+import { planPlayUrl, isEarlyFailure, clientRoute, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
 import { cachedPlaylistLoader } from './playlistCache';
 import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segmentCache';
 import { badSegmentCounter, audioSegmentFailCounter } from './fatalPolicy';
@@ -168,7 +168,7 @@ export function hasBufferedMedia(video) {
 /** Bytes but no frame: this many media segments in, nothing buffered (a stub pulled 113 MB in 10 s). */
 export const NO_FRAME_SEGMENTS = 6;
 
-export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false }) {
+export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false }) {
   const hlsRef = useRef(null);
   // The language the VIEWER last chose, which outranks the build-time default.
   //
@@ -187,8 +187,8 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
   // Callbacks and config are new object identities on every render. Depending
   // on them re-ran this effect in a loop, destroying and rebuilding hls.js
   // until the tab ran out of memory. Only `stream` may trigger a re-attach.
-  const cbRef = useRef({ onFatal, onHlsReady, onRouteFallback, onAliveNoFrame, onMediaBytes, config, audioTagsOnly });
-  cbRef.current = { onFatal, onHlsReady, onRouteFallback, onAliveNoFrame, onMediaBytes, config, audioTagsOnly };
+  const cbRef = useRef({ onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly });
+  cbRef.current = { onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly };
   const [levels, setLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);   // -1 = auto
   const [autoLevel, setAutoLevel] = useState(null);       // what ABR chose
@@ -223,16 +223,16 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
     let dropNativeSubs = () => {};
 
     // Direct vs proxy (directRoute.js): a row the server's provider config
-    // marks web-direct is played from its upstream url first. A failure before
-    // the first frame retries the SAME row once via the proxied masterUrl, and
-    // only that attempt's failure reaches onFatal (failover).
+    // marks web-direct plays from its upstream url only. A failure before the
+    // first frame goes to onFatal (the next server), never to the proxied
+    // masterUrl of the same row (owner decision 2026-12-26).
     const plan = planPlayUrl(stream);
     logRoute(plan.mode, stream, `reason=${plan.reason}`);
     let firstFrame = false;
     let frameTimer = null;
     // P6: a direct row with NO bytes for DIRECT_NO_BYTES_MS (4 s) before the
-    // first frame falls back to the proxy then, not at the 10 s cap. Bytes
-    // are playlist responses, fragment progress and <video> 'progress'.
+    // first frame is logged as stalled. Bytes are playlist responses, fragment
+    // progress and <video> 'progress'.
     let byteTimer = null;
     let lastBytesAt = 0;
     let byteCount = 0;
@@ -271,32 +271,39 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       if (onNativeError) video.removeEventListener('error', onNativeError);
       onNativeError = null;
     };
-    let start = null; // defined below; fallBack only runs after it exists
-    const fallBack = (why) => {
-      if (fellBack || cancelled || firstFrame) return;
+    let start = null; // defined below
+    // The direct attempt stopped before its first frame. No proxy retry of
+    // the same row: a fatal error goes to onFatal (the player's failover,
+    // which keeps position, audio language and subtitle choice); a stall
+    // (no bytes, no frame) is left to the startup and switch clocks, which
+    // judge every row the same way.
+    let stallTold = false;
+    const directStopped = (why, fatal = null) => {
+      if (cancelled || firstFrame) return;
+      if (!fatal) {
+        // A stall: stop the byte check, keep the 10 s frame check (alive, no
+        // frame) and the error path running on this same attempt.
+        clearInterval(byteTimer); byteTimer = null;
+        if (stallTold) return;
+        stallTold = true;
+        logRoute('direct-stalled', stream, `reason=${why} fallback=none next=switch-clock`);
+        return;
+      }
+      // Already left (bad segments, audio segments, alive no frame): told once.
+      if (fellBack) return;
       fellBack = true;
       clearTimeout(frameTimer);
       stopByteWatch();
       dropNativeWatch();
-      markDirectFailed(stream);
-      logRoute('direct-failed', stream, `reason=${why} fallback=proxy`);
-      // The proxy attempt gets its own full startup window (Player re-arms
-      // its 15 s server-switch clock on this).
-      try { cbRef.current.onRouteFallback?.(why); } catch { /* never block the retry */ }
-      const old = hlsRef.current;
-      hlsRef.current = null;
-      try { old?.stopLoad(); } catch { /* torn down */ }
-      try { old?.detachMedia(); } catch { /* already detached */ }
-      try { old?.destroy(); } catch { /* already destroyed */ }
-      start(stream.masterUrl, 'proxy');
+      logRoute('direct-failed', stream, `reason=${why} fallback=none next=failover`);
+      cbRef.current.onFatal?.(fatal, hlsRef.current, stream);
     };
     const armDirect = (mode, native) => {
       if (mode !== 'direct') return;
       frameTimer = setTimeout(() => {
         // RACE-SPEC.md: bytes arrived but no frame is "alive, no frame". The
-        // player goes to the next row at once, with no proxy retry of the
-        // same row. It returns false for the last playable row, which keeps
-        // today's patience (the proxy retry below).
+        // player goes to the next row at once. It returns false for the last
+        // playable row, which keeps today's patience (the startup clock).
         if (sawBytes && !firstFrame && !fellBack && !cancelled) {
           let handled = false;
           try { handled = cbRef.current.onAliveNoFrame?.(stream) === true; } catch { handled = false; }
@@ -306,7 +313,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
             return;
           }
         }
-        fallBack('no-first-frame-10s');
+        directStopped('no-first-frame-10s');
       }, DIRECT_FIRST_FRAME_MS);
       lastBytesAt = Date.now();
       sawBytes = false;
@@ -316,10 +323,10 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         if (firstFrame || fellBack || cancelled) { stopByteWatch(); return; }
         const n = fragBytes();
         if (n > byteCount) { byteCount = n; noteMedia(); }
-        if (Date.now() - lastBytesAt >= DIRECT_NO_BYTES_MS) fallBack('no-bytes-4s');
+        if (Date.now() - lastBytesAt >= DIRECT_NO_BYTES_MS) directStopped('no-bytes-4s');
       }, 250);
       if (native) {
-        onNativeError = () => fallBack('media-error');
+        onNativeError = () => directStopped('media-error', { fatal: true, type: 'mediaError', details: 'nativeMediaError', message: `${stream?.provider || 'This server'} did not play.` });
         video.addEventListener('error', onNativeError);
       }
     };
@@ -342,16 +349,30 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // No ladder and no #EXT-X-MEDIA graph here: one muxed file, so the
       // quality and audio menus correctly stay empty for this source.
       if (stream.progressive) {
+        // planPlayUrl already sends a progressive file that needs a Referer
+        // to the proxy: <video src> has no per-request referrer policy.
         video.src = mode === 'direct' ? url : proxiedSegment(url, stream.referer);
         watchBuffered();
         armDirect(mode, true);
         return;
       }
 
-      const src = mode === 'direct' ? url : playableUrl(url, stream.referer);
       const hlsModule = await import('hls.js');
       const Hls = hlsModule.default;
       if (cancelled) return;
+      // A client that cannot send the Referer a direct CDN needs (Safari's
+      // native HLS, or no FetchLoader) plays this row through its proxy from
+      // the first request (directRoute.clientRoute). Not a retry.
+      const needsReferrer = Boolean(directReferrerPolicy(stream, mode));
+      const route = needsReferrer
+        ? clientRoute(stream, mode, { native: !Hls.isSupported(), fetchLoader: Boolean(hlsModule.FetchLoader) })
+        : mode;
+      if (route !== mode) {
+        logRoute('proxy', stream, `reason=client-cannot-send-referrer`);
+        start(stream.masterUrl, 'proxy');
+        return;
+      }
+      const src = mode === 'direct' ? url : playableUrl(url, stream.referer);
       // A direct CDN that needs a Referer (row webReferrer 'origin'): XHR
       // cannot set a referrer policy, so these requests go through hls.js's
       // FetchLoader with referrerPolicy 'origin'. The browser then sends OUR
@@ -360,7 +381,6 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // fatal manifest CORS error without it (web-slow.md section 5).
       const referrerPolicy = directReferrerPolicy(stream, mode);
       const FetchLoader = referrerPolicy ? hlsModule.FetchLoader : null;
-      if (referrerPolicy && !FetchLoader) { fallBack('no-fetch-loader'); return; }
 
       // Chrome answers "maybe" to canPlayType for HLS without really playing
       // it, and the native path exposes no level API — which is why the menu
@@ -562,7 +582,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // empty while a separate audio rendition is slow (vidrift audio took
       // 1.5-3 s on a phone). Only video that never appends counts.
       // With no other row (false) nothing changes here: the row keeps the
-      // retries it had before (the 10 s proxy retry, the stall ladder).
+      // patience it had before (the startup clock, the stall ladder).
       let mediaSegs = 0;
       let noFrameTold = false;
       let videoIn = false;
@@ -592,8 +612,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       });
       if (Hls.Events.FRAG_BUFFERED) hls.on(Hls.Events.FRAG_BUFFERED, checkNoFrame);
       // Bad segment guard (fatalPolicy.badSegmentCounter): tiny fragments before
-      // the first frame fail the row at once. Same bytes via the proxy, so no
-      // direct->proxy retry: straight to onFatal (failover).
+      // the first frame fail the row at once: straight to onFatal (failover).
       const badSegs = badSegmentCounter();
       hls.on(Hls.Events.FRAG_LOADED, (_e, data) => {
         if (hlsRef.current !== hls || firstFrame) return;
@@ -602,7 +621,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         const label = badSegs.onFragment(bytes, frag?.type);
         if (!label) return;
         console.info(`[switch] ${stream?.provider || 'source'} bad segments ${label}, failing over`);
-        fellBack = true; // no proxy retry: the proxy serves the same bytes
+        fellBack = true; // the row is left: no later direct verdict
         clearTimeout(frameTimer);
         stopByteWatch();
         try { hls.stopLoad(); } catch { /* torn down */ }
@@ -654,7 +673,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         const audioLabel = lostNet ? null : audioFails.onError(data);
         if (audioLabel) {
           console.info(`[switch] ${stream?.provider || 'source'} audio segments failing ${audioLabel}, failing over`);
-          fellBack = true; // the proxy serves the same failing segment
+          fellBack = true; // the row is left: no later direct verdict
           clearTimeout(frameTimer);
           stopByteWatch();
           try { hls.stopLoad(); } catch { /* torn down */ }
@@ -662,7 +681,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
           return;
         }
         if (mode === 'direct' && isEarlyFailure(data, firstFrame)) {
-          fallBack(`hls-${data?.details || 'error'}${data?.response?.code ? `-${data.response.code}` : ''}`);
+          directStopped(`hls-${data?.details || 'error'}${data?.response?.code ? `-${data.response.code}` : ''}`, data);
           return;
         }
         if (data.fatal) { cbRef.current.onFatal?.(data, hls, stream); return; }
@@ -690,7 +709,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
             try { hls?.stopLoad(); } catch { /* torn down */ }
             const escalated = { ...data, fatal: true };
             if (mode === 'direct' && isEarlyFailure(escalated, firstFrame)) {
-              fallBack(`hls-${d}${code ? `-${code}` : ''}`);
+              directStopped(`hls-${d}${code ? `-${code}` : ''}`, escalated);
               return;
             }
             cbRef.current.onFatal?.(escalated, hls, stream);

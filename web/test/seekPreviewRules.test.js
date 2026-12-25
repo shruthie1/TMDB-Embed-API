@@ -1,12 +1,10 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
   PREVIEW_BUCKET_S, PREVIEW_REST_MS, PREVIEW_MIN_AHEAD_S, PREVIEW_CACHE, THUMB_MATCH_S,
   bucketSize, bucketOf, canGrab, grabAllowed, createFrameCache, thumbCandidates, vttMatches,
   pickPicture, boxHeight, sameEpisode, bufferAhead, GRAB_GAP_MS, grabWaitMs, hiddenPlayerAllowed, requestKeyOf, keepRequest, playableFor,
 } from '../lib/player/seekPreviewRules';
-import { markDirectFailed, _resetDirectFailures } from '../lib/player/directRoute';
 
-afterEach(() => _resetDirectFailures());
 
 describe('shared constants (APK SeekPreviewRules.kt mirrors these)', () => {
   it('values', () => {
@@ -35,10 +33,6 @@ describe('canGrab: direct HLS rows only, so the VM carries no preview bytes', ()
   it('a progressive file or a hybrid pair', () => {
     expect(canGrab({ ...direct, progressive: true })).toBe(false);
     expect(canGrab({ ...direct, hybrid: true })).toBe(false);
-  });
-  it('a row whose direct attempt failed now plays through the proxy: no grab', () => {
-    markDirectFailed(direct);
-    expect(canGrab(direct)).toBe(false);
   });
 });
 

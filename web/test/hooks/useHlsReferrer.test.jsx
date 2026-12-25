@@ -1,7 +1,7 @@
 // useHls: a referrer-origin direct row loads through hls.js's FetchLoader with
 // referrerPolicy 'origin' (the only way a browser sends our origin as Referer
-// under the site's no-referrer meta). Its proxy fallback goes back to the
-// default loader with no Referer change.
+// under the site's no-referrer meta). It is never retried through the proxy;
+// a client that cannot send the Referer plays it via the proxy from the start.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 
@@ -20,21 +20,21 @@ class FakeHls {
   emit(ev, d) { (this.h[ev] || []).forEach((f) => f(ev, d)); }
   loadSource(u) { this.src = u; } attachMedia() {} detachMedia() {} stopLoad() {} destroy() { this.destroyed = true; }
 }
-vi.mock('hls.js', () => ({ default: FakeHls, FetchLoader }));
+const hlsMod = { default: FakeHls, FetchLoader };
+vi.mock('hls.js', () => hlsMod);
 vi.mock('../../lib/subtitles', async (orig) => await orig());
 
 const { useHls } = await import('../../lib/player/useHls');
-const { _resetDirectFailures } = await import('../../lib/player/directRoute');
 
 const PROXY = 'https://vm.example/m3u8-proxy?url=x';
 const DIRECT = 'https://2zo6sb3myz7fapc.globalexportgoods.shop/a/master.m3u8';
 
 function harness(stream) {
   const video = Object.assign(document.createElement('video'), { canPlayType: () => '' });
-  const videoRef = { current: video }; const onFatal = vi.fn(); const onRouteFallback = vi.fn();
-  function Probe() { useHls({ videoRef, stream, onFatal, onRouteFallback }); return null; }
+  const videoRef = { current: video }; const onFatal = vi.fn();
+  function Probe() { useHls({ videoRef, stream, onFatal }); return null; }
   render(<Probe />);
-  return { video };
+  return { video, onFatal };
 }
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const last = () => made.all[made.all.length - 1];
@@ -45,7 +45,7 @@ const proto = (C) => {
   return P;
 };
 
-beforeEach(() => { made.all = []; _resetDirectFailures(); vi.spyOn(console, 'info').mockImplementation(() => {}); });
+beforeEach(() => { made.all = []; vi.spyOn(console, 'info').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('useHls referrer-origin direct rows', () => {
@@ -65,20 +65,54 @@ describe('useHls referrer-origin direct rows', () => {
     expect(req.referrerPolicy).toBe('origin');
   });
 
-  it('the proxy fallback uses the default loader and no fetchSetup', async () => {
+  it('no frame by 10 s: no proxy retry, the direct FetchLoader attempt stays', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
-    const { video } = harness(stream);
+    const { video, onFatal } = harness(stream);
     await flush();
     for (let i = 0; i < 10; i++) {
       await act(async () => { video.dispatchEvent(new Event('progress')); vi.advanceTimersByTime(1000); });
     }
     await act(async () => { vi.advanceTimersByTime(1); });
     await flush();
-    const h = last();
-    expect(h.src).toBe(PROXY);
-    expect(h.cfg.loader).toBeUndefined();
-    expect(h.cfg.fetchSetup).toBeUndefined();
-    expect(proto(h.cfg.fLoader)).toBe(XhrLoader);
+    expect(made.all).toHaveLength(1);
+    expect(last().src).toBe(DIRECT);
+    expect(last().cfg.loader).toBe(FetchLoader);
+    expect(onFatal).not.toHaveBeenCalled();
+  });
+
+  it('a direct fatal goes to onFatal (next server), never a proxy attempt', async () => {
+    const { onFatal } = harness(stream);
+    await flush();
+    act(() => last().emit('e', { fatal: true, details: 'manifestLoadError', response: { code: 404 } }));
+    await flush();
+    expect(made.all).toHaveLength(1);
+    expect(onFatal).toHaveBeenCalledTimes(1);
+  });
+
+  it('an hls.js build with no FetchLoader cannot send the Referer: proxy from the first request', async () => {
+    const saved = hlsMod.FetchLoader;
+    hlsMod.FetchLoader = undefined;
+    try {
+      harness(stream);
+      await flush();
+      expect(made.all).toHaveLength(1);
+      expect(last().src).toBe(PROXY);
+      expect(last().cfg.fetchSetup).toBeUndefined();
+    } finally { hlsMod.FetchLoader = saved; }
+  });
+
+  it('Safari native HLS cannot send the Referer: proxy from the first request', async () => {
+    const saved = FakeHls.isSupported;
+    FakeHls.isSupported = () => false;
+    try {
+      const video = Object.assign(document.createElement('video'), { canPlayType: () => 'maybe' });
+      const videoRef = { current: video };
+      function Probe() { useHls({ videoRef, stream, onFatal: vi.fn() }); return null; }
+      render(<Probe />);
+      await flush();
+      expect(made.all).toHaveLength(0);
+      expect(video.getAttribute('src')).toBe(PROXY);
+    } finally { FakeHls.isSupported = saved; }
   });
 
   it('a plain direct row keeps the default loader', async () => {

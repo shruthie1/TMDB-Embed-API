@@ -115,8 +115,8 @@ async function get(fetchImpl, url, signal, asText, referrerPolicy = null) {
  */
 export async function warmSource(src, { at = 0, height = null, signal, fetchImpl = globalThis.fetch } = {}) {
   const fetched = [];
-  // The url the player will play: direct for a web-direct row that has not
-  // failed direct, else the proxy (same decision as useHls).
+  // The url the player will play: direct for a web-direct row, else the
+  // proxy (same decision as useHls).
   const plan = planPlayUrl(src);
   // Same Referer policy as the player's own requests for this row.
   const rp = plan.referrerPolicy || null;

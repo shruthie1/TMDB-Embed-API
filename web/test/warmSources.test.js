@@ -3,7 +3,6 @@ import {
   WARM_DELAY_MS, REWARM_MS, warmAllowed, warmCandidates, parsePlaylist, pickVariant,
   segmentIndexAt, warmSource, createWarmScheduler,
 } from '../lib/player/warmSources';
-import { markDirectFailed, _resetDirectFailures } from '../lib/player/directRoute';
 
 const P = 'https://api.example/m3u8-proxy?url=';
 const row = (id, langs, quality = '720p', extra = {}) => ({
@@ -114,7 +113,6 @@ describe('warmSource', () => {
   });
 
   it('warms the direct url for a web-direct row, the url the player plays', async () => {
-    _resetDirectFailures();
     const f = fakeFetch({ 'master.m3u8': MASTER, 'v720.m3u8': MEDIA });
     const src = { id: 'D', masterUrl: 'https://p.example/d/master.m3u8', webDirectUrl: 'https://cdn.example/d/master.m3u8' };
     const urls = await warmSource(src, { height: 720, fetchImpl: f });
@@ -122,14 +120,11 @@ describe('warmSource', () => {
     expect(f.calls.every((c) => c.url.startsWith('https://cdn.example/'))).toBe(true);
   });
 
-  it('warms the proxy url once the row failed direct', async () => {
-    _resetDirectFailures();
-    const src = { id: 'D', masterUrl: 'https://p.example/d/master.m3u8', webDirectUrl: 'https://cdn.example/d/master.m3u8' };
-    markDirectFailed(src);
+  it('warms the proxy url for a proxied row', async () => {
+    const src = { id: 'D', masterUrl: 'https://p.example/d/master.m3u8', webDirectUrl: null };
     const f = fakeFetch({ 'master.m3u8': MASTER, 'v720.m3u8': MEDIA });
     const urls = await warmSource(src, { height: 720, fetchImpl: f });
     expect(urls[0]).toBe('https://p.example/d/master.m3u8');
-    _resetDirectFailures();
   });
 });
 

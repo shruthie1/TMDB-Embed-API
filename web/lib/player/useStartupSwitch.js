@@ -23,9 +23,9 @@ export const STARTUP_SWITCH_MS = 15000;
 export const STARTUP_GIVE_UP_MS = 45000;
 
 /**
- * `restartKey` re-arms the window: useHls bumps it when a direct row falls
- * back to its proxied url, so the proxy attempt gets the full 15 s before the
- * player moves to another server (review I3, 2026-11-21).
+ * `restartKey` re-arms the window when the caller changes it. The player no
+ * longer passes one: a direct row has no proxy retry to re-arm for (owner
+ * decision 2026-12-26).
  *
  * Bytes still arriving at 15 s (a video `progress` event within
  * SWITCH_FLOW_GAP_MS) hold the switch, up to SWITCH_FLOWING_MAX_MS from the

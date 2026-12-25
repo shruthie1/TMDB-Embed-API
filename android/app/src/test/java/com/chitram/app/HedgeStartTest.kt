@@ -218,8 +218,8 @@ class HedgeStartTest {
         val h = hedge(this, listOf(b), seen) { delay(400); RowRace.Result(Verdict.PROVEN) }
         delay(150)
         assertTrue(h.headFailed { w, _ -> first += w })
-        h.release()                                        // directFallBack: the proxy of the same row plays
-        assertTrue(h.headFailed { w, _ -> second.complete(w) }) // the proxy fails too
+        h.release()                                        // a retry of the same row plays (vidout segment retry)
+        assertTrue(h.headFailed { w, _ -> second.complete(w) }) // the retry fails too
         assertEquals(b, withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(2_000) { second.await() } })
         delay(100)
         assertTrue(first.isEmpty())
@@ -240,7 +240,7 @@ class HedgeStartTest {
         assertTrue(held.contains("if (out.cancelled && !framedThisPlay) viewModelScope.launch { yield(); if (request === r && current?.id == s.id && playSeq == seq && !judged && !framedThisPlay && phase == Phase.Playing) rerun() }"))
     }
 
-    @Test fun aFailedHeadTriesItsOwnProxyAndRetryBeforeTheHedgeHoldsAndBytesUnjudgeThePlay() {
+    @Test fun aFailedHeadTriesItsRetryBeforeTheHedgeHoldsAndBytesUnjudgeThePlay() {
         val vm = vmText()
         fun before(fn: String, first: String) {
             val b = body(vm, fn)
@@ -248,10 +248,10 @@ class HedgeStartTest {
             assertTrue("$fn: $first present", i >= 0); assertTrue("$fn: hedgeHeld present", j >= 0)
             assertTrue("$fn: $first runs before the hedge holds the failure", i < j)
         }
-        before("handleError", "directFallBack(")
         before("onLoadFailed", "segmentRetryOnce(")
-        before("onLoadFailed", "refusedFallsBack(")
-        before("onCertError", "directFallBack(")
+        assertFalse("onCertError has no proxy retry", body(vm, "onCertError").contains("FallBack("))
+        assertFalse("handleError has no proxy retry", body(vm, "handleError").contains("FallBack("))
+        assertFalse("onLoadFailed has no proxy retry", body(vm, "onLoadFailed").contains("FallBack("))
         assertFalse("onLoadFailed's cert branch goes to onCertError first", body(vm, "onLoadFailed").lines().any { it.contains("isCertError") && it.contains("hedgeHeld(") })
         val held = body(vm, "hedgeHeld")
         assertTrue("bytes, a frame or a cancel give the play back to its watchdogs", held.contains("if (out.headRecovered || out.cancelled || framedThisPlay) { judged = false"))

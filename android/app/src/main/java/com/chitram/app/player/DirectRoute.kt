@@ -13,17 +13,21 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * the upstream inside its proxied `url` ([unwrap]), unless the server marked it
  * `route.proxyOnly` or the route table says proxy for its host ([proxyOnly]). It
  * plays from the upstream with those headers (StreamInterceptor on the
- * OkHttp data source). If it fails before the first frame, the SAME row is
- * retried once through its proxied `url` before FailPolicy runs (refresh,
- * device twin, failover). A row that failed direct stays on the proxy for the
- * rest of the session.
+ * OkHttp data source).
+ *
+ * One route per row (owner decision 2026-12-26, provider-architecture.md step
+ * 8): a direct play that fails is NOT retried through the proxy. FailPolicy
+ * runs as for any row (stale-link refresh, device twin, the next server). A
+ * certificate failure is no exception (owner decision 2026-12-26): the row
+ * fails over like any other failed row. Certificate checks are never relaxed.
  */
 object DirectRoute {
     /** Longest a direct play may go without a first frame, as before. */
     const val FIRST_FRAME_MS = 10_000L
     /**
-     * A direct play with no media segment finished by now goes to the proxy at
-     * once. Measured 2026-11-22 (phone + emulator, 11 direct starts that framed):
+     * A direct play with no media segment finished by now is stalled (it once
+     * went to the proxy here; now the watchdogs move to the next row).
+     * Measured 2026-11-22 (phone + emulator, 11 direct starts that framed):
      * first segment done 1.6-5.7 s after play for 9 of them, 7.4 and 8.0 s for the
      * other two; proxied rows 1.9-3.3 s. Krack direct (img.rousav.tech): no segment
      * by 8.8 s, frame only after the 10 s fallback. 4 s would have sent 6 of the 11
@@ -32,10 +36,10 @@ object DirectRoute {
     const val FIRST_SEGMENT_MS = 6_000L
 
     /**
-     * The no-frame check at [elapsedMs] after play: the reason to fall back to the
-     * proxy, or null to keep waiting. No segment by [FIRST_SEGMENT_MS] and no byte
-     * for [idleMs] >= [FIRST_SEGMENT_MS] (gap 6.3): fall back; no frame by
-     * [FIRST_FRAME_MS]: fall back, as before.
+     * The no-frame check at [elapsedMs] after play: the stall reason to log, or
+     * null to keep waiting. No proxy retry follows. No segment by
+     * [FIRST_SEGMENT_MS] and no byte for [idleMs] >= [FIRST_SEGMENT_MS] (gap 6.3):
+     * stalled; no frame by [FIRST_FRAME_MS]: stalled, as before.
      */
     fun stallReason(elapsedMs: Long, framed: Boolean, segmentLoaded: Boolean, idleMs: Long = elapsedMs, progressive: Boolean = false): String? = when {
         framed -> null
@@ -54,62 +58,37 @@ object DirectRoute {
 
     fun isDirect(s: Source?): Boolean = s?.proxyUrl != null
 
-    /** The form to play: direct when allowed and not failed before, else [s] unchanged. */
-    fun forPlay(s: Source, directFailed: Set<String>): Source {
+    /**
+     * The form to play: direct when allowed, else [s] unchanged. A row that failed
+     * direct before, for any reason (a certificate check too), is NOT moved to
+     * the proxy: there is no session memory of direct failures.
+     */
+    fun forPlay(s: Source): Source {
         val d = s.directUrl
-        if (d.isNullOrEmpty() || s.onDevice != null || s.proxyUrl != null || key(s) in directFailed || certBlocked(s.provider, d)) return s
+        if (d.isNullOrEmpty() || s.onDevice != null || s.proxyUrl != null) return s
         return s.copy(url = d, headers = s.directHeaders, proxyUrl = s.url)
     }
 
     /**
-     * Certificate failures (Fire TV clock 17 days behind, 2026-12-24: "Chain
-     * validation failed", "Trust anchor"). Certificate checks are never relaxed.
-     * A direct row that fails its check goes to its proxy at once (or the next
-     * row), and every direct row of that provider on that host skips the direct
-     * try for the rest of the session (process).
+     * The failure reason to report (same rule as web reportReason). The server
+     * counts "http 403/404/410" in a report as evidence that the file's host is
+     * dead for every viewer (lib/media/deadHosts.js). A direct play that fails
+     * before its first frame saw only this viewer's network (a block, a geo
+     * rule, an expired link); it used to be retried through the proxy and
+     * reported only if the proxy failed too. Since that retry is gone (owner
+     * decision 2026-12-26) its code goes as "direct 403": kept as the reason,
+     * not host evidence. Proxied plays and mid-film failures keep "http NNN".
      */
-    private val certFailed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    fun reportReason(reason: String?, direct: Boolean, framed: Boolean): String? =
+        if (reason == null || !direct || framed) reason else HTTP_CODE.replace(reason) { "direct ${it.groupValues[1]}" }
 
-    private fun certKey(provider: String?, url: String?) = "${provider.orEmpty().lowercase()}|${host(url).lowercase()}"
-
-    fun noteCertFailed(provider: String?, url: String?) { if (host(url) != "?") certFailed += certKey(provider, url) }
-
-    /**
-     * F5: a failure on a segment or key host blocks that host and the row's own
-     * direct host, so the row's next direct try (forPlay keys on directUrl) is skipped.
-     */
-    fun noteCertFailed(s: Source, failingUrl: String?) {
-        noteCertFailed(s.provider, failingUrl)
-        noteCertFailed(s.provider, s.directUrl)
-    }
-
-    fun certBlocked(provider: String?, url: String?): Boolean = certKey(provider, url) in certFailed
-
-    internal fun resetCertForTest() = certFailed.clear()
+    private val HTTP_CODE = Regex("""\bhttp (\d{3})\b""")
 
     /** The proxied form of a row playing direct; [s] itself when it is not. */
     fun proxyOf(s: Source): Source {
         val p = s.proxyUrl ?: return s
         return s.copy(url = p, headers = emptyMap(), proxyUrl = null)
     }
-
-    /**
-     * Retry the same row via proxy: only a direct play that never reached a frame,
-     * and only while the VM (the proxy) is up (gap 6.4); else the normal failover.
-     * Kept for no answer at all (connect, TLS, timeout, reset): the phone's route to
-     * the origin failed and the VM's may not. Not for [segmentRefused]: the origin
-     * answered 403/404/410, and the proxy asks that same origin (O.M 1384528: VM
-     * ts-proxy 403 too, 10 s lost on each try).
-     */
-    fun shouldFallBack(s: Source?, framed: Boolean, vmUp: Boolean = true, segmentRefused: Boolean = false): Boolean =
-        isDirect(s) && !framed && vmUp && !segmentRefused
-
-    /**
-     * The no-first-frame check ([stallReason]). [playing] is `current` now, which recordAudio
-     * may have replaced with a copy, so the row is matched by [key], not identity.
-     */
-    fun timerShouldFallBack(playing: Source?, started: Source, framedThisPlay: Boolean, vmUp: Boolean = true): Boolean =
-        playing != null && key(playing) == key(started) && isDirect(playing) && !framedThisPlay && vmUp
 
     /**
      * On-device merge (re-review m-B): the failed request went to the donor's
@@ -175,16 +154,6 @@ object DirectRoute {
         val d = serverDirect?.takeIf { it.isNotBlank() }?.let { it to serverHeaders } ?: unwrap(url) ?: return null
         return d.takeIf { !proxyOnly(provider, it.first) }
     }
-
-    /**
-     * A media segment answered [code] on a direct play before its first frame. 403:
-     * the SAME row once via the proxy (a token bound to the resolving IP, or a host
-     * that refuses this network). 404/410, or a row the VM itself saw refused
-     * (server byteCheck, [Source.bytesRefused]): the proxy asks the same origin, so
-     * no proxy try (O.M 1384528, VidBolt: VM ts-proxy 403 too).
-     */
-    fun refusedFallsBack(s: Source?, framed: Boolean, vmUp: Boolean, code: Int?): Boolean =
-        code == 403 && shouldFallBack(s, framed, vmUp, segmentRefused = s?.bytesRefused == true)
 
     fun host(url: String?): String = runCatching { java.net.URI(url).host }.getOrNull() ?: "?"
 

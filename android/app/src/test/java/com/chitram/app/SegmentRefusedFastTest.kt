@@ -126,9 +126,7 @@ class SegmentRefusedFastTest {
         // VM VidBolt row, playing direct: was proxy retry, then REFRESH.
         val vm = row("vb", "multimovies", listOf("Telugu"), direct = "https://vm/m3u8-proxy?url=vb")
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onSegmentRefused(vm, deviceRetried = false))
-        assertFalse("no proxy retry on a refused segment", DirectRoute.shouldFallBack(vm, framed = false, vmUp = true, segmentRefused = true))
-        // A network or TLS failure of a direct play keeps its proxy retry.
-        assertTrue(DirectRoute.shouldFallBack(vm, framed = false, vmUp = true))
+        // No proxy retry of a direct play at all since 2026-12-26 (DirectRouteTest.noProxyRetryOfADirectRow).
         // GD mirror (REFRESH before) and a device VidBolt row (RERESOLVE before).
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onSegmentRefused(row("gd", "gdmirror", listOf("Telugu")), deviceRetried = false))
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onSegmentRefused(row("d", "multimovies", listOf("Telugu"), onDevice = "multimovies"), deviceRetried = false))

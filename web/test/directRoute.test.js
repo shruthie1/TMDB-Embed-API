@@ -1,11 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { planPlayUrl, isEarlyFailure, markDirectFailed, _resetDirectFailures, DIRECT_FIRST_FRAME_MS } from '../lib/player/directRoute';
+import { describe, it, expect } from 'vitest';
+import * as directRoute from '../lib/player/directRoute';
+import { planPlayUrl, isEarlyFailure, clientRoute, DIRECT_FIRST_FRAME_MS } from '../lib/player/directRoute';
 import { toSource } from '../lib/backend';
 
 const PROXY = 'https://vm.example/m3u8-proxy?url=https%3A%2F%2Fimg1.hscow.com%2Fa.m3u8';
 const DIRECT = 'https://img1.hscow.com/a.m3u8';
-
-beforeEach(() => _resetDirectFailures());
 
 describe('toSource carries the web-direct url only when the config allows it', () => {
   it('route.web direct -> webDirectUrl; masterUrl stays the proxied url', () => {
@@ -31,12 +30,33 @@ describe('planPlayUrl', () => {
   it('proxy when the row has no direct url', () => {
     expect(planPlayUrl({ ...src, webDirectUrl: null })).toEqual({ url: PROXY, mode: 'proxy', reason: 'config-proxy' });
   });
-  it('proxy once this row already failed direct (one fallback per row)', () => {
-    markDirectFailed(src);
-    expect(planPlayUrl(src)).toEqual({ url: PROXY, mode: 'proxy', reason: 'direct-failed-before' });
+  it('no direct-failure memory: a row that failed direct is never planned through the proxy (owner 2026-12-26)', () => {
+    expect(directRoute.markDirectFailed).toBeUndefined();
+    expect(planPlayUrl(src)).toEqual({ url: DIRECT, mode: 'direct', reason: 'config-direct' });
+    expect(planPlayUrl(src)).toEqual({ url: DIRECT, mode: 'direct', reason: 'config-direct' });
   });
   it('proxy when there is no proxied url to fall back to is never invented', () => {
     expect(planPlayUrl({ masterUrl: null, webDirectUrl: DIRECT }).url).toBe(DIRECT);
+  });
+});
+
+describe('clientRoute: proxy from the first request only when this client cannot send the Referer', () => {
+  const ref = { id: 'vidout-0', provider: 'vidout', masterUrl: PROXY, webDirectUrl: DIRECT, webReferrer: 'origin' };
+  it('hls.js with FetchLoader keeps direct', () => {
+    expect(clientRoute(ref, 'direct', { native: false, fetchLoader: true })).toBe('direct');
+  });
+  it('Safari native HLS or no FetchLoader: proxy', () => {
+    expect(clientRoute(ref, 'direct', { native: true, fetchLoader: true })).toBe('proxy');
+    expect(clientRoute(ref, 'direct', { native: false, fetchLoader: false })).toBe('proxy');
+  });
+  it('a direct row that needs no Referer stays direct on any client', () => {
+    expect(clientRoute({ ...ref, webReferrer: null }, 'direct', { native: true, fetchLoader: false })).toBe('direct');
+  });
+  it('no proxied url: never invented', () => {
+    expect(clientRoute({ ...ref, masterUrl: null }, 'direct', { native: true })).toBe('direct');
+  });
+  it('a proxy plan stays proxy', () => {
+    expect(clientRoute(ref, 'proxy', { native: true })).toBe('proxy');
   });
 });
 

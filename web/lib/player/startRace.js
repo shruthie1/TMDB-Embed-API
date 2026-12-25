@@ -24,7 +24,7 @@ import { rowNeverRaced } from '../providers';
  * Web limits: a browser cannot set Referer or Origin, and many hosts send no
  * CORS headers. A fetch that fails on CORS alone (TypeError) is 'unknown',
  * never 'refused': <video src> and Safari's native HLS do not need CORS, and
- * a direct hls.js row still has its proxy retry.
+ * an hls.js row fails over to the next server if its fetch really fails.
  *
  * Rows are never removed or moved. raceMark puts the verdict on the probed
  * rows (`race`), and deadSources.nextAlive tries proven rows first and
@@ -369,7 +369,7 @@ export async function probeRow(row, { fetchImpl = globalThis.fetch, signal, now 
   } catch (e) {
     if (e?.name === 'AbortError') return done('slow', 'cut');
     // TypeError: network or CORS. The browser does not say which, and CORS
-    // alone does not stop <video src>, native HLS or the proxy retry.
+    // alone does not stop <video src> or native HLS.
     return done('unknown', 'network');
   }
 }

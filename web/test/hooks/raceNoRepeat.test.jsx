@@ -20,7 +20,6 @@ vi.mock('hls.js', () => ({ default: FakeHls }));
 vi.mock('../../lib/subtitles', async (orig) => await orig());
 
 const { useHls } = await import('../../lib/player/useHls');
-const { _resetDirectFailures } = await import('../../lib/player/directRoute');
 const { default: useStartupSwitch, STARTUP_SWITCH_MS } = await import('../../lib/player/useStartupSwitch');
 const { PROVEN_NO_FRAME_MS } = await import('../../lib/player/startRace');
 const { tickSourceSwitch, beginSourceSwitch, SWITCH_HARD_MS } = await import('../../lib/player/switchFlow');
@@ -30,20 +29,19 @@ const DIRECT = 'https://cdn.example/a.m3u8';
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const last = () => made.all[made.all.length - 1];
 
-beforeEach(() => { made.all = []; _resetDirectFailures(); vi.spyOn(console, 'info').mockImplementation(() => {}); });
+beforeEach(() => { made.all = []; vi.spyOn(console, 'info').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 function hlsHarness(onAliveNoFrame) {
-  const onRouteFallback = vi.fn();
   const video = Object.assign(document.createElement('video'), { canPlayType: () => '' });
   const stream = { id: 'Vidrift-0', provider: 'Vidrift', masterUrl: PROXY, webDirectUrl: DIRECT };
   // One ref for every render: a new videoRef each render re-attached hls.js
   // in a loop and ran the test worker out of memory.
   const videoRef = { current: video };
   const onFatal = vi.fn();
-  function Probe() { useHls({ videoRef, stream, onFatal, onRouteFallback, onAliveNoFrame }); return null; }
+  function Probe() { useHls({ videoRef, stream, onFatal, onAliveNoFrame }); return null; }
   render(<Probe />);
-  return { video, onRouteFallback };
+  return { video, onFatal };
 }
 
 async function bytesFor10s(video) {
@@ -58,27 +56,29 @@ describe('alive, no frame on a direct row', () => {
   it('goes to the next row at once: no proxy retry of the same row', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const onAlive = vi.fn(() => true);
-    const { video, onRouteFallback } = hlsHarness(onAlive);
+    const { video, onFatal } = hlsHarness(onAlive);
     await flush();
     expect(last().src).toBe(DIRECT);
     await bytesFor10s(video);
     expect(onAlive).toHaveBeenCalledTimes(1);
     expect(made.all).toHaveLength(1);
     expect(last().src).toBe(DIRECT);
-    expect(onRouteFallback).not.toHaveBeenCalled();
+    expect(onFatal).not.toHaveBeenCalled();
   });
 
-  it('the last playable row keeps today\'s patience: proxy retry as before', async () => {
+  it('the last playable row keeps today\'s patience on its direct url: no proxy retry', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const onAlive = vi.fn(() => false);
-    const { video } = hlsHarness(onAlive);
+    const { video, onFatal } = hlsHarness(onAlive);
     await flush();
     await bytesFor10s(video);
     expect(onAlive).toHaveBeenCalledTimes(1);
-    expect(last().src).toBe(PROXY);
+    expect(made.all).toHaveLength(1);
+    expect(last().src).toBe(DIRECT);
+    expect(onFatal).not.toHaveBeenCalled();
   });
 
-  it('no bytes at all is not "alive": the 4 s proxy retry stays', async () => {
+  it('no bytes at all is not "alive": no proxy retry, the switch clocks decide', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const onAlive = vi.fn(() => true);
     hlsHarness(onAlive);
@@ -86,7 +86,8 @@ describe('alive, no frame on a direct row', () => {
     await act(async () => { vi.advanceTimersByTime(4200); });
     await flush();
     expect(onAlive).not.toHaveBeenCalled();
-    expect(last().src).toBe(PROXY);
+    expect(made.all).toHaveLength(1);
+    expect(last().src).toBe(DIRECT);
   });
 });
 

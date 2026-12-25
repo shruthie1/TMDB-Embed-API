@@ -218,7 +218,7 @@ Rule: `providers/` may import `lib/`. `lib/` never imports `providers/`. This en
 | 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
 | 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record, or `PROVIDER_ENGINE_LEGACY=<id>`. Old files are in `providers/legacy/` |
 | 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
-| 8 | Ordering, favourites, no proxy retry | Empty settings give today's order; the cases in section 6 | Clear the order |
+| 8 | Ordering, favourites, no proxy retry. Retry removed on web and APK (owner 2026-12-26): a failed direct play goes to the next server. An APK certificate failure (device clock) does too | Empty settings give today's order; the cases in section 6; `useHlsDirect.test.jsx`, `DirectRouteTest.noProxyRetryOfADirectRow` | Clear the order; revert the retry commit |
 | 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |
 
 **Fixtures.** This repo is public. Raw site answers and signed links stay outside git. Git gets cleaned rows:

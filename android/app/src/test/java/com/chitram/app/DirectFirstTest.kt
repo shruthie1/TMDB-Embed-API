@@ -42,7 +42,7 @@ class DirectFirstTest {
         val s = src(oldHub)
         assertEquals(hub, s.directUrl)
         assertEquals(mapOf("User-Agent" to "UA", "Referer" to "https://player.example/", "Origin" to "https://player.example"), s.directHeaders)
-        val p = DirectRoute.forPlay(s, emptySet())
+        val p = DirectRoute.forPlay(s)
         assertTrue(DirectRoute.isDirect(p))
         assertEquals(hub, p.url)
         assertEquals(s.url, p.proxyUrl)
@@ -69,7 +69,7 @@ class DirectFirstTest {
     @Test fun serverProxyOnlyIsHonoured() {
         val s = src("""{"url":"${wrapped(hub)}","provider":"vidrock","route":{"web":"proxy","apk":"proxy","proxyOnly":true}}""")
         assertNull(s.directUrl)
-        assertTrue(DirectRoute.forPlay(s, emptySet()).url.startsWith(vm))
+        assertTrue(DirectRoute.forPlay(s).url.startsWith(vm))
     }
 
     @Test fun apkProxyOnlyListKeepsVidrockVercettiOnTheProxy() {
@@ -96,7 +96,7 @@ class DirectFirstTest {
     @Test fun plainUpstreamRowNeedsNoDirectUrl() {
         val s = src("""{"url":"https://img1.hscow.com/a.m3u8","provider":"CastleTV"}""")
         assertNull(s.directUrl)
-        assertEquals("https://img1.hscow.com/a.m3u8", DirectRoute.forPlay(s, emptySet()).url)
+        assertEquals("https://img1.hscow.com/a.m3u8", DirectRoute.forPlay(s).url)
     }
 
     @Test fun badHeadersJsonUnwrapsWithNoHeaders() {
@@ -105,17 +105,13 @@ class DirectFirstTest {
         assertEquals(emptyMap<String, String>(), s.directHeaders)
     }
 
-    @Test fun direct403SegmentBeforeFrameRetriesOnceViaProxy() {
-        val p = DirectRoute.forPlay(src(oldHub), emptySet())
-        assertTrue(DirectRoute.refusedFallsBack(p, framed = false, vmUp = true, code = 403))
-        assertFalse(DirectRoute.refusedFallsBack(p, framed = true, vmUp = true, code = 403))
-        assertFalse(DirectRoute.refusedFallsBack(p, framed = false, vmUp = false, code = 403))
-        // 404/410: the origin says gone; the proxy asks the same origin.
-        assertFalse(DirectRoute.refusedFallsBack(p, framed = false, vmUp = true, code = 404))
-        assertFalse(DirectRoute.refusedFallsBack(p, framed = false, vmUp = true, code = 410))
-        // Already on the proxy: no second proxy try.
-        assertFalse(DirectRoute.refusedFallsBack(DirectRoute.proxyOf(p), framed = false, vmUp = true, code = 403))
-        // The VM itself saw the 403 (server byteCheck): the proxy cannot help.
-        assertFalse(DirectRoute.refusedFallsBack(p.copy(bytesRefused = true), framed = false, vmUp = true, code = 403))
+    /** Owner decision 2026-12-26: a direct 403 segment goes to the next row, never the same row via the proxy. */
+    @Test fun direct403SegmentBeforeFrameIsNotRetriedViaProxy() {
+        val vm = java.io.File("src/main/java/com/chitram/app/player/PlayerVm.kt").readText()
+        val body = vm.substringAfter("private fun onLoadFailed(").substringBefore("\n    private fun ")
+        assertFalse("no refusedFallsBack", body.contains("refusedFallsBack"))
+        assertFalse("no proxy play of the refused row", body.contains("FallBack("))
+        assertTrue("a refused segment still goes to onSegmentRefused", body.contains("onSegmentRefused(s, code!!, uri)"))
+        assertEquals(com.chitram.app.player.FailPolicy.Action.FAILOVER, com.chitram.app.player.FailPolicy.onSegmentRefused(DirectRoute.forPlay(src(oldHub)), deviceRetried = false))
     }
 }
