@@ -72,6 +72,8 @@ All notable changes to this project will be documented in this file.
 - **Home left the film playing** (APK, phone and TV; `BackHold`). Nothing paused the player
   when its screen went to the back. It now pauses and saves the place; a film still loading
   waits for the return. Web TV view does the same when the page is hidden.
+  Fire TV, 1.2.99: Home paused Leo at 515.0 s, same place 12 s later, audio off. Return
+  stays paused, OK plays. Home before the first frame: silent, plays on return.
 - **Jerky picture on files with repeated frame times** (APK; `FrameTimes`). CastleTV's Vikram
   stamps every third frame with the time before it, and media3 skipped those frames. Fire TV:
   16.0 frames a second and 276 gaps over 60 ms in 34 s before; 24.0 and none in 64 s after.
@@ -100,7 +102,7 @@ All notable changes to this project will be documented in this file.
 - **Old loading text on a new play** (APK; `PlayerVm.clearLoading`). The TV showed "VidBolt 1
   didn't start. Trying CastleTV. 3 of 3 tried" from the play before. The card draws once
   before `start()`, and `leave()` kept the attempts, labels, clock and health probe.
-  `leave()` and every start now clear them. Unverified on a device.
+  `leave()` and every start now clear them. Fire TV, 1.2.99, Leo: the text was clean.
 - **Subtitle files no longer hold up the first frame** (APK; `ExternalSubs`). media3
   1.5.1 waits for every attached subtitle file before it plays. Phone trace 2026-12-24:
   one host answered in 8.4 s and the first frame came 4.7 s after video and audio were
