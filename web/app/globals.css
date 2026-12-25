@@ -942,52 +942,6 @@ kbd{
    plus its 2px offset never draws onto the first skeleton. */
 .search-results{margin-top:var(--space-7)}
 
-/* Local playback lab: a compact, state-led search and play surface. */
-.lab-shell{max-width:960px;margin:0 auto;padding-bottom:var(--space-10)}
-.lab-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-5);margin-bottom:var(--space-6)}
-.lab-status{display:flex;align-items:center;gap:var(--space-1-5);color:var(--mid);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding-top:var(--space-1);white-space:nowrap}
-.lab-status-dot{width:7px;height:7px;border-radius:var(--radius-pill);background:var(--color-success);box-shadow:0 0 0 3px var(--color-success-bg)}
-.lab-search-wrap{padding:var(--space-4) var(--space-4-5) var(--space-3-5);background:linear-gradient(130deg,var(--color-fill-1),var(--color-fill-0));border:1px solid var(--color-border);border-radius:var(--radius-md)}
-.lab-search-wrap .search-field{border-bottom:0}
-.lab-search-wrap .search-input{padding:var(--space-1) 0;font-size:clamp(20px,4vw,30px)}
-.lab-search-mark{font-size:25px;line-height:1;color:var(--mid);transform:translateY(-2px)}
-.lab-clear,.lab-close{color:var(--mid);font-size:20px;padding:var(--space-1) var(--space-1-5)}
-.lab-clear:hover,.lab-clear:focus-visible,.lab-close:hover,.lab-close:focus-visible{color:var(--paper)}
-.lab-search-hint{margin:var(--space-2-5) 0 0 var(--space-8);color:var(--dim);font-size:11px}
-.lab-result-count{color:var(--mid);font-size:12px;margin:var(--space-6) 0 var(--space-2-5)}
-.lab-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:var(--space-2-5)}
-.lab-result-card{display:flex;align-items:center;gap:var(--space-3);text-align:left;padding:var(--space-2-5);border:1px solid var(--color-border);background:var(--color-fill-0);border-radius:var(--radius-sm);min-width:0;transition:border-color .18s var(--ease),background .18s var(--ease)}
-.lab-result-card:hover,.lab-result-card.is-selected{border-color:var(--color-border-hover);background:var(--color-fill-1)}
-.lab-result-card:focus-visible{background:var(--color-fill-1)}
-.lab-art{width:54px;aspect-ratio:2/3;display:grid;place-items:center;flex:none;border-radius:var(--radius-sm);color:var(--color-text-secondary);font-family:var(--display);font-size:20px;letter-spacing:.08em;box-shadow:var(--shadow-sm)}
-.lab-art-vishwanath-and-sons{background:var(--art-warm)}
-.lab-art-demo-bunny{background:var(--art-cool)}
-.lab-result-copy{display:flex;flex-direction:column;min-width:0;gap:var(--space-0-5)}
-.lab-result-copy strong{font-family:var(--display);font-weight:400;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lab-result-copy span{font-size:11px;color:var(--mid)}
-.lab-result-copy em{font-size:10px;font-style:normal;color:var(--dim);margin-top:var(--space-0-5)}
-.lab-result-arrow{margin-left:auto;color:var(--dim);font-size:25px;font-weight:200}
-.lab-section-label{display:block;color:var(--mid);font-size:11px;letter-spacing:.12em;text-transform:uppercase;margin:var(--space-7) 0 var(--space-2)}
-.lab-inspector,.lab-player{margin-top:var(--space-6);padding:var(--space-4-5);border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-fill-0)}
-.lab-inspector-head,.lab-player-head{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-4)}
-.lab-inspector h2,.lab-player h2{font-family:var(--display);font-size:22px;font-weight:300;margin:var(--space-0-5) 0 0}
-.lab-inspector-head span{font-size:11px;color:var(--mid)}
-.lab-inspector-title{font-size:14px;margin:var(--space-4-5) 0 0;color:var(--paper-2)}
-.lab-empty{display:flex;flex-direction:column;gap:var(--space-1);margin-top:var(--space-7);padding:var(--space-7) var(--space-5);text-align:center;border:1px dashed var(--color-border);color:var(--mid);font-size:13px}
-.lab-empty strong{color:var(--paper-2);font-weight:400}
-.lab-player{margin-top:var(--space-7)}
-.lab-player .search-summary{margin:var(--space-1-5) 0 var(--space-4)}
-.lab-video-frame{background:var(--color-player-bg);border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--color-border)}
-.lab-video-frame video{display:block;width:100%;max-height:540px;aspect-ratio:16/9;background:var(--color-player-bg)}
-.lab-unavailable{display:flex;gap:var(--space-3-5);align-items:flex-start;margin-top:var(--space-4-5);padding:var(--space-4-5);background:var(--color-fill-0);border-left:2px solid var(--color-border-hover);color:var(--mid)}
-.lab-unavailable-icon{font-size:24px;line-height:1;color:var(--paper-2)}
-.lab-unavailable strong{font-size:13px;color:var(--paper-2);font-weight:500}
-.lab-unavailable p{font-size:12px;line-height:1.55;margin:var(--space-1) 0 0}
-@media (max-width:560px){
-  .lab-hero{margin-bottom:var(--space-4-5)}.lab-status{font-size:9px}.lab-results{grid-template-columns:1fr}
-  .lab-inspector,.lab-player{padding:var(--space-3-5)}.lab-player h2{font-size:20px}
-}
-
 /* ── Series: next-up marker, episode identity, autoplay end-card ───────────
    Monochrome, so emphasis comes from weight and a hairline, never colour. */
 
@@ -2597,7 +2551,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .home-hero[data-paused] .hero-dot.on::after{animation:none}
 @keyframes hero-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @media (prefers-reduced-motion:reduce){ .hero-dot.on::after{animation:none} }
-.hero-poster,.ep-still,.lab-video-frame{border-radius:var(--radius-md);overflow:hidden}
+.hero-poster,.ep-still{border-radius:var(--radius-md);overflow:hidden}
 
 /* ── Buttons ─────────────────────────────────────────────────────────────── */
 .btn{
@@ -2644,7 +2598,7 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .prov-add input,.prov-add select,.prov-tmdb input{border-radius:var(--radius-sm);padding-inline:var(--space-3)}
 
 /* ── Panels and sheets ──────────────────────────────────────────────────── */
-.lab-search-wrap,.lab-result-card,.prov-preview-panel,.prov-preview{border-radius:var(--radius-lg)}
+.prov-preview-panel,.prov-preview{border-radius:var(--radius-lg)}
 
 /* ── Player loading and error screens ─────────────────────────────────────
    Same tokens as the rest of the site: the title art blurred and dimmed under
