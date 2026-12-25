@@ -32,8 +32,9 @@ test('neither file: no override', () => {
     assert.equal(overrideReadPath(dir([])), null);
 });
 
-test('the tracked example carries no TMDB key and keeps showsst off', () => {
+test('the tracked example carries no TMDB key and no provider switch', () => {
     const ex = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'utils', 'user-config.example.json'), 'utf8'));
     assert.deepEqual(ex.tmdbApiKeys, []);
-    assert.equal(ex.enableShowsstProvider, false);
+    // On or off comes from the provider record; a flag here would overrule it on a fresh install.
+    assert.deepEqual(Object.keys(ex).filter((k) => /^enable\w+Provider$/.test(k)), []);
 });

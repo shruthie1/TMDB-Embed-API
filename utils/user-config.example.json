@@ -7,17 +7,6 @@
   "excludeCodecsRaw": "{\"excludeDV\":false,\"excludeHDR\":false}",
   "minQualitiesRaw": "all",
   "port": 8790,
-  "enableNetmirrorProvider": true,
   "defaultRegion": "IN1",
-  "tmdbApiKeys": [],
-  "enableCastletvProvider": true,
-  "enableOnetouchtvProvider": true,
-  "enableVaplayerProvider": true,
-  "enableMappleProvider": true,
-  "enableShowsstProvider": false,
-  "enableMultimoviesProvider": true,
-  "enableVidrockProvider": true,
-  "enableVidriftProvider": true,
-  "enableInsertunitProvider": true,
-  "enableVidoutProvider": true
+  "tmdbApiKeys": []
 }
