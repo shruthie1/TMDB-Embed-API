@@ -13,6 +13,7 @@ import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segment
 import { badSegmentCounter, audioSegmentFailCounter } from './fatalPolicy';
 import { qualityName } from './qualityName';
 import { RACE_MIN_SEGMENT_BYTES } from './startRace';
+import { LINK_RECHECK_MS } from './linkCheck';
 
 /**
  * HLS allows every audio rendition to be marked DEFAULT=NO. That is valid
@@ -168,7 +169,7 @@ export function hasBufferedMedia(video) {
 /** Bytes but no frame: this many media segments in, nothing buffered (a stub pulled 113 MB in 10 s). */
 export const NO_FRAME_SEGMENTS = 6;
 
-export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false, linkUp = null }) {
+export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false, linkUp = null, onLinkBack = null }) {
   const hlsRef = useRef(null);
   // The language the VIEWER last chose, which outranks the build-time default.
   //
@@ -187,8 +188,8 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
   // Callbacks and config are new object identities on every render. Depending
   // on them re-ran this effect in a loop, destroying and rebuilding hls.js
   // until the tab ran out of memory. Only `stream` may trigger a re-attach.
-  const cbRef = useRef({ onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly, linkUp });
-  cbRef.current = { onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly, linkUp };
+  const cbRef = useRef({ onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly, linkUp, onLinkBack });
+  cbRef.current = { onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly, linkUp, onLinkBack };
   const [levels, setLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);   // -1 = auto
   const [autoLevel, setAutoLevel] = useState(null);       // what ABR chose
@@ -230,6 +231,15 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
     logRoute(plan.mode, stream, `reason=${plan.reason}`);
     let firstFrame = false;
     let frameTimer = null;
+    // A no-status fatal held for the viewer's link (lostNetFatal): the recheck
+    // timer and the 'online' listener. One per attach; dropped on teardown.
+    let linkTimer = null;
+    let onLinkOnline = null;
+    const dropLinkHold = () => {
+      clearTimeout(linkTimer); linkTimer = null;
+      if (onLinkOnline) window.removeEventListener('online', onLinkOnline);
+      onLinkOnline = null;
+    };
     // P6: a direct row with NO bytes for DIRECT_NO_BYTES_MS (4 s) before the
     // first frame is logged as stalled. Bytes are playlist responses, fragment
     // progress and <video> 'progress'.
@@ -670,14 +680,39 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
       // viewer's own link? With a link check given (Player: linkCheck.js), the
       // server is blamed only when our origin answers. Link down: no failover;
       // the stall ladder holds and resumes this server when the link is back.
+      // hls.js stops loading after a fatal, and with film still buffered no
+      // stall has started the ladder. So the hold resumes loading itself: it
+      // asks the link every LINK_RECHECK_MS (and at once on 'online'), then
+      // calls startLoad on this same server and tells the ladder to forget the
+      // failures from before the link came back (onLinkBack).
+      const askLink = () => Promise.resolve().then(cbRef.current.linkUp).catch(() => false);
+      const live = () => !cancelled && hlsRef.current === hls;
+      const linkBack = () => {
+        dropLinkHold();
+        console.info(`[switch] ${stream?.provider || 'source'} link back: loading again on the same server`);
+        cbRef.current.onLinkBack?.(stream);
+        try { hls.startLoad(); } catch { /* torn down */ }
+      };
+      const holdForLink = () => {
+        clearTimeout(linkTimer);
+        linkTimer = setTimeout(() => {
+          linkTimer = null;
+          askLink().then((up) => { if (live()) { if (up) linkBack(); else holdForLink(); } });
+        }, LINK_RECHECK_MS);
+        if (!onLinkOnline) {
+          onLinkOnline = () => askLink().then((up) => { if (live() && up && onLinkOnline) linkBack(); });
+          window.addEventListener('online', onLinkOnline);
+        }
+      };
       const lostNetFatal = (lost, data) => {
         const check = cbRef.current.linkUp;
         // Network errors only: a media or parsing error is the stream's own.
         if (!lost || data?.type !== 'networkError' || typeof check !== 'function') { cbRef.current.onFatal?.(data, hls, stream); return; }
-        Promise.resolve().then(check).catch(() => false).then((up) => {
-          if (cancelled || hlsRef.current !== hls) return;
+        askLink().then((up) => {
+          if (!live()) return;
           if (up) { cbRef.current.onFatal?.(data, hls, stream); return; }
           console.info(`[switch] ${stream?.provider || 'source'} ${data?.details || 'error'} with no HTTP status and no link: holding`);
+          holdForLink();
         });
       };
       hls.on(Hls.Events.ERROR, (_e, data) => {
@@ -739,6 +774,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
 
     return () => {
       cancelled = true;
+      dropLinkHold();
       clearTimeout(frameTimer);
       stopByteWatch();
       dropNativeWatch();

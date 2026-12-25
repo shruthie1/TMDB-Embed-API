@@ -862,7 +862,11 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Set with the switch flow below. A direct row is never retried through
   // the proxy (owner decision 2026-12-26).
   const aliveNoFrameRef = useRef(null);
+  // The stall ladder is made below; a fatal held for the link reaches it here.
+  const recoveryRef = useRef(null);
   const hls = useHls({ videoRef, stream, onFatal, config: hlsConfig, linkUp,
+    // The link came back after a held fatal: failures from before are not the server's.
+    onLinkBack: () => recoveryRef.current?.noteLinkBack?.(),
     // An old row's verdict after the hedge moved rows: not the new row's.
     onAliveNoFrame: (src) => (fatalFromOldSource(src, currentSourceIdRef.current) ? true : aliveNoFrameRef.current?.() === true),
     // Real media on the playing row: the start hedge stands down (RACE-SPEC-V2.md).
@@ -1003,6 +1007,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       if (!recoverBySwitching(startup ? 'startup stall' : 'stall') && !startup) autoReload('stall');
     },
   });
+  recoveryRef.current = recovery;
 
   /**
    * Learn what this device can decode, and cap to it.

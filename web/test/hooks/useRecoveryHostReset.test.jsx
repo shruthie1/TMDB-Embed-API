@@ -118,7 +118,11 @@ describe('stall ladder: the viewer\'s own link is down', () => {
     await resetsFor(hls, 40000);
     expect(onReResolve).not.toHaveBeenCalled();
     up = true;
+    // Failures from before the link came back do not count: the host is judged
+    // on fresh ones, so it is left by the ladder's 25 s stage, not at 2.5 s.
     await resetsFor(hls, 12000);
+    expect(onReResolve).not.toHaveBeenCalled();
+    await resetsFor(hls, 20000);
     expect(onReResolve).toHaveBeenCalledTimes(1);
   });
 });

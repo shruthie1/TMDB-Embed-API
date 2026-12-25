@@ -19,6 +19,8 @@
 
 export const LINK_CHECK_URL = '/api/ping';
 export const LINK_CHECK_MS = 4000;
+// While the link is down, ask again this often (the ladder's hold, useHls's held fatal).
+export const LINK_RECHECK_MS = 5000;
 
 /**
  * @returns {Promise<boolean>} true when our origin answered, false otherwise.

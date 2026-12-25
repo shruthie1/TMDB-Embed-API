@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LINK_RECHECK_MS } from './linkCheck';
 
 /**
  * The stall ladder. Owns `stallStage`; nothing else writes it.
@@ -42,7 +43,6 @@ const PROGRESS_WINDOW_MS = 6000;
 // Failed requests since the last bytes that, with a stall, prove the host is
 // failing (hls.js retries a fragment about every 2 s): checked at 'buffering'.
 const HOST_FAILURES = 3;
-const LINK_RECHECK_MS = 5000;
 
 export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = true, titleKey, linkUp = null }) {
   const [stallStage, setStallStage] = useState(null);
@@ -75,6 +75,8 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   const noteLoading = useCallback(() => { loadingAt.current = Date.now(); }, []);
   /** A request failed (hls.js ERROR on a load). */
   const noteLoadError = useCallback(() => { failsSinceBytes.current += 1; }, []);
+  /** The viewer's link came back: failures from before it are not the server's. */
+  const noteLinkBack = useCallback(() => { failsSinceBytes.current = 0; }, []);
 
   // A new stream starts a fresh ladder. The stall latch used to survive a
   // stream swap that did not call clearStall (resolve.load(true), a revert),
@@ -96,7 +98,9 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   // Connection back during a held stall: resume this server in place and run
   // the ladder again from zero.
   useEffect(() => {
-    if (!online || !stalling.current) return;
+    if (!online) return;
+    failsSinceBytes.current = 0;             // failed while offline: not the server's
+    if (!stalling.current) return;
     try { hlsRef.current?.startLoad(); } catch { /* torn down */ }
     restart.current?.();
   }, [online, hlsRef]);
@@ -139,6 +143,7 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
         if (mine !== run) return;
         if (!up) { hold(mine); return; }
         holding = false;
+        failsSinceBytes.current = 0;         // failed while the link was down
         nudge();
         restart.current?.();
       }, LINK_RECHECK_MS));
@@ -221,7 +226,7 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
     setStallStage(null);
   }, []);
 
-  return { stallStage, noteProgress, noteLoading, noteLoadError, clearStall, STAGES };
+  return { stallStage, noteProgress, noteLoading, noteLoadError, noteLinkBack, clearStall, STAGES };
 }
 
 // hls.js load errors the ladder counts (rule 3): a request that got no media.
