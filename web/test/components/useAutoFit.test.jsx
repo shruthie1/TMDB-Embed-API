@@ -39,18 +39,31 @@ function setup({ w, h, vw, vh }) {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('useAutoFit', () => {
-  it('drops bars found in Fill once Auto stops checking them', () => {
-    setup({ w: 1920, h: 1080, vw: 1920, vh: 1080 });
-    const r = render(<Probe fit="cover" />);
-    act(() => { vi.advanceTimersByTime(60_000); });
-    expect(out.layout.bars.top).toBeGreaterThan(0.05);
-    r.rerender(<Probe fit="auto" />);
-    expect(out.layout.bars.top).toBe(0);
+  it('drops bars found in Fill once the default (Fit width) stops checking them on a 16:9 TV', () => {
+    for (const back of ['width', 'auto']) {
+      setup({ w: 1920, h: 1080, vw: 1920, vh: 1080 });
+      const r = render(<Probe fit="cover" />);
+      act(() => { vi.advanceTimersByTime(60_000); });
+      expect(out.layout.bars.top).toBeGreaterThan(0.05);
+      r.rerender(<Probe fit={back} />);
+      expect(out.layout.bars.top).toBe(0);
+      expect(out.resolved).toBe('width');
+      cleanup(); vi.useRealTimers();
+    }
   });
-  it('names what Auto would do, not the fit chosen by hand', () => {
-    setup({ w: 1920, h: 1080, vw: 1440, vh: 1080 });
+  it('fills the width of a 919x412 phone with a 16:9 film: no side bars, top and bottom cut', () => {
+    setup({ w: 919, h: 412, vw: 1280, vh: 720 });
     render(<Probe fit="width" />);
     expect(out.resolved).toBe('width');
-    expect(out.autoAs).toBe('contain');
+    expect(out.layout.picture.w).toBeCloseTo(919, 3);
+    expect(out.layout.black.left + out.layout.black.right).toBeLessThan(1e-6);
+    expect(out.layout.visible).toEqual({ x: 0, y: 0, w: 919, h: 412 });
+    expect(out).not.toHaveProperty('autoAs');
+  });
+  it('rotation re-places it: upright shows the whole picture, nothing cut', () => {
+    setup({ w: 412, h: 919, vw: 1280, vh: 720 });
+    render(<Probe fit="width" />);
+    expect(out.layout.cut.top + out.layout.cut.bottom).toBeLessThan(1e-6);
+    expect(out.layout.picture.w).toBeCloseTo(412, 3);
   });
 });

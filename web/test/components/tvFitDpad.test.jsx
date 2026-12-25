@@ -38,7 +38,7 @@ function setup(onSetFit) {
   render(
     <div role="dialog" aria-modal="true" className="player">
       <PlayerControls videoRef={{ current: video }} title="O.M" visible tv
-        fit="auto" autoAs="contain" onSetFit={onSetFit} onCycleFit={() => {}}
+        fit="auto" onSetFit={onSetFit} onCycleFit={() => {}}
         onClose={() => {}} />
     </div>);
   layout();
@@ -58,7 +58,7 @@ describe('TV picture fit by remote (no native bar)', () => {
   });
   afterEach(() => { cleanup(); teardown(); delete document.documentElement.dataset.tv; vi.restoreAllMocks(); });
 
-  it('Settings, Down to Picture, Right, Down to Fit width, OK sets width', async () => {
+  it('Settings, Down to Picture, Right, Down to Fit whole, OK sets contain (an old auto value ticks Fit width)', async () => {
     const onSetFit = vi.fn();
     setup(onSetFit);
     expect(document.querySelector('.pctl-row [aria-label^="Picture fit"]')).toBeNull();
@@ -67,23 +67,23 @@ describe('TV picture fit by remote (no native bar)', () => {
     layout(); await frame();
     // Down walks the top menu until Picture, never losing focus to body.
     for (let i = 0; i < 6 && !name().startsWith('Picture:'); i++) { press('ArrowDown'); expect(name()).not.toBe('BODY'); }
-    expect(name()).toBe('Picture: Auto (whole picture)');
+    expect(name()).toBe('Picture: Fit width');
     press('ArrowRight');
     layout(); await frame();
-    expect(name()).toBe('Auto (whole picture)');            // the checked row
+    expect(name()).toBe('Fit width');                       // the checked row
     press('ArrowDown');
-    expect(name()).toBe('Fit width');
+    expect(name()).toBe('Fit whole');
     ok();
-    expect(onSetFit).toHaveBeenCalledWith('width');
+    expect(onSetFit).toHaveBeenCalledWith('contain');
   });
 
-  it('Picture lists the five fits in web order', async () => {
+  it('Picture lists the four fits in web order, no Auto', async () => {
     setup(() => {});
     document.querySelector('[aria-label="Settings"]').focus();
     ok(); layout(); await frame();
     fireEvent.click(document.querySelector('.pmenu-sheet [aria-label^="Picture:"]'));
     layout(); await frame();
     const rows = [...document.querySelectorAll('.pmenu-sheet-body [role="menuitemradio"], .pmenu-sheet-body .pmenu-item')].map((r) => r.textContent.trim());
-    expect(rows).toEqual(['Auto (whole picture)', 'Fit width', 'Fit whole', 'Fill screen', 'Stretch']);
+    expect(rows).toEqual(['Fit width', 'Fit whole', 'Fill screen', 'Stretch']);
   });
 });

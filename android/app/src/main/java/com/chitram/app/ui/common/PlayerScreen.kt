@@ -242,11 +242,9 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         framed = vm.framed, durationMs = vm.durationMs, boxPx = tilePx,
     ) { com.chitram.app.player.SeekPreviewRules.mainHasRoom(vm.framed, vm.buffering, vm.positionMs, vm.bufferedMs, vm.durationMs) }
     val playerPrefs = App.instance.playerPrefs
-    // Every film starts in Fit (largest real picture, nothing cut); a hand choice
-    // holds for this film only and is not saved (PlayerPrefs.fitFor).
+    // Every film starts in Fit width on the real picture; a hand choice holds
+    // for this film only and is not saved (PlayerPrefs.fitFor).
     var fit by remember { mutableStateOf(playerPrefs.fitFor(isTv)) }
-    // What Auto resolves to on this screen right now ("width" or "contain"), for the menu and icon.
-    var autoAs by remember { mutableStateOf("") }   // "" until the frame size is known: the menu says "Auto"
     val playFocus = remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
     val remote = remember { PlayerRemote() }
@@ -436,12 +434,8 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
             // resize, rotation, fit and frame change).
             val sample = vs.width > 0 && AutoFit.shouldSample(AutoFit.modeOf(fit), sw, sh, frameW, frameH)
             val found = rememberBakedBars(vm, surfaceView, sample)
-            // Auto is decided ONCE from the real bars and that mode drives the layout,
-            // so the picture grows smoothly into full width; deciding from the
-            // smoothed bars mid-growth would jump from whole to full width.
-            val resolved = AutoFit.resolveFit("auto", sw, sh, frameW, frameH, found)
-            val shown = if (vs.width > 0 && vs.height > 0) resolved else ""
-            SideEffect { if (autoAs != shown) autoAs = shown }
+            // The mode comes from the fit alone; the smoothed bars only size it,
+            // so the picture grows smoothly into the real picture's width.
             val bars = smoothBars(found)
             val mode = AutoFit.resolveFit(AutoFit.modeOf(fit), sw, sh, frameW, frameH, found)
             val lay = AutoFit.fitBox(mode, sw, sh, frameW, frameH, bars)
@@ -505,7 +499,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         // The control row cannot fit that width, so wait for landscape before drawing it.
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (controls && (isTv || landscape) && vm.phase is PlayerVm.Phase.Playing && vm.framed && vm.nextUp == null) {
-            Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); poke() }, autoAs = autoAs, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
+            Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); poke() }, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
                 onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r }, thumbs = thumbTrack,
                 seek = SeekInput(scrubTick.let { scrub.target }, ::scrubKey, ::scrubLost, previewFrames))
         }
@@ -523,7 +517,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
                 Menu.Audio -> vm.audioItems()
                 Menu.Quality -> vm.qualityItems()
                 Menu.Subtitles -> vm.subtitleItems()
-                Menu.Picture -> fitItems(fit, autoAs)
+                Menu.Picture -> fitItems(fit)
             }
             // 1.2.67: every provider the device can resolve has a Check row with the real reason.
             val checkName = if (m == Menu.Server) serverProvider?.let { com.chitram.app.resolve.OnDeviceResolver.nameFor(it) } else null
@@ -853,7 +847,7 @@ private fun CenterNote(text: String, sub: String) {
 private fun Controls(
     vm: PlayerVm, r: PlayRequest, isTv: Boolean, playFocus: FocusRequester, seekFocus: FocusRequester,
     menuFocus: Map<Menu, FocusRequester>,
-    fit: VideoFit, onFit: () -> Unit, autoAs: String = "",
+    fit: VideoFit, onFit: () -> Unit,
     onMenu: (Menu) -> Unit, onBack: () -> Unit, poke: () -> Unit,
     onAnchor: (Menu, Rect) -> Unit = { _, _ -> },
     thumbs: com.chitram.app.player.ThumbnailTrack? = null,
@@ -945,8 +939,8 @@ private fun Controls(
                     // TV: a list, as on web TV. It sat below the quality rows, off screen, and a stored
                     // Fill cuts the sides of a wide film (owner, 2026-12-25; it was removed in 1.1.3).
                     // The Next pill takes the room of this label, so then it is an icon.
-                    val fitGlyph = when (fit) { VideoFit.Auto -> if (autoAs == "width") Glyphs.fitCover else Glyphs.fitContain; VideoFit.Fit -> Glyphs.fitContain; VideoFit.Fill, VideoFit.FitWidth -> Glyphs.fitCover; VideoFit.Stretch -> Glyphs.fitFill }
-                    val fitText = fitName(fit, autoAs)
+                    val fitGlyph = when (fit) { VideoFit.Fit -> Glyphs.fitContain; VideoFit.Fill, VideoFit.FitWidth -> Glyphs.fitCover; VideoFit.Stretch -> Glyphs.fitFill }
+                    val fitText = fitName(fit)
                     if (isTv) CtlButton(fitGlyph, "Picture: $fitText", m, modifier = anchor(Menu.Picture), label = if (labels && next == null) "Picture" else null) { onMenu(Menu.Picture) }
                     else CtlButton(fitGlyph, "Picture: $fitText", m, label = fitText, onClick = onFit)
                 }

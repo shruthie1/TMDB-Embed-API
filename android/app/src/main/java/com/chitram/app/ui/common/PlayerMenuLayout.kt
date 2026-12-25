@@ -65,26 +65,18 @@ internal fun qualityName(width: Int, height: Int): String {
     return "${rung?.second ?: height}p"
 }
 
-/** TV Picture sheet: one row per fit, the current one checked. Auto names what it does now ([autoAs]: width or contain). */
+/** TV Picture sheet: one row per fit, the current one checked. Fit width is the default (no separate Auto since 1.2.107). */
 /** Same rows, order and words as web Settings > Picture (PlayerControls FITS). */
 internal val FIT_ORDER = listOf(
-    com.chitram.app.data.VideoFit.Auto, com.chitram.app.data.VideoFit.FitWidth, com.chitram.app.data.VideoFit.Fit,
+    com.chitram.app.data.VideoFit.FitWidth, com.chitram.app.data.VideoFit.Fit,
     com.chitram.app.data.VideoFit.Fill, com.chitram.app.data.VideoFit.Stretch,
 )
 
-internal fun fitItems(current: com.chitram.app.data.VideoFit, autoAs: String = ""): List<com.chitram.app.player.MenuItem> =
-    FIT_ORDER.map { f -> com.chitram.app.player.MenuItem(FIT_KEY + f.name, fitName(f, autoAs), fitDetail(f), selected = f == current) }
-
-/** Same words as web autoFit.js autoLabel: plain "Auto" before the frame size is known. */
-internal fun autoLabel(autoAs: String) = when (autoAs) {
-    "width" -> "Auto (full width)"
-    "contain" -> "Auto (whole picture)"
-    else -> "Auto"
-}
+internal fun fitItems(current: com.chitram.app.data.VideoFit): List<com.chitram.app.player.MenuItem> =
+    FIT_ORDER.map { f -> com.chitram.app.player.MenuItem(FIT_KEY + f.name, fitName(f), fitDetail(f), selected = f == current) }
 
 /** Same words as web PlayerControls fitName. */
-internal fun fitName(f: com.chitram.app.data.VideoFit, autoAs: String = ""): String = when (f) {
-    com.chitram.app.data.VideoFit.Auto -> autoLabel(autoAs)
+internal fun fitName(f: com.chitram.app.data.VideoFit): String = when (f) {
     com.chitram.app.data.VideoFit.FitWidth -> "Fit width"
     com.chitram.app.data.VideoFit.Fit -> "Fit whole"
     com.chitram.app.data.VideoFit.Fill -> "Fill screen"
@@ -92,7 +84,6 @@ internal fun fitName(f: com.chitram.app.data.VideoFit, autoAs: String = ""): Str
 }
 
 private fun fitDetail(f: com.chitram.app.data.VideoFit) = when (f) {
-    com.chitram.app.data.VideoFit.Auto -> "Full width unless it cuts over 10%"
     com.chitram.app.data.VideoFit.Fit -> "Whole picture"
     com.chitram.app.data.VideoFit.Fill -> "Fill screen, crop edges"
     com.chitram.app.data.VideoFit.FitWidth -> "Full width, sides never cut"

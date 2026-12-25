@@ -1751,7 +1751,7 @@
    "sample": true
   },
   {
-   "name": "Fit width on a 16:9 TV: side bars would gain",
+   "name": "Fit width (the default) on a 16:9 TV, 16:9 frame: no frame reads",
    "mode": "width",
    "stage": [
     960,
@@ -1761,7 +1761,7 @@
     1280,
     720
    ],
-   "sample": true
+   "sample": false
   },
   {
    "name": "Fill on a 16:9 TV gains",
@@ -1803,7 +1803,7 @@
    "sample": false
   },
   {
-   "name": "auto, 16:9 frame on a 16:9 TV: no frame reads",
+   "name": "old auto value, 16:9 frame on a 16:9 TV: no frame reads",
    "mode": "auto",
    "stage": [
     1920,
@@ -1816,7 +1816,7 @@
    "sample": false
   },
   {
-   "name": "auto, 16:9 frame in a 1921x967 window: reads frames",
+   "name": "old auto value, 16:9 frame in a 1921x967 window: reads frames",
    "mode": "auto",
    "stage": [
     1921,
@@ -1825,6 +1825,45 @@
    "video": [
     1920,
     1080
+   ],
+   "sample": true
+  },
+  {
+   "name": "Fit width on a 919x412 phone, 16:9 frame: reads frames (bars can grow it)",
+   "mode": "width",
+   "stage": [
+    919,
+    412
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": true
+  },
+  {
+   "name": "Fit width on a 1920x1080 TV, 1280x720 frame: no frame reads",
+   "mode": "width",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": false
+  },
+  {
+   "name": "Fit width, 2.4 frame on a 16:9 TV: reads frames",
+   "mode": "width",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1920,
+    800
    ],
    "sample": true
   }
@@ -2083,7 +2122,7 @@
    ]
   },
   {
-   "name": "auto on 1921x967, 16:9 with no bars: same as whole picture",
+   "name": "old auto value on 1921x967, 16:9 with no bars: same as Fit width",
    "mode": "auto",
    "stage": [
     1921,
@@ -2100,22 +2139,22 @@
     0
    ],
    "raster": [
-    100.94,
     0,
-    1719.11,
-    967
+    -56.78,
+    1921,
+    1080.56
    ],
    "visible": [
-    100.94,
     0,
-    1719.11,
+    0,
+    1921,
     967
    ],
    "cut": [
     0,
+    56.78,
     0,
-    0,
-    0
+    56.78
    ]
   }
  ],
@@ -2330,20 +2369,7 @@
    "cut": 0.09
   },
   {
-   "name": "10% crop: fills the width (the limit is inclusive)",
-   "stage": [
-    1600,
-    810
-   ],
-   "video": [
-    1920,
-    1080
-   ],
-   "want": "width",
-   "cut": 0.1
-  },
-  {
-   "name": "11% crop: whole picture",
+   "name": "11% crop: still fills the width (no crop limit since 1.2.107)",
    "stage": [
     1600,
     801
@@ -2352,11 +2378,11 @@
     1920,
     1080
    ],
-   "want": "contain",
+   "want": "width",
    "cut": 0.11
   },
   {
-   "name": "16:9 on a 20:9 phone (20%): whole picture",
+   "name": "16:9 on a 20:9 phone (20%): fills the width",
    "stage": [
     2400,
     1080
@@ -2365,11 +2391,11 @@
     1920,
     1080
    ],
-   "want": "contain",
+   "want": "width",
    "cut": 0.2
   },
   {
-   "name": "16:9 on a 20:9 phone in dp (915x412): whole picture",
+   "name": "16:9 on a 20:9 phone in dp (915x412): fills the width",
    "stage": [
     915,
     412
@@ -2378,11 +2404,37 @@
     1920,
     1080
    ],
-   "want": "contain",
+   "want": "width",
    "cut": 0.2
   },
   {
-   "name": "4:3 on a TV (25%): whole picture",
+   "name": "16:9 on the owner's phone (919x412): fills the width",
+   "stage": [
+    919,
+    412
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "want": "width",
+   "cut": 0.2027
+  },
+  {
+   "name": "16:9 on an iPhone landscape (844x390): fills the width",
+   "stage": [
+    844,
+    390
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "width",
+   "cut": 0.1785
+  },
+  {
+   "name": "4:3 on a TV (25%): fills the width",
    "stage": [
     1920,
     1080
@@ -2391,7 +2443,7 @@
     1440,
     1080
    ],
-   "want": "contain",
+   "want": "width",
    "cut": 0.25
   },
   {
@@ -2421,7 +2473,7 @@
    "cut": 0
   },
   {
-   "name": "16:9 in a 1921x967 window (10.5%): whole picture",
+   "name": "16:9 in a 1921x967 window (10.5%): fills the width",
    "stage": [
     1921,
     967
@@ -2430,7 +2482,7 @@
     1920,
     1080
    ],
-   "want": "contain",
+   "want": "width",
    "cut": 0.1051
   },
   {
@@ -2438,6 +2490,19 @@
    "stage": [
     1440,
     900
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "16:9 on a 16:9 TV: fills the width, nothing cut",
+   "stage": [
+    1920,
+    1080
    ],
    "video": [
     1920,
@@ -2466,7 +2531,26 @@
    "cut": 0
   },
   {
-   "name": "portrait phone 390x844, 16:9: fills the width",
+   "name": "baked 2.39 bars in a 16:9 frame on a 919x412 phone: the real picture fills the width",
+   "stage": [
+    919,
+    412
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0.125,
+    0.125,
+    0,
+    0
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "portrait phone 390x844, 16:9: fills the width, nothing cut",
    "stage": [
     390,
     844
@@ -2479,7 +2563,7 @@
    "cut": 0
   },
   {
-   "name": "9:16 clip on a TV: whole picture",
+   "name": "9:16 clip on a TV: fills the width",
    "stage": [
     1920,
     1080
@@ -2488,7 +2572,7 @@
     1080,
     1920
    ],
-   "want": "contain",
+   "want": "width",
    "cut": 0.6836
   }
  ]

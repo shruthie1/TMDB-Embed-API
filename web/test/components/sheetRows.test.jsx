@@ -241,13 +241,14 @@ describe('picture fit in the settings sheet', () => {
   const rows = (c) => [...c.querySelectorAll('.pmenu-sheet [role="menuitemradio"]')]
     .map(b => b.textContent.trim());
 
-  it('lists Auto, Fit width, Fit whole, Fill screen and Stretch on a phone, current one ticked', () => {
+  it('lists Fit width, Fit whole, Fill screen and Stretch on a phone (no Auto), current one ticked', () => {
     isCompact = true;
     const onSetFit = vi.fn();
-    const { container, unmount } = openSheet({ fit: 'cover', autoAs: 'width', onSetFit }, 'Picture');
+    const { container, unmount } = openSheet({ fit: 'cover', onSetFit }, 'Picture');
     const r = rows(container);
-    const fits = ['Auto (full width)', 'Fit width', 'Fit whole', 'Fill screen', 'Stretch'];
+    const fits = ['Fit width', 'Fit whole', 'Fill screen', 'Stretch'];
     expect(r.filter(t => fits.includes(t))).toEqual(fits);
+    expect(r.some(t => /^Auto/.test(t))).toBe(false);
     const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
     expect(on).toContain('Fill screen');
     const stretch = [...container.querySelectorAll('.pmenu-sheet [role="menuitemradio"]')]
@@ -257,12 +258,12 @@ describe('picture fit in the settings sheet', () => {
     unmount(); isCompact = false;
   });
 
-  it('ticks Auto when no fit is passed (the default), naming what it does', () => {
+  it('ticks Fit width when no fit is passed (the default) or an old auto value is', () => {
     isCompact = true;
-    for (const [autoAs, name] of [['width', 'Auto (full width)'], ['contain', 'Auto (whole picture)']]) {
-      const { container, unmount } = openSheet({ autoAs, onSetFit: () => {} }, 'Picture');
+    for (const extra of [{}, { fit: 'auto' }]) {
+      const { container, unmount } = openSheet({ ...extra, onSetFit: () => {} }, 'Picture');
       const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
-      expect(on).toEqual([name]);
+      expect(on).toEqual(['Fit width']);
       unmount();
     }
     isCompact = false;

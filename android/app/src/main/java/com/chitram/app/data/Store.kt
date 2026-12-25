@@ -337,17 +337,20 @@ class LastProviderStore(private val kv: KeyValue, private val now: () -> Long = 
  * the player draws on a bare SurfaceView, so PlayerScreen sizes it itself.
  */
 enum class VideoFit(val label: String, val resizeMode: Int) {
-    Auto("Auto", 0),             // default: full width unless that cuts over 10% of the picture height (AutoFit.MAX_CROP)
     Fit("Fit", 0),               // RESIZE_MODE_FIT: whole picture, bars where the shapes differ
     Fill("Fill", 4),             // RESIZE_MODE_ZOOM: fill the screen, crop the overflow
-    FitWidth("Fit width", 1),    // RESIZE_MODE_FIXED_WIDTH: full width, crop top and bottom
+    FitWidth("Fit width", 1),    // default: RESIZE_MODE_FIXED_WIDTH, full width of the real picture, crop top and bottom
     Stretch("Stretch", 3);       // RESIZE_MODE_FILL: fill the screen, distort
 
-    /** Phone bar button cycle: Auto (default), Fit width, Fit, Fill, Stretch, round. */
-    fun next(): VideoFit = when (this) { Auto -> FitWidth; FitWidth -> Fit; Fit -> Fill; Fill -> Stretch; Stretch -> Auto }
+    /** Phone bar button cycle: Fit width (default), Fit, Fill, Stretch, round. */
+    fun next(): VideoFit = when (this) { FitWidth -> Fit; Fit -> Fill; Fill -> Stretch; Stretch -> FitWidth }
 
     companion object {
-        fun parse(s: String?): VideoFit? = entries.firstOrNull { it.name == s }
+        /** "Auto" was the default before 1.2.107 (saved values, menu keys): it is Fit width now. */
+        fun parse(s: String?): VideoFit? = when (s) {
+            "Auto" -> FitWidth
+            else -> entries.firstOrNull { it.name == s }
+        }
     }
 }
 
@@ -365,16 +368,17 @@ class PlayerPrefs(private val kv: KeyValue) {
         set(v) = kv.put(TV_FIT, v?.name)
 
     /**
-     * Every film starts in Fit (whole picture) on the REAL picture: the largest
-     * picture the current screen shows with nothing cut, baked bars removed
-     * (player/AutoFit.kt, same as web). A stored choice is NOT read: a crop
+     * Every film starts in Fit width on the REAL picture, baked bars removed
+     * (player/AutoFit.kt, same as web), on every screen: no side bars, top and
+     * bottom cut where the screen is wider than the film (owner, 2026-12-25:
+     * the old 10% crop limit left side bars on phones). A stored choice is NOT read: a crop
      * picked for one film or one screen stuck to every later film (a phone Fill
      * choice cut every 16:9 film). A hand choice holds for the film being
      * watched only (PlayerScreen state). [fit]/[tvFit] stay readable so an old
      * value does no harm, but nothing writes them any more.
      */
     @Suppress("UNUSED_PARAMETER")
-    fun fitFor(isTv: Boolean): VideoFit = VideoFit.Auto
+    fun fitFor(isTv: Boolean): VideoFit = VideoFit.FitWidth
 
     /** Subtitles on/off, client-wide, from the last explicit pick; null = never chosen (SubsPolicy). */
     var subsOn: Boolean?

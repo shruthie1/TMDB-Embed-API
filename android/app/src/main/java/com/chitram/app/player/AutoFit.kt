@@ -35,7 +35,6 @@ object AutoFit {
     const val SLOW_MS = 1000L
     const val FAST_SAMPLES = 20
     const val SHAPE_GAIN = 0.02
-    const val MAX_CROP = 0.1
     const val COPY_LIMIT_MS = 250L
     const val MEMORY_MAX = 200
     const val GROW_MS = 250
@@ -54,13 +53,16 @@ object AutoFit {
     val NO_BARS = Bars()
 
     /**
-     * Whether reading frames can change anything (web shouldSample). Fit on a
-     * screen the frame's shape is already as large as it can be whatever bars
-     * the frame carries, so a 16:9 TV does no work there.
+     * Whether reading frames can change anything (web shouldSample). Fit and
+     * Fit width (the default) on a screen the frame's shape show the whole
+     * frame, and top and bottom bars cannot change the width scale, so a 16:9
+     * TV does no work there, as before 1.2.107. The cost: a 4:3 film
+     * pillarboxed inside a 16:9 frame keeps its side bars there.
      */
     fun shouldSample(mode: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double): Boolean {
         if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return false
-        if (mode != "contain" && mode != "auto") return true
+        val m = normalizeFit(mode)
+        if (m == "cover" || m == "fill") return true
         return abs((stageW / stageH) / (videoW / videoH) - 1) > SHAPE_GAIN
     }
 
@@ -103,7 +105,6 @@ object AutoFit {
 
     /** web fit names: contain (Fit whole), width, cover (Fill screen), fill (Stretch). */
     fun modeOf(f: VideoFit): String = when (f) {
-        VideoFit.Auto -> "auto"
         VideoFit.Fit -> "contain"
         VideoFit.FitWidth -> "width"
         VideoFit.Fill -> "cover"
@@ -292,12 +293,18 @@ object AutoFit {
         return if (o.picture.h > 0) (o.cut.top + o.cut.bottom) / o.picture.h else 0.0
     }
 
-    /** auto = full width unless that cuts more than [MAX_CROP] of the picture height, else whole (web resolveFit). */
+    private val MODES = listOf("width", "contain", "cover", "fill")
+
+    /** web normalizeFit: the old "auto" (default before 1.2.107) and unknown values are Fit width. */
+    fun normalizeFit(mode: String?): String = if (mode in MODES) mode!! else "width"
+
+    /** web resolveFit: an old "auto" value is Fit width; others stay. */
+    @Suppress("UNUSED_PARAMETER")
     fun resolveFit(mode: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): String =
-        if (mode != "auto") mode else if (widthCut(stageW, stageH, videoW, videoH, bars) <= MAX_CROP + 1e-9) "width" else "contain"
+        normalizeFit(mode)
 
     fun fitBox(mode0: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): Layout {
-        val mode = if (mode0 == "auto") resolveFit(mode0, stageW, stageH, videoW, videoH, bars) else mode0
+        val mode = normalizeFit(mode0)
         val aw = videoW * (1 - bars.left - bars.right)
         val ah = videoH * (1 - bars.top - bars.bottom)
         val sx: Double; val sy: Double

@@ -1,7 +1,7 @@
 'use client';
-import { autoLabel } from '../lib/player/autoFit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
+import { normalizeFit } from '../lib/player/autoFit';
 import { NO_WVC_HASH } from '../lib/cast';
 import { playingAudioLanguage, languageAudioMenu } from '../lib/player/audioSelection';
 import MenuRow from './player/MenuRow';
@@ -93,8 +93,8 @@ export function sourceMeta(source) {
  * list moved out to its own "Servers" control on 2026-09-22, so this sheet no
  * longer duplicates it.
  */
-const FITS = [['auto', 'Auto'], ['width', 'Fit width'], ['contain', 'Fit whole'], ['cover', 'Fill screen'], ['fill', 'Stretch']];
-const fitName = (mode, autoAs) => (mode === 'auto' ? autoLabel(autoAs) : (FITS.find(([m]) => m === mode) || [mode, mode])[1]);
+const FITS = [['width', 'Fit width'], ['contain', 'Fit whole'], ['cover', 'Fill screen'], ['fill', 'Stretch']];
+const fitName = (mode) => (FITS.find(([m]) => m === mode) || [mode, mode])[1];
 
 /**
  * Playback speed. The one setting every stream supports, so the sheet always
@@ -120,7 +120,7 @@ export function subsReason(status) {
  */
 const SUB_KEYS = new Set(['ArrowLeft', 'Escape', 'Backspace']);
 function SettingsMenu({ subs, subStatus, currentSub, onPickSub, subLoading, subPrefs, onSubPrefs,
-                          onClose, picks, subOpen, fit, autoAs, onSetFit, speed, onSetSpeed, level, onLevel }) {
+                          onClose, picks, subOpen, fit, onSetFit, speed, onSetSpeed, level, onLevel }) {
   const ref = useRef(null);
   useEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -137,7 +137,7 @@ function SettingsMenu({ subs, subStatus, currentSub, onPickSub, subLoading, subP
   }, [level, subOpen]);
   const speedLabel = (SPEEDS.find(([r]) => r === speed) || [1, 'Normal'])[1];
   const subLabel = currentSub ? (subs.find((t) => t.id === currentSub)?.name || 'On') : 'Off';
-  const fitLabel = fitName(fit, autoAs);
+  const fitLabel = fitName(fit);
   const head = (title, back) => (
     <div className="pmenu-sheet-head">
       {back
@@ -178,7 +178,7 @@ function SettingsMenu({ subs, subStatus, currentSub, onPickSub, subLoading, subP
   } else if (level === 'picture') {
     body = (<>{head('Picture', true)}<div className="pmenu-sheet-body">
       {FITS.map(([mode]) => (
-        <Row key={mode} label={fitName(mode, autoAs)} selected={fit === mode} onClick={() => { onSetFit(mode); onLevel(null); }} />
+        <Row key={mode} label={fitName(mode)} selected={fit === mode} onClick={() => { onSetFit(mode); onLevel(null); }} />
       ))}</div></>);
   } else if (level === 'subtitles') {
     body = (<>{head('Subtitles', true)}<div className="pmenu-sheet-body">
@@ -303,7 +303,7 @@ export default function PlayerControls({
   refreshSources = null,
   audioSync = null,
   subs = [], subStatus = 'loading', currentSub = null, onPickSub, subLoading = false,
-  fit = 'auto', autoAs = null, onCycleFit, onSetFit,
+  fit: fitIn = 'width', onCycleFit, onSetFit,
   subPrefs = { scale: 1, offsetMs: 0 }, onSubPrefs,
   levels = [], currentLevel = -1, autoLevel, onPickLevel,
   audioTracks = [], currentAudio, onPickAudio, onPickPair,
@@ -326,6 +326,8 @@ export default function PlayerControls({
   // thumbnails come only from rows loaded for it.
   requestKey = null,
 }) {
+  // An old 'auto' (the default before 1.2.107) ticks Fit width.
+  const fit = normalizeFit(fitIn);
   const [state, setState] = useState({ playing: false, t: 0, dur: 0, buffered: 0, muted: false, vol: 1 });
   // Which picker is open. Visibility itself is owned by the player
   // (useControlVisibility) - a single writer, because two of them racing is
@@ -1001,7 +1003,7 @@ export default function PlayerControls({
                   subPrefs={subPrefs} onSubPrefs={onSubPrefs}
                   onClose={() => openMenu(null)}
                   picks={<>{qualityPick}{videoPick}</>} subOpen={menu === 'quality' || menu === 'video'}
-                  fit={fit} autoAs={autoAs} onSetFit={compact || tv ? onSetFit : null}
+                  fit={fit} onSetFit={compact || tv ? onSetFit : null}
                   level={sheetLevel}
                   // Up one level keeps the sheet open, the same as a drilled Server
                   // list: the player's Back handler closed it in this same event.
@@ -1016,14 +1018,11 @@ export default function PlayerControls({
               its D-pad row short and the remote still reaches the fit. */}
           {!compact && !tv && (
           <button className="icon-btn focusable" data-focus=""
-                  aria-label={`Picture fit: ${fit === 'auto' ? autoLabel(autoAs).toLowerCase()
-                    : fit === 'width' ? 'fit width'
+                  aria-label={`Picture fit: ${fit === 'width' ? 'fit width'
                     : fit === 'contain' ? 'whole frame'
                     : fit === 'cover' ? 'fill and crop' : 'stretch'}`}
-                  title={fit === 'auto' ? autoLabel(autoAs) : undefined}
                   onClick={() => onCycleFit?.()}>
-            <Icon name={fit === 'auto' ? (autoAs === 'width' ? 'fit-width' : 'fit-contain')
-                      : fit === 'width' ? 'fit-width'
+            <Icon name={fit === 'width' ? 'fit-width'
                       : fit === 'contain' ? 'fit-contain'
                       : fit === 'cover' ? 'fit-cover' : 'fit-fill'} size={17} />
           </button>

@@ -1,6 +1,6 @@
 'use client';
 import RefreshSources from '../RefreshSources';
-import { autoLabel } from '../../lib/player/autoFit';
+import { normalizeFit } from '../../lib/player/autoFit';
 import { playingAudioLanguage, languageAudioMenu } from '../../lib/player/audioSelection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { audioOptions } from '../../lib/player/audioOptions';
@@ -83,9 +83,11 @@ export default function TvBar({
   sourcesPending = false, onClose, onCheckSources, checkingSources = false,
   // "Refresh sources" (useRefreshSources): first in the Server row.
   refreshSources = null,
-  fit = 'auto', autoAs = null, onSetFit,
+  fit: fitIn = 'width', onSetFit,
   subs = [], currentSub, onPickSub, subLoading = false,
 }) {
+  // An old 'auto' (the default before 1.2.107) ticks Fit width.
+  const fit = normalizeFit(fitIn);
   /**
    * The bar hides itself.
    *
@@ -405,7 +407,7 @@ export default function TvBar({
       <div className="tvbar-row" data-focus-group="">
         <span className="tvbar-k">Picture</span>
         <div className="tvbar-btns">
-          {[['auto', autoLabel(autoAs)], ['width', 'Fit width'], ['contain', 'Fit whole'], ['cover', 'Fill screen'], ['fill', 'Stretch']]
+          {[['width', 'Fit width'], ['contain', 'Fit whole'], ['cover', 'Fill screen'], ['fill', 'Stretch']]
             .map(([mode, label]) => (
               <button key={mode} type="button"
                       className={`tvbar-btn focusable ${fit === mode ? 'on' : ''}`}

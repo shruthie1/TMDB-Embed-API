@@ -6,6 +6,23 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **The picture always fills the screen width** (web and APK 1.2.107, versionCode 120, every
+  screen). The phone app showed black side bars because the default fell back to the whole picture
+  when filling the width cut more than 10% of its height. That limit (`MAX_CROP`) is gone. The
+  default is now "Fit width" on the real picture (baked bars removed): a 16:9 film on a 20:9 phone
+  loses about 20% of its height, top and bottom. It re-applies on rotation and resize; an upright
+  phone is unchanged. The Picture menu has one "Fit width" row as the default and no "Auto" row;
+  Fit whole, Fill screen and Stretch stay. An old saved or passed "auto" value means Fit width. A
+  16:9 TV still reads no frames. Known cost: a 4:3 film boxed inside a 16:9 frame keeps its side
+  bars on a 16:9 TV, and a portrait clip on a TV is cut to a strip.
+- **HubCloud is its own provider** (server, web and APK). It is asked directly on HDPlay4u by the
+  title's own id, not through MultiMovies, so a MultiMovies gap or outage no longer hides its rows.
+  Films use the IMDb id, or the TMDB id when there is none; series use the TMDB id. A film the site
+  lacks is "not listed". So is a missing episode, which the site redirects to another episode of
+  the series. Network and server faults stay errors. The Server menu shows HubCloud as its own
+  group. The provider key is unchanged, so play history and health carry over. Config version is 8:
+  the server then replaces the older Supabase record (old host, no seal secret) by itself.
+
 - **HubCloud is its own provider** (server, web and APK). It is asked directly on HDPlay4u by the
   title's own id, not through MultiMovies, so a MultiMovies gap or outage no longer hides its rows.
   Films use the IMDb id, or the TMDB id when there is none; series use the TMDB id. A film the site

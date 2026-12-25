@@ -39,7 +39,6 @@ export const AUTOFIT = Object.freeze({
   SLOW_MS: 1000,       // also after sure: any lit pixel in a bar must remove the crop fast
   FAST_SAMPLES: 20,
   SHAPE_GAIN: 0.02,    // Fit whole samples only when screen and frame shapes differ by more
-  MAX_CROP: 0.1,       // the default (auto) fills the width unless that cuts more of the visible picture height
   COPY_LIMIT_MS: 250,  // APK: a slower PixelCopy stops sampling for the play
   MEMORY_MAX: 200,     // sure results remembered per file (title, provider, row, frame size)
   GROW_MS: 250,        // the picture grows to the crop over this long (instant on release)
@@ -48,29 +47,33 @@ export const AUTOFIT = Object.freeze({
 /** Film ratios a real letterbox or pillarbox leaves (picture width / height). */
 export const RATIOS = Object.freeze([1.33, 1.37, 1.43, 1.5, 1.66, 1.85, 1.9, 2, 2.2, 2.35, 2.39, 2.4, 2.55, 2.76]);
 
-const MODES = ['auto', 'contain', 'width', 'cover', 'fill'];
+const MODES = ['width', 'contain', 'cover', 'fill'];
 export const FIT_MODES = MODES;
 /**
- * Default: 'auto' fills the width with the real picture (baked bars removed)
- * unless that cuts more than MAX_CROP of its height in total; then the whole
- * picture (contain). Re-decided on every resize and rotation.
+ * Default: Fit width on the REAL picture (baked bars removed), on every
+ * screen. A 16:9 film on a 20:9 phone loses about 20% of its height to fill
+ * the width; the owner chose that over side bars (2026-12-25, after the 10%
+ * crop limit left black sides in the phone app). Re-decided on every resize
+ * and rotation; an upright phone already shows the whole picture this way.
  */
-export const DEFAULT_FIT = 'auto';
+export const DEFAULT_FIT = 'width';
 
-/** The default names what it is doing on this screen now (APK autoLabel has the same words). */
-export const autoLabel = (autoAs) => (autoAs === 'width' ? 'Auto (full width)' : autoAs === 'contain' ? 'Auto (whole picture)' : 'Auto');
+/**
+ * A stored or passed fit as a mode the player knows. 'auto' was the default
+ * before 1.2.107 and is now Fit width; anything unknown is the default too.
+ */
+export const normalizeFit = (mode) => (MODES.includes(mode) ? mode : DEFAULT_FIT);
 
-/** Share of the visible picture height that filling the width would cut. */
+/** Share of the visible picture height that filling the width cuts. */
 export function widthCut({ stageW, stageH, videoW, videoH, bars }) {
   if (!stageW || !stageH || !videoW || !videoH) return 0;
   const o = fitBox({ mode: 'width', stageW, stageH, videoW, videoH, bars });
   return o.picture.h > 0 ? (o.cut.top + o.cut.bottom) / o.picture.h : 0;
 }
 
-/** The fit a mode means here: 'auto' becomes 'width' or 'contain'; others stay. */
-export function resolveFit({ mode, ...size }) {
-  if (mode !== 'auto') return mode;
-  return widthCut(size) <= AUTOFIT.MAX_CROP + 1e-9 ? 'width' : 'contain';
+/** The fit a mode means here: an old 'auto' (or unknown) value is Fit width; others stay. */
+export function resolveFit({ mode }) {
+  return normalizeFit(mode);
 }
 
 /**
@@ -295,15 +298,18 @@ export class BarMemory {
  * Whether reading frames can change anything. Fit whole on a screen the same
  * shape as the frame is already as large as it can be whatever bars the frame
  * carries (a 2.39 picture in a 16:9 frame on a 16:9 TV already spans the
- * width), so the weak Fire TV does no work there. Fit width, Fill and Stretch
- * always gain from removing bars. Re-checked on every resize, rotation, mode
- * or frame change.
+ * width), so the weak Fire TV does no work there; Fit width the same. Fill
+ * and Stretch always gain from removing bars. Re-checked on every resize,
+ * rotation, mode or frame change.
  */
 export function shouldSample({ mode, stageW, stageH, videoW, videoH }) {
   if (!stageW || !stageH || !videoW || !videoH) return false;
-  // auto is width or contain; on a screen the frame's shape both are the
-  // whole frame and removing bars cannot grow the picture (the weak TV case).
-  if (mode !== 'contain' && mode !== 'auto') return true;
+  const m = normalizeFit(mode);
+  // Fit width (the default) and Fit whole: on a screen the frame's shape both
+  // show the whole frame, and top and bottom bars cannot change the width
+  // scale, so the weak 16:9 TV reads no frames, as before 1.2.107. The cost:
+  // a 4:3 film pillarboxed inside a 16:9 frame keeps its side bars there.
+  if (m === 'cover' || m === 'fill') return true;
   return Math.abs((stageW / stageH) / (videoW / videoH) - 1) > AUTOFIT.SHAPE_GAIN;
 }
 
@@ -316,7 +322,7 @@ export function shouldSample({ mode, stageW, stageH, videoW, videoH }) {
  * videoW is the display width of the frame (pixel aspect applied).
  */
 export function fitBox({ mode, stageW, stageH, videoW, videoH, bars = NO_BARS }) {
-  if (mode === 'auto') mode = resolveFit({ mode, stageW, stageH, videoW, videoH, bars });
+  mode = normalizeFit(mode);
   const W = stageW, H = stageH;
   const b = bars || NO_BARS;
   const aw = videoW * (1 - b.left - b.right), ah = videoH * (1 - b.top - b.bottom);

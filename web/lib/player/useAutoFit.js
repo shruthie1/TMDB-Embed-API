@@ -176,24 +176,22 @@ export function useAutoFit({ videoRef, stageRef, fit, native = false, file = nul
     return () => { dead = true; stats.active = false; clearTimeout(timer); video.removeEventListener('seeking', onSeek); };
   }, [videoRef, active, sourceGen, fileKey]);
 
-  if (!stage || !frame) return { layout: null, style: undefined, resolved: null, autoAs: null };
+  if (!stage || !frame) return { layout: null, style: undefined, resolved: null };
   // Native controls can crop the bars only with object-view-box; without it
   // the frame is fitted as it is, and the maths must say so.
   const canCrop = !native || (typeof CSS !== 'undefined' && CSS.supports?.('object-view-box', 'inset(0%)'));
   // Bars count only while they are being checked: with sampling off nothing would release a
-  // crop, so bars found in Fill would keep cutting a full-frame scene after going back to Auto.
+  // crop, so bars found in Fill would keep cutting a full-frame scene after going back to Fit width.
   const used = canCrop && active ? bars : NO_BARS;
-  // 'auto' becomes 'width' or 'contain' here, re-decided on every resize,
-  // rotation, frame or bars change (MAX_CROP rule).
+  // Placed again on every resize, rotation, frame or bars change; an old
+  // 'auto' value means Fit width (resolveFit).
   const size = { stageW: stage.w, stageH: stage.h, videoW: frame.w, videoH: frame.h, bars: used };
   const resolved = resolveFit({ mode: fit, ...size });
-  // What Auto would do here, for its menu label, whatever fit is chosen now (as on the APK).
-  const autoAs = resolveFit({ mode: 'auto', ...size });
   const layout = { bars: used, ...fitBox({ mode: resolved, ...size }) };
   const style = videoStyle(layout, { mode: resolved, native, stageH: stage.h });
   if (grow && !native && style) {
     const ms = `${AUTOFIT.GROW_MS}ms ease-out`;
     style.transition = `left ${ms}, top ${ms}, width ${ms}, height ${ms}`;
   }
-  return { layout, style, resolved, autoAs };
+  return { layout, style, resolved };
 }
