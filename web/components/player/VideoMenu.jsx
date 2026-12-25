@@ -101,8 +101,9 @@ export default function VideoMenu({
     : (currentSource || labels[0]);
   const incomplete = choices.some(c => c.source?.incomplete);
   const only = false;
-  // The row's own group wins; else the record's group, else its label ("VidRock").
-  const providerName = c => c.source?.providerGroup || providerGroup(c.source?.provider)
+  // The record's group wins: a saved row or an older server may still say
+  // MultiMovies. Else the row's group, else the record label ("VidRock").
+  const providerName = c => providerGroup(c.source?.provider) || c.source?.providerGroup
     || providerLabel(c.source?.provider) || c.source?.provider || c.label || 'Stream';
   const groups = new Map();
   orderMenuChoices(choices).forEach(c => { const name = providerName(c); if (!groups.has(name)) groups.set(name, []); groups.get(name).push(c); });

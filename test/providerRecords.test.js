@@ -88,10 +88,14 @@ test('server route and surface tables are unchanged', () => {
     assert.deepEqual(plain(R.PROVIDER_SURFACES), before.surfaces);
 });
 
-test('MultiMovies servers, labels, groups and scored providers are unchanged', () => {
+test('MultiMovies servers, labels and scored providers are unchanged; each server has its own group', () => {
     const identity = require('../lib/mmhub/identity');
     assert.deepEqual(identity.SERVERS, before.servers);
-    for (const [id, meta] of Object.entries(before.metadata)) assert.deepEqual(identity.metadata(id), meta, id);
+    // Since 2026-12-26 each MultiMovies server is its own group, named like its label.
+    for (const [id, meta] of Object.entries(before.metadata)) {
+        const want = meta.providerGroup === 'MultiMovies' ? { ...meta, providerGroup: meta.serverLabel } : meta;
+        assert.deepEqual(identity.metadata(id), want, id);
+    }
     assert.deepEqual(identity.metadata('nosuch'), {});
     const ranking = require('../lib/mmhub/ranking');
     assert.deepEqual(sorted(ranking.MM_PROVIDERS), sorted(before.mmProviders));

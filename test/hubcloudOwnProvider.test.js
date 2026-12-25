@@ -12,7 +12,7 @@ const shipped = require('../routes/resolve-config.json');
 
 test('HubCloud rows are their own group; MultiMovies servers keep theirs', () => {
     assert.deepEqual(identity.metadata('hubcloud'), { providerGroup: 'HubCloud', serverLabel: 'HubCloud' });
-    assert.equal(identity.metadata('vidrift').providerGroup, 'MultiMovies');
+    assert.equal(identity.metadata('vidrift').providerGroup, 'Vidrift');
     const { normaliseStreams } = require('../utils/streamSchema');
     const [row] = normaliseStreams([{ url: 'https://cdn.example/m.m3u8', provider: 'hubcloud', quality: '1080p' }]);
     assert.equal(row.provider, 'hubcloud', 'the provider key keeps play history, health and routes');

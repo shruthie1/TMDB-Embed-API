@@ -19,7 +19,7 @@ describe('Telugu-first modals',()=>{
  it('orders providers by Telugu quality and keeps source identity on click',()=>{
   const choices=[choice('HindiServer',2160,['Hindi']),choice('NetMirror',720,['English','Hindi','Kannada','Telugu']),choice('MultiMovies',2160,['Telugu'])];
   const pick=vi.fn();const r=render(<VideoMenu choices={choices} currentId="HindiServer" open onToggle={()=>{}} onPick={pick}/>);
-  const rows=r.getAllByRole('menuitemradio');expect(rows.map(e=>e.textContent.match(/HindiServer|NetMirror|MultiMovies/)[0])).toEqual(['MultiMovies','NetMirror','HindiServer']);expect(rows[1].textContent).toContain('Telugu, Hindi, English');expect(rows[1].textContent).not.toMatch(/\+1/);
+  const rows=r.getAllByRole('menuitemradio');expect(rows.map(e=>e.textContent.match(/HindiServer|NetMirror|VidBolt/)[0])).toEqual(['VidBolt','NetMirror','HindiServer']);expect(rows[1].textContent).toContain('Telugu, Hindi, English');expect(rows[1].textContent).not.toMatch(/\+1/);
   // Every panel opens on its active (checked) row; Telugu still sorts first.
   expect(document.activeElement).toBe(rows[2]);
   fireEvent.click(rows[0]);fireEvent.click(r.getAllByRole('menuitemradio')[0]);expect(pick.mock.calls[0][0]).toBe(choices[2]);

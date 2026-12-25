@@ -354,7 +354,7 @@
     {
       "id": "multimovies",
       "label": "VidBolt",
-      "group": "MultiMovies",
+      "group": "VidBolt",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -374,7 +374,7 @@
     {
       "id": "vidrift",
       "label": "Vidrift",
-      "group": "MultiMovies",
+      "group": "Vidrift",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -414,7 +414,7 @@
     {
       "id": "vidout",
       "label": "VIDOUT",
-      "group": "MultiMovies",
+      "group": "VIDOUT",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -434,7 +434,7 @@
     {
       "id": "insertunit",
       "label": "Insertunit",
-      "group": "MultiMovies",
+      "group": "Insertunit",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -454,7 +454,7 @@
     {
       "id": "gdmirror",
       "label": "GD mirror",
-      "group": "MultiMovies",
+      "group": "GD mirror",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -474,7 +474,7 @@
     {
       "id": "cineverse",
       "label": "Cineverse",
-      "group": "MultiMovies",
+      "group": "Cineverse",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -494,7 +494,7 @@
     {
       "id": "nexus",
       "label": "Nexus",
-      "group": "MultiMovies",
+      "group": "Nexus",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -592,5 +592,5 @@
       }
     }
   ],
-  "revision": "dc56160b1d72d00a"
+  "revision": "ef10b2bb555b058c"
 }

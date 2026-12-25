@@ -118,7 +118,7 @@
     "codecs": "avc1.640028,mp4a.40.2",
     "videoCodec": "avc",
     "serverLabel": "Cineverse",
-    "providerGroup": "MultiMovies"
+    "providerGroup": "Cineverse"
    }
   ],
   "direct": false
@@ -247,7 +247,7 @@
      "User-Agent"
     ],
     "provider": "cineverse",
-    "providerGroup": "MultiMovies",
+    "providerGroup": "Cineverse",
     "serverLabel": "Cineverse",
     "title": "Cineverse · Hindi/Tamil",
     "quality": "1080p",

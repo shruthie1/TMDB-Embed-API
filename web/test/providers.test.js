@@ -32,7 +32,7 @@ describe('shipped values', () => {
     expect(providerLabel('multimovies')).toBe('VidBolt');
     expect(providerLabel('castletv+vidrock')).toBeNull();
     expect(providerLabel('somethingnew')).toBeNull();
-    expect(providerGroup('vidrift')).toBe('MultiMovies');
+    expect(providerGroup('vidrift')).toBe('Vidrift');
     expect(providerGroup('vidrock')).toBeNull();
     expect(providerIds('CastleTV+VidRock')).toEqual(['castletv', 'vidrock']);
   });

@@ -36,7 +36,7 @@ class ProviderRecordsTest {
         val oldMm = mapOf("multimovies" to "VidBolt", "vidrift" to "Vidrift", "insertunit" to "Insertunit", "vidout" to "VIDOUT", "gdmirror" to "GD mirror", "cineverse" to "Cineverse", "nexus" to "Nexus")
         for (p in ShippedProviders.LIST.map { it.id } + "unknownone") {
             val s = row(p)!!
-            val group = if (p == "hubcloud") "HubCloud" else if (p in oldMm) "MultiMovies" else p
+            val group = if (p == "hubcloud") "HubCloud" else oldMm[p] ?: p
             val label = if (p == "hubcloud") "HubCloud" else oldMm[p]
             assertEquals(p, group, ProviderFamilies.group(s))
             assertEquals(p, label, ProviderFamilies.label(s))

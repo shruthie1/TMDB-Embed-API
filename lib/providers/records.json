@@ -290,7 +290,7 @@
     {
       "id": "multimovies",
       "label": "VidBolt",
-      "group": "MultiMovies",
+      "group": "VidBolt",
       "type": "code",
       "entry": "getMultimoviesStreams",
       "state": "on",
@@ -379,7 +379,7 @@
     {
       "id": "vidrift",
       "label": "Vidrift",
-      "group": "MultiMovies",
+      "group": "Vidrift",
       "type": "code",
       "entry": "getVidriftStreams",
       "state": "on",
@@ -518,7 +518,7 @@
     {
       "id": "vidout",
       "label": "VIDOUT",
-      "group": "MultiMovies",
+      "group": "VIDOUT",
       "type": "catalogue-hls",
       "entry": "getVidoutStreams",
       "state": "on",
@@ -614,7 +614,7 @@
     {
       "id": "insertunit",
       "label": "Insertunit",
-      "group": "MultiMovies",
+      "group": "Insertunit",
       "type": "embed-hls",
       "entry": "getInsertunitStreams",
       "state": "on",
@@ -707,7 +707,7 @@
     {
       "id": "gdmirror",
       "label": "GD mirror",
-      "group": "MultiMovies",
+      "group": "GD mirror",
       "type": "linked",
       "entry": "getGdMirrorStreams",
       "state": "on",
@@ -791,7 +791,7 @@
     {
       "id": "cineverse",
       "label": "Cineverse",
-      "group": "MultiMovies",
+      "group": "Cineverse",
       "type": "linked",
       "entry": "getCineverseStreams",
       "state": "on",
@@ -868,7 +868,7 @@
     {
       "id": "nexus",
       "label": "Nexus",
-      "group": "MultiMovies",
+      "group": "Nexus",
       "type": "code",
       "entry": "getNexusStreams",
       "state": "on",

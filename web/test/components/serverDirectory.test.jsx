@@ -24,19 +24,21 @@ describe('compact provider stream list', () => {
     fireEvent.click(view.getByRole('menuitem',{name:'Check for more streams'}));
     expect(check).toHaveBeenCalledTimes(2);
   });
-  it('names a group from the provider record when the row has none, and the row group wins',()=>{
+  it('names a group from the provider record, also when a saved row still says MultiMovies; an unknown provider keeps the row group',()=>{
     const choices=[
       {id:'v0',label:'vidrock',source:{id:'v0',provider:'vidrock'}},
       {id:'g0',label:'gdmirror',source:{id:'g0',provider:'gdmirror'}},
-      {id:'h0',label:'hubcloud',source:{id:'h0',provider:'hubcloud',providerGroup:'Server Group'}},
+      {id:'h0',label:'hubcloud',source:{id:'h0',provider:'hubcloud',providerGroup:'MultiMovies'}},
       {id:'u0',label:'oddone',source:{id:'u0',provider:'oddone'}},
+      {id:'n0',label:'newone',source:{id:'n0',provider:'newone',providerGroup:'Server Group'}},
     ];
     const view=render(<VideoMenu open choices={choices} currentId="v0"/>);
     const names=view.getAllByRole('menuitemradio').map((r)=>r.textContent);
     expect(names.some((t)=>t.startsWith('VidRock'))).toBe(true);
-    expect(names.some((t)=>t.startsWith('MultiMovies'))).toBe(true);
+    expect(names.some((t)=>t.startsWith('GD mirror'))).toBe(true);
+    expect(names.some((t)=>t.startsWith('HubCloud'))).toBe(true);
     expect(names.some((t)=>t.startsWith('Server Group'))).toBe(true);
     expect(names.some((t)=>t.startsWith('oddone'))).toBe(true);
-    expect(names.some((t)=>/^vidrock|^HubCloud/.test(t))).toBe(false);
+    expect(names.some((t)=>/^vidrock|^MultiMovies/.test(t))).toBe(false);
   });
 });

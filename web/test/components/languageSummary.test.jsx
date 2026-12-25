@@ -50,8 +50,8 @@ describe('VideoMenu and TvBar render the capped line', () => {
   // 2026-12-24 (user: "we don't have to show external, keep it compact slim"):
   // no visible "+N"; the row's accessible name still lists every language.
   it('drilled row: three names, no "+N", every language in the accessible name', () => {
-    const choices = [choice({ ...leoRow, providerGroup: 'MultiMovies' }, 0), choice({ ...leoRow, providerGroup: 'MultiMovies', languages: ['Telugu', 'Tamil', 'English'], audio: undefined, audioLanguages: undefined }, 1)];
-    const r = render(<VideoMenu choices={choices} currentId="r0" open provider="MultiMovies" onProvider={() => {}} onToggle={() => {}} lead="Telugu" />);
+    const choices = [choice({ ...leoRow, providerGroup: 'VidBolt' }, 0), choice({ ...leoRow, providerGroup: 'VidBolt', languages: ['Telugu', 'Tamil', 'English'], audio: undefined, audioLanguages: undefined }, 1)];
+    const r = render(<VideoMenu choices={choices} currentId="r0" open provider="VidBolt" onProvider={() => {}} onToggle={() => {}} lead="Telugu" />);
     const [big, three] = r.getAllByRole('menuitemradio');
     expect(big.querySelector('.pmenu-meta').textContent).toBe('1080p · Telugu, Hindi, English');
     expect(big.textContent).not.toMatch(/\+\d/);
@@ -66,11 +66,11 @@ describe('VideoMenu and TvBar render the capped line', () => {
   });
 
   it('provider row summarises every row of the group', () => {
-    const choices = [choice({ ...leoRow, providerGroup: 'MultiMovies' }, 0)];
+    const choices = [choice({ ...leoRow, providerGroup: 'VidBolt' }, 0)];
     const r = render(<VideoMenu choices={choices} currentId="r0" open onToggle={() => {}} />);
     const row = r.getAllByRole('menuitemradio')[0];
     expect(row.querySelector('.pmenu-meta').textContent).toBe('1 stream · Telugu, Hindi, English');
-    expect(row.getAttribute('aria-label')).toMatch(/^MultiMovies\. 1 stream · Telugu, Hindi, English\. 27 audio languages: /);
+    expect(row.getAttribute('aria-label')).toMatch(/^VidBolt\. 1 stream · Telugu, Hindi, English\. 27 audio languages: /);
   });
 
   it('TV Server button: names, not codes, three at most, no "+N"', () => {
@@ -89,13 +89,13 @@ describe('VideoMenu and TvBar render the capped line', () => {
 const parts = (meta) => [...meta.children].map((el) => [el.className, el.textContent]);
 describe('Server cards: the meta line is one line', () => {
   it('drilled row: quality fixed, names shrink', () => {
-    const r = render(<VideoMenu choices={[choice({ ...leoRow, providerGroup: 'MultiMovies' }, 0)]} currentId="r0" open provider="MultiMovies" onProvider={() => {}} onToggle={() => {}} lead="Telugu" />);
+    const r = render(<VideoMenu choices={[choice({ ...leoRow, providerGroup: 'VidBolt' }, 0)]} currentId="r0" open provider="VidBolt" onProvider={() => {}} onToggle={() => {}} lead="Telugu" />);
     const meta = r.getAllByRole('menuitemradio')[0].querySelector('.pmenu-meta');
     expect(meta.classList.contains('pmenu-oneline')).toBe(true);
     expect(parts(meta)).toEqual([['pmenu-fixed', '1080p · '], ['pmenu-langs', 'Telugu, Hindi, English']]);
   });
   it('provider row: count fixed, a note after the names stays whole', () => {
-    const r = render(<VideoMenu choices={[choice({ ...leoRow, providerGroup: 'MultiMovies', incomplete: true }, 0)]} currentId="r0" open onToggle={() => {}} />);
+    const r = render(<VideoMenu choices={[choice({ ...leoRow, providerGroup: 'VidBolt', incomplete: true }, 0)]} currentId="r0" open onToggle={() => {}} />);
     const meta = r.getAllByRole('menuitemradio')[0].querySelector('.pmenu-meta');
     expect(meta.classList.contains('pmenu-oneline')).toBe(true);
     expect(parts(meta)).toEqual([['pmenu-fixed', '1 stream · '], ['pmenu-langs', 'Telugu, Hindi, English'], ['pmenu-fixed', ' · More streams pending']]);
