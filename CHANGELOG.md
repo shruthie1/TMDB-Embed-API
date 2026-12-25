@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Default picture fit is Auto** (web and APK, every screen): the picture fills the width unless
+  that cuts more than 10% of the real picture height (after baked black bars), then the whole
+  picture shows. It re-checks on resize and rotation. The menu shows "Auto (full width)" or
+  "Auto (whole picture)". Fit width by hand always fills the width. One shared limit,
+  `MAX_CROP` 0.1, and one shared fixture for both clients.
+
 ### Fixed
 
 - **TV details page**: focus goes to Play only when nothing else holds it (page, rail or update
@@ -12,6 +20,14 @@ All notable changes to this project will be documented in this file.
 - **CastleTV finds titles whose words are joined or split differently** (server): "Aakasamlo Oka
   Tara" now matches Castle's "Aakasam Lo Oka Tara". A film TMDB lists under an English title is
   also searched by its romanised other names, with the year checked.
+- **NetMirror and MultiMovies find films by their other names too** (server): when the TMDB
+  title finds nothing, they search by the romanised name (TMDB 1322273 "A STAR IN THE SKY" is
+  "Aakasam Lo Oka Tara"). Each hit must prove it is the film. MultiMovies needs the TMDB id on
+  the page. NetMirror needs a runtime that fits or the original language. NetMirror sends at most
+  one extra search per lookup. CastleTV hits need runtime or language evidence too, even for one
+  row. Other names use exact forms only, and home-country names come first. OneTouchTV gets no
+  other names, because it has no runtime or language to check. NetMirror and OneTouchTV now match
+  joined or split words.
 - **Home rows on the device** (APK): a row is no longer kept for 1 hour when the server says 10 minutes.
 - **The Home banner is no longer late after a browser-cached answer** (web): the browser and the
   service worker no longer serve stored Home rows; the CDN still does.

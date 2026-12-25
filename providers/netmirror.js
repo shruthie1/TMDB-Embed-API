@@ -7,7 +7,10 @@ const {
     looseTitle: loosenTitle,
     searchSpellings,
     isPrefixWithSuffixNoise,
+    sameJoined,
+    otherNames,
 } = require('../utils/titleMatch');
+const { fitsRuntime } = require('../lib/media/filmIdentity');
 
 // V3 also invalidates false-complete results from decorated season labels.
 // Metadata retains pagination cursors and separates catalog labels from audio.
@@ -605,7 +608,7 @@ function splitTitleLanguage(value) {
 // title, while 42 of 49 language-tagged rows resolved to a shared placeholder
 // file (files/220884, seen under unrelated films). The tagged rows are still
 // worth returning as extra options, just never as the primary pick.
-function pickSearchMatches(results, wantedTitle) {
+function pickSearchMatches(results, wantedTitle, { exact = false } = {}) {
     const wanted = normaliseTitle(wantedTitle);
     if (!wanted) return [];
     const rows = (results || [])
@@ -632,11 +635,80 @@ function pickSearchMatches(results, wantedTitle) {
     // Last pass: the catalogue may omit a sequel suffix TMDB carries, listing
     // "Devara" where TMDB says "Devara: Part 1". isPrefixWithSuffixNoise allows
     // only that - a whole-word prefix whose remainder is part/chapter noise -
-    // so a row that drops a real title word still loses to no match.
-    return rows
+    // so a row that drops a real title word still loses to no match. Never for
+    // an other name (`exact`): "Pushpa Raj" must not find "Pushpa Raj 2".
+    const prefixed = exact ? [] : rows
         .filter((row) => isPrefixWithSuffixNoise(normaliseTitle(row.base), wanted)
             || isPrefixWithSuffixNoise(loosenTitle(row.base), loose))
         .sort((a, b) => (a.language ? 1 : 0) - (b.language ? 1 : 0));
+    if (prefixed.length) return prefixed;
+
+    // Same title with its spaces ignored: "Aakasamlo Oka Tara" is "Aakasam Lo
+    // Oka Tara" (Telugu joins words freely). Exact letters, 4 or more.
+    return rows
+        .filter((row) => sameJoined(row.base, wantedTitle))
+        .sort((a, b) => (a.language ? 1 : 0) - (b.language ? 1 : 0));
+}
+
+// TMDB may hold only an English title while the catalogue lists the romanised
+// name (1322273 "A STAR IN THE SKY" / "Aakasam Lo Oka Tara", 2026-12-25).
+// newtv throttles bursts and a throttle poisons later lookups (CLAUDE.md rule
+// 5), so one lookup asks at most ONE other name, the best-ranked, in ONE search
+// on the first catalogue whose title search succeeded and found nothing. Films
+// only. masterMatchesTitle is unchanged: it proves the master's video is the
+// catalogue id, whichever name found that id.
+const OTHER_NAME_MIN_TOKENS = 3; // search + post + player
+function otherNameContext(details, type) {
+    if (type !== 'movie') return null;
+    const name = otherNames(details)[0];
+    if (!name) return null;
+    const runtimeMin = Number(details && details.runtime);
+    return { name, used: false, runtimeSec: runtimeMin > 0 ? runtimeMin * 60 : null,
+        language: canonicalLanguage((details && details.original_language) || '') || null };
+}
+
+// Spend the lookup's one other-name search, or null: already spent, a block
+// or cool-down is open, or the budget cannot pay for search + post + player.
+// Throws like any newtv call: a failed search is an error, not "not listed".
+async function searchOtherName(ctx, memo, ott) {
+    if (!ctx) return null;
+    if (ctx.used) return ctx.ott === ott ? ctx.matches : null; // the Netflix label lookup's answer, reused
+    if (guard.newtvBlockedMs() || guard.coolingMs() || guard.tokens(false) < OTHER_NAME_MIN_TOKENS) return null;
+    ctx.used = true;
+    ctx.ott = ott;
+    ctx.matches = null;
+    const searchData = await newTvJson(memo, ott, `/newtv/search.php?s=${encodeURIComponent(ctx.name)}`);
+    if (searchData === null) return null;
+    noteNewTvOk();
+    const matches = pickSearchMatches(searchData.searchResult || [], ctx.name, { exact: true });
+    ctx.matches = matches.length ? matches.map((m) => ({ ...m, byOtherName: ctx })) : null;
+    return ctx.matches;
+}
+
+/** "2h 39m" / "159m" / "2h" -> seconds, or null. */
+function runtimeSecOfPost(value) {
+    const t = String(value || '');
+    const h = /(\d+)\s*h/i.exec(t);
+    const m = /(\d+)\s*m/i.exec(t);
+    const sec = (h ? Number(h[1]) * 3600 : 0) + (m ? Number(m[1]) * 60 : 0);
+    return sec > 0 ? sec : null;
+}
+
+// A post found by an other name must state a year within one of TMDB's AND
+// prove the film: its runtime fits TMDB's, or (runtime unknown on one side)
+// it lists the film's original language. A year alone is not proof.
+function otherNameProof(match, post, year) {
+    const ctx = match && match.byOtherName;
+    if (!ctx) return { ok: true };
+    const postYear = Number(String((post && post.year) || '').slice(0, 4));
+    if (!year || !(postYear > 1900) || Math.abs(postYear - year) > 1) return { ok: false, why: `year ${postYear || 'none'} vs ${year}` };
+    const sec = runtimeSecOfPost(post.runtime);
+    if (sec && ctx.runtimeSec) {
+        return fitsRuntime(sec, ctx.runtimeSec) ? { ok: true, why: 'runtime' } : { ok: false, why: `runtime ${sec}s vs ${ctx.runtimeSec}s` };
+    }
+    const langs = (Array.isArray(post.lang) ? post.lang : []).map((e) => e && canonicalLanguage(String(e.l || '')));
+    if (ctx.language && langs.includes(ctx.language)) return { ok: true, why: 'language' };
+    return { ok: false, why: 'no runtime or language evidence' };
 }
 
 function pickSearchMatch(results, wantedTitle) {
@@ -880,17 +952,24 @@ function gateOutcome(error) {
     return failure(error.message);
 }
 
-async function fetchPlatform(platform, title, type, season, episode, memo, year, catalogConfig) {
+// `otherName` (a context from otherNameContext): skip the title ladder and
+// spend the lookup's one other-name search on this catalogue instead.
+async function fetchPlatform(platform, title, type, season, episode, memo, year, catalogConfig, otherName = null) {
     try {
         const config = catalogConfig || PLATFORM_MAP[platform];
         let matches = [];
         let lastSeen = [];
+        if (otherName) {
+            matches = (await searchOtherName(otherName, memo, config.ott)) || [];
+            if (!matches.length) return [];
+            console.log(`[NetMirror] ${platform} "${title}" found by its other name "${otherName.name}"`);
+        }
         // NetMirror's search matches on punctuation too, while TMDB titles carry
         // their own. Measured: "Kalki 2898-AD" and "Kantara - A Legend: Chapter 1"
         // both return ZERO rows, while the same titles with punctuation reduced
         // to spaces return the real entries. Try the TMDB spelling first, then
         // progressively looser ones, and stop at the first query that matches.
-        for (const query of searchSpellings(title)) {
+        for (const query of otherName ? [] : searchSpellings(title)) {
             const searchData = await newTvJson(memo, config.ott,
                 `/newtv/search.php?s=${encodeURIComponent(query)}`);
             if (searchData === null) {
@@ -906,7 +985,7 @@ async function fetchPlatform(platform, title, type, season, episode, memo, year,
         if (!matches.length) {
             const seen = lastSeen.slice(0, 3).map((item) => item && (item.t || item.title)).filter(Boolean);
             console.log(`[NetMirror] ${platform} no title match for "${title}"${seen.length ? ` (saw: ${seen.join(', ')})` : ''}`);
-            return [];
+            return Object.assign([], { titleMiss: true });
         }
         // Resolve every matching row: separate dubbed files and multi-audio
         // masters can coexist, and each may expose a different set of tracks.
@@ -1016,6 +1095,11 @@ async function resolveMatch(config, platform, match, title, type, season, episod
             console.log(`[NetMirror] ${platform} year mismatch for "${title}" - skipped`);
             return [];
         }
+        const proof = otherNameProof(match, postData, year);
+        if (!proof.ok) {
+            console.log(`[NetMirror] ${platform} other-name match for "${title}" not proven (${proof.why}) - skipped`);
+            return [];
+        }
         let targetId = first.id;
         if (type === 'series') {
             const episodes = await getEpisodes(await resolveNewTvApi(), first.id, postData, config, memo, season, episode);
@@ -1104,7 +1188,7 @@ async function resolveMatch(config, platform, match, title, type, season, episod
 // post.php, no retry, no loop. The caller runs it only for unlabelled rows,
 // and the evidence it writes labels the file on later probes, so it does not
 // repeat for the same file.
-async function netflixLanguageFromPost(title, type, year, memo) {
+async function netflixLanguageFromPost(title, type, year, memo, otherName = null) {
     try {
         const ott = PLATFORM_MAP.netflix.ott;
         const query = searchSpellings(title)[0] || title;
@@ -1112,7 +1196,8 @@ async function netflixLanguageFromPost(title, type, year, memo) {
             `/newtv/search.php?s=${encodeURIComponent(query)}`);
         if (searchData === null) return null;
         noteNewTvOk();
-        const match = pickSearchMatches(searchData.searchResult || [], title)[0];
+        let match = pickSearchMatches(searchData.searchResult || [], title)[0];
+        if (!match) match = ((await searchOtherName(otherName, memo, ott)) || [])[0];
         if (!match) {
             console.log(`[NetMirror] netflix-lang no catalogue match for "${title}"`);
             return null;
@@ -1125,7 +1210,7 @@ async function netflixLanguageFromPost(title, type, year, memo) {
             return null;
         }
         const postYear = Number(String(post.year || '').slice(0, 4));
-        if (year && postYear > 1900 && Math.abs(postYear - year) > 1) {
+        if ((year && postYear > 1900 && Math.abs(postYear - year) > 1) || !otherNameProof(match, post, year).ok) {
             console.log(`[NetMirror] netflix-lang "${title}" year ${postYear} vs ${year} - skipped`);
             return null;
         }
@@ -1356,12 +1441,13 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
             // Both answers are memoised for this lookup, so the Netflix
             // catalogue row below reuses them.
             const memo = new Map();
+            const otherName = otherNameContext(details, type);
             let askedNetflix = false;
             if (collected.length && !labelled(collected)) {
                 askedNetflix = true;
                 const year = Number(String((details && (details.release_date || details.first_air_date)) || '')
                     .slice(0, 4)) || null;
-                const lang = await netflixLanguageFromPost(title, type, year, memo);
+                const lang = await netflixLanguageFromPost(title, type, year, memo, otherName);
                 if (lang) {
                     console.log(`[NetMirror] netflix-lang ${tmdbId} labelled ${lang} from post.php`);
                     collected = labelNetflixRows(collected, lang,
@@ -1385,6 +1471,7 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
             const registry = await resolveCatalogs(memo);
             if (registry.error && !registry.blocked) upstreamError = registry.error;
             let newtvBlocked = Boolean(registry.blocked);
+            const titleMisses = [];
             for (const { platform, config } of registry.catalogs) {
                 const skip = newtvSkipCode(newTvSession.hasToken(resolvedApiUrl));
                 if (skip) {
@@ -1396,6 +1483,19 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
                 if (asked++) await sleep(PLATFORM_GAP_MS);
                 const year = Number(String(details?.release_date || details?.first_air_date || '').slice(0, 4)) || null;
                 const found = await fetchPlatform(platform, title, type, season, episode, memo, year, config);
+                if (found.newtvBlocked) newtvBlocked = true;
+                if (found.upstreamError) upstreamError = found.upstreamError;
+                if (found.length) collected.push(...found);
+                titleMisses.push(Boolean(found.titleMiss));
+            }
+            // Every catalogue answered and none matched the title: one search
+            // by the best other name, on the catalogue the Netflix label lookup
+            // already asked (reused, no request) or else the first one.
+            if (otherName && !newtvBlocked && !upstreamError && titleMisses.length
+                && titleMisses.length === registry.catalogs.length && titleMisses.every(Boolean)) {
+                const target = registry.catalogs.find((c) => otherName.used && c.config.ott === otherName.ott) || registry.catalogs[0];
+                const year = Number(String(details?.release_date || '').slice(0, 4)) || null;
+                const found = await fetchPlatform(target.platform, title, type, season, episode, memo, year, target.config, otherName);
                 if (found.newtvBlocked) newtvBlocked = true;
                 if (found.upstreamError) upstreamError = found.upstreamError;
                 if (found.length) collected.push(...found);

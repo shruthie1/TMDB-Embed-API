@@ -128,6 +128,97 @@ function compactTitle(value) {
     return normalizeTitle(stripLanguageTag(value)).replace(/ /g, '');
 }
 
+/** Same letters once spaces are ignored; under 4 letters never matches. */
+function sameJoined(a, b) {
+    const want = compactTitle(b);
+    return want.length >= 4 && compactTitle(a) === want;
+}
+
+// Other Latin-script names of a non-English film (TMDB original and alternative
+// titles, see slimAlternatives in utils/tmdb.js), at most OTHER_NAMES_MAX.
+// Under 6 letters is an abbreviation ("AOT"). TMDB can hold only an English
+// title ("A STAR IN THE SKY", 1322273 on 2026-12-25) while catalogues list the
+// romanised name ("Aakasam Lo Oka Tara").
+// Ordered by likelihood before the cap, so foreign translations cannot push the
+// romanised name out: the original title, then alternative titles of the film's
+// own production or origin countries ("IN" for a Telugu film), then titles with
+// no country, then every other country. TMDB order breaks ties.
+const OTHER_NAMES_MAX = 3;
+function otherNames(details) {
+    const d = details || {};
+    if (!d.original_language || d.original_language === 'en') return [];
+    const home = new Set([...(d.production_countries || []).map((c) => c && c.iso_3166_1), ...(d.origin_country || [])]
+        .filter(Boolean).map((c) => String(c).toUpperCase()));
+    const alts = ((d.alternative_titles || {}).titles || []).filter(Boolean).map((t, i) => {
+        const cc = String(t.iso_3166_1 || '').toUpperCase();
+        return { name: t.title, rank: cc && home.has(cc) ? 1 : cc ? 3 : 2, i };
+    });
+    const ranked = [{ name: d.original_title || d.original_name, rank: 0, i: -1 }, ...alts]
+        .sort((a, b) => a.rank - b.rank || a.i - b.i);
+    const seen = new Set([compactTitle(d.title || d.name || '')]);
+    const out = [];
+    for (const { name } of ranked) {
+        const key = compactTitle(name || '');
+        if (key.length < 6 || /[^\u0000-\u024f\u1e00-\u1eff\u2010-\u2019]/.test(name) || seen.has(key)) continue;
+        seen.add(key);
+        out.push(String(name).trim());
+    }
+    return out.slice(0, OTHER_NAMES_MAX);
+}
+
+/**
+ * Rows naming `title` in an exact form only: equal, vowel-loose, or with spaces
+ * ignored. An other name is weaker evidence than the title, so the article and
+ * sequel-suffix passes of findTitleMatch never apply ("The Warden" must not
+ * find "Warden", "Pushpa Raj" must not find "Pushpa Raj 2").
+ */
+function findExactTitleMatches(rows, title, { getTitle } = {}) {
+    const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
+    const want = normalizeTitle(title);
+    if (!list.length || !want) return [];
+    const readTitle = getTitle || ((r) => (typeof r === 'string' ? r : (r.title || r.name || '')));
+    const wantLoose = looseTitle(title);
+    const passes = [
+        (r) => normalizeTitle(stripLanguageTag(readTitle(r))) === want,
+        (r) => looseTitle(stripLanguageTag(readTitle(r))) === wantLoose,
+        (r) => sameJoined(readTitle(r), title),
+    ];
+    for (const pass of passes) {
+        const hits = list.filter(pass);
+        if (hits.length) return hits;
+    }
+    return [];
+}
+
+/**
+ * First other name with a match: { name, matches } or null. Call it only after
+ * the main title found nothing. An other name is weaker evidence than the
+ * title, so there is no lookup without a TMDB year, and `match(rows, name)`
+ * must demand a stated year near it.
+ *
+ * `sequential` asks one name at a time (rate-limited upstreams) and stops at the
+ * first failure. Otherwise every name is asked at once. Either way a failed
+ * search with no match throws: a failed search is not "not listed".
+ */
+async function matchByOtherNames(names, year, search, match, { sequential = false } = {}) {
+    if (!names || !names.length || !Number(year)) return null;
+    if (sequential) {
+        for (const name of names) {
+            const matches = match((await search(name)) || [], name) || [];
+            if (matches.length) return { name, matches };
+        }
+        return null;
+    }
+    let failed = null;
+    const found = await Promise.all(names.map((n) => Promise.resolve().then(() => search(n)).catch((e) => { failed = e; return []; })));
+    for (let i = 0; i < names.length; i += 1) {
+        const matches = match(found[i] || [], names[i]) || [];
+        if (matches.length) return { name: names[i], matches };
+    }
+    if (failed) throw failed;
+    return null;
+}
+
 /** Drop a leading article for comparison only. */
 function withoutArticle(value) {
     return String(value || '').replace(LEADING_ARTICLE, '').trim();
@@ -285,7 +376,7 @@ function searchSpellings(title, { year = null, head = true } = {}) {
  * different film. `getTitle` reads the title off a row (default: r.title or
  * r.name), and `year`/`getYear` gate the match when both sides know a year.
  */
-function findTitleMatch(rows, title, { getTitle, year = null, getYear = null, all = false } = {}) {
+function findTitleMatch(rows, title, { getTitle, year = null, getYear = null, all = false, joined = true } = {}) {
     const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
     if (!list.length || !title) return all ? [] : null;
 
@@ -328,6 +419,12 @@ function findTitleMatch(rows, title, { getTitle, year = null, getYear = null, al
         (r) => normalizeTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r)))) === want,
         (r) => looseTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r)))) === wantLoose,
         (r) => withoutArticle(normalizeTitle(stripTrailingAltTitle(stripLanguageTag(readTitle(r))))) === wantBare,
+        // Same title with its spaces ignored ("Aakasamlo" = "Aakasam Lo"):
+        // Telugu joins words freely. Exact letters only; under 4 never matches.
+        // `joined: false` leaves it to a caller that orders it itself (castletv).
+        // The pool falls back to every row when none has the year; this pass
+        // must not: a stated year on both sides has to be equal.
+        ...(joined ? [(r) => sameJoined(readTitle(r), title) && (!year || !getYear || !getYear(r) || String(getYear(r)) === String(year))] : []),
     ];
     for (const pass of passes) {
         const hits = pool.filter(pass);
@@ -374,7 +471,7 @@ async function findBestMatchWithRetry(query, variants, search) {
 module.exports = {
     findBestMatch, findBestMatchWithRetry,
     SUFFIX_NOISE,
-    deaccent, normalizeTitle, looseTitle, compactTitle, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
+    deaccent, normalizeTitle, looseTitle, compactTitle, sameJoined, otherNames, matchByOtherNames, findExactTitleMatches, OTHER_NAMES_MAX, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
     partNumber, conflictingParts, samePart, splitPart,
     isPrefixWithSuffixNoise, searchSpellings, findTitleMatch, findTitleMatches,
 };

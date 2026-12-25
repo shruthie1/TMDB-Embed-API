@@ -1,6 +1,6 @@
 const { createDecipheriv } = require('crypto');
 const { getDetails } = require('../utils/tmdb');
-const { searchSpellings, findTitleMatch, findTitleMatches, compactTitle } = require('../utils/titleMatch');
+const { searchSpellings, findTitleMatch, findTitleMatches, compactTitle, otherNames, matchByOtherNames: sharedMatchByOtherNames, findExactTitleMatches } = require('../utils/titleMatch');
 const filmIdentity = require('../lib/media/filmIdentity');
 const { canonicalLanguage } = require('../utils/streamSchema');
 
@@ -609,16 +609,25 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         // of "Bahubali: The Beginning" and reported the film as Tamil-only.
         // Returning nothing lets another provider win instead.
         let matches = matchCastleRows(rows, title, { year, series: type === 'series' });
-        // The title found nothing: ask by the film's other romanised names.
+        // The title found nothing: ask by the film's other romanised names. An
+        // other name is weaker evidence, so even one row must prove itself on
+        // runtime or original language (pickSameTitle requireEvidence).
+        let picked = null;
         if (!matches.length && type !== 'series') {
             const byName = await matchByOtherNames(otherNames(details), year, async (name) => unwrap(await searchCastle(secKey, name)).rows || []);
             if (byName) {
-                console.log(`[CastleTV] "${title}" found by its other name "${byName.name}"`);
-                matches = byName.matches;
+                picked = await pickSameTitle(secKey, byName.matches, details, tmdbId, { requireEvidence: true });
+                if (picked) {
+                    console.log(`[CastleTV] "${title}" found by its other name "${byName.name}"`);
+                    matches = [picked.row];
+                } else {
+                    console.log(`[CastleTV] "${title}": other name "${byName.name}" matched, but no runtime or language evidence - skipping`);
+                    return notListed();
+                }
             }
         }
         if (!matches.length && rows.length === 0) return notListed();
-        const picked = matches.length > 1 && type !== 'series' ? await pickSameTitle(secKey, matches, details, tmdbId) : null;
+        if (!picked) picked = matches.length > 1 && type !== 'series' ? await pickSameTitle(secKey, matches, details, tmdbId) : null;
         const match = picked ? picked.row : matches[0] || null;
         if (!match) {
             // Log what WAS on offer. A bare "no match" is indistinguishable
@@ -840,10 +849,11 @@ function castleYear(row, now = Date.now()) {
 // (lib/media/filmIdentity.js pickCandidate). A tie is logged and keeps
 // catalogue order. Returns { row, details } or null (fall back to the first).
 const SAME_TITLE_MAX = 4;
-async function pickSameTitle(secKey, matches, want, tmdbId, { detailsOf = getCastleDetails } = {}) {
+async function pickSameTitle(secKey, matches, want, tmdbId, { detailsOf = getCastleDetails, requireEvidence = false } = {}) {
     const cands = matches.slice(0, SAME_TITLE_MAX);
+    let failed = null;
     const got = await Promise.all(cands.map((r) => detailsOf(secKey, String(r.id || r.redirectId || r.redirectIdStr || ''))
-        .then((d) => unwrap(d), () => null)));
+        .then((d) => unwrap(d), (e) => { failed = e; return null; })));
     const info = filmIdentity.peek('movie', tmdbId) || null;
     const facts = cands.map((r, i) => {
         const d = got[i] || {};
@@ -856,6 +866,12 @@ async function pickSameTitle(secKey, matches, want, tmdbId, { detailsOf = getCas
     console.log(`[CastleTV] same-title ${tmdbId} "${cands[0].title || cands[0].name}": ${line}`
         + ` -> ${tie ? `tie, kept catalogue order (${cands[0].id})` : `picked ${cands[best].id}`}`);
     const i = tie ? 0 : best;
+    // requireEvidence (other-name hits): the pick must score 1 or more with a
+    // runtime or language reason, else null. Country alone is not enough.
+    if (requireEvidence && !(scores[i].score >= 1 && scores[i].why.some((w) => w === 'runtime' || w === 'language'))) {
+        if (failed) throw failed;                // evidence not read is not "not listed"
+        return null;
+    }
     return got[i] ? { row: cands[i], details: got[i] } : { row: cands[i], details: null };
 }
 
@@ -868,7 +884,7 @@ function matchCastleRows(rows, title, { year = null, series = false } = {}) {
     // Under 4 letters never matches this way.
     const joined = compactTitle(title);
     const sameJoined = (list) => (joined.length < 4 ? [] : list.filter((r) => compactTitle(r.title || r.name || '') === joined));
-    for (const match of [(list) => findTitleMatches(list, title), sameJoined]) {
+    for (const match of [(list) => findTitleMatches(list, title, { joined: false }), sameJoined]) {
         for (const d of gated ? [0, 1] : [0]) {
             const hits = match(rows.filter(within(d)));
             if (hits.length) return hits;
@@ -877,37 +893,18 @@ function matchCastleRows(rows, title, { year = null, series = false } = {}) {
     return [];
 }
 
-// Other Latin-script names of a non-English film (TMDB original and alternative
-// titles), at most OTHER_NAMES_MAX. Under 6 letters is an abbreviation ("AOT").
-const OTHER_NAMES_MAX = 3;
-function otherNames(details) {
-    const d = details || {};
-    if (!d.original_language || d.original_language === 'en') return [];
-    const seen = new Set([compactTitle(d.title || '')]);
-    const out = [];
-    for (const name of [d.original_title, ...((d.alternative_titles || {}).titles || []).map((t) => t && t.title)]) {
-        const key = compactTitle(name || '');
-        if (key.length < 6 || /[^\u0000-\u024f\u1e00-\u1eff\u2010-\u2019]/.test(name) || seen.has(key)) continue;
-        seen.add(key);
-        out.push(String(name).trim());
-    }
-    return out.slice(0, OTHER_NAMES_MAX);
-}
-
 /**
- * First name with a match, or null. An other name is weaker evidence than the
- * title, so the row must state a year, within one of the film's.
+ * First other name with a match, or null (shared: utils/titleMatch.js). The row
+ * must state a year, within one of the film's.
  */
-async function matchByOtherNames(names, year, search) {
-    if (!names.length || !Number(year)) return null;
-    let failed = null;
-    const found = await Promise.all(names.map((n) => search(n).catch((e) => { failed = e; return []; })));
-    for (let i = 0; i < names.length; i += 1) {
-        const matches = matchCastleRows(found[i].filter((r) => castleYear(r) != null), names[i], { year });
-        if (matches.length) return { name: names[i], matches };
-    }
-    if (failed) throw failed;                    // a failed search is not "not listed"
-    return null;
+function matchByOtherNames(names, year, search) {
+    const want = Number(year);
+    const near = (d) => (r) => { const y = castleYear(r); return y != null && Math.abs(y - want) <= d; };
+    // Exact forms only (findExactTitleMatches): exact year first, then one off.
+    return sharedMatchByOtherNames(names, year, search, (rows, name) => {
+        const exact = findExactTitleMatches(rows.filter(near(0)), name);
+        return exact.length ? exact : findExactTitleMatches(rows.filter(near(1)), name);
+    });
 }
 
 function matchCastleRow(rows, title, { year = null, series = false } = {}) {

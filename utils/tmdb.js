@@ -38,12 +38,12 @@ function slimCredits(json) {
 // TMDB can hold only an English title and a native-script original ("A STAR IN
 // THE SKY" / "ఆకాశం లో ఒక తార", 1322273 on 2026-12-25), while catalogues list the
 // romanised name, which sits in alternative_titles ("Aakasam Lo Oka Tara"). Only
-// Latin names are kept; same one request.
+// Latin names are kept, with their country (otherNames ranks by it); same one request.
 const LATIN_NAME = /^[\x20-\x7e\u00c0-\u024f\u1e00-\u1eff\u2010-\u2019]+$/;
 function slimAlternatives(json) {
   if (!json || typeof json !== 'object' || !('alternative_titles' in json)) return json;
   const list = json.alternative_titles && Array.isArray(json.alternative_titles.titles) ? json.alternative_titles.titles : [];
-  return { ...json, alternative_titles: { titles: list.filter((t) => t && LATIN_NAME.test(t.title || '')).map((t) => ({ title: t.title })) } };
+  return { ...json, alternative_titles: { titles: list.filter((t) => t && LATIN_NAME.test(t.title || '')).map((t) => ({ title: t.title, ...(t.iso_3166_1 ? { iso_3166_1: t.iso_3166_1 } : {}) })) } };
 }
 async function getDetails(type, tmdbId) {
   const key = `${type}:${tmdbId}:details`;

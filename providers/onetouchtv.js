@@ -395,6 +395,9 @@ async function resolveStreams(tmdbId, mediaType, seasonNum, episodeNum) {
             }
         }
 
+        // No other-name search here (review 2026-12-25): the search and detail
+        // fields this file reads give no runtime or original language to prove
+        // an other-name hit is this film, and a year alone is not proof.
         if (!matchResult) {
             console.log(`[OneTouchTV] "${title}" not found`);
             return notListed();

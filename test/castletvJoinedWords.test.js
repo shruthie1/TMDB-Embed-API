@@ -62,3 +62,32 @@ test('TMDB details keep only Latin alternative titles', () => {
     const { slimAlternatives } = require('../utils/tmdb');
     assert.deepStrictEqual(slimAlternatives(renamed).alternative_titles.titles.map((t) => t.title), ['AOT', 'Aakasam Lo Oka Tara']);
 });
+
+// Review 2026-12-25: an other-name hit is weaker than a title hit.
+const { _internal: castleInternal } = require('../providers/castletv');
+
+test('other names: exact forms only, "The Warden" never finds "Warden", "Pushpa Raj" never finds "Pushpa Raj 2"', async () => {
+    const search = (rows) => async () => rows;
+    assert.strictEqual(await matchByOtherNames(['The Warden'], 2023, search([row('w', 'Warden', 2023)])), null);
+    assert.strictEqual(await matchByOtherNames(['Pushpa Raj'], 2021, search([row('p2', 'Pushpa Raj 2', 2022)])), null);
+    const hit = await matchByOtherNames(['Aakasam Lo Oka Tara'], 2026, search([row('j', 'AakasamLo Oka Tara', 2026)]));
+    assert.deepStrictEqual(hit.matches.map((r) => r.id), ['j'], 'spaces ignored still counts');
+});
+
+test('other names: even one row needs runtime or language evidence', async () => {
+    const tmdb = { ...renamed, release_date: '2026-03-01', runtime: 159, production_countries: [{ name: 'India' }] };
+    const one = [row('a', 'Aakasam Lo Oka Tara', 2026)];
+    const pick = (details) => castleInternal.pickSameTitle('k', one, tmdb, 1322273, { requireEvidence: true, detailsOf: async () => details });
+    // Castle film details for 1322273 say about 156 minutes; TMDB says 159.
+    assert.strictEqual((await pick({ data: { episodes: [{ duration: 156 * 60 }] } })).row.id, 'a');
+    assert.strictEqual(await pick({ data: { episodes: [{ duration: 95 * 60 }], countries: ['India'] } }), null, 'wrong runtime, country alone is not enough');
+    assert.strictEqual(await pick({ data: { countries: ['India'] } }), null, 'no runtime, no language: no match');
+    assert.strictEqual((await pick({ data: { firstLanguage: 'Telugu' } })).row.id, 'a', 'original language is evidence');
+    assert.strictEqual(await pick(null), null, 'details unreadable: no evidence');
+});
+
+test('other names: a failed details call is an error, not "not listed"', async () => {
+    const { _internal } = require('../providers/castletv');
+    await assert.rejects(_internal.pickSameTitle('k', [row('a', 'Aakasam Lo Oka Tara', 2026)], renamed, 1322273,
+        { requireEvidence: true, detailsOf: async () => { throw new Error('details down'); } }), /details down/);
+});

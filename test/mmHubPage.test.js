@@ -244,3 +244,33 @@ test('read: O.M: Operation Mole is found through the part after the separator', 
     assert.strictEqual(r.path, '/movie/o-m-operation-mole');
     assert.ok(r.servers.some((s) => s.name === 'GD mirror'));
 });
+
+// TMDB 1322273 on 2026-12-25: title "A STAR IN THE SKY", the romanised name
+// only in alternative_titles. The id in the server URLs still decides.
+test('read: other name is searched after the title finds nothing; the page must prove the id', async () => {
+    const star = TITLE.replace(/579974/g, '1322273').replace(/tt8178634/g, 'tt0000002');
+    const renamed = { title: 'A STAR IN THE SKY', original_title: 'ఆకాశం లో ఒక తార', original_language: 'te', release_date: '2026-03-01',
+        alternative_titles: { titles: [{ title: 'AOT' }, { title: 'Aakasam Lo Oka Tara' }] } };
+    const empty = '{"results":[],"total":0}';
+    const calls = [];
+    const f = fakeFetch({
+        [`${SITE}/api/search?q=A%20STAR%20IN%20THE%20SKY&limit=20`]: empty,
+        [`${SITE}/api/search?q=Aakasam%20Lo%20Oka%20Tara&limit=20`]: '{"results":[{"url":"/movie/aakasam-lo-oka-tara-90001","title":"Aakasam Lo Oka Tara"}],"total":1}',
+        [`${SITE}/movie/aakasam-lo-oka-tara-90001`]: star,
+    }, calls);
+    const r = await page.read({ tmdbId: 1322273, type: 'movie' }, deps(f, { details: async () => renamed }));
+    assert.strictEqual(r.path, '/movie/aakasam-lo-oka-tara-90001');
+    const searches = calls.map((c) => c.url).filter((u) => u.includes('/api/search'));
+    assert.ok(searches[0].includes('A%20STAR%20IN%20THE%20SKY'), 'main title first');
+    assert.ok(!searches.some((u) => u.includes('q=AOT')), 'abbreviations are not searched');
+
+    // Same search answer, but the page names another id: not this film.
+    page._reset(); state._reset();
+    const other = fakeFetch({
+        [`${SITE}/api/search?q=A%20STAR%20IN%20THE%20SKY&limit=20`]: empty,
+        [`${SITE}/api/search?q=Aakasam%20Lo%20Oka%20Tara&limit=20`]: '{"results":[{"url":"/movie/aakasam-lo-oka-tara-90001","title":"Aakasam Lo Oka Tara"}],"total":1}',
+        [`${SITE}/movie/aakasam-lo-oka-tara-90001`]: TITLE,
+    });
+    const miss = await page.read({ tmdbId: 1322273, type: 'movie' }, deps(other, { details: async () => renamed }));
+    assert.strictEqual(miss.notListed, true);
+});
