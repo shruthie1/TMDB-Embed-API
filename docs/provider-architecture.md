@@ -22,9 +22,9 @@ Evidence is static reading unless a line says measured.
 | `state` | `off`, `testing`, `on` | A new provider starts `off`. Only `on` reaches viewers |
 | `surfaces` | `{server, web, apk}`, on or off each | Where it may run |
 | `resolveOn` | `server`, `device`, `both` | Who finds the stream |
-| `needsProxy` | `{web, apk}`, each `false` by default | `true` only with proof, see "Proxy rule" |
-| `proxyProof` | `{surface: {reason, evidence, checkedAt}}` | Required when `needsProxy` is `true` |
-| `hostRoutes` | list of `{host, needsProxy, proof}` | For a provider whose hosts differ, as today |
+| `needsProxy` | `{web, apk}`, each `false` by default | Set by hand, see "Proxy rule" |
+| `proxyReason` | `{surface: {reason, note, checkedAt}}` | Required when `needsProxy` is `true` |
+| `hostRoutes` | list of `{host, needsProxy, reason}` | For a provider whose hosts differ, as today |
 | `order` | number or empty | Admin order. Empty means no preference |
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
@@ -38,13 +38,16 @@ Evidence is static reading unless a line says measured.
 | `secretRef` | text | Name of a server env value. The value is never stored or served |
 | `revision` | number | Rises on each edit. Stops two admins overwriting each other |
 
-**Proxy rule (owner decision 2026-12-25): direct first, proxy only when needed**
-- The default is direct on web and APK. A record with `needsProxy: true` and no proof is rejected.
-- Allowed reasons: `referer_required`, `user_agent_bound`, `cors_blocked`, `ip_bound`, `needs_repackaging`.
-- The admin test tries direct first, as a browser and as the APK. It sets `needsProxy` from the result, not by hand.
-- Proof older than 30 days is flagged for a new test. If direct works by then, the flag is removed.
-- A one-time proxy retry stays allowed after a direct play fails, as today. It never becomes the first try.
-- Step 5 copies today's measured routes and reasons as they are, so no working play changes.
+**Proxy rule (owner decision 2026-12-25): direct, unless an admin turns the proxy on**
+- `needsProxy` is set by hand, for web and APK separately. The default is `false`, which means direct.
+- `false`: the client gets only the direct address. There is no proxy retry. If direct fails, the next provider plays.
+- `true`: the client gets only the proxy address.
+- Nothing changes this field automatically. The admin test shows whether direct works and gives advice only.
+- Turning it on asks for a reason: `referer_required`, `user_agent_bound`, `cors_blocked`, `ip_bound` or `needs_repackaging`.
+- Step 5 copies today's measured routes as the first manual values, so no working play changes.
+- The retry is removed in step 8, on web and APK. First, count the plays that only the retry saved, per provider.
+  Show the owner that list, so `needsProxy` can be set for them before the retry goes.
+- Installed old APKs keep their built-in retry until they update.
 
 **Which value wins:** proven host repair, then admin change, then shipped record.
 A repair may change `hosts` only. Shipping a new version never wipes an admin change (today it does).
@@ -208,7 +211,7 @@ Rule: `providers/` may import `lib/`. `lib/` never imports `providers/`. This en
 | 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
 | 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record |
 | 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
-| 8 | Ordering and favourites | Empty settings give today's order; the cases in section 6 | Clear the order |
+| 8 | Ordering, favourites, no proxy retry | Empty settings give today's order; the cases in section 6 | Clear the order |
 | 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |
 
 **Fixtures.** This repo is public. Raw site answers and signed links stay outside git. Git gets cleaned rows:
