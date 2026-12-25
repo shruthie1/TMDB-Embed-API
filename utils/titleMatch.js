@@ -276,7 +276,7 @@ function samePart(a, b) {
  * Split "ponniyin selvan part two" into {base: 'ponniyin selvan', part: 2}.
  *
  * Done on the WHOLE title rather than on the remainder after a shared prefix:
- * commonPrefix("...part two", "...part ii") consumes the word "part" itself,
+ * a shared prefix of "...part two" and "...part ii" consumes the word "part" itself,
  * leaving "two" and "ii" with no keyword left for partNumber to anchor on.
  */
 function splitPart(value) {
@@ -285,18 +285,6 @@ function splitPart(value) {
     if (!m) return { base: v, part: null };
     const part = partNumber(m[2]);
     return part === null ? { base: v, part: null } : { base: m[1].trim(), part };
-}
-
-/** Longest shared whole-word prefix of two normalised titles. */
-function commonPrefix(a, b) {
-    const wa = a.split(' ');
-    const wb = b.split(' ');
-    const out = [];
-    for (let i = 0; i < Math.min(wa.length, wb.length); i += 1) {
-        if (wa[i] !== wb[i]) break;
-        out.push(wa[i]);
-    }
-    return out.join(' ');
 }
 
 function conflictingParts(a, b) {

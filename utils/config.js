@@ -218,4 +218,4 @@ function saveConfigPatch(patch) {
   return false;
 }
 
-module.exports = { getProviderNames, config, reloadConfig: () => Object.assign(config, loadConfig()), saveConfigPatch, OVERRIDE_PATH, CONFIG_SCHEMA_VERSION, overrideReadPath };
+module.exports = { getProviderNames, config, saveConfigPatch, OVERRIDE_PATH, CONFIG_SCHEMA_VERSION, overrideReadPath };

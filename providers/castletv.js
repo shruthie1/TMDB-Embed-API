@@ -588,9 +588,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         const keywords = searchSpellings(title, { year });
 
         let rows = [];
-        let keyword = keywords[0];
         for (const candidate of keywords) {
-            keyword = candidate;
             const searchResult = await searchCastle(secKey, candidate);
             rows = (unwrap(searchResult).rows || []);
             if (rows.length) break;

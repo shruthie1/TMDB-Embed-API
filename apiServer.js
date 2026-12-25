@@ -28,13 +28,11 @@ const { routeStreams, routeFor, surfaceAllows, surfaceOf, surfaceOnDevice } = re
 const canaryMod = require('./lib/selfheal/canary');
 // MultiMovies hub (lib/mmhub): per-server health, canary, learned ranking,
 // last-known-good Telugu rows.
-const mmState = require('./lib/mmhub/state');
 const mmHub = require('./lib/mmhub/hub');
 const mmRanking = require('./lib/mmhub/ranking');
 const lastKnownGood = require('./lib/mmhub/lastKnownGood');
 const { resolveImdbId, searchTitles } = require('./utils/tmdb');
 const { applyFilters } = require('./utils/streamFilters');
-const castleDemux = require('./utils/castleDemux');
 
 const app = express();
 app.set('trust proxy', 1);

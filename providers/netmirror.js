@@ -711,11 +711,6 @@ function otherNameProof(match, post, year) {
     return { ok: false, why: 'no runtime or language evidence' };
 }
 
-function pickSearchMatch(results, wantedTitle) {
-    const best = pickSearchMatches(results, wantedTitle)[0];
-    return best ? best.item : null;
-}
-
 // Progressively looser search spellings for one TMDB title. Deduplicated and
 // ordered most-faithful first; the caller stops at the first one that matches,
 // so a title that works as-is costs exactly one request as before.
