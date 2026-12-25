@@ -175,8 +175,8 @@ export function EmbedFallback({ embeds, onClose }) {
     return (
       <div className="embed-wrap">
         <div className="embed-bar">
-          <span>Playing on {active.provider}. Their player, their controls —
-            your place in the film is not saved.</span>
+          <span>Playing on {active.provider}. Their player, their controls.
+            Your place in the film is not saved.</span>
           <button className="btn focusable" data-focus="" onClick={() => setActive(null)}>Back</button>
           <button className="btn focusable" data-focus="" onClick={onClose}>Close</button>
         </div>

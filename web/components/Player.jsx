@@ -1023,7 +1023,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
    */
   useDeviceCapability({
     videoRef, hlsRef: hls.hlsRef, stream,
-    onCap: (h) => setNotice(`Playing at ${h}p — this device was dropping frames above it.`),
+    onCap: (h) => setNotice(`Playing at ${h}p. This device was dropping frames above it.`),
   });
 
   const subtitles = useSubtitles({
@@ -1611,7 +1611,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       if (err?.name === 'AbortError') return;   // superseded by a newer load
       if (!done && err?.name === 'NotAllowedError') {
         playHeldRef.current = true;
-        setNotice('Tap play to start — your browser blocked autoplay.');
+        setNotice('Tap play to start. Your browser blocked autoplay.');
       }
     });
     attempt();

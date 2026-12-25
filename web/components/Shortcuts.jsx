@@ -21,7 +21,7 @@ const PLAYER = [
   { id: 'fullscreen', keys: ['f'], label: 'Fullscreen' },
   { id: 'mute', keys: ['m'], label: 'Mute' },
   { id: 'subs', keys: ['c'], label: 'Subtitles' },
-  { id: 'seek-pct', keys: ['0-9'], label: 'Seek to 0–90%' },
+  { id: 'seek-pct', keys: ['0-9'], label: 'Seek to 0 to 90%' },
 ];
 
 /** Ignore keys while typing, or the search box becomes unusable. */
