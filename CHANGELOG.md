@@ -65,6 +65,18 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **TV cut the left and right of wide films** (APK, TV). A saved "Fill" drew KGF 2 at
+  2529x1080 on the 1920 wide Fire TV, 304 px off each side. The picture options sat below
+  the quality rows, off screen, so the setting could not be seen. The TV bar now has a
+  Picture button, as web TV does. A saved choice still wins; the default stays Fit width.
+- **Home left the film playing** (APK, phone and TV; `BackHold`). Nothing paused the player
+  when its screen went to the back. It now pauses and saves the place; a film still loading
+  waits for the return. Web TV view does the same when the page is hidden.
+- **Jerky picture on files with repeated frame times** (APK; `FrameTimes`). CastleTV's Vikram
+  stamps every third frame with the time before it, and media3 skipped those frames. Fire TV:
+  16.0 frames a second and 276 gaps over 60 ms in 34 s before; 24.0 and none in 64 s after.
+- **Wide films name their real quality** (web and APK; `qualityName`). A 1920x820 copy
+  read "820p" in the Quality list; it now reads "1080p". Standard heights are unchanged.
 - **Home reads and writes its saved catalog off the main thread** (APK, phone and TV;
   `HomeVm.snapshotIo`). Fire TV 1.2.98 cold start: Main blocked 1088 ms and 1609 ms.
   `HomeVm.load` decoded the saved catalog (up to 1.5 MB) on Main, and each row answer

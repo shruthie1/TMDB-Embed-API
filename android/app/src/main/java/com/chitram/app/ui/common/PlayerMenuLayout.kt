@@ -51,16 +51,30 @@ internal fun menuTap(item: com.chitram.app.player.MenuItem?): MenuTap = when {
 
 internal const val FIT_KEY = "fit:"
 
-/** TV Quality sheet: a "Picture" section, one row per fit, the current one checked. */
+private val RUNGS = listOf(3840 to 2160, 2560 to 1440, 1920 to 1080, 1280 to 720, 854 to 480, 640 to 360)
+
+/**
+ * Name of a video rung ("1080p"). A wide film has a short picture: 1920x820 is a
+ * 1080p file, and "820p" reads as a worse one. A standard height keeps its name,
+ * then a standard width decides, then the real height. Web twin: qualityName.js.
+ */
+internal fun qualityName(width: Int, height: Int): String {
+    if (height <= 0) return ""
+    if (RUNGS.any { it.second == height }) return "${height}p"
+    val rung = if (height < width) RUNGS.firstOrNull { kotlin.math.abs(it.first - width) <= 6 && it.second > height } else null
+    return "${rung?.second ?: height}p"
+}
+
+/** TV Picture sheet: one row per fit, the current one checked. */
 internal fun fitItems(current: com.chitram.app.data.VideoFit): List<com.chitram.app.player.MenuItem> =
     com.chitram.app.data.VideoFit.entries.map { f ->
-        com.chitram.app.player.MenuItem(FIT_KEY + f.name, f.label, fitDetail(f), selected = f == current, group = "Picture")
+        com.chitram.app.player.MenuItem(FIT_KEY + f.name, f.label, fitDetail(f), selected = f == current)
     }
 
 private fun fitDetail(f: com.chitram.app.data.VideoFit) = when (f) {
     com.chitram.app.data.VideoFit.Fit -> "Whole picture"
     com.chitram.app.data.VideoFit.Fill -> "Fill screen, crop edges"
-    com.chitram.app.data.VideoFit.FitWidth -> "Full width, crop top and bottom"
+    com.chitram.app.data.VideoFit.FitWidth -> "Full width, sides never cut"
     com.chitram.app.data.VideoFit.Stretch -> "Fill screen, ignore shape"
 }
 

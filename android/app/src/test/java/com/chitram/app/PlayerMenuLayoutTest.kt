@@ -44,9 +44,25 @@ class PlayerMenuLayoutTest {
         val rows = fitItems(VideoFit.Fit)
         assertEquals(listOf("Fit", "Fill", "Fit width", "Stretch"), rows.map { it.label })
         assertEquals(listOf("fit:Fit"), rows.filter { it.selected }.map { it.key })
-        assertTrue(rows.all { it.group == "Picture" })
+        assertTrue("the panel title already says Picture", rows.all { it.group.isEmpty() })
+        assertEquals("Full width, sides never cut", rows[2].detail)
         assertEquals(MenuTap.Fit, menuTap(rows[2])) // pick: apply, sheet stays open
         assertEquals(MenuTap.Close, menuTap(rows[0])) // re-pick current: close (A2)
+    }
+    /** Below four quality rows the picture options were off screen (TV, 1.2.98): they get their own bar button. */
+    @Test fun tvPictureOptionsHaveTheirOwnBarButtonAndLeaveTheQualitySheet() {
+        val src = java.io.File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
+        assertTrue(src.contains("Menu.Quality -> vm.qualityItems()\n"))
+        assertTrue(src.contains("Menu.Picture -> fitItems(fit)\n"))
+        assertTrue(Regex("""if \(isTv\) CtlButton\(fitGlyph, "Picture: .*anchor\(Menu\.Picture\).*onMenu\(Menu\.Picture\)""").containsMatchIn(src))
+    }
+    /** Same cases as web/test/qualityName.test.js. */
+    @Test fun qualityNamesFollowTheWidthOfAWideFilm() {
+        for ((size, name) in listOf(
+            (1920 to 820) to "1080p", (1920 to 804) to "1080p", (1280 to 536) to "720p", (854 to 356) to "480p", (848 to 352) to "480p",
+            (1920 to 1080) to "1080p", (1718 to 720) to "720p", (1440 to 1080) to "1080p", (3840 to 1600) to "2160p",
+            (1000 to 420) to "420p", (0 to 820) to "820p", (720 to 1280) to "1280p", (1920 to 0) to "",
+        )) assertEquals("$size", name, com.chitram.app.ui.common.qualityName(size.first, size.second))
     }
     @Test fun fitSizeMatchesMedia3ResizeModes() {
         val scope = 2.39f // CinemaScope on a 16:9 960x540 TV

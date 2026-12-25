@@ -141,7 +141,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
-private enum class Menu(val title: String) { Server("Server"), Audio("Audio"), Quality("Quality"), Subtitles("Subtitles") }
+private enum class Menu(val title: String) { Server("Server"), Audio("Audio"), Quality("Quality"), Subtitles("Subtitles"), Picture("Picture") }
 
 /**
  * Player for both shells. D-pad: when the bar is hidden, Left/Right seek 10s
@@ -432,9 +432,9 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
             val items = when (m) {
                 Menu.Server -> vm.serverItems(serverProvider, refreshTick)
                 Menu.Audio -> vm.audioItems()
-                // TV has no bar fit button: picture fit is a section of the Quality sheet.
-                Menu.Quality -> if (isTv) vm.qualityItems() + fitItems(fit) else vm.qualityItems()
+                Menu.Quality -> vm.qualityItems()
                 Menu.Subtitles -> vm.subtitleItems()
+                Menu.Picture -> fitItems(fit)
             }
             // 1.2.67: every provider the device can resolve has a Check row with the real reason.
             val checkName = if (m == Menu.Server) serverProvider?.let { com.chitram.app.resolve.OnDeviceResolver.nameFor(it) } else null
@@ -771,10 +771,10 @@ private fun Controls(
             }
             BoxWithConstraints(Modifier.fillMaxWidth().padding(start = inset, end = inset, top = if (isTv) 10.dp else 0.dp)) {
                 // Labels only where all of them fit at full size; icons always do.
-                // Measured need: about 840dp on TV and 700dp on a phone, plus
-                // about 100dp more when the Next episode pill is in the row.
-                val labels = maxWidth >= (if (isTv) 750.dp else 700.dp) + (if (next != null) 100.dp else 0.dp)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(m.gap)) {
+                // Need: about 840dp on TV and 700dp on a phone. The Next episode pill
+                // adds about 100dp; on TV the Picture label and some gap make room for it.
+                val labels = maxWidth >= if (isTv) (if (next != null) 870.dp else 850.dp) else (if (next != null) 800.dp else 700.dp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (isTv && next != null) 8.dp else m.gap)) {
                     CtlButton(if (vm.isPlaying) Glyphs.pause else Glyphs.play, if (vm.isPlaying) "Pause" else "Play", m, primary = true,
                         modifier = Modifier.focusRequester(playFocus)) { vm.togglePlay(); poke() }
                     CtlButton(Glyphs.seekBack, "Back 10 seconds", m, numeral = "10") { vm.seekBy(-10_000); poke() }
@@ -785,12 +785,13 @@ private fun Controls(
                     CtlButton(Glyphs.audio, "Audio", m, modifier = anchor(Menu.Audio), label = if (labels) "Audio" else null) { onMenu(Menu.Audio) }
                     CtlButton(Glyphs.quality, "Quality", m, modifier = anchor(Menu.Quality), label = if (labels) "Quality" else null) { onMenu(Menu.Quality) }
                     CtlButton(Glyphs.subtitles, "Subtitles", m, modifier = anchor(Menu.Subtitles), label = if (labels) "Subtitles" else null) { onMenu(Menu.Subtitles) }
-                    // Picture fit: one press cycles Fit, Fill, Stretch; the label names the current mode.
-                    // Phone only (owner, 1.1.3): a TV is already full screen and the remote has no use for it.
-                    if (!isTv) CtlButton(
-                        when (fit) { VideoFit.Fit -> Glyphs.fitContain; VideoFit.Fill, VideoFit.FitWidth -> Glyphs.fitCover; VideoFit.Stretch -> Glyphs.fitFill },
-                        "Picture: ${fit.label}", m, label = fit.label, onClick = onFit,
-                    )
+                    // Picture fit. Phone: one press cycles the modes and the label names the current one.
+                    // TV: a list, as on web TV. It sat below the quality rows, off screen, and a stored
+                    // Fill cuts the sides of a wide film (owner, 2026-12-25; it was removed in 1.1.3).
+                    // The Next pill takes the room of this label, so then it is an icon.
+                    val fitGlyph = when (fit) { VideoFit.Fit -> Glyphs.fitContain; VideoFit.Fill, VideoFit.FitWidth -> Glyphs.fitCover; VideoFit.Stretch -> Glyphs.fitFill }
+                    if (isTv) CtlButton(fitGlyph, "Picture: ${fit.label}", m, modifier = anchor(Menu.Picture), label = if (labels && next == null) "Picture" else null) { onMenu(Menu.Picture) }
+                    else CtlButton(fitGlyph, "Picture: ${fit.label}", m, label = fit.label, onClick = onFit)
                 }
             }
         }
@@ -1004,7 +1005,7 @@ fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = f
 @Composable
 private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: Rect? = null, titleOverride: String? = null, onUp: (() -> Unit)? = null, onClose: () -> Unit, onPick: (String) -> Unit) {
     val title = titleOverride ?: menu.title
-    val icon = when (menu) { Menu.Server -> Glyphs.server; Menu.Audio -> Glyphs.audio; Menu.Quality -> Glyphs.quality; Menu.Subtitles -> Glyphs.subtitles }
+    val icon = when (menu) { Menu.Server -> Glyphs.server; Menu.Audio -> Glyphs.audio; Menu.Quality -> Glyphs.quality; Menu.Subtitles -> Glyphs.subtitles; Menu.Picture -> Glyphs.fitContain }
     val first = remember(title) { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
     var picks by remember(title) { mutableIntStateOf(0) }

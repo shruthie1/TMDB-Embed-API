@@ -8,6 +8,7 @@ import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrer
 import { cachedPlaylistLoader } from './playlistCache';
 import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segmentCache';
 import { badSegmentCounter } from './fatalPolicy';
+import { qualityName } from './qualityName';
 import { RACE_MIN_SEGMENT_BYTES } from './startRace';
 
 /**
@@ -411,10 +412,10 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         // selectable, but the decoded picture height is still the truth and
         // beats showing "Auto" next to a stream we know is 720p.
         const decoded = all.length === 1 ? (videoRef.current?.videoHeight || 0) : 0;
-        const label = l.height ? `${l.height}p`
+        const label = l.height ? qualityName(l.width, l.height)
           : kbps ? `${kbps}k`
           : all.length > 1 ? `Track ${i + 1}`
-          : decoded > 0 ? `${decoded}p`
+          : decoded > 0 ? qualityName(videoRef.current?.videoWidth, decoded)
           : 'Auto';
         return {
           index: i,
@@ -547,13 +548,13 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         // files are exactly this. Math.round(0/1000) then rendered the badge
         // as a meaningless "0k". describeLevel already guards this for the
         // menu; the badge reads autoLevel and needs the same guard.
-        if (l.height) { setAutoLevel(`${l.height}p`); return; }
+        if (l.height) { setAutoLevel(qualityName(l.width, l.height)); return; }
         if (Number(l.bitrate) > 0) { setAutoLevel(`${Math.round(l.bitrate / 1000)}k`); return; }
         // Fall back to what the decoder actually produced. videoHeight is the
         // true picture size and is populated once frames flow, which is the
         // honest answer when the manifest declares nothing.
         const vh = videoRef.current?.videoHeight;
-        setAutoLevel(vh > 0 ? `${vh}p` : 'Auto');
+        setAutoLevel(vh > 0 ? qualityName(videoRef.current?.videoWidth, vh) : 'Auto');
       });
       // A manifest that cannot be fetched is reported by hls.js as a series of
       // NON-fatal networkErrors first: it retries with backoff and only turns

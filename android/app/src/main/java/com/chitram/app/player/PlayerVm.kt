@@ -227,7 +227,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     val player: ExoPlayer = ExoPlayer.Builder(
         app,
-        (if (Device.isTv(app)) NoKeyframeSkipRenderersFactory(app) else DefaultRenderersFactory(app)).setEnableDecoderFallback(true),
+        ChitramRenderersFactory(app, tv = Device.isTv(app)).setEnableDecoderFallback(true),
     )
         .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(playerHttp).setTransferListener(loadMarks.bytes)))
         // Smaller buffer than the default: the 2018 stick has 1.5 GB RAM.
@@ -360,6 +360,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var extLoop: Job? = null
     private var extShown: List<CharSequence?>? = null
     private var uiVisible = true
+    private val backHold = BackHold(
+        pause = { player.pause() },
+        // Offline, the return of the network decides (backOnline).
+        play = { if (offline) resumeOnReturn = true else player.play() },
+    )
 
     // Dead-source watchdog and report timing (U4, U6), per play().
     private var requestedAt = 0L
@@ -410,6 +415,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 if (playing) { castJob?.cancel(); pendingRecast = null }
                 if (playing) extFollow()
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (playWhenReady) backHold.onPlayAsked(framed) }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 val at = System.currentTimeMillis()
@@ -2787,7 +2793,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 .sortedByDescending { gr.getTrackFormat(it).height }
                 .forEach { i ->
                     val f = gr.getTrackFormat(i)
-                    if (f.height > 0) out += MenuItem("q:$gi:$i", "${f.height}p", if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else "", overridden && gr.isTrackSelected(i))
+                    if (f.height > 0) out += MenuItem("q:$gi:$i", com.chitram.app.ui.common.qualityName(f.width, f.height), if (f.bitrate > 0) "${f.bitrate / 1000} kbps" else "", overridden && gr.isTrackSelected(i))
                 }
         }
         return out
@@ -2859,7 +2865,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** The player screen went to the back (ON_STOP) or came back (ON_START). */
     fun onUiVisible(visible: Boolean) {
         uiVisible = visible
-        if (visible) extFollow()
+        if (visible) { backHold.onShown(); extFollow() }
+        else { saveProgress(); backHold.onHidden(player.playWhenReady, framed) }
     }
 
     fun choose(key: String) {
@@ -3153,14 +3160,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 private const val PICTURE_FRAMES = 50
 
 /**
- * TV only. media3 flushes the video decoder and skips to the next keyframe when
+ * Phone and TV: repeated frame times are repaired (FrameTimes).
+ * TV only ([tv]): media3 flushes the video decoder and skips to the next keyframe when
  * an output frame is over 500 ms late (MediaCodecVideoRenderer.maybeDropBuffersToKeyframe).
  * On the Fire TV Stick 4K (API 25 MediaTek AVC) each flush leaves the next output
  * late again, so the decoder flushes about 20 times a second and renders 0 fps
  * while audio plays (1.2.19, CastleTV Telugu). Late frames are still dropped one
  * by one (shouldDropOutputBuffer), so the picture catches up without a flush.
  */
-private class NoKeyframeSkipRenderersFactory(context: android.content.Context) : DefaultRenderersFactory(context) {
+private class ChitramRenderersFactory(context: android.content.Context, private val tv: Boolean) : DefaultRenderersFactory(context) {
     override fun buildVideoRenderers(
         context: android.content.Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector,
         enableDecoderFallback: Boolean, eventHandler: android.os.Handler, eventListener: VideoRendererEventListener,
@@ -3169,15 +3177,37 @@ private class NoKeyframeSkipRenderersFactory(context: android.content.Context) :
         val start = out.size
         super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
         val i = (start until out.size).firstOrNull { out[it] is MediaCodecVideoRenderer } ?: return
-        out[i] = NoKeyframeSkipVideoRenderer(context, codecAdapterFactory, mediaCodecSelector, allowedVideoJoiningTimeMs, enableDecoderFallback, eventHandler, eventListener)
+        out[i] = ChitramVideoRenderer(tv, context, codecAdapterFactory, mediaCodecSelector, allowedVideoJoiningTimeMs, enableDecoderFallback, eventHandler, eventListener)
     }
 }
 
-private class NoKeyframeSkipVideoRenderer(
+private class ChitramVideoRenderer(
+    private val tv: Boolean,
     context: android.content.Context, factory: androidx.media3.exoplayer.mediacodec.MediaCodecAdapter.Factory,
     selector: MediaCodecSelector, joiningMs: Long, fallback: Boolean, handler: android.os.Handler, listener: VideoRendererEventListener,
 ) : MediaCodecVideoRenderer(context, factory, selector, joiningMs, fallback, handler, listener, DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY) {
-    public override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean = false
+    public override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
+        !tv && super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+    private val frameTimes = FrameTimes()
+
+    override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        frameTimes.reset()
+        super.onPositionReset(positionUs, joining)
+    }
+
+    override fun processOutputBuffer(
+        positionUs: Long, elapsedRealtimeUs: Long, codec: androidx.media3.exoplayer.mediacodec.MediaCodecAdapter?, buffer: java.nio.ByteBuffer?,
+        bufferIndex: Int, bufferFlags: Int, sampleCount: Int, bufferPresentationTimeUs: Long,
+        isDecodeOnlyBuffer: Boolean, isLastBuffer: Boolean, format: androidx.media3.common.Format,
+    ): Boolean {
+        val done = super.processOutputBuffer(
+            positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
+            frameTimes.peek(bufferPresentationTimeUs), isDecodeOnlyBuffer, isLastBuffer, format,
+        )
+        if (done) frameTimes.commit(bufferPresentationTimeUs)
+        return done
+    }
 }
 
 /**

@@ -38,6 +38,7 @@ import {
 import { createWarmScheduler } from '../lib/player/warmSources';
 import { createLongFrameMonitor } from '../lib/player/longFrames';
 import useNoPictureGuard from '../lib/player/useNoPictureGuard';
+import useBackHold from '../lib/player/useBackHold';
 import useStartupSwitch from '../lib/player/useStartupSwitch';
 import { pairSources, listSources as listBackendSources, forgetTitleStreams } from '../lib/backend';
 import { canCast, castBody, prepareCast } from '../lib/cast';
@@ -896,6 +897,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Audio playing over a black screen raises no hls.js error (HEVC on Chrome
   // Android, The Paradise 2026-11-19). Treat it as fatal so the normal
   // failover path and its toast run. Not for the embed or an audio-only row.
+  // TV: Home stops the film (APK BackHold.kt).
+  useBackHold({ videoRef, enabled: tvRemote, streamKey: `${stream?.masterUrl || ''}:${embedOn}` });
   useNoPictureGuard({
     videoRef,
     streamKey: stream?.masterUrl || null,
