@@ -13,7 +13,7 @@ and component reads the variables.
 - Colour with alpha uses a named level, never an inline `rgb(var(--rgb-*) / a)`: `--color-fill-0..3` (light washes), `--color-overlay-1..5` (dark scrims), `--color-surface-1..3`, `--glass-bg`.
 - Borders use `--color-border`, or `--color-border-hover` for hover and edges that must show. Status lines (`--color-danger-line` etc.) are the only other border colours.
 - Radius: `--radius-sm` 6, `--radius-md` 10, `--radius-lg` 16, `--radius-pill`. Nothing else.
-- Focus: one ring for everything, `outline:var(--focus-ring)` at `var(--focus-offset)`, on `:focus-visible` only (and D-pad focus on TV). It lives in the "Focus: one ring" block at the end of `globals.css`; component rules never set outline or box-shadow on `:focus`. Rails pad their scroll box by `--rail-focus-pad` so the ring and the focus scale are never clipped.
+- Focus: a box-shadow ring, `box-shadow:var(--focus-ring)` (white `--focus-ring-w` ring over a `--focus-ring-gap` gap, `--focus-ring-offset` out; 2px/2px, TV 3px/3px), on `:focus-visible` only (and D-pad focus on TV). Never the CSS `outline` property. Cards use the slimmer `--card-focus-ring-*`. The rules live in the focus block near the end of `globals.css`. Rails pad their scroll box by `--rail-focus-pad` so the ring and the focus scale are never clipped.
 - TV changes tokens only, in the `[data-tv="true"]` block at the end of `tokens.css`.
 - `--header-h` and `--backdrop-reach` are measured at runtime by `components/HeaderScroll.jsx`.
 

@@ -47,13 +47,13 @@ export const rankLabel = (rank) => `Rank ${rank}`;
 export function Card({ title, i = 0, progressPct, showType = false, rank = null }) {
   const epTag = title.mediaType === 'tv' && title.episode
     ? `S${title.season}E${title.episode}` : null;
-  // Browse and search mix films and series in one grid; without this a series
+  // Search mixes films and series in one grid; without this a series
   // is indistinguishable from a film until you open it.
   const typeTag = showType && title.mediaType === 'tv' ? 'Series' : null;
   const src = poster(title.poster, 'w342');
   const srcSet = posterSrcSet(title.poster);
   const [imageFailed, setImageFailed] = useState(false);
-  // Grids mix languages, films and series (search, browse). Show the title's
+  // Grids mix languages, films and series (search, person, list). Show the title's
   // ORIGINAL language and year: a plain metadata fact, not a claim that the
   // stream carries that audio. Home rows keep year · runtime.
   const origLang = showType && title.originalLang ? languageName(title.originalLang) : null;

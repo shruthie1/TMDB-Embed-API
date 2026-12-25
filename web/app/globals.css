@@ -512,7 +512,7 @@ html[data-tv="true"] .detail-back{display:none}
 [data-tv="true"] .detail-overview{font-size:20px}
 [data-tv="true"] .ov-title{font-size:30px}
 
-/* Transient player notice — e.g. switching to the relay after a CDN 403. */
+/* Transient player notice, e.g. a quality cap or a blocked autoplay. */
 .toast{
   /* Centred by margins, not a horizontal transform: the fade-in keyframe animates
      transform and its end state (none) replaced the centring, so the toast

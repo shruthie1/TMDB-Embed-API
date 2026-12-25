@@ -11,8 +11,8 @@ import { NextResponse } from 'next/server';
  * revenue fleet. That is the exposure, not the page being readable.
  *
  * A shared secret in a cookie, deliberately: this guards a household's
- * operator pages, not user accounts. Real auth is a separate decision (see
- * docs/auth-design.md) and should not hold up closing an open door.
+ * operator pages, not user accounts. Real auth is a separate decision and
+ * should not hold up closing an open door.
  *
  * Media routes are NOT gated. hls.js fetches /api/seg and /api/m3u8 directly,
  * and `?direct=1` hands raw CDN urls to native clients outside any check we
