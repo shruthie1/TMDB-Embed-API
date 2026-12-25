@@ -10,7 +10,7 @@
  * be a busy laptop. OPEN_HITS hits close together are needed, or a false alarm
  * would end somebody's film.
  */
-export const BLOCKED_PAGE = '/devtools.html';
+export const HOME = '/';
 export const OPEN_HITS = 3;
 export const HIT_WINDOW_MS = 3000;
 
@@ -30,14 +30,18 @@ export function openConfirmer(now = Date.now) {
   };
 }
 
-export function guardOptions(leave) {
+/**
+ * An open panel sends any page to Home. Home itself stays put: going there again
+ * would reload it, and its API calls, every few seconds while the panel is open.
+ */
+export function guardOptions(location) {
   const confirmed = openConfirmer();
   let left = false;
   return {
     ondevtoolopen: () => {
-      if (left || !confirmed()) return;
+      if (left || !confirmed() || location.pathname === HOME) return;
       left = true;
-      leave();
+      location.replace(HOME);
     },
     // 2 (window size) is left out: a browser side panel looks the same to it.
     detectors: [1, 3, 4, 5, 6, 7],
