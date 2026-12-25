@@ -8,9 +8,8 @@
     "start": "next start -p 3200",
     "test": "vitest run",
     "build:check": "rm -rf .next-check && NEXT_DIST_DIR=.next-check next build --no-lint 2>&1 | tail -20",
-    "clean": "rm -rf .next .next-check",
-    "verify": "NEXT_DIST_DIR=.next-verify next build --no-lint",
-    "lint": "eslint --ext .js,.jsx,.mjs components lib app",
+    "clean": "rm -rf .next .next-*",
+    "lint": "eslint --ext .js,.jsx,.mjs components lib app middleware.js",
     "check": "npm run lint && npm test && npm run build:check"
   },
   "dependencies": {
@@ -23,7 +22,6 @@
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^20.14.0",
     "eslint": "^8.57.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^4.6.2",
