@@ -1,4 +1,5 @@
 'use strict';
+const SHIPPED=require('../routes/resolve-config.json').version;
 const {test}=require('node:test');
 const a=require('node:assert/strict');
 const {openStore}=require('../utils/store');
@@ -44,7 +45,7 @@ test('single flight and a newer local finding during HTTP are not cleared by the
  s.c.stop();s.store.close();
 });
 test('cloud settings survive process reconstruction and malformed remote data cannot replace them',async()=>{
- const store=openStore(':memory:');store.healsPut('chitram-supabase-config',{config:{version:7,mmhub:{site:'https://good.example'}},heals:{},pending:null,seq:0,revision:4});
+ const store=openStore(':memory:');store.healsPut('chitram-supabase-config',{config:{version:SHIPPED,mmhub:{site:'https://good.example'}},heals:{},pending:null,seq:0,revision:4});
  const applied=[];const c=createCloud({store,credentials:()=>({url:'https://project.supabase.co',key:'secret'}),apply:(cfg)=>applied.push(cfg),fetch:async()=>Response.json([{revision:0,config:[],verified_heals:{}}])});
  c.start();await c.sync();a.equal(applied[0].mmhub.site,'https://good.example');a.equal(applied.length,1);a.equal(c.status().revision,4);c.stop();store.close();
 });
@@ -60,8 +61,8 @@ test('rebase preserves sibling and newer cloud findings, applies local drops, an
 
 test('failed local apply cannot advance durable checkpoint; restart accepts remote findings instead of replaying stale local state',async()=>{
  const store=openStore(':memory:');const old={vidrift:{fields:{moviePath:{value:'old',verifiedAt:1}}}},fresh={vidrift:{fields:{moviePath:{value:'new',verifiedAt:3}}}};
- store.healsPut('chitram-supabase-config',{config:{version:7},heals:old,pending:null,seq:0,revision:1});
- const remote=()=>Response.json([{revision:2,config:{version:7},verified_heals:fresh}]);
+ store.healsPut('chitram-supabase-config',{config:{version:SHIPPED},heals:old,pending:null,seq:0,revision:1});
+ const remote=()=>Response.json([{revision:2,config:{version:SHIPPED},verified_heals:fresh}]);
  const bad=createCloud({store,credentials:()=>({url:'https://project.supabase.co',key:'secret'}),local:()=>old,fetch:remote,apply:()=>{throw new Error('disk unavailable');}});
  a.equal((await bad.sync()).ok,false);a.deepEqual(store.healsGet('chitram-supabase-config').heals,old);bad.stop();
  const applied=[];const good=createCloud({store,credentials:()=>({url:'https://project.supabase.co',key:'secret'}),local:()=>old,fetch:remote,apply:(_c,h)=>applied.push(h)});
@@ -76,7 +77,7 @@ test('cached lower-version cloud config cannot downgrade a newer build while off
 test('store failure cannot prevent API startup; a later retry succeeds',async()=>{
  const memory=openStore(':memory:');let fail=true,applied=0;
  const store={healsGet:k=>{if(fail)throw new Error('read-only');return memory.healsGet(k);},healsPut:(k,v)=>memory.healsPut(k,v)};
- const c=createCloud({store,credentials:()=>({url:'https://project.supabase.co',key:'secret'}),local:()=>({}),fetch:async()=>Response.json([{revision:1,config:{version:7},verified_heals:{}}]),apply:()=>applied++});
+ const c=createCloud({store,credentials:()=>({url:'https://project.supabase.co',key:'secret'}),local:()=>({}),fetch:async()=>Response.json([{revision:1,config:{version:SHIPPED},verified_heals:{}}]),apply:()=>applied++});
  a.doesNotThrow(()=>c.start());await c.sync();fail=false;a.equal((await c.sync()).ok,true);a.equal(applied,1);c.stop();memory.close();
 });
 
@@ -84,9 +85,9 @@ test('cloud enable changes reach both provider list and lookup; local user disab
  const c=require('../lib/selfheal/config'),r=require('../providers/registry'),{config}=require('../utils/config');
  const original=config.enableHubcloudProvider;config.enableHubcloudProvider=true;
  try {
-  c.shared.setCloud({version:7,hubcloud:{enabled:false}});
+  c.shared.setCloud({version:SHIPPED,hubcloud:{enabled:false}});
   a.equal(r.listProviders().find(p=>p.name==='hubcloud').enabled,false);a.equal(r.getProvider('hubcloud').enabled,false);
-  c.shared.setCloud({version:7,hubcloud:{enabled:true}});a.equal(r.getProvider('hubcloud').enabled,true);
+  c.shared.setCloud({version:SHIPPED,hubcloud:{enabled:true}});a.equal(r.getProvider('hubcloud').enabled,true);
   config.enableHubcloudProvider=false;a.equal(r.getProvider('hubcloud').enabled,false);
  } finally {config.enableHubcloudProvider=original;c.shared.setCloud(null);}
 });

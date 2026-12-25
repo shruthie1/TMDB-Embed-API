@@ -30,18 +30,17 @@ test('1 hubcloud canary title 1709391 records telugu_ok', async () => {
     s.store.close();
 });
 
-// 2. A 404 on the HubCloud player page of a listed title is a title miss.
-test('2 hubcloud: player page 404 on a listed title is titleEmpty; other errors are not', async () => {
+// 2. A 404 on the HubCloud player page is a title miss (asked directly since 2026-12-25: notListed).
+test('2 hubcloud: player page 404 is notListed; other errors are not', async () => {
     const hub = require('../providers/hubcloud');
     const saved = { ...hub._deps };
     hub._reset();
     const config = () => ({ ...hub.CONFIG_DEFAULTS });
     try {
         Object.assign(hub._deps, { config, runtimeMinutes: async () => null,
-            catalog: async () => ({ servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/play/abc' }] }),
+            imdbId: async () => 'tt1',
             read: async () => ({ status: 404, text: 'not found' }) });
-        await assert.rejects(hub.getHubcloudStreams('734253', 'movie'),
-            (e) => /HubCloud upstream HTTP 404/.test(e.message) && e.titleEmpty === true);
+        assert.equal((await hub.getHubcloudStreams('734253', 'movie')).notListed, true);
         hub._deps.read = async () => ({ status: 500, text: '' });
         await assert.rejects(hub.getHubcloudStreams('734253', 'movie'), (e) => e.status === 500 && e.titleEmpty !== true);
     } finally { Object.assign(hub._deps, saved); hub._reset(); }

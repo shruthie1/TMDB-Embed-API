@@ -1,7 +1,6 @@
 package com.chitram.app
 
 import com.chitram.app.data.MemoryKeyValue
-import com.chitram.app.resolve.HubcloudResolver
 import com.chitram.app.resolve.ImdbIdCache
 import com.chitram.app.resolve.ImdbLookup
 import com.chitram.app.resolve.ResolveConfig
@@ -20,7 +19,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -99,16 +97,10 @@ class ImdbLookupTest {
         assertEquals("Bearer $v4", tmdbSeen[0].getHeader("Authorization"))
     }
 
-    @Test fun noKeyGivesNullAndHubcloudStillSkips() = runBlocking {
+    @Test fun noKeyGivesNull() = runBlocking {
         assertNull(lookup(k = null).lookup("movie", 278))
         assertNull(lookup(k = "").lookup("movie", 278))
         assertEquals(0, tmdbSeen.size)
-        try {
-            HubcloudResolver(OkHttpClient()).resolveAll("movie", 278, null, 0, 0, budgetMs = 2_000)
-            fail("expected HubcloudMetadataSkip")
-        } catch (e: StepException) {
-            assertEquals("HubcloudMetadataSkip", e.javaClass.simpleName)
-        }
     }
 
     @Test fun invalidIdsRejected() = runBlocking {

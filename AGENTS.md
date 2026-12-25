@@ -720,3 +720,16 @@ heals or republishing acknowledged config. Do not flatten temporary heals into
 the base config, probe providers to collect this snapshot, or include secrets.
 See `docs/diagnostics/2026-12-07-all-provider-persistence.md` for the capability
 matrix: only implemented discovery contracts are marked automatic.
+
+## HubCloud is asked directly (2026-12-25)
+
+- `providers/hubcloud.js` and `HubcloudResolver.kt` build the HDPlay4u address from ids:
+  `/watch/tt...`, `/watch/tmdb-<id>` (302 to the IMDb page), `/series/tmdb-tv-<id>/s-S/ep-E`.
+  MultiMovies is not asked: its HubCloud link opens the same page.
+- Measured: 4 of 10 titles HubCloud missed that day were on HDPlay4u. 375 of 375 Telugu films
+  compared had the same IMDb id as TMDB (one more was deleted from TMDB). VM, direct: 1.6-2.2 s.
+- Trap: a missing episode answers 302 to another episode of the same series (s-1/ep-99 to
+  s-01/ep-01). That is `notListed`; without the check it counts as a fault and trips the breaker.
+- Supabase takes the shipped `routes/resolve-config.json` only when its `version` is higher.
+  A bump also needs `web/public/resolve-config.json` (and its `revision`) and the
+  `ResolveConfig.kt` default.

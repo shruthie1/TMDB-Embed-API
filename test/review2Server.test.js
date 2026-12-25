@@ -182,7 +182,7 @@ test('N7b: a relay 429 on one source does not stop sources on other hosts', asyn
     try {
         hub._reset();
         hub._deps.config = () => ({ ...hub.CONFIG_DEFAULTS, base: 'https://hdplay4u.tv' });
-        hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/watch/tt39390582?embed=1' }] });
+        hub._deps.imdbId = async () => 'tt39390582';
         hub._deps.runtimeMinutes = async () => 150;
         hub._deps.now = Date.now;
         hub._deps.read = async (url) => {

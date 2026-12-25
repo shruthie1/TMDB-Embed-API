@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **HubCloud is its own provider** (server, web and APK). It is asked directly on HDPlay4u by the
+  title's own id, not through MultiMovies, so a MultiMovies gap or outage no longer hides its rows.
+  Films use the IMDb id, or the TMDB id when there is none; series use the TMDB id. A film the site
+  lacks is "not listed". So is a missing episode, which the site redirects to another episode of
+  the series. Network and server faults stay errors. The Server menu shows HubCloud as its own
+  group. The provider key is unchanged, so play history and health carry over. Config version is 8:
+  the server then replaces the older Supabase record (old host, no seal secret) by itself.
+
 - **Default picture fit is Auto** (web and APK, every screen): the picture fills the width unless
   that cuts more than 10% of the real picture height (after baked black bars), then the whole
   picture shows. It re-checks on resize and rotation. The menu shows "Auto (full width)" or

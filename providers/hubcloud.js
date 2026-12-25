@@ -1,5 +1,7 @@
 'use strict';
-const page = require('../lib/mmhub/page');
+// HubCloud: the HDPlay4u site, asked directly by the title's own id. Until
+// 2026-12-25 the title came from the MultiMovies catalogue, so its outages and
+// gaps hid HubCloud rows (VM: 4 of 10 empty titles were on HDPlay4u).
 const player = require('../lib/mmhub/hubcloudPage');
 const { fetchPublic, publicBase } = require('../lib/mmhub/publishedSources');
 const { quotaError } = require('../lib/mmhub/upstreamFailure');
@@ -13,7 +15,9 @@ const CONFIG_DEFAULTS = Object.freeze({ enabled: true, base: 'https://hdplay4u.n
     sealSecrets: Object.freeze(['f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926']) });
 const MAX_BUDGET_MS = 16000;
 const PAGE_RESET_RETRIES = 3;
-const _deps = { catalog: page.read, read: fetchPublic,
+// The IMDb id only saves a redirect; a slow TMDB must not hold the title.
+const IMDB_WAIT_MS = 1500;
+const _deps = { imdbId: id => require('../utils/tmdb').resolveImdbId('movie', id), read: fetchPublic,
     runtimeMinutes: id => require('../lib/selfheal/proof').runtimeMinutes(id), now: Date.now,
     // A proven redirect move of the player host (hdplay4u.tv -> hdplay4u.net,
     // 2026-12-23): stored through upstreamBase with the normal 7-day heal TTL
@@ -88,6 +92,27 @@ async function readMaster(url, relays, read, signal) {
     throw last || new Error('HubCloud master unavailable');
 }
 
+/**
+ * The site's own address for a title. It redirects a TMDB address to its IMDb
+ * one, so a film with no IMDb id (or no TMDB answer) is still found. All 375
+ * Telugu films compared on 2026-12-25 carry TMDB's IMDb id.
+ */
+async function titlePath(ctx, signal) {
+    if (ctx.type !== 'movie') return `/series/tmdb-tv-${ctx.tmdbId}/s-${Number(ctx.season)}/ep-${Number(ctx.episode)}?embed=1`;
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, IMDB_WAIT_MS, null); });
+    let imdb = null;
+    try { imdb = await bounded(Promise.race([Promise.resolve().then(() => _deps.imdbId(ctx.tmdbId)), late]), signal); }
+    catch { active(signal); }
+    finally { clearTimeout(timer); }
+    return `/watch/${/^tt\d+$/.test(String(imdb)) ? imdb : `tmdb-${ctx.tmdbId}`}?embed=1`;
+}
+/** The site sends a missing episode to another episode of the series (live 2026-12-25: s-1/ep-99 -> s-01/ep-01). */
+function sentElsewhere(url, ctx) {
+    const at = /\/s-0*(\d+)\/ep-0*(\d+)\/?$/.exec(new URL(url).pathname);
+    return Boolean(at) && (Number(at[1]) !== Number(ctx.season) || Number(at[2]) !== Number(ctx.episode));
+}
+
 async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, episode = null, options = {}) {
     if (options.signal?.aborted) throw options.signal.reason || new Error('HubCloud cancelled');
     // Read one configuration snapshot for this call; a later call gets the new approved base.
@@ -132,23 +157,8 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
     };
     try {
         active(signal);
-        let siteError = null;
-        const catalog = await _deps.catalog(ctx, { signal, onSiteFailure: (e) => { siteError = e; } });
+        const pageUrl = origin + await titlePath(ctx, signal);
         active(signal);
-        if (!catalog) throw new Error(`HubCloud catalog lookup unavailable${siteError ? `: ${siteError.message}` : ''}`);
-        if (catalog.notListed) return notListed();
-        const server = catalog.servers?.find(s => /^hubcloud$/i.test(s.name));
-        if (!server) return notListed();
-        // A catalog label cannot approve a host. It must be this call's
-        // configured base, or that base's same-brand sibling (the catalog
-        // still names hdplay4u.tv after the move): then the same path is read
-        // on the configured base.
-        const listed = new URL(server.url);
-        if (listed.origin !== origin) {
-            const sibling = redirectMove.candidate(server.url, 301, origin + listed.pathname + listed.search);
-            if (!sibling || !sibling.origin) throw new Error('HubCloud player host not supported');
-        }
-        const pageUrl = origin + listed.pathname + listed.search;
         let headers = { 'User-Agent': UA, Referer: `${origin}/`, Origin: origin };
         // The configured base's own 301/302/307/308 to a same-brand sibling,
         // same path, one hop: a candidate until the player page proves the
@@ -216,19 +226,29 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
                     url = new URL(response.location, url).href;
                     continue;
                 }
-                // Review 2026-12-20: a 404 on the player page (sameOrigin: the
-                // configured origin, reached from a catalogue that lists the
-                // title) means the host answered and this title's page is gone.
-                // A title miss, not a provider fail (registry noteUpstream,
-                // apiServer breaker). A master or relay 404 is not this path.
+                // A 404 on the player page: the site answered and lacks this
+                // title (titleEmpty, notListed below). A master or relay 404 is
+                // that host's.
                 if (response.status !== 200) throw Object.assign(new Error(`HubCloud upstream HTTP ${response.status}`),
                     { status: response.status, ...(sameOrigin && response.status === 404 ? { titleEmpty: true } : {}) });
                 return { ...response, url };
             }
             throw new Error('HubCloud redirect limit');
         };
-        const body = await read(pageUrl, true);
-        const parsed = player.parse(body.text, ctx, { secrets: config.sealSecrets, signal, deadline: Date.now() + budgetMs });
+        let body;
+        try { body = await read(pageUrl, true); }
+        catch (error) {
+            // Only the configured host may say a title is missing. A redirect
+            // candidate's 404 proves nothing: it stays an error (titleEmpty).
+            if (error.titleEmpty && !moved) return notListed();
+            throw error;
+        }
+        let parsed;
+        try { parsed = player.parse(body.text, ctx, { secrets: config.sealSecrets, signal, deadline: Date.now() + budgetMs }); }
+        catch (error) {
+            if (error.otherEpisode && !moved && sentElsewhere(body.url, ctx)) return notListed();
+            throw error;
+        }
         // The identity proof passed on the new host: use it for this call. It
         // is stored only once a source plays there (keep(), review 2026-12-24).
         if (moved) { previous = origin; origin = moved.origin; headers = moved.headers; }
@@ -257,7 +277,7 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
                 const check = await runtimeCheck(master.text, master.url, runtime, read);
                 active(signal);
                 if (check.verdict === 'mismatch') { mismatched++; continue; }
-                rows.push({ ...row, providerGroup: 'MultiMovies', serverLabel: source.label ? `HubCloud / ${source.label}` : 'HubCloud',
+                rows.push({ ...row, providerGroup: 'HubCloud', serverLabel: source.label ? `HubCloud / ${source.label}` : 'HubCloud',
                     // Seek thumbnails: URLs only, never fetched here (off the playback path).
                     // Same Referer as the master: without it the host answers 302 to google.com.
                     ...(source.thumbs ? { thumbnails: { ...source.thumbs, headers } } : {}) });

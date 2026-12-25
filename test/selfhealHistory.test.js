@@ -291,7 +291,7 @@ test('a proven redirect move overrides a cloud-pinned old host and writes one hi
         const html = `<script>window.__PA_SEAL_KEY__="${KEY}";window.__PA_PLAY__=${JSON.stringify({ ok: true, item: { tmdb_id: 579974, imdb_id: 'tt8178634', runtime_minutes: 150 },
             streams: [{ m3u8_url: sealed('https://cdn.example/master.m3u8') }] })};</script>`;
         hub._reset();
-        hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/watch/tt8178634?embed=1' }] });
+        hub._deps.imdbId = async () => 'tt8178634';
         hub._deps.runtimeMinutes = async () => 150;
         hub._deps.read = async (url) => {
             const u = new URL(url);
@@ -337,7 +337,7 @@ function moveFixture() {
     const html = `<script>window.__PA_SEAL_KEY__="${KEY}";window.__PA_PLAY__=${JSON.stringify({ ok: true, item: { tmdb_id: 579974, imdb_id: 'tt8178634', runtime_minutes: 150 },
         streams: [{ m3u8_url: sealed('https://cdn.example/master.m3u8') }] })};</script>`;
     hub._reset();
-    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/watch/tt8178634?embed=1' }] });
+    hub._deps.imdbId = async () => 'tt8178634';
     hub._deps.runtimeMinutes = async () => 150;
     hub._deps.read = async (url) => {
         const u = new URL(url);

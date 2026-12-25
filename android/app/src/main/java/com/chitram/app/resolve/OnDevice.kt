@@ -366,7 +366,8 @@ class OnDeviceResolver(
                     val imdb = withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }
                     insertunit!!.resolveAll(type, id, imdb, season, episode, budgetMs = budget, cfg = cfg.insertunit)
                 } else if (name == HUBCLOUD) {
-                    val imdb = if (type == "tv" || type == "series") null else withTimeoutOrNull(IMDB_WAIT_MS) {
+                    // The id only saves a redirect here: a slow lookup must not hold the title.
+                    val imdb = if (type == "tv" || type == "series") null else withTimeoutOrNull(HUBCLOUD_IMDB_WAIT_MS) {
                         try { imdbFor(type, id) } catch (error: Exception) {
                             if (error is kotlinx.coroutines.CancellationException) throw error
                             null
@@ -951,6 +952,8 @@ class OnDeviceResolver(
         private const val TITLE_WAIT_MS = 4_000L
         /** ImdbLookup: server (ImdbLookup.SERVER_WAIT_MS) then TMDB direct (TmdbClient.TIMEOUT_MS), with margin. */
         private const val IMDB_WAIT_MS = 6_000L
+        /** HubCloud plays without it (/watch/tmdb-<id>); same wait as providers/hubcloud.js. */
+        private const val HUBCLOUD_IMDB_WAIT_MS = 1_500L
 
         /** OnDeviceResolver name for a row's provider or onDevice value, or null when the device cannot resolve it. */
         fun nameFor(provider: String?): String? = when (provider?.lowercase()) {

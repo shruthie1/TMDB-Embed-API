@@ -6,7 +6,6 @@ const hub = require('../providers/hubcloud');
 const KEY = 'public-page-key';
 const URL = 'https://cdn.example/master.m3u8?token=fixture';
 const ctx = { tmdbId: '1709391', type: 'movie' };
-const goodCatalog = { servers: [{ name: 'HubCloud', url: 'https://hdplay4u.tv/watch/tt39390582?embed=1' }] };
 const original = { ...hub._deps };
 const seal = value => 'pa!~' + Buffer.from(value).map((b, i) => b ^ KEY.charCodeAt(i % KEY.length)).toString('base64url');
 function html({ id = 1709391, type = 'movie', season = 1, episode = 1, urls = [URL] } = {}) {
@@ -27,7 +26,7 @@ beforeEach(() => {
     settings = { ...hub.CONFIG_DEFAULTS, base: 'https://hdplay4u.tv' }; // fixtures use the old host; the move has its own tests (redirectMoveProviders)
     hub._reset();
     hub._deps.config = () => ({ ...settings });
-    hub._deps.catalog = async () => goodCatalog;
+    hub._deps.imdbId = async () => 'tt39390582';
     hub._deps.runtimeMinutes = async () => 150;
     hub._deps.now = Date.now;
     hub._deps.read = async (url, options) => {
@@ -55,7 +54,7 @@ test('keep all twelve tagged audio choices and three real quality levels', async
     const rows = await hub.getHubcloudStreams('1709391');
     assert.equal(rows.length, 1);
     assert.equal(rows[0].provider, 'hubcloud');
-    assert.equal(rows[0].providerGroup, 'MultiMovies');
+    assert.equal(rows[0].providerGroup, 'HubCloud');
     assert.equal(rows[0].audio.length, 12);
     assert.deepEqual(rows[0].audio.filter(a => a.language === 'Telugu').map(a => a.channels), [6, 2]);
     assert.ok(rows[0].audio.every(a => a.uri?.startsWith('https://')));
@@ -76,24 +75,83 @@ test('series payload must prove the exact series, season and episode', async () 
     assert.equal((await hub.getHubcloudStreams('76479', 'tv', 1, 1)).length, 1);
 });
 
-test('unknown catalog is an error, while a missing title/server is notListed; next lookup recovers', async () => {
-    hub._deps.catalog = async () => null;
-    await assert.rejects(hub.getHubcloudStreams('1709391'), /catalog/);
-    hub._deps.catalog = async () => ({ notListed: true, servers: [] });
-    assert.equal((await hub.getHubcloudStreams('1709391')).notListed, true);
-    hub._deps.catalog = async () => ({ servers: [] });
-    assert.equal((await hub.getHubcloudStreams('1709391')).notListed, true);
-    assert.equal(calls.length, 0);
-    hub._deps.catalog = async () => goodCatalog;
+const pagesRead = () => calls.filter(c => c.url.startsWith('https://hdplay4u.tv/')).map(c => c.url.slice('https://hdplay4u.tv'.length));
+const pageAnswers = answer => {
+    const normal = hub._deps.read;
+    hub._deps.read = async (url, options) => {
+        const given = url.startsWith('https://hdplay4u.tv/') ? answer(url) : null;
+        if (!given) return normal(url, options);
+        calls.push({ url, options });
+        return given;
+    };
+};
+
+test('a film is read at its own HDPlay4u address; MultiMovies is never asked', async () => {
+    assert.equal(hub._deps.catalog, undefined);
+    assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
+    assert.deepEqual(pagesRead(), ['/watch/tt39390582?embed=1']);
+});
+
+test('no IMDb id, a TMDB failure or a slow TMDB: the film is read at its TMDB address, never reported missing', { timeout: 6000 }, async () => {
+    for (const imdbId of [async () => null, async () => 'nonsense', async () => { throw new Error('TMDB down'); }, () => new Promise(() => {})]) {
+        calls.length = 0;
+        hub._deps.imdbId = imdbId;
+        assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
+        assert.deepEqual(pagesRead(), ['/watch/tmdb-1709391?embed=1']);
+    }
+});
+
+test('an episode is read at its TMDB address, through the same-host redirect', async () => {
+    hub._deps.imdbId = async () => { throw new Error('not needed for a series'); };
+    pageAnswers(url => url.includes('tmdb-tv-') ? { status: 302, location: '/series/tt1190634/s-01/ep-02', text: '' }
+        : { status: 200, text: html({ id: 76479, type: 'tv', episode: 2 }) });
+    assert.equal((await hub.getHubcloudStreams('76479', 'tv', 1, 2)).length, 1);
+    assert.deepEqual(pagesRead(), ['/series/tmdb-tv-76479/s-1/ep-2?embed=1', '/series/tt1190634/s-01/ep-02']);
+});
+
+test('a player page 404 is notListed; the next lookup is not poisoned', async () => {
+    const normal = hub._deps.read;
+    pageAnswers(() => ({ status: 404, text: '' }));
+    const rows = await hub.getHubcloudStreams('1709391');
+    assert.equal(rows.length, 0); assert.equal(rows.notListed, true);
+    hub._deps.read = normal;
     assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
 });
 
-test('wrong title and unverified player host never start a media request', async () => {
+test('a site fault is an error, never notListed', async () => {
+    for (const status of [403, 500, 502, 503]) {
+        const normal = hub._deps.read;
+        pageAnswers(() => ({ status, text: '' }));
+        await assert.rejects(hub.getHubcloudStreams('1709391'), e => e.status === status && e.titleEmpty !== true);
+        hub._deps.read = normal;
+    }
+    pageAnswers(() => { throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }); });
+    await assert.rejects(hub.getHubcloudStreams('1709391'), /ENOTFOUND/);
+});
+
+// Live 2026-12-25: /series/tmdb-tv-90669/s-1/ep-99 answers 302 to S1E1 of the same series.
+test('a missing episode that redirects to another episode is notListed and plays nothing', async () => {
+    pageAnswers(url => url.includes('tmdb-tv-') ? { status: 302, location: '/series/tt1190634/s-01/ep-01', text: '' }
+        : { status: 200, text: html({ id: 76479, type: 'tv' }) });
+    const rows = await hub.getHubcloudStreams('76479', 'tv', 1, 99);
+    assert.equal(rows.length, 0); assert.equal(rows.notListed, true);
+    assert.equal(calls.length, 2, 'no media request');
+});
+
+test('another series, or the wrong episode at the right address, stays an identity error', async () => {
+    const normal = hub._deps.read;
+    pageAnswers(url => url.includes('tmdb-tv-') ? { status: 302, location: '/series/tt1/s-01/ep-01', text: '' }
+        : { status: 200, text: html({ id: 5, type: 'tv' }) });
+    await assert.rejects(hub.getHubcloudStreams('76479', 'tv', 1, 99), /title identity/);
+    hub._deps.read = normal;
+    pageAnswers(url => url.includes('tmdb-tv-') ? { status: 302, location: '/series/tt1190634/s-01/ep-02', text: '' }
+        : { status: 200, text: html({ id: 76479, type: 'tv', episode: 1 }) });
+    await assert.rejects(hub.getHubcloudStreams('76479', 'tv', 1, 2), /episode identity/);
+});
+
+test('wrong title never starts a media request', async () => {
     hub._deps.read = async (url, options) => { calls.push({ url, options }); return { status: 200, text: html({ id: 1 }) }; };
     await assert.rejects(hub.getHubcloudStreams('1709391'), /identity/);
-    assert.equal(calls.length, 1);
-    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://other.example/watch/1' }] });
-    await assert.rejects(hub.getHubcloudStreams('1709391'), /host/);
     assert.equal(calls.length, 1);
 });
 
@@ -196,7 +254,7 @@ test('canonical page/media redirects are bounded and relative playlists use the 
     const urls = [];
     hub._deps.read = async url => {
         urls.push(url);
-        if (url === goodCatalog.servers[0].url) return { status: 302, location: '/watch/canonical?embed=1', text: '' };
+        if (url === 'https://hdplay4u.tv/watch/tt39390582?embed=1') return { status: 302, location: '/watch/canonical?embed=1', text: '' };
         if (url.includes('/watch/canonical')) return { status: 200, text: html() };
         if (url === URL) return { status: 302, location: '/canonical/master.m3u8', text: '' };
         return { status: 200, text: url.includes('master') ? master : media(9000) };
@@ -212,7 +270,7 @@ test('page redirects cannot escape the supported origin; cycles/limits do not po
     hub._deps.read = async () => { count++; return { status: 302, location: 'https://other.example/player', text: '' }; };
     await assert.rejects(hub.getHubcloudStreams('1709391'), /untrusted redirect/);
     assert.equal(count, 1);
-    hub._deps.read = async () => { count++; return { status: 302, location: goodCatalog.servers[0].url, text: '' }; };
+    hub._deps.read = async () => { count++; return { status: 302, location: '/watch/tt39390582?embed=1', text: '' }; };
     await assert.rejects(hub.getHubcloudStreams('1709391'), /cycle/);
     assert.equal(count, 2);
     count = 0;
@@ -230,11 +288,8 @@ test('cancellation during a redirect starts no redirected request', async () => 
     assert.equal(count, 1);
 });
 
-test('an approved base change rejects the old origin and the next approved catalog result succeeds', async () => {
+test('an approved base change is read on the new origin only', async () => {
     settings.base = 'https://approved.example';
-    await assert.rejects(hub.getHubcloudStreams('1709391'), /host not supported/);
-    assert.equal(calls.length, 0);
-    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: `${settings.base}/watch/tt39390582?embed=1` }] });
     const normal = hub._deps.read;
     hub._deps.read = async (url, options) => {
         if (url.startsWith('https://approved.example/')) { calls.push({ url, options }); return { status: 200, text: html() }; }
@@ -247,16 +302,16 @@ test('an approved base change rejects the old origin and the next approved catal
     assert.ok(calls.every(c => c.options.headers.Origin === 'https://approved.example'));
 });
 
-test('disabling HubCloud starts no catalog, metadata or media calls; re-enable starts a fresh lookup', async () => {
-    let catalogs = 0, metadata = 0;
-    hub._deps.catalog = async () => { catalogs++; return goodCatalog; };
+test('disabling HubCloud starts no id, metadata or media calls; re-enable starts a fresh lookup', async () => {
+    let ids = 0, metadata = 0;
+    hub._deps.imdbId = async () => { ids++; return 'tt39390582'; };
     hub._deps.runtimeMinutes = async () => { metadata++; return 150; };
     settings.enabled = false;
     assert.equal((await hub.getHubcloudStreams('1709391')).notListed, true);
-    assert.equal(catalogs, 0); assert.equal(metadata, 0); assert.equal(calls.length, 0);
+    assert.equal(ids, 0); assert.equal(metadata, 0); assert.equal(calls.length, 0);
     settings.enabled = true;
     assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
-    assert.equal(catalogs, 1); assert.equal(metadata, 1);
+    assert.equal(ids, 1); assert.equal(metadata, 1);
 });
 
 test('quota cooldown belongs to its approved origin, not a later configured base', async () => {
@@ -265,12 +320,10 @@ test('quota cooldown belongs to its approved origin, not a later configured base
     hub._deps.read = async () => { reads++; return { status: 429, text: 'quota', retryAfter: '60' }; };
     await assert.rejects(hub.getHubcloudStreams('1709391'), e => e.status === 429);
     settings.base = 'https://approved.example';
-    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: `${settings.base}/watch/tt39390582?embed=1` }] });
     hub._deps.read = async url => { reads++; return { status: 200, text: url.startsWith('https://approved.example/') ? html() : url.includes('master') ? master : media(9000) }; };
     assert.equal((await hub.getHubcloudStreams('1709391')).length, 1);
     const afterNewBase = reads;
     settings.base = 'https://hdplay4u.tv';
-    hub._deps.catalog = async () => goodCatalog;
     await assert.rejects(hub.getHubcloudStreams('1709391'), /cooldown/);
     assert.equal(reads, afterNewBase);
     clock += 60001;
@@ -279,13 +332,13 @@ test('quota cooldown belongs to its approved origin, not a later configured base
 });
 
 test('an invalid configured origin is rejected before any network or metadata work', async () => {
-    let catalogs = 0;
-    hub._deps.catalog = async () => { catalogs++; return goodCatalog; };
+    let ids = 0;
+    hub._deps.imdbId = async () => { ids++; return 'tt39390582'; };
     for (const base of ['http://hdplay4u.tv', 'https://127.0.0.1', 'https://user:pass@hdplay4u.tv', 'https://hdplay4u.tv/path']) {
         settings.base = base;
         await assert.rejects(hub.getHubcloudStreams('1709391'), /configured base/);
     }
-    assert.equal(catalogs, 0); assert.equal(calls.length, 0);
+    assert.equal(ids, 0); assert.equal(calls.length, 0);
 });
 
 test('configured budget aborts stalled metadata before media work and the next lookup succeeds', { timeout: 3000 }, async () => {
@@ -331,7 +384,7 @@ test('finding 3: a 429 from another host does not pause HubCloud on the next cal
     clock += 1000;
     let origin = 0;
     hub._deps.read = async url => { if (url.startsWith('https://hdplay4u.tv/')) origin++; return { status: 404, text: '' }; };
-    await assert.rejects(hub.getHubcloudStreams('1709391'), e => !/cooldown/.test(e.message));
+    assert.equal((await hub.getHubcloudStreams('1709391')).notListed, true, 'not a cooldown error');
     assert.ok(origin > 0, 'the configured origin was asked again');
 });
 
@@ -537,9 +590,8 @@ test('a reset on the player page is tried again; other errors are not', async ()
 });
 
 // Review 2026-12-24: one test on the shipped default (hdplay4u.net). The
-// catalog still lists hdplay4u.tv (VM 2026-12-23); the page is read on .net
-// with the .net Referer, and .tv is never asked.
-test('the default base is hdplay4u.net and a catalog naming .tv is read there', async () => {
+// page is read on .net with the .net Referer, and .tv is never asked.
+test('the default base is hdplay4u.net and the old host is not asked', async () => {
     settings = { ...hub.CONFIG_DEFAULTS };
     assert.equal(settings.base, 'https://hdplay4u.net');
     hub._deps.read = async (url, options) => {

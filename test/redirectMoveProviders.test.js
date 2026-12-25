@@ -105,7 +105,7 @@ function hubFixture(kind) {
     const target = kind === 'other-brand' ? 'https://hdplay-mirror.example' : NEW;
     hub._reset();
     hub._deps.config = () => ({ ...hub.CONFIG_DEFAULTS, base: OLD });
-    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: `${OLD}/watch/tt8178634?embed=1` }] });
+    hub._deps.imdbId = async () => 'tt8178634';
     hub._deps.runtimeMinutes = async () => 150;
     hub._deps.persistBase = (base, evidence) => persisted.push({ base, evidence });
     hub._deps.read = async (url, options) => {
@@ -154,13 +154,18 @@ for (const kind of CASES) {
     });
 }
 
-test('hubcloud: a catalog that still names the old sibling is read on the configured host', async () => {
+test('hubcloud: only the configured host is asked', async () => {
     const f = hubFixture('no-redirect');
     hub._deps.config = () => ({ ...hub.CONFIG_DEFAULTS, base: 'https://hdplay4u.net' });
     assert.equal((await hub.getHubcloudStreams('579974')).length, 1);
     assert.deepEqual(f.calls.map((c) => new URL(c.url).host).filter((h) => h.startsWith('hdplay4u')), ['hdplay4u.net']);
-    hub._deps.catalog = async () => ({ servers: [{ name: 'HubCloud', url: 'https://other.example/watch/tt8178634?embed=1' }] });
-    await assert.rejects(hub.getHubcloudStreams('579974'), /player host not supported/);
+});
+
+test('hubcloud: a 404 or another episode on a redirect candidate is not taken as "not listed"', async () => {
+    hubFixture('proven');
+    const read = hub._deps.read;
+    hub._deps.read = async (url, options) => (url.startsWith('https://hdplay4u.net/') ? { status: 404, text: '' } : read(url, options));
+    await assert.rejects(hub.getHubcloudStreams('579974'), (e) => e.status === 404 && e.titleEmpty === true);
 });
 
 // Review 2026-12-24 finding 2: the move is stored only once a source played.

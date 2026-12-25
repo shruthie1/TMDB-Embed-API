@@ -31,11 +31,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.net.InetAddress
 import java.net.UnknownHostException
 
-/** Missing client metadata says nothing about this title's upstream availability. */
-internal class HubcloudMetadataSkip : StepException("hubcloud", 0, "IMDb metadata unavailable"), SelfImposedSkip
 internal class HubcloudCooldownSkip : StepException("hubcloud", 429, "Upstream retry delay active"), SelfImposedSkip
 
-/** HDPlay4u, listed as HubCloud by MultiMovies. Only published page data is parsed. */
+/** HDPlay4u (HubCloud), asked directly by the title's own id, as providers/hubcloud.js does. Only published page data is parsed. */
 class HubcloudResolver(
     client: OkHttpClient,
     private val base: String = ORIGIN,
@@ -99,8 +97,8 @@ class HubcloudResolver(
             var origin = moved?.takeIf { it.first == configured }?.second ?: configured
             val series = type == "tv" || type == "series"
             if (series && (season <= 0 || episode <= 0)) return@withTimeoutOrNull emptyList()
-            if (!series && imdbId?.matches(Regex("tt[0-9]+")) != true) throw HubcloudMetadataSkip()
-            val path = if (series) "/series/tmdb-tv-$tmdbId/s-$season/ep-$episode?embed=1" else "/watch/$imdbId?embed=1"
+            val imdb = imdbId?.takeIf { it.matches(Regex("tt[0-9]+")) }
+            val path = if (series) "/series/tmdb-tv-$tmdbId/s-$season/ep-$episode?embed=1" else "/watch/${imdb ?: "tmdb-$tmdbId"}?embed=1" // the site redirects a TMDB address to its IMDb one
             var headers = mapOf("User-Agent" to userAgent, "Referer" to "$origin/", "Origin" to origin)
             val response = read(origin + path, headers, this@HubcloudResolver.base, pageOrigin = origin)
             if (response.code == 404) return@withTimeoutOrNull emptyList()
@@ -109,10 +107,14 @@ class HubcloudResolver(
             val payload = payload(response.body) ?: throw StepException(PROVIDER, 0, "Player data unavailable")
             if ((payload["ok"] as? JsonPrimitive)?.booleanOrNull == false) return@withTimeoutOrNull emptyList()
             val item = payload["item"] as? JsonObject ?: throw StepException(PROVIDER, 0, "Player identity unavailable")
+            // The site sends a missing episode to another episode of the series (live 2026-12-25:
+            // s-1/ep-99 -> s-01/ep-01). That is "not listed", not a fault. A redirect candidate proves nothing.
+            if (series && response.movedTo == null && (item["tmdb_id"] as? JsonPrimitive)?.longOrNull == tmdbId &&
+                sentElsewhere(response.url, season, episode)) return@withTimeoutOrNull emptyList()
             val declaredMovieId = ((payload["movie"] as? JsonObject)?.get("tmdb_id") as? JsonPrimitive)?.longOrNull
             if ((item["tmdb_id"] as? JsonPrimitive)?.longOrNull != tmdbId ||
                 (declaredMovieId != null && declaredMovieId != tmdbId) ||
-                (!series && imdbId != null && text(item, "imdb_id") != imdbId) ||
+                (!series && imdb != null && text(item, "imdb_id") != imdb) ||
                 (series && ((item["season"] as? JsonPrimitive)?.intOrNull != season || (item["episode"] as? JsonPrimitive)?.intOrNull != episode)))
                 throw StepException(PROVIDER, 0, "Player title or episode identity mismatch")
             // The identity proof passed on a redirect candidate: use it for this call, with its own
@@ -319,6 +321,11 @@ class HubcloudResolver(
             next = target
         }
         throw StepException(PROVIDER, 0, "Request unavailable")
+    }
+
+    private fun sentElsewhere(url: String, season: Int, episode: Int): Boolean {
+        val at = Regex("""/s-0*(\d+)/ep-0*(\d+)/?$""").find(url.toHttpUrlOrNull()?.encodedPath ?: return false) ?: return false
+        return at.groupValues[1].toIntOrNull() != season || at.groupValues[2].toIntOrNull() != episode
     }
 
     companion object {

@@ -33,12 +33,13 @@ low.m3u8
         val restored = Json.decodeFromString(Source.serializer(), Json.encodeToString(Source.serializer(), source))
         assertEquals(source, restored)
         assertEquals(source.audio, Ranking.rank(listOf(restored), "Telugu").single().audio)
-        assertEquals("MultiMovies", ProviderFamilies.group(source))
+        assertEquals("HubCloud", ProviderFamilies.group(source))
+        assertEquals("HubCloud", ProviderFamilies.group(source.copy(providerGroup = "MultiMovies")))
         assertEquals("HubCloud", ProviderFamilies.label(source))
     }
 
     @Test fun backendMetadataKeepsTheSameMeasuredRenditions() {
-        val response = Json.decodeFromString(StreamsResponse.serializer(), """{"success":true,"streams":[{"url":"https://media.example/master.m3u8","provider":"hubcloud","providerGroup":"MultiMovies","serverLabel":"HubCloud","quality":"1080p","container":"hls","levels":[{"width":1920,"height":804,"quality":"1080p"}],"selectableAudio":true,"audioTagsOnly":true,"audio":[{"languageCode":"te","name":"Telugu (5.1)","channels":6,"uri":"https://media.example/te-6.m3u8"},{"languageCode":"te","name":"Telugu","channels":2,"uri":"https://media.example/te-2.m3u8"}]}]}""")
+        val response = Json.decodeFromString(StreamsResponse.serializer(), """{"success":true,"streams":[{"url":"https://media.example/master.m3u8","provider":"hubcloud","providerGroup":"HubCloud","serverLabel":"HubCloud","quality":"1080p","container":"hls","levels":[{"width":1920,"height":804,"quality":"1080p"}],"selectableAudio":true,"audioTagsOnly":true,"audio":[{"languageCode":"te","name":"Telugu (5.1)","channels":6,"uri":"https://media.example/te-6.m3u8"},{"languageCode":"te","name":"Telugu","channels":2,"uri":"https://media.example/te-2.m3u8"}]}]}""")
         val row = Ranking.fromResponse(response, "Telugu", codecs).single()
         assertEquals(1920, row.levels.single().width)
         assertEquals(listOf(6.0,2.0), row.audio.map { it.channels })

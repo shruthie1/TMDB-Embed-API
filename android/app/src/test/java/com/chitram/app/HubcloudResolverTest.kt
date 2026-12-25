@@ -48,6 +48,8 @@ class HubcloudResolverTest {
     @Volatile private var hangSecond = false
     @Volatile private var canonicalTvRedirect = false
     @Volatile private var pageLocation: String? = null
+    /** Where the TMDB series address sends the request. */
+    @Volatile private var episodeLocation: String? = null
     @Volatile private var masterLocation: String? = null
     @Volatile private var rangeFail = false
     private val relay = MockWebServer()
@@ -94,6 +96,7 @@ class HubcloudResolverTest {
                 if (path.startsWith("/watch/") || path.startsWith("/series/")) {
                     if (hangPage) return MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
                     pageLocation?.let { return MockResponse().setResponseCode(302).setHeader("Location", it) }
+                    episodeLocation?.let { if (path.startsWith("/series/tmdb-tv-")) return MockResponse().setResponseCode(302).setHeader("Location", it) }
                     if (canonicalTvRedirect && path.startsWith("/series/tmdb-tv-")) return MockResponse().setResponseCode(302).setHeader("Location", "/series/tt1190634/s-01/ep-01?embed=1")
                     return MockResponse().setResponseCode(pageStatus).setBody(pageText)
                 }
@@ -143,13 +146,6 @@ class HubcloudResolverTest {
         assertTrue(error is StepException && error.message!!.contains("identity"))
         assertEquals(1, requests.size)
         pageText = page()
-        assertEquals(1, resolve().size)
-    }
-
-    @Test fun missingImdbMetadataIsASkipNotANegativeTitleAnswerAndNextResolveWorks() = runBlocking {
-        val error = runCatching { resolver.resolveAll("movie", 1709391, null, 0, 0) }.exceptionOrNull()
-        assertTrue(error is SelfImposedSkip)
-        assertEquals(0, requests.size)
         assertEquals(1, resolve().size)
     }
 
@@ -585,5 +581,23 @@ class HubcloudResolverTest {
             println("HUBCLOUD_NATIVE_LIVE episode rows=${episode.size} tracks=${episode.sumOf { it.audio.size }} languages=${episode.flatMap { it.audio }.map { it.language }.distinct()} levels=${episode.flatMap { it.levels }.map { it.height }.distinct()}")
             assertTrue("Live episode must return a real playable master", episode.isNotEmpty())
         }
+    }
+
+    @Test fun filmWithoutAnImdbIdIsReadAtItsTmdbAddress() = runBlocking {
+        for (imdb in listOf(null, "", "nonsense")) {
+            requests.clear()
+            assertEquals(1, resolver.resolveAll("movie", 1709391, imdb, 0, 0).size)
+            assertEquals("/watch/tmdb-1709391?embed=1", requests.first().path)
+        }
+    }
+
+    @Test fun missingEpisodeSentToAnotherEpisodeIsNotListedAndPlaysNothing() = runBlocking {
+        pageText = page(id = 76479, imdb = "tt1190634", tv = true)
+        episodeLocation = "/series/tt1190634/s-01/ep-01"
+        assertTrue(resolver.resolveAll("tv", 76479, "tt1190634", 1, 99).isEmpty())
+        assertTrue(requests.none { it.path!!.contains("master") })
+        // Another series there is still a fault, never "not listed".
+        pageText = page(id = 5, imdb = "tt5", tv = true)
+        assertTrue(runCatching { resolver.resolveAll("tv", 76479, "tt1190634", 1, 99) }.exceptionOrNull() is StepException)
     }
 }
