@@ -6,15 +6,19 @@ import { fetchTitleFull, logoUrl } from '../lib/api';
  * The hero title: the TMDB title logo when the title has one, else the text.
  * The text stays as the image's alt, so screen readers and a failed load
  * still read the title. A logo that fails to load falls back to the text.
+ * CORS first, the same request mode as the player logo, so both share one
+ * cached copy; an older plain copy fails that load and is retried plain.
  */
 export default function TitleLogo({ title, logo }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => { setFailed(false); }, [logo]);
+  const [cors, setCors] = useState(true);
+  useEffect(() => { setFailed(false); setCors(true); }, [logo]);
   const src = !failed && logo ? logoUrl(logo) : null;
   if (!src) return title;
   return (
     <img className="title-logo" src={src} alt={title} decoding="async"
-         onError={() => setFailed(true)} />
+         key={cors ? 'cors' : 'plain'} crossOrigin={cors ? 'anonymous' : undefined}
+         onError={() => (cors ? setCors(false) : setFailed(true))} />
   );
 }
 

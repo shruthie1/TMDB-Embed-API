@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../Icon';
+import PlayerTitle from './PlayerTitle';
 
 /**
  * The player's overlays: the resolving progress, the end-of-episode card and
@@ -18,7 +19,7 @@ import Icon from '../Icon';
  */
 const ROW_MARK = { waiting: '○', checking: '◌', starting: '●', playing: '✓', skipped: '-', failed: '✕' };
 
-export function Loading({ view, title, meta, onArt = false, onClose, onRetry, onPick, onChooseServer }) {
+export function Loading({ view, title, logo = null, meta, onArt = false, onClose, onRetry, onPick, onChooseServer }) {
   const [open, setOpen] = useState(false);
   const [focusRow, setFocusRow] = useState(false);
   const rowsRef = useRef(null);
@@ -44,8 +45,8 @@ export function Loading({ view, title, meta, onArt = false, onClose, onRetry, on
         </button>
       )}
       <div className="ov-card">
-        <div className="ov-spinner" aria-hidden="true" />
-        <p className="ov-name">{title}</p>
+        <div className="ov-spinner loader-ring" aria-hidden="true" />
+        <p className="ov-name"><PlayerTitle title={title} logo={logo} variant="load" /></p>
         {meta && <p className="ov-meta">{meta}</p>}
         <p className="ov-status" role="status" aria-live="polite" aria-atomic="true">{view.headline}</p>
         {view.detail && <p className="ov-load-detail">{view.detail}</p>}

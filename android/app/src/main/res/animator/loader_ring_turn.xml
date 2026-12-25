@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- loader-ring-turn 900ms, one clockwise turn from the top, forever. -->
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="rotation" android:valueFrom="-90" android:valueTo="270" android:valueType="floatType"
+    android:duration="900" android:repeatCount="infinite" android:repeatMode="restart"
+    android:interpolator="@android:anim/linear_interpolator" />

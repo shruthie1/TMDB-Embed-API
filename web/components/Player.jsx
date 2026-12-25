@@ -2636,6 +2636,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           onPickEmbed={pickEmbed}
           videoRef={videoRef}
           title={title.title}
+          logo={title.logo}
           subtitle={epTag}
           onClose={onClose}
           busy={busy}
@@ -2690,7 +2691,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
       {busy && stream && !error && framedOnce && (
         <div className={`pbuffering${statusMessage ? ' has-msg' : ''}`} role="status" aria-live="polite">
-          <div className="pspinner" />
+          <div className="pspinner loader-ring" aria-hidden="true" />
           {statusMessage && <span className="pbuffer-text">{statusMessage}</span>}
           {/* Attempts, not the list index: it only goes up, and rows that
               arrive later do not grow n (loading-ux finding 5). */}
@@ -2746,7 +2747,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       {/* From Play to the first frame: the search AND an attached stream
           with no picture yet. Mid-film switches keep .pbuffering above. */}
       {!framedOnce && !error && !embedOn && (
-        <Loading view={loadView} title={title.title}
+        <Loading view={loadView} title={title.title} logo={title.logo}
           meta={isTv ? `S${season} E${episode}${epTitle ? ` · ${epTitle}` : ''}` : null}
           onArt={Boolean(title.backdrop)}
           onClose={onClose} onRetry={retrySearch} onPick={pickFromLoading} onChooseServer={() => setSourceChooserOpen(true)} />

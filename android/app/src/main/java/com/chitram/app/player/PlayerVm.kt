@@ -78,6 +78,8 @@ data class PlayRequest(
     val runtimeMin: Int? = null,
     /** TMDB original language ("te") from the title details already loaded: a MultiMovies "Original" source takes it. */
     val originalLang: String? = null,
+    /** TMDB title logo path from the same details: the player shows it in place of the title text. */
+    val logo: String? = null,
 )
 
 /** [group]: a sheet sub-heading ("In this stream" / "Other servers"); rows with the same group sit under one label. */

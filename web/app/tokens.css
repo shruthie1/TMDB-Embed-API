@@ -234,6 +234,31 @@
   --player-tv-hide-ms:5000;                             /* HIDE_TV_MS in v2 */
   --player-tv-chevron:24px;
   --player-tv-back-hit:48px;
+  /* Title logo in the player (2026-12-25): the TMDB logo in place of the title
+     text, on the loading screen and in the top bar. Sizes are in em of the text
+     it replaces, so the logo hugs that line on every surface; the APK multiplies
+     the same numbers by its title font (PlayerUi.Logo). A dark logo (average
+     luma of its opaque pixels under --player-logo-dark-luma) is drawn white. */
+  --player-logo-load-h:4.8em;                           /* loading screen, x the 20px / TV 32px title */
+  --player-logo-load-w:18em;
+  --player-logo-bar-h:1.9em;                            /* top bar: about the button height, the bar does not grow */
+  --player-logo-bar-w:12em;
+  --player-logo-dark-luma:.18;
+  --player-logo-fade:200ms;                             /* text to logo cross-fade, opacity only */
+  /* Loader ring (2026-12-25): the loading and buffering ring. A static track
+     plus a rotating accent head with a fading tail; it fades in once. Only
+     transform and opacity animate (Fire TV froze other spinners). The APK draws
+     the same ring as a render-thread AnimatedVectorDrawable (PlayerUi.Loader). */
+  --loader-ring-size:44px;                              /* loading screen */
+  --loader-ring-tv-size:56px;
+  --loader-ring-buffer-size:40px;                       /* mid-play buffering */
+  --loader-ring-stroke:3px;
+  --loader-ring-track:rgb(var(--rgb-white) / .1);
+  --loader-ring-head:var(--color-accent);
+  --loader-ring-tail-start:90deg;                       /* clear to here, then fades up to the head at 360deg: a 270deg tail */
+  --loader-ring-turn:900ms;
+  --loader-ring-turn-reduced:2400ms;                    /* prefers-reduced-motion */
+  --loader-ring-fade-in:240ms;
 
   /* Lab demo art: fixed illustrative gradients, not UI colour. */
   --art-warm:linear-gradient(145deg,#795743,#251B18 66%,#B68C5C);

@@ -95,6 +95,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -536,8 +537,11 @@ private fun LoadingScreen(r: PlayRequest, vm: PlayerVm, isTv: Boolean, details: 
                 if (!isTv) BackChip(false, onBack, Modifier.padding(16.dp))
                 Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (failed) BasicText("!", style = TextStyle(color = Tok.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.clearAndSetSemantics { })
-                    else RenderThreadSpinner(Modifier.size(44.dp).clearAndSetSemantics { })
-                    BasicText(r.title, style = TextStyle(color = Tok.text, fontSize = if (isTv) 26.sp else 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), modifier = Modifier.padding(top = 20.dp))
+                    else RenderThreadSpinner(PlayerUi.Loader.size(isTv), Modifier.clearAndSetSemantics { })
+                    val nameSize = if (isTv) 26.sp else 20.sp
+                    PlayerLogo(r.logo, nameSize, bar = false, modifier = Modifier.padding(top = 20.dp)) {
+                        BasicText(r.title, style = TextStyle(color = Tok.text, fontSize = nameSize, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     subtitleFor(r)?.let { BasicText(it, style = TextStyle(color = Tok.textMuted, fontSize = 14.sp), modifier = Modifier.padding(top = 4.dp)) }
                     // Only the headline is a live region: TalkBack hears a phase change, not a tick.
                     BasicText(
@@ -650,36 +654,93 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
 private val TightLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
 
 /**
- * The loading spinner. Compose animations tick on the main thread, so a busy main
- * thread (a merge, a parse) froze the spinner. The platform ProgressBar's indeterminate
- * drawable is an AnimatedVectorDrawable, which API 24+ (minSdk 25) animates on the
- * render thread, so it keeps turning while main is busy. The track ring is static.
+ * The loader ring (PlayerUi.Loader, web .loader-ring). Compose animations tick on the
+ * main thread, so a busy main thread (a merge, a parse) froze the old Compose spinner.
+ * res/drawable/loader_ring_<size>.xml is an AnimatedVectorDrawable, which API 24+
+ * (minSdk 25) animates on the render thread, so it keeps turning while main is busy.
+ * It animates only rotation and alpha: a static track, an accent head with a fading
+ * tail, and a one-off fade-in.
  */
 @Composable
-private fun RenderThreadSpinner(modifier: Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            // The platform arc's own ring (vector_drawable_progress_bar_medium: radius 18, stroke 4 in 48), so track and arc are one ring.
-            val radius = size.minDimension * 18f / 48f
-            val stroke = size.minDimension * 4f / 48f
-            drawCircle(Tok.fill2, radius = radius, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
-        }
-        AndroidView(
-            factory = { ctx -> android.widget.ProgressBar(ctx).apply {
-                isIndeterminate = true
-                indeterminateTintList = android.content.res.ColorStateList.valueOf(Tok.accent.toArgb())
-                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            } },
-            modifier = Modifier.fillMaxSize(),
+private fun RenderThreadSpinner(size: Dp, modifier: Modifier = Modifier) {
+    val res = PlayerUi.Loader.drawable(size) ?: com.chitram.app.R.drawable.loader_ring_44
+    AndroidView(
+        factory = { ctx -> android.widget.ImageView(ctx).apply {
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            val d = ctx.getDrawable(res)
+            setImageDrawable(d)
+            (d as? android.graphics.drawable.Animatable)?.start()
+        } },
+        // An ImageView only pauses an endless vector on detach; stop it with the view.
+        onRelease = { (it.drawable as? android.graphics.drawable.Animatable)?.stop() },
+        modifier = modifier.size(size),
+    )
+}
+
+/**
+ * The film's name in the player: the TMDB title logo when the title has one, else
+ * [text] (web components/player/PlayerTitle.jsx). [bar]: the top bar, else the loading
+ * screen; the slot is [font] x PlayerUi.Logo.BAR_H / LOAD_H high, so the logo hugs the
+ * line it replaces and nothing moves when it lands. No logo, a failed load or a slow
+ * one: the text. The text stays composed under the logo (alpha only), so TalkBack still
+ * reads the film's name; the image itself has no description. A dark logo is drawn white.
+ */
+@Composable
+private fun PlayerLogo(logo: String?, font: TextUnit, bar: Boolean, modifier: Modifier = Modifier, text: @Composable () -> Unit) {
+    // Read once: a logo that arrives later never changes the slot under the user.
+    val path = remember { logo }
+    val url = com.chitram.app.data.Api.image(path, com.chitram.app.data.Api.LOGO)
+    // The bar leaves composition with the controls: a logo seen before shows at once,
+    // with no second pixel scan and no text-to-logo fade on every reveal.
+    var shown by remember(url) { mutableStateOf(url != null && url in logoDark) }
+    var failed by remember(url) { mutableStateOf(false) }
+    var dark by remember(url) { mutableStateOf(logoDark[url] == true) }
+    if (url == null || failed) { Box(modifier) { text() }; return }
+    val h = (font.value * if (bar) PlayerUi.Logo.BAR_H else PlayerUi.Logo.LOAD_H).dp
+    val w = (font.value * if (bar) PlayerUi.Logo.BAR_W else PlayerUi.Logo.LOAD_W).dp
+    val fade by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f, tween(PlayerUi.Logo.FADE_MS), label = "logo")
+    val align = if (bar) Alignment.CenterStart else Alignment.Center
+    Box(modifier.then(if (bar) Modifier.fillMaxWidth() else Modifier.widthIn(max = w).fillMaxWidth()).height(h), contentAlignment = align) {
+        Box(Modifier.graphicsLayer { alpha = 1f - fade }) { text() }
+        coil.compose.AsyncImage(
+            // allowHardware(false): the pixels are read once to test for a dark logo.
+            model = coil.request.ImageRequest.Builder(LocalContext.current).data(url).size(coil.size.Size.ORIGINAL).allowHardware(false).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            alignment = align,
+            colorFilter = if (dark) androidx.compose.ui.graphics.ColorFilter.tint(Color.White) else null,
+            modifier = Modifier.widthIn(max = w).fillMaxWidth().height(h).graphicsLayer { alpha = fade }.clearAndSetSemantics { },
+            onSuccess = { st ->
+                if (url !in logoDark) logoDark[url] = runCatching { logoIsDark((st.result.drawable as android.graphics.drawable.BitmapDrawable).bitmap) }.getOrDefault(false)
+                dark = logoDark[url] == true
+                shown = true
+            },
+            onError = { failed = true },
         )
     }
+}
+
+/** Logo url -> drawn white. Main thread only; one small entry per film played. */
+private val logoDark = HashMap<String, Boolean>()
+
+/** Scale to PlayerUi.Logo.SAMPLE_W wide and test the pixels (PlayerUi.Logo.isDark). */
+private fun logoIsDark(b: android.graphics.Bitmap): Boolean {
+    if (b.width <= 0 || b.height <= 0) return false
+    val w = PlayerUi.Logo.SAMPLE_W
+    val h = (b.height * w / b.width).coerceAtLeast(1)
+    val small = android.graphics.Bitmap.createScaledBitmap(b, w, h, true)
+    val px = IntArray(w * h)
+    small.getPixels(px, 0, w, 0, 0, w, h)
+    if (small !== b) small.recycle()
+    return PlayerUi.Logo.isDark(px)
 }
 
 @Composable
 private fun CenterNote(text: String, sub: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.background(Color.Black.copy(alpha = if (text.isEmpty()) 0f else 0.5f), Tok.radiusLg).padding(20.dp)) {
-            RenderThreadSpinner(Modifier.size(40.dp))
+            RenderThreadSpinner(PlayerUi.Loader.bufferSize)
             if (text.isNotEmpty()) BasicText(text, style = TextStyle(color = Tok.text, fontSize = 16.sp), modifier = Modifier.padding(top = 12.dp))
             if (sub.isNotEmpty()) BasicText(sub, style = TextStyle(color = Tok.textMuted, fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
         }
@@ -724,7 +785,9 @@ private fun Controls(
         ) {
             if (!isTv) CtlButton(Glyphs.back, "Back", m, onClick = onBack)
             Column(Modifier.weight(1f).padding(start = if (isTv) 0.dp else 4.dp, end = 12.dp)) {
-                BasicText(r.title, style = TextStyle(color = Tok.text, fontSize = m.title, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PlayerLogo(r.logo, m.title, bar = true) {
+                    BasicText(r.title, style = TextStyle(color = Tok.text, fontSize = m.title, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 subtitleFor(r)?.let { BasicText(it, style = TextStyle(color = Tok.textSecondary, fontSize = m.small), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             vm.current?.let { s ->

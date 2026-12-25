@@ -258,16 +258,21 @@ class HedgeStartTest {
         assertTrue("a later play of the row is not touched", held.contains("playSeq == seq"))
     }
 
-    // Review 2, item 3: the platform arc (vector_drawable_progress_bar_medium: radius 18, stroke 4 of a 48 viewport) and the track are one ring.
+    // Review 2, item 3: the track and the arc are one ring. Since 2026-12-25 both live in one
+    // drawable per size (res/drawable/loader_ring_<dp>.xml, PlayerUi.Loader): the track and the
+    // tail stroke the same circle path, so they cannot drift apart at any size.
     @Test fun theSpinnerTrackSitsUnderThePlatformArcAtEverySize() {
         val ui = File(root(), "ui/common/PlayerScreen.kt").readText()
         val fn = ui.substring(ui.indexOf("private fun RenderThreadSpinner("))
         val body = fn.substring(0, fn.indexOf("\n}\n"))
-        assertTrue(body.contains("val radius = size.minDimension * 18f / 48f"))
-        assertTrue(body.contains("val stroke = size.minDimension * 4f / 48f"))
-        assertTrue(body.contains("drawCircle(Tok.fill2, radius = radius, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))"))
-        // 44 dp (title screen) and 40 dp (centre note): radius 16.5 / 15, stroke 3.67 / 3.33.
-        for (dp in listOf(44f, 40f)) assertEquals(dp * 0.375f, dp * 18f / 48f, 1e-4f)
+        assertTrue(body.contains("PlayerUi.Loader.drawable(size)"))
+        val res = File(root(), "../../../../res/drawable")
+        for (dp in listOf(40, 44, 56)) {
+            val xml = File(res, "loader_ring_$dp.xml").readText()
+            val paths = Regex("""android:name="(track|tail)"[^>]*?android:pathData="([^"]+)"""").findAll(xml).map { it.groupValues[2] }.toList()
+            assertEquals("track and tail at $dp dp", 2, paths.size)
+            assertEquals("one ring at $dp dp", paths[0], paths[1])
+        }
     }
 
     @Test fun aShorterCopyNeverReplacesAFullLengthHeadAndAWrongLengthNeverWins() = runBlocking(main) {

@@ -4,6 +4,7 @@ import Icon from './Icon';
 import { NO_WVC_HASH } from '../lib/cast';
 import { playingAudioLanguage, languageAudioMenu } from '../lib/player/audioSelection';
 import MenuRow from './player/MenuRow';
+import PlayerTitle from './player/PlayerTitle';
 import QualityMenu from './player/QualityMenu';
 import AudioMenu from './player/AudioMenu';
 import VideoMenu from './player/VideoMenu';
@@ -290,7 +291,7 @@ function CastButton({ prepare }) {
 }
 
 export default function PlayerControls({
-  videoRef, hls, title, subtitle, onClose, busy = false,
+  videoRef, hls, title, logo = null, subtitle, onClose, busy = false,
   visible = true, onReveal, onHide, onMenuChange, menuOpen = null, tv = false,
   sources = [], currentSource, currentSourceId = null, onPickSource, sourcesPending = false,
   labels = null, onCheckSources, checkingSources = false, onPickLanguage, audioSources = sources,
@@ -836,7 +837,7 @@ export default function PlayerControls({
          onClick={() => openMenu(null)}>
       <div className="pctl-top">
         <div className="pctl-title">
-          <b>{title}</b>
+          <b><PlayerTitle title={title} logo={logo} variant="bar" /></b>
           {subtitle && <span>{subtitle}</span>}
         </div>
         {cast && !tv && <CastButton prepare={cast.prepare} />}

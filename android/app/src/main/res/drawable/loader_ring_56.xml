@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Loader ring, 56dp. Generated from web/app/tokens.css loader-ring-* (stroke 3, track white .1,
+     head color-accent, tail from 90deg, turn 900ms, fade-in 240ms); LoaderRingTest checks it.
+     An AnimatedVectorDrawable: API 24+ runs it on the render thread, so it keeps turning
+     while the main thread is busy (the Compose spinner froze on Fire TV). Only the group
+     rotation and path alphas animate. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="56dp" android:height="56dp" android:viewportWidth="56" android:viewportHeight="56">
+            <path android:name="track" android:strokeColor="#1AFFFFFF" android:strokeWidth="3"
+                android:pathData="M1.5,28 a26.5,26.5 0 1,0 53,0 a26.5,26.5 0 1,0 -53,0" />
+            <group android:name="spin" android:pivotX="28" android:pivotY="28" android:rotation="-90">
+                <path android:name="tail" android:strokeWidth="3" android:pathData="M1.5,28 a26.5,26.5 0 1,0 53,0 a26.5,26.5 0 1,0 -53,0">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient android:type="sweep" android:centerX="28" android:centerY="28">
+                            <item android:offset="0" android:color="#0022D3EE" />
+                            <item android:offset="0.25" android:color="#0022D3EE" />
+                            <item android:offset="1" android:color="#FF22D3EE" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:name="head" android:fillColor="#FF22D3EE" android:pathData="M53,28 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="spin" android:animation="@animator/loader_ring_turn" />
+    <target android:name="track" android:animation="@animator/loader_ring_in_stroke" />
+    <target android:name="tail" android:animation="@animator/loader_ring_in_stroke" />
+    <target android:name="head" android:animation="@animator/loader_ring_in_fill" />
+</animated-vector>

@@ -37,7 +37,7 @@ const Player = dynamic(loadPlayer, {
   // spinner, not a page that seems to ignore the press.
   loading: () => (
     <div className="player" role="dialog" aria-modal="true" aria-label="Loading player">
-      <div className="pbuffering" role="status"><div className="pspinner" /><span className="sr-only">Loading</span></div>
+      <div className="pbuffering" role="status"><div className="pspinner loader-ring" aria-hidden="true" /><span className="sr-only">Loading</span></div>
     </div>
   ),
 });

@@ -44,7 +44,7 @@ html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar
 :root .player .pctl-top{background:var(--player-scrim-top);min-height:var(--player-scrim-top-h);align-items:flex-start}
 :root .player .pctl-bottom{background:var(--player-scrim-bottom);padding-top:calc(var(--player-scrim-bottom-h) / 3)}
 :root .player .pctl-title b{font-family:inherit;font-weight:var(--player-weight);font-size:var(--player-title);color:var(--player-fg);text-shadow:0 1px 3px rgb(var(--rgb-black) / .6)}
-:root .player .pctl-title span{color:var(--player-fg-dim);font-size:var(--player-subtitle);letter-spacing:0}
+:root .player .pctl-title > span{color:var(--player-fg-dim);font-size:var(--player-subtitle);letter-spacing:0}
 :root .player .pctl-time{font-size:var(--player-label);font-weight:var(--weight-regular);color:var(--player-fg-rest);text-shadow:0 1px 3px rgb(var(--rgb-black) / .6)}
 :root .player .pctl-time em{color:var(--player-fg-muted)}
 :root .player .pctl-row{gap:var(--space-1)}
@@ -311,3 +311,70 @@ html[data-tv="true"]:root .player .pmenu-item:focus .pmenu-copy :is(.pmenu-meta,
 :root .player .pmenu-item.dim:focus-visible,
 html[data-tv="true"]:root .player .pmenu-item.dim:focus{opacity:1}
 :root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus-visible:active{background:var(--player-focus-pressed-bg)}
+
+/* ── Loader ring (2026-12-25) ─────────────────────────────────────────────
+   Loading screen (.ov-spinner), mid-play buffering and the chunk fallback
+   (.pspinner). A static track (the border) plus a ::before that turns: an
+   accent head with a round cap and a tail that fades out behind it. It fades
+   in once. Only transform and opacity animate. Browsers without conic
+   gradients or masks keep the plain accent arc. APK: PlayerUi.Loader. */
+@keyframes loader-turn{to{transform:rotate(1turn)}}
+@keyframes loader-in{from{opacity:0}to{opacity:1}}
+:root .player .loader-ring{
+  position:relative;box-sizing:border-box;flex:none;margin:0;
+  width:var(--loader-ring-size);height:var(--loader-ring-size);border-radius:50%;
+  border:var(--loader-ring-stroke) solid var(--loader-ring-track);background:none;box-shadow:none;
+  animation:loader-in var(--loader-ring-fade-in) ease-out both;
+}
+:root .player .pspinner.loader-ring{width:var(--loader-ring-buffer-size);height:var(--loader-ring-buffer-size)}
+html[data-tv="true"]:root .player .ov-spinner.loader-ring{width:var(--loader-ring-tv-size);height:var(--loader-ring-tv-size)}
+:root .player .loader-ring::before{
+  content:'';position:absolute;top:calc(-1 * var(--loader-ring-stroke));right:calc(-1 * var(--loader-ring-stroke));
+  bottom:calc(-1 * var(--loader-ring-stroke));left:calc(-1 * var(--loader-ring-stroke));
+  box-sizing:border-box;border-radius:50%;
+  border:var(--loader-ring-stroke) solid transparent;border-top-color:var(--loader-ring-head);
+  animation:loader-turn var(--loader-ring-turn) linear infinite;will-change:transform;
+}
+@supports (background:conic-gradient(#000,#fff)) and ((-webkit-mask-image:none) or (mask-image:none)){
+  :root .player .loader-ring::before{
+    border:0;
+    background:
+      radial-gradient(circle at 50% calc(var(--loader-ring-stroke) / 2),
+        var(--loader-ring-head) calc(var(--loader-ring-stroke) / 2 - .5px), transparent calc(var(--loader-ring-stroke) / 2)),
+      conic-gradient(transparent var(--loader-ring-tail-start), var(--loader-ring-head));
+    -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - var(--loader-ring-stroke) - .5px),#000 calc(100% - var(--loader-ring-stroke)));
+    mask:radial-gradient(farthest-side,transparent calc(100% - var(--loader-ring-stroke) - .5px),#000 calc(100% - var(--loader-ring-stroke)));
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  :root .player .loader-ring{animation:none}
+  :root .player .loader-ring::before{animation-duration:var(--loader-ring-turn-reduced)}
+}
+
+/* ── Title logo (2026-12-25, components/player/PlayerTitle.jsx) ───────────
+   A fixed slot only when the title has a logo: the text sits in it until the
+   PNG decodes, then cross-fades to the logo (opacity only), so nothing below
+   moves. Sizes are em of the text it replaces. The text stays for screen
+   readers. The drop shadow keeps a logo readable over a bright frame; a dark
+   logo is drawn white. */
+:root .player .plogo{position:relative;display:block;max-width:100%}
+:root .player .plogo .plogo-text{display:block;overflow:hidden;text-overflow:ellipsis;transition:opacity var(--player-logo-fade) ease-out}
+:root .player .plogo-img{
+  position:absolute;top:0;height:100%;max-width:100%;object-fit:contain;opacity:0;pointer-events:none;
+  filter:drop-shadow(0 1px 3px rgb(var(--rgb-black) / .6));
+  transition:opacity var(--player-logo-fade) ease-out;
+}
+:root .player .plogo.is-dark .plogo-img{filter:brightness(0) invert(1) drop-shadow(0 1px 3px rgb(var(--rgb-black) / .6))}
+:root .player .plogo.is-shown .plogo-img{opacity:1}
+:root .player .plogo.is-shown .plogo-text{opacity:0}
+/* The slot has its own width: the hidden text of a short title ("Vikram") must
+   not set the logo's size. */
+:root .player .plogo-load{height:var(--player-logo-load-h);width:var(--player-logo-load-w);max-width:86vw;margin-inline:auto;display:flex;align-items:center;justify-content:center}
+:root .player .plogo-load .plogo-text{white-space:normal;max-height:100%}
+:root .player .plogo-load .plogo-img{left:0;width:100%;object-position:center}
+:root .player .plogo-bar{height:var(--player-logo-bar-h);line-height:var(--player-logo-bar-h);min-width:min(var(--player-logo-bar-w),50vw)}
+:root .player .plogo-bar .plogo-text{white-space:nowrap}
+:root .player .plogo-bar .plogo-img{left:0;width:var(--player-logo-bar-w);object-position:left center}
+@media (prefers-reduced-motion:reduce){
+  :root .player .plogo .plogo-text,:root .player .plogo-img{transition:none}
+}

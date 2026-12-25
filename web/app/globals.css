@@ -1114,7 +1114,7 @@ kbd{
 .pctl-title b{
   display:block;font-family:var(--display);font-weight:300;font-size:19px;line-height:1.2;
 }
-.pctl-title span{
+.pctl-title > span{
   display:block;font-size:12px;color:var(--mid);margin-top:var(--space-0-5);
   font-variant-numeric:tabular-nums;letter-spacing:.04em;
 }
@@ -1296,12 +1296,6 @@ kbd{
 /* Readable on any frame without a panel behind it: a dark track for the ring
    plus a white leading arc, so it reads on a bright frame as well as a dark
    one. The drop shadow separates it from the picture. */
-.pspinner{
-  border-width:3px;
-  border-color:var(--color-border);
-  border-top-color:var(--color-border-hover);
-  box-shadow:var(--shadow-sm);
-}
 .pbuffer-btn{
   margin-top:var(--space-1-5);font-size:12px;color:var(--paper-2);
   border:1px solid var(--color-border);padding:var(--space-1-5) var(--space-3-5);background:var(--color-overlay-3);
@@ -1415,15 +1409,6 @@ kbd{
    asking to be read. Named states (reconnecting, switching source) keep their
    text because the user should understand those. */
 @keyframes pspin{to{transform:rotate(360deg)}}
-.pspinner{
-  width:34px;height:34px;border-radius:var(--radius-pill);
-  border:2px solid var(--color-border-hover);
-  border-top-color:var(--color-border-hover);
-  animation:pspin .85s linear infinite;
-}
-@media (prefers-reduced-motion:reduce){
-  .pspinner{animation-duration:2.4s}
-}
 
 /* .sr-only is defined once, with the filter bar - a second identical copy
    arrived with the buffering spinner. */
@@ -2744,13 +2729,6 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 }
 .ov-card .btn{height:var(--btn-h);padding:0 var(--space-5);font-size:var(--text-sm)}
 .ov-card .btn{border-color:transparent}
-.ov-spinner{
-  width:var(--space-8);height:var(--space-8);margin-bottom:var(--space-3);border-radius:var(--radius-pill);
-  border:2px solid var(--indicator);border-top-color:var(--indicator-active);background:none;
-  animation:ov-spin .9s linear infinite;
-}
-@keyframes ov-spin{to{transform:rotate(1turn)}}
-@media (prefers-reduced-motion:reduce){ .ov-spinner{animation:ov-spin 2.4s linear infinite!important} }
 .ov-name{margin:0;font-family:var(--font-display);font-weight:var(--weight-semibold);font-size:var(--text-xl);line-height:var(--lh-xl)}
 .ov-meta{margin:0;color:var(--color-text-muted);font-size:var(--text-sm)}
 .ov-status{margin:var(--space-2) 0 0;color:var(--color-text-primary);font-size:var(--text-md)}
@@ -2793,9 +2771,6 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
   width:min(92vw,560px);gap:0;padding:0;border:0;border-radius:0;background:none;
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
-.ov-resolving .ov-spinner{
-  width:44px;height:44px;margin:0;border:3px solid rgb(255 255 255 / .1);border-top-color:var(--color-accent);
-}
 .ov-resolving .ov-name{margin-top:var(--space-5);color:var(--color-text-primary);font-size:20px;line-height:1.3;font-weight:var(--weight-semibold)}
 .ov-resolving .ov-meta{margin-top:var(--space-1-5);color:var(--color-text-muted);font-size:14px}
 .ov-resolving .ov-status{margin-top:var(--space-3);color:var(--color-text-secondary);font-size:15px}
@@ -2812,7 +2787,6 @@ html[data-tv="true"] .ov-resolving .ov-back{display:none}
 html[data-tv="true"] .ov-resolving .ov-name{font-size:32px}
 html[data-tv="true"] .ov-resolving .ov-meta{font-size:20px}
 html[data-tv="true"] .ov-resolving .ov-status{font-size:22px}
-html[data-tv="true"] .ov-resolving .ov-spinner{width:56px;height:56px}
 html[data-tv="true"] .ov-pill{font-size:20px;padding:0 var(--space-7)}
 /* TV loading overlay, fixed for a 10-foot view (owner, 2026-11-21):
    - icons were hard-coded 18px and read as hairlines next to 20px text; scale
@@ -2832,7 +2806,6 @@ html[data-tv="true"] .ov-resolving .ov-card{overflow:visible;max-height:none}
 .ov-chev.open{transform:rotate(180deg)}
 /* Phase 2, stream buffering: a bare cyan ring. A named state (source switch,
    reconnect) sits in a dark box with the source counter. */
-.pspinner{width:40px;height:40px;border:3px solid rgb(255 255 255 / .1);border-top-color:#22D3EE;box-shadow:none}
 .pbuffering.has-msg{padding:20px;border-radius:16px;background:rgb(0 0 0 / .5);text-shadow:none;gap:8px}
 .pbuffer-text{color:#EEF0FA;font-size:16px}
 .pbuffer-count{color:#9497AA;font-size:13px;font-variant-numeric:tabular-nums}
@@ -2951,7 +2924,7 @@ html[data-tv="true"] .person.focusable:focus .person-ph{box-shadow:var(--avatar-
    ═══════════════════════════════════════════════════════════════════════════ */
 .pctl-top{align-items:center}
 .pctl-title{flex:1 1 auto;min-width:0}
-.pctl-title b,.pctl-title span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pctl-title b,.pctl-title > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pctl-row{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--space-1)}
 .pctl-row .pmenu-wrap,.pctl-row > .icon-btn{flex:none}
 .pctl-time{white-space:nowrap}
