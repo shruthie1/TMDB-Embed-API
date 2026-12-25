@@ -20,20 +20,15 @@ process.env.CHITRAM_SUPABASE_SERVICE_ROLE_KEY = '';
 
 const { setupAdminAuth } = require('./_adminAuth');
 const auth = setupAdminAuth();
-function stub(rel, exports) {
-    const id = require.resolve(path.join(__dirname, '..', rel));
-    require.cache[id] = { id, filename: id, loaded: true, exports };
-}
-const shippedDoc = require('../lib/providers/records.json');
-for (const r of shippedDoc.providers) if (r.id !== 'insertunit') stub(`providers/${r.id}.js`, { [r.entry]: async () => [] });
-const realTmdb = require('../utils/tmdb');
-stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001', getDetails: async () => ({ runtime: 100, title: 'Test film' }) });
+const stubs = require('./_providerStubs');
 
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
     '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem')], { stdio: 'ignore' });
 const cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
 tls.setDefaultCACertificates([...tls.getCACertificates('default'), cert]);
 require('../lib/net/addressGuard')._setAllowForTests((ip) => ip === '127.0.0.1');
+// The same stubs, trust and loopback rule in each admin test's child process.
+stubs.setup({ keep: ['insertunit'], allowLoopback: true, ca: path.join(dir, 'cert.pem') });
 
 const ts = Buffer.alloc(188 * 4);
 for (let i = 0; i < 4; i++) ts[i * 188] = 0x47;
@@ -180,14 +175,8 @@ test('an admin setting wins over an older heal; a heal proven after it wins and 
     // A heal proven after the save records the owner value it replaced.
     c.setHeals({ vidrift: { fields: { moviePath: { value: '/newer/{id}', over: '/owner/{id}', verifiedAt: Date.now() } } } });
     assert.equal(c.cfg('vidrift', 'moviePath', '/x/{id}'), '/newer/{id}');
-    // A draft (admin test) sees its own value, and nothing is dropped.
-    const { withDraft } = require('../lib/selfheal/config');
-    const shared = require('../lib/selfheal/config');
-    void shared;
-    return withDraft('vidrift', { moviePath: '/draft/{id}' }, async () => {
-        assert.equal(c.cfg('vidrift', 'moviePath', '/x/{id}'), '/draft/{id}');
-        assert.equal(c.cfg('castletv', 'bases', ['https://c.example'])[0], 'https://c.example', 'another provider is not touched');
-    }).then(() => assert.equal(c.cfg('vidrift', 'moviePath', '/x/{id}'), '/newer/{id}', 'outside the test the live value is back'));
+    // A draft test runs in a child process (lib/providers/testChild.js): no draft layer here.
+    assert.equal(require('../lib/selfheal/config').withDraft, undefined);
 });
 
 test('a host heal made over another first address is not served over the admin addresses', () => {

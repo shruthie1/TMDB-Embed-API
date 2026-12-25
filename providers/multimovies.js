@@ -159,9 +159,11 @@ function streamHeaders() {
     const o = origin();
     return { 'User-Agent': UA, Referer: `${o}/`, Origin: o };
 }
+// The same path checks as the admin form (lib/providers/configFields, review finding 7).
+const { pathRule } = require('../lib/providers/configFields');
 function resolvePath() {
     const p = callConfig.getStore()?.resolvePath || selfheal.cfg('multimovies', 'resolvePath', CONFIG_DEFAULTS.resolvePath);
-    return /^\/[\w./-]*$/.test(p) ? p : CONFIG_DEFAULTS.resolvePath;
+    return pathRule('mmResolvePath')(p) ? p : CONFIG_DEFAULTS.resolvePath;
 }
 // healRun: the VidBolt discovery chain (lib/selfheal/vidbolt.js), one per
 // rediscover, so its GET and validation caps are per run.
@@ -170,7 +172,7 @@ function resolvePath() {
 const playerTrial = new (require('node:async_hooks').AsyncLocalStorage)();
 function playerPath(tmdbId) {
     const t = playerTrial.getStore() || callConfig.getStore()?.playerPath || selfheal.cfg('multimovies', 'playerPath', CONFIG_DEFAULTS.playerPath);
-    return (/^\/[^\s]*\{id\}/.test(t) ? t : CONFIG_DEFAULTS.playerPath).replace('{id}', tmdbId);
+    return (pathRule('mmPlayerPath')(t) ? t : CONFIG_DEFAULTS.playerPath).replace('{id}', tmdbId);
 }
 const UPSTREAM = {
     name: 'multimovies',

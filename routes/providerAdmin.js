@@ -22,45 +22,13 @@ const express = require('express');
 const { createProviderAdmin } = require('../lib/providers/admin');
 const ID = /^[a-z0-9]{2,30}$/;
 
-/** The test runner: the record's own code or type, guarded fetches, the shared TMDB lookups. */
-function defaultTester(record, title) {
-    const registry = require('../providers/registry');
-    const records = require('../lib/providers/records');
-    const safe = require('../lib/providers/safeFetch');
-    const tagged = require('../lib/media/taggedHlsRow');
-    const custom = !records.isShipped(record.id);
-    const httpsOnly = custom;
-    // Unsaved settings of a shipped provider (lib/providers/configFields.js):
-    // every one that differs from the live record is visible to the provider's
-    // own code inside this run only (lib/selfheal/config withDraft). The live
-    // provider, its heals and other requests never see them.
-    const draft = custom ? {} : draftSettings(record, records.get(record.id));
-    const run = async (t) => {
-        if (custom) return registry.customResolver(record, { trial: true }).legacy(t.tmdbId, t.type, t.season || null, t.episode || null);
-        const info = registry.providerInfo(record.id);
-        const module = info && registry.loadProvider(info.file);
-        if (!module) throw new Error(`${record.id}: no code loaded`);
-        return require('../lib/selfheal/config').withDraft(record.id, draft,
-            () => registry.runEngine(info, module, { type: t.type, tmdbId: t.tmdbId, season: t.season || null, episode: t.episode || null }));
-    };
-    return require('../lib/providers/adminTest').runTest(record, title, {
-        run,
-        fetchText: (url, headers, ms) => safe.fetchText(url, headers, ms, { httpsOnly }),
-        fetchBytes: (url, headers, ms, max) => safe.fetchBytes(url, headers, ms, max, { httpsOnly }),
-        runtimeMinutes: (tmdbId) => require('../lib/selfheal/proof').runtimeMinutes(tmdbId),
-        runtimeCheck: tagged.runtimeCheck,
-    });
-}
-
-/** { field: value } of the settings where `record` (a draft) differs from `live`. */
-function draftSettings(record, live) {
-    const out = {};
-    for (const f of require('../lib/providers/configFields').fieldsOf(record.id)) {
-        const v = ((record && record[f.in]) || {})[f.key];
-        const l = ((live && live[f.in]) || {})[f.key];
-        if (v !== undefined && JSON.stringify(v) !== JSON.stringify(l)) out[f.key] = v;
-    }
-    return out;
+/**
+ * The test runner: a child process of its own per test (lib/providers/testChild.js),
+ * so a test can never change the live provider. `row` is the admin row the
+ * test stands for (the draft, or the saved row; null for a shipped record as shipped).
+ */
+function defaultTester(record, title, row) {
+    return require('../lib/providers/testChild').runInChild(record, title, row || null);
 }
 
 // Health from what the server already keeps (lib/runtime/metrics providerHealth,
@@ -90,12 +58,18 @@ function defaultHeal(id) {
     try { return require('../utils/upstreamBase').document()[id] || null; } catch { return null; }
 }
 
+/** Put back a heal an admin setting replaced (utils/upstreamBase restoreField). */
+function defaultHealRestore(id, field, heal) {
+    return require('../utils/upstreamBase').restoreField(id, field, heal);
+}
+
 function registerProviderAdminRoutes(router, opts = {}) {
     const admin = opts.providerAdmin || createProviderAdmin({
         store: () => opts.providerStore || require('../lib/providers/store').providerStore(),
         tester: opts.tester || defaultTester,
         health: opts.health || defaultHealth,
         heal: opts.heal || defaultHeal,
+        healRestore: opts.healRestore || defaultHealRestore,
     });
     const json = express.json({ limit: '32kb' });
     const actor = (req) => (req.session && req.session.u) || 'admin';

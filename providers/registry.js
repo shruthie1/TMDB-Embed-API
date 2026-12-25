@@ -292,7 +292,10 @@ function noteProxyStatus(url, status) {
  * failure on a provider with no keyHeal is a host heal, as on the request
  * path (noteUpstream). Returns { applied, how }. Logs `[heal] <name> canary <kind> ...`.
  */
-async function healNow(name, kind) {
+function healNow(name, kind) {
+  return require('../lib/net/addressGuard').asProvider(() => healNowIn(name, kind));
+}
+async function healNowIn(name, kind) {
   const info = providerInfos().find((p) => p.name === String(name).toLowerCase());
   const module = info && loadProvider(info.file);
   const u = module && module.UPSTREAM;
@@ -356,7 +359,12 @@ const TMDB_LOOKUPS = {
   },
 };
 /** One run as the array with marks the code below reads, or a throw. */
-async function runEngine(info, module, title) {
+// Every connection a provider makes goes through the address guard
+// (lib/net/addressGuard asProvider): request path, admin test, heals.
+function runEngine(info, module, title) {
+  return require('../lib/net/addressGuard').asProvider(() => runEngineIn(info, module, title));
+}
+async function runEngineIn(info, module, title) {
   const old = module[info.functionName];
   if (engineOf(info.name) === 'legacy') {
     const kept = path.join(__dirname, 'legacy', info.file);
@@ -371,7 +379,9 @@ async function runEngine(info, module, title) {
 // Create fetch function for a provider. wrapProviderFetch counts every call
 // for the admin API (lib/metrics/history.js) and changes nothing else.
 function createFetchFunction(providerInfo) {
-  return require('../lib/metrics/history').wrapProviderFetch(providerInfo.name, async function(ctx) {
+  const guard = require('../lib/net/addressGuard');
+  return require('../lib/metrics/history').wrapProviderFetch(providerInfo.name, (ctx) => guard.asProvider(() => fetchOnce(ctx)));
+  async function fetchOnce(ctx) {
     const module = loadProvider(providerInfo.file);
     if (!module) return [];
 
@@ -456,7 +466,7 @@ function createFetchFunction(providerInfo) {
       noteUpstream(providerInfo, module, 'fail', ctx, e);
       throw e;
     }
-  });
+  }
 }
 
 // Cap how long any one provider may hold up a resolve.

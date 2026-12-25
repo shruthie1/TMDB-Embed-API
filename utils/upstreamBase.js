@@ -269,6 +269,29 @@ function dropField(name, field, reason = 'dropped') {
 }
 
 /**
+ * Put back a field heal that an admin setting replaced (lib/providers/admin.js,
+ * review 2026-12-26 finding 6), after an undo or reset of that setting. `h` is
+ * the heal as it was kept with the history row. Refused (false) when a valid
+ * heal is in place (made over today's value: newer, or the same), when `h` is
+ * past its life, when the field is not what `h` was made over, or when an
+ * admin undid that value (history BLOCK_MS).
+ */
+function restoreField(name, field, h) {
+    load();
+    if (!h || typeof h !== 'object' || h.value === undefined) return false;
+    const remote = currentRemote(name, field);
+    const cur = fieldHeals[name] && fieldHeals[name][field];
+    if (cur && fieldFresh(cur) && sameValue(cur.over, remote)) return false;
+    if (!fieldFresh(h) || !sameValue(h.over, remote) || undoneBlocked(name, field, h.value)) return false;
+    fieldHeals[name] = fieldHeals[name] || {};
+    fieldHeals[name][field] = JSON.parse(JSON.stringify(h));
+    noteHistory({ provider: name, field, status: 'applied', oldValue: remote, newValue: h.value, how: 'restored after admin undo', key: Date.now() });
+    console.warn(`[upstream] heal-restore ${name}.${field}`);
+    save();
+    return true;
+}
+
+/**
  * Admin undo (routes/admin.js POST /api/admin/heals/undo). Restores the value
  * the heal replaced: the earlier heal when one is kept and still fresh, else
  * the seed / remote / built-in value. The undone value is recorded, and
@@ -744,6 +767,7 @@ function _reset() {
 }
 
 module.exports = {
+    restoreField,
     getBase, isHealed, withBase, pinned, noteOk, noteFail, failStreak, legacyPending, verifyLegacy,
     setField, getField, dropField, undo, allFields, document, replaceFromCloud,
     rediscover, triggerRediscover, pending, verifyCapped, onHostApplied,

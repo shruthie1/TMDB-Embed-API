@@ -18,20 +18,16 @@ process.env.CHITRAM_SUPABASE_SERVICE_ROLE_KEY = '';
 
 const { setupAdminAuth } = require('./_adminAuth');
 const auth = setupAdminAuth();
-function stub(rel, exports) {
-    const id = require.resolve(path.join(__dirname, '..', rel));
-    require.cache[id] = { id, filename: id, loaded: true, exports };
-}
+const stubs = require('./_providerStubs');
 const shipped = require('../lib/providers/records.json');
-for (const r of shipped.providers) stub(`providers/${r.id}.js`, { [r.entry]: async () => [] });
-const realTmdb = require('../utils/tmdb');
-stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001', getDetails: async () => ({ runtime: 100, title: 'Test film' }) });
 
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
     '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem')], { stdio: 'ignore' });
 const cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
 tls.setDefaultCACertificates([...tls.getCACertificates('default'), cert]);
 require('../lib/net/addressGuard')._setAllowForTests((ip) => ip === '127.0.0.1');
+// The same stubs, trust and loopback rule in each admin test's child process.
+stubs.setup({ keep: [], allowLoopback: true, ca: path.join(dir, 'cert.pem') });
 
 const ts = Buffer.alloc(188 * 4);
 for (let i = 0; i < 4; i++) ts[i * 188] = 0x47;

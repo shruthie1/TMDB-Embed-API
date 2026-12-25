@@ -21,14 +21,7 @@ const { execFileSync } = require('child_process');
 const { setupAdminAuth } = require('./_adminAuth');
 const auth = setupAdminAuth();
 
-function stub(rel, exports) {
-    const id = require.resolve(path.join(__dirname, '..', rel));
-    require.cache[id] = { id, filename: id, loaded: true, exports };
-}
-const shipped = require('../lib/providers/records.json');
-for (const r of shipped.providers) stub(`providers/${r.id}.js`, { [r.entry]: async () => [] });
-const realTmdb = require('../utils/tmdb');
-stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001', getDetails: async () => ({ runtime: 100, title: 'Test film' }) });
+const stubs = require('./_providerStubs');
 
 // ---- fake upstream ------------------------------------------------------------
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provider-e2e-'));
@@ -37,6 +30,8 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days
 const cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
 tls.setDefaultCACertificates([...tls.getCACertificates('default'), cert]);
 require('../lib/net/addressGuard')._setAllowForTests((ip) => ip === '127.0.0.1');
+// The same stubs, trust and loopback rule in each admin test's child process.
+stubs.setup({ keep: [], allowLoopback: true, ca: path.join(dir, 'cert.pem') });
 
 const MARK = { reason: 'PLANTED-REASON-7f3a', ua: 'PLANTEDUA7f3a', note: 'PLANTED-NOTE-7f3a' };
 const seen = [];

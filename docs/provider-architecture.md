@@ -56,6 +56,7 @@ A repair may change `hosts` only. Shipping a new version never wipes an admin ch
 
 Config layers, lowest first: built-in `routes/resolve-config.json`, remote, cloud, admin, heals.
 - A saved admin value drops any older heal of that field. History shows it as replaced.
+- The replaced heal is kept in the history row (`before.heals`). Undo and reset restore it, unless a newer heal exists.
 - A heal proven after the save keeps the admin value as `over` and is served. The admin page says so.
 - A host heal is served only while its seed is the first admin address.
 - With no admin edits, `/api/resolve-config` is byte-equal to the shipped output.
@@ -206,11 +207,19 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 - Delete is a soft delete. Shipped providers can be turned off, not deleted.
 - **Test before save** runs the draft on a known title, proves it is the right film and checks video bytes.
 - `testing` becomes `on` only after a real play passes.
-- **Input checks:** https only, public addresses only (the step 1 guard), known placeholders only,
+- **Input checks:** https only, public addresses only (the step 1 guard), a name with no DNS answer is refused, known placeholders only,
   patterns up to 300 characters with a slow-pattern check, no line breaks in headers.
 - Every write needs a login, the current `revision` and a reason. Secret values are rejected.
 - An address or route change on an `on` provider needs a passing test of that exact draft, under 24 h old.
-- A draft test runs the shipped module with the draft values in scope (`withDraft`). The live provider does not change.
+- Every provider test (draft and saved) runs in a short-lived Node child (`lib/providers/testChild.js`).
+  Input: the record, the overlay with the draft row, the live heals and config layers. Output: the test result only.
+  The child has its own memory, a throwaway store and heals file, and no Supabase. One test at a time,
+  150 s limit then SIGKILL, 256 MB heap cap. A tiny child takes about 0.2 to 0.5 s and 80 MB peak.
+- Every outgoing connection a provider makes is checked at connect time (`addressGuard.installProviderGuard`):
+  fetch, axios and node-fetch, every DNS answer, redirects and pooled sockets. Private addresses are refused.
+- MultiMovies resolve and player paths use one rule (`configFields.pathRule`) at save and in the provider.
+- Undo keeps a provider `on` only when the content it returns to served live right before the edit:
+  it was `on` with that hash, the edit is under 24 h old, and no later test of that hash failed.
 - The edit panel shows per setting: the shipped value, the edited value, a self-heal value, and reset to shipped.
   Raw JSON sits under Advanced.
 - Each row shows the address in use, the last good answer, the last error in words and the breaker.
