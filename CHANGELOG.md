@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **The live web app blocks developer tools** (`disable-devtool`): shortcuts, right-click menu,
+  and an open panel leads to a "close them" page. Off on localhost and on TVs. Web only.
 - **The player shows the film's title logo** (web and APK) on the loading screen and in the top bar, with the text when there is no logo; the loading and buffering ring gains a fading tail and a soft fade-in.
 - **CastleTV films with an empty audio track at the start now play.** Vikram's Telugu track
   has no sound data for about the first 80 s, so the split failed with a 502. The server

@@ -12,6 +12,7 @@ import './player.css';
 import Dpad from '../components/Dpad';
 import HeaderScroll from '../components/HeaderScroll';
 import Diagnostics from '../components/Diagnostics';
+import DevtoolsGuard from '../components/DevtoolsGuard';
 import { TopNav, AppNav } from '../components/Nav';
 import Shortcuts from '../components/Shortcuts';
 import InstallPrompt from '../components/InstallPrompt';
@@ -86,6 +87,7 @@ export default function RootLayout({ children }) {
         <InstallPrompt />
         <Dpad />
         <Diagnostics />
+        <DevtoolsGuard />
       </body>
     </html>
   );
