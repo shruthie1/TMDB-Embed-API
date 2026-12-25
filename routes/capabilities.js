@@ -11,6 +11,7 @@
 
 const { resolveCapabilities, resolveMany } = require('../lib/media/capabilities');
 const { normaliseStream } = require('../utils/streamSchema');
+const addressGuard = require('../lib/net/addressGuard');
 
 function registerCapabilityRoutes(app) {
     // ---------------------------------------------------------------------------
@@ -34,7 +35,13 @@ function registerCapabilityRoutes(app) {
         if (streams.length > 40) {
           return res.status(400).json({ success: false, error: 'TOO_MANY_STREAMS', max: 40 });
         }
-        const caps = await resolveMany(streams.map(normaliseStream).filter(Boolean));
+        const list = streams.map(normaliseStream).filter(Boolean);
+        // Caller-supplied urls (the probe fetch is guarded too, but reports
+        // its errors as data).
+        for (const s of list) {
+          if (await addressGuard.refusesUrl(s.url)) return addressGuard.sendRefused(res);
+        }
+        const caps = await resolveMany(list);
         res.json({ success: true, count: caps.length, capabilities: caps });
       } catch (e) {
         res.status(500).json({ success: false, error: 'INTERNAL_ERROR', message: e.message });
@@ -57,6 +64,7 @@ function registerCapabilityRoutes(app) {
         try { new URL(url); } catch {
           return res.status(400).json({ success: false, error: 'INVALID_URL' });
         }
+        if (await addressGuard.refusesUrl(stream.url)) return addressGuard.sendRefused(res);
         const caps = await resolveCapabilities(stream);
         res.json({ success: true, capabilities: caps });
       } catch (e) {

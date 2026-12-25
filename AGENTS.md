@@ -652,6 +652,26 @@ closes the innermost layer first, and this is proven by key-sequence tests.
   ~45s to stay inside the tool timeout. The play control may read "Resume" when
   watch progress exists.
 
+## Caller URLs: public addresses only (2026-12-25)
+
+Measured live: `/ts-proxy` and `/sub-proxy` served the VM's own
+`http://127.0.0.1:8787/api/health` to anyone. Every fetch of a caller-supplied
+URL now goes through `lib/net/addressGuard.js`: guarded http/https Agents for
+node-fetch (proxy routes) and `guardedFetch` (built-in fetch with a guarded
+undici dispatcher) for hybrid, cast, castle-demux, rebase and the capability
+probe. The check sits at connection level: IP literals before connecting (Node
+skips `lookup` for them), every resolved address, and the socket's real peer.
+Refused: 403 `{"error":"address not allowed"}`, one `[addr-guard]` line per host.
+
+- Own media routes on `http://127.0.0.1:<PORT>` (`/mm/hls/`, `/showsst/m/`,
+  `/castle-demux/`, `/hybrid/`, `/cast/`) stay allowed: with `PUBLIC_BASE_URL`
+  unset the ShowsSt inline row reaches `/m3u8-proxy` that way. Other loopback
+  paths, such as `/api/health`, are refused.
+- Tests with localhost upstreams call `addressGuard._setAllowForTests(addressGuard.isLoopback)`.
+  It is code-only: never config, environment or a request.
+- Not changed: `/api/thumbs` (own pinned public-https check), `/mm/hls/`
+  (fixed MPD host), self-heal device offers (DNS-checked, not pinned).
+
 ## Security (outstanding)
 
 - Febbox clientId/secret and a Supabase auth token for the account owner were

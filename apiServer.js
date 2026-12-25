@@ -1987,6 +1987,9 @@ if (require.main === module) {
   }
   const PORT = config.port;
   const HOST = process.env.BIND_HOST || '0.0.0.0';
+  // Our own media routes on http://127.0.0.1:<PORT> stay fetchable through
+  // the proxy routes; every other loopback url is refused (lib/net/addressGuard).
+  require('./lib/net/addressGuard').setOwnPort(PORT);
   const server = app.listen(PORT, HOST, () => {
     console.log(`TMDB Embed REST API listening on http://${HOST}:${PORT}`);
     if (HOST !== 'localhost') {

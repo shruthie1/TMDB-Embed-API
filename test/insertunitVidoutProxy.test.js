@@ -6,6 +6,9 @@ const dns = require('node:dns');
 const express = require('express');
 const { createProxyRoutes, inferContentType } = require('../proxy/proxyServer');
 const { lookupWithFallback } = require('../utils/dnsFallback');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 // VIDOUT segments are MPEG-TS named .woff2 (seg-200-f1-a4.woff2, 129720 B,
 // `video/MP2T`, first byte 0x47; VM 2026-11-24). The proxy must stream them
@@ -78,6 +81,8 @@ test('lookupWithFallback: a name the system resolves is untouched', async () => 
 
 test('proxy agents use the fallback lookup', () => {
     const { _agents } = require('../proxy/proxyServer');
-    assert.equal(_agents.https.options.lookup, lookupWithFallback);
-    assert.equal(_agents.http.options.lookup, lookupWithFallback);
+    // The guard wraps the fallback lookup (lib/net/addressGuard.js).
+    assert.equal(_agents.https.options.lookup, addressGuard.guardedLookup);
+    assert.equal(_agents.http.options.lookup, addressGuard.guardedLookup);
+    assert.equal(addressGuard._baseLookup(), lookupWithFallback);
 });

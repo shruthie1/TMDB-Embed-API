@@ -4,6 +4,9 @@ const assert = require('node:assert');
 const http = require('http');
 const express = require('express');
 const { createProxyRoutes } = require('../proxy/proxyServer');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 // An origin that ignores Range answers the ts-proxy size probe (bytes=0-0)
 // with the WHOLE file. The proxy only wanted the headers; leaving that body

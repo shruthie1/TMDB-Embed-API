@@ -5,6 +5,9 @@ const http = require('http');
 const { PassThrough } = require('stream');
 const express = require('express');
 const { createProxyRoutes, _pipeUpstream } = require('../proxy/proxyServer');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 // VM logs 2026-11-20..24: 104 of 115 `upstream body stalled 25000ms` lines
 // followed a `CLIENT ABORTED` on the same ts-proxy#N. The main fetch had no

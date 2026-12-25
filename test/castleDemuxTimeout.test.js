@@ -10,6 +10,9 @@ const http = require('http');
 process.env.CASTLE_DEMUX_FETCH_TIMEOUT_MS = '300';
 const runtime = require('../lib/runtime/environment');
 const { buildCastleDemuxEntry } = require('../lib/media/republish');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 test('a hanging Castle playlist gives up within the fetch timeout', async (t) => {
     const sockets = new Set();

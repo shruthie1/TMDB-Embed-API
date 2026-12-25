@@ -15,6 +15,9 @@ const tokensFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'htok-')), 't
 process.env.PROXY_HEADER_TOKENS_FILE = tokensFile;
 const { rewriteM3u8, createProxyRoutes } = require('../proxy/proxyServer');
 const headerTokens = require('../lib/routing/headerTokens');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 const FX = path.join(__dirname, 'fixtures', 'playlists');
 const BASE = 'https://chitram-vm.example';

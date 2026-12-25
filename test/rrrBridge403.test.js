@@ -10,6 +10,9 @@ const express = require('express');
 const { processStreamsForProxy, createProxyRoutes } = require('../proxy/proxyServer');
 const { streamFromMaster } = require('../providers/multimovies');
 const { normaliseStream } = require('../utils/streamSchema');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 const SERVER = 'https://tmdb.example';
 const SACDN = 'https://sacdn.hakunaymatata.com/dash/7499853135079687472_0_0_1080_h265_956/master.m3u8';

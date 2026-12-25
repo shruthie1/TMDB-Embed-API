@@ -26,10 +26,14 @@ const hlsManifest = require('../lib/media/hlsManifest');
 const MAX_SOCKETS = Number(process.env.PROXY_MAX_SOCKETS) || 256;
 // lookupWithFallback: VM1's stub resolver fails DNAME'd hosts (insertunit's
 // *.interkh.com renditions) that dns.resolve4 answers (utils/dnsFallback.js).
-const { lookupWithFallback } = require('../utils/dnsFallback');
-const httpAgent = new http.Agent({ keepAlive: true, maxSockets: MAX_SOCKETS, timeout: 60000, lookup: lookupWithFallback });
-const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: MAX_SOCKETS, timeout: 60000, lookup: lookupWithFallback });
-const agentFor = (url) => (String(url).startsWith('https:') ? httpsAgent : httpAgent);
+// addressGuard: every url here is caller-supplied, so the agents refuse
+// private, loopback and link-local addresses at connection level (first
+// request, every redirect, every new socket). Its lookup is lookupWithFallback.
+const addressGuard = require('../lib/net/addressGuard');
+const httpAgent = addressGuard.guardedAgent(http.Agent, { keepAlive: true, maxSockets: MAX_SOCKETS, timeout: 60000 });
+const httpsAgent = addressGuard.guardedAgent(https.Agent, { keepAlive: true, maxSockets: MAX_SOCKETS, timeout: 60000 });
+// A function, so node-fetch asks again for every redirect hop.
+const agentFor = addressGuard.agentPicker({ http: httpAgent, https: httpsAgent });
 
 // Socket exhaustion is invisible until you print it: a request queued in
 // `requests` is one the pool has accepted but has no socket for yet, which is
@@ -293,7 +297,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = BODY_TIMEOUT_MS) 
         else outer.addEventListener('abort', onAbort, { once: true });
     }
     try {
-        const resp = await fetch(url, { agent: agentFor(url), ...options, signal: controller.signal });
+        const resp = await fetch(url, { ...options, agent: agentFor, signal: controller.signal });
         clearTimeout(timer);
         Object.defineProperty(resp, ABORT, { value: () => controller.abort() });
         return resp;
@@ -794,7 +798,10 @@ function createProxyRoutes(app) {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             res.setHeader('Access-Control-Allow-Origin', '*');
             res.send(rewritten);
-        } catch (e) { res.status(500).json({ error: e.message }); }
+        } catch (e) {
+            if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);
+            res.status(500).json({ error: e.message });
+        }
     });
 
     // ts / key segment proxy
@@ -1163,6 +1170,7 @@ function createProxyRoutes(app) {
             pipeUpstream(resp, res, `ts-proxy#${reqId}`);
         } catch (e) {
             if (gone.signal.aborted) { console.log(`[proxy] client gone, upstream cancelled (ts-proxy#${reqId}, before headers)`); return; }
+            if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);
             if (debug) console.log('[ts-proxy] exception', e.message);
             if (!res.headersSent) res.status(500).json({ error: e.message });
         }
@@ -1186,7 +1194,10 @@ function createProxyRoutes(app) {
             res.setHeader('Cache-Control', 'public, max-age=3600');
             res.setHeader('Content-Type', resp.headers.get('content-type') || 'text/vtt');
             pipeUpstream(resp, res, 'sub-proxy');
-        } catch (e) { res.status(500).json({ error: e.message }); }
+        } catch (e) {
+            if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);
+            res.status(500).json({ error: e.message });
+        }
     });
 }
 

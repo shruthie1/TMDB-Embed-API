@@ -4,6 +4,9 @@ const assert = require('node:assert');
 const http = require('http');
 const express = require('express');
 const { createProxyRoutes } = require('../proxy/proxyServer');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 // Byte-range integrity for /ts-proxy. A seek after a source switch once got
 // another range's bytes, because a URL-keyed edge cache replayed a cacheable

@@ -22,6 +22,9 @@ const store = require('../utils/store');
 const republish = require('../lib/media/republish');
 const { compressFilter } = require('../proxy/playlistCompression');
 const { rewriteM3u8, processStreamsForProxy, completeCodecs } = require('../proxy/proxyServer');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 let dir;
 let muxedTs;

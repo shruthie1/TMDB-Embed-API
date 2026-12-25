@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **Routes that fetch a caller's URL refuse non-public addresses** (server). `/m3u8-proxy`,
+  `/ts-proxy`, `/sub-proxy`, `/pts-rebase`, `/api/capabilities`, `/hybrid/pair` and `/cast`
+  answered with the VM's own `http://127.0.0.1:8787/api/health`. Loopback, private, link-local,
+  carrier-grade NAT, multicast and IPv4-mapped forms now answer 403 `{"error":"address not
+  allowed"}`. The check runs on the first request, after every redirect and on every new
+  connection, so a public name that resolves or rebinds to a private address is refused too.
+  One log line per refused host, without the query. A refusal never counts as a provider or
+  dead-host failure. Our own media routes on our own port (`/mm/hls/`, `/showsst/m/`) still play.
+  Keep-alive, pool size and the DNS fallback are unchanged for public hosts.
+
 ### Changed
 
 - **The picture always fills the screen width** (web and APK 1.2.107, versionCode 120, every

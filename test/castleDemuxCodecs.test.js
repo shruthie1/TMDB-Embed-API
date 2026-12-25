@@ -19,6 +19,9 @@ const { execFileSync } = require('child_process');
 const castleDemux = require('../utils/castleDemux');
 const republish = require('../lib/media/republish');
 const runtime = require('../lib/runtime/environment');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 let dir;
 let muxedTs;

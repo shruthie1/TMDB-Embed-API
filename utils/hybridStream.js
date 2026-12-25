@@ -43,6 +43,7 @@
 const crypto = require('crypto');
 // The provider-agnostic sync primitives. See utils/ptsRebase.js.
 const ptsRebase = require('./ptsRebase');
+const { guardedFetch } = require('../lib/net/addressGuard');
 const { canonicalLanguage, trackNameLanguage, LANG_CANON } = require('./streamSchema');
 
 const DURATION_TOLERANCE_SECONDS = Number(process.env.AUDIO_MERGE_TOLERANCE_SECONDS) || 15;
@@ -94,7 +95,7 @@ async function getText(url, headers) {
     const timer = setTimeout(() => controller.abort(
         new DOMException('hybrid playlist fetch timeout', 'AbortError')), FETCH_TIMEOUT_MS);
     try {
-        const resp = await fetch(url, { headers: headers || {}, signal: controller.signal });
+        const resp = await guardedFetch(url, { headers: headers || {}, signal: controller.signal });
         if (!resp.ok) return null;
         return await resp.text();
     } catch (_e) {
@@ -265,7 +266,7 @@ async function fetchBytes(url, headers, what) {
     const timer = setTimeout(() => controller.abort(
         new DOMException(`hybrid ${what} probe timeout`, 'AbortError')), FETCH_TIMEOUT_MS);
     try {
-        const resp = await fetch(url, { headers: headers || {}, signal: controller.signal });
+        const resp = await guardedFetch(url, { headers: headers || {}, signal: controller.signal });
         if (!resp.ok) return null;
         return Buffer.from(await resp.arrayBuffer());
     } finally { clearTimeout(timer); }
@@ -357,7 +358,7 @@ async function probeSegmentInfo(playlistText, playlistUrl, headers, kind = 'a') 
         // playlist body - so fetch it when the caller has no text to hand.
         let text = playlistText;
         if (!text) {
-            const r = await fetch(playlistUrl, { headers: headers || {}, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+            const r = await guardedFetch(playlistUrl, { headers: headers || {}, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
             if (!r.ok) return none;
             text = await r.text();
         }

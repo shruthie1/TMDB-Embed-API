@@ -5,6 +5,9 @@ const http = require('http');
 const express = require('express');
 const cache = require('../proxy/playlistTextCache');
 const { createProxyRoutes, warmPlaylists } = require('../proxy/proxyServer');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 beforeEach(() => cache._reset());
 

@@ -4,6 +4,9 @@ const assert = require('node:assert');
 const http = require('http');
 const express = require('express');
 const { createProxyRoutes } = require('../proxy/proxyServer');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 // The Vercel edge caches /ts-proxy by URL and ignores Range. A cacheable 206
 // was replayed for a later seek to a different offset (wrong bytes), so a

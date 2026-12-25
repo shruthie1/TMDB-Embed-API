@@ -6,6 +6,9 @@ const os = require('os');
 const path = require('path');
 const express = require('express');
 const { execFileSync } = require('child_process');
+// Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
+const addressGuard = require('../lib/net/addressGuard');
+addressGuard._setAllowForTests(addressGuard.isLoopback);
 
 // C1/C2 (docs/PENDING-WORK.md): casting to a TV through Web Video Caster.
 // The TV fetches ONE url and plays it for the length of the film, so the cast
