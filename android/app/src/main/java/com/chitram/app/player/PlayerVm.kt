@@ -889,7 +889,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // Device-first: a VM row that repeats a device row already shown is dropped (no duplicate).
         // Dedupe and merge run off Main (joinSources), against the newest list.
         val (kept, dropped, _, merged) = joinSources(r) { list ->
-            StartRace.dropVmDupes(list, rows).let { d -> Ranking.merge(d.shown, d.kept, preferred, pin, manualPin) to d }
+            StartRace.dropVmDupes(list, rows, r.runtimeMin).let { d -> Ranking.merge(d.shown, d.kept, preferred, pin, manualPin) to d }
         } ?: return
         StartRace.vmRequiredLines(kept).forEach { android.util.Log.i("Chitram", it) }
         merged.forEach { android.util.Log.i("Chitram", StartRace.mergedLine(it)) }
@@ -932,7 +932,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             if (more == null) { android.util.Log.i("Chitram", "[vm] full follow-up gave nothing; first list stands"); return@launch }
             if (more.sameNameFilm) noteSameNameFilm(r)
             val (updated, before) = joinSources(r) { list ->
-                Ranking.mergeMoreLanguages(list, more, preferred, g.codecs, pin, manualPin).let { (l, u) -> l to (u to list.size) }
+                Ranking.mergeMoreLanguages(list, more, preferred, g.codecs, pin, manualPin, r.runtimeMin).let { (l, u) -> l to (u to list.size) }
             } ?: return@launch
             updated.forEach { android.util.Log.i("Chitram", "[lang] full follow-up languages updated on $it") }
             android.util.Log.i("Chitram", "[vm] full follow-up: ${sources.size - before} new row(s), ${updated.size} row(s) with new languages, of ${more.streams.size} in ${System.currentTimeMillis() - t0}ms")
@@ -2307,6 +2307,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         sources = emptyList()
         nextUp = null
         notice = ""
+        clearLoading()
+        // The next card's clock and health start clean: no "Still finding" or service-down from this play.
+        healthJob?.cancel()
+        healthFailed = false
+        playAt = System.currentTimeMillis()
         phase = Phase.Resolving
     }
 
@@ -2358,6 +2363,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun resetStart() {
         startHealthProbe()
         playAt = System.currentTimeMillis()
+        clearLoading()
+    }
+
+    /**
+     * The loading card's state from the last play. Fire TV 1.2.98: PlayerScreen draws the
+     * card once before start() runs, and leave() kept these, so a new play first read
+     * "VidBolt 1 didn't start. Trying CastleTV. 3 of 3 tried" from the play before.
+     */
+    private fun clearLoading() {
         framed = false
         switching = false
         attempts = emptyList()

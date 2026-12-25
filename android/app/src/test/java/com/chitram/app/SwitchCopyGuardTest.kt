@@ -50,7 +50,9 @@ class SwitchCopyGuardTest {
 
     @Test fun switchingClearsOnFrameFailureAndNewStart() {
         assertTrue(body("endAttempt").contains("RowState.PLAYING || state == LoadingModel.RowState.FAILED) switching = false"))
-        assertTrue(body("resetStart").contains("switching = false"))
+        // 1.2.99: resetStart clears the loading state through clearLoading (also run by leave()).
+        assertTrue(body("resetStart").contains("clearLoading()"))
+        assertTrue(body("clearLoading").contains("switching = false"))
     }
 
     @Test fun failNoticeUsesAttemptsTakenBeforePlay() {

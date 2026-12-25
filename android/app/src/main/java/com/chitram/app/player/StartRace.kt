@@ -151,16 +151,23 @@ class StartRace(
          */
         data class Dupes(val kept: List<Source>, val dropped: List<Source>, val shown: List<Source>, val merged: List<String> = emptyList())
 
-        fun dropVmDupes(shown: List<Source>, vm: List<Source>): Dupes {
+        fun dropVmDupes(shown: List<Source>, vm: List<Source>, runtimeMin: Int? = null): Dupes {
             val out = shown.toMutableList()
             val merged = ArrayList<String>()
             fun keyOf(s: Source) = s.provider.lowercase() to com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
             val (sameFile, rest) = vm.partition { v ->
                 if (v.onDevice != null || v.provider.lowercase() == "netmirror") return@partition false
                 val k = keyOf(v)
-                val i = out.indexOfFirst { it.onDevice != null && keyOf(it) == k }
-                if (i < 0) return@partition false
-                com.chitram.app.resolve.FileTags.mergeLanguages(out[i], v)?.let { out[i] = it; merged += v.provider.lowercase() }
+                // Every device row of this file, as Ranking.mergeMoreLanguages does (1.2.99).
+                val hits = out.indices.filter { out[it].onDevice != null && keyOf(out[it]) == k }
+                if (hits.isEmpty()) return@partition false
+                var langs = false
+                for (i in hits) {
+                    com.chitram.app.resolve.FileTags.mergeLanguages(out[i], v)?.let { out[i] = it; langs = true }
+                    // The server's length facts for this file reach the device row too (1.2.99).
+                    com.chitram.app.resolve.FileTags.mergeLength(out[i], v, runtimeMin)?.let { out[i] = it }
+                }
+                if (langs) merged += v.provider.lowercase()
                 true
             }
             val device = out.filter { it.onDevice != null }

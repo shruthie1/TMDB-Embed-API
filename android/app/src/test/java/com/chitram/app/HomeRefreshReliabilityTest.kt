@@ -64,7 +64,7 @@ class HomeRefreshReliabilityTest {
             ProgressStore(kv), MyListStore(kv), cache, scope)
         try {
             vm.load()
-            until { vm.rows.filter { !it.personal }.all { !it.loading } }
+            until { vm.rows.any { !it.personal } && vm.rows.filter { !it.personal }.all { !it.loading } }
             assertEquals(1L, vm.rows.first { it.kind == "recent" }.titles.single().tmdbId)
             clock += CatalogSnapshotStore.FRESH_MS + 1
             mode.set(0); vm.load()
@@ -166,7 +166,7 @@ class HomeRefreshReliabilityTest {
         val vm = HomeVm(Api(Api.buildClient(), server.url("").toString().trimEnd('/'), catalogHedgeMs = 0), prefs,
             ProgressStore(kv), MyListStore(kv), cache, scope)
         try {
-            vm.load(); until { vm.rows.filter { !it.personal }.none { it.loading } }
+            vm.load(); until { vm.rows.any { !it.personal } && vm.rows.filter { !it.personal }.none { it.loading } }
             assertTrue(cache.fresh("recent|te"))
             mode.set(0); vm.load(force = true)
             until { vm.rows.filter { !it.personal }.all { it.error } }
@@ -199,7 +199,7 @@ class HomeRefreshReliabilityTest {
         val vm = HomeVm(Api(Api.buildClient(), server.url("").toString().trimEnd('/'), catalogHedgeMs = 0), prefs,
             progress, list, CatalogSnapshotStore(MemoryKeyValue()), scope)
         try {
-            vm.load(); until { vm.rows.filter { !it.personal }.none { it.loading } }
+            vm.load(); until { vm.rows.any { !it.personal } && vm.rows.filter { !it.personal }.none { it.loading } }
             assertFalse(vm.rows.filter { !it.personal }.flatMap { it.titles }.any { it.key == "movie:1" })
             assertFalse(vm.heroTitles.orEmpty().any { it.key == "movie:1" })
             assertTrue(vm.rows.first { it.kind == "list" }.titles.any { it.key == "movie:1" })

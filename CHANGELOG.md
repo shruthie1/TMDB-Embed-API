@@ -65,6 +65,30 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Home reads and writes its saved catalog off the main thread** (APK, phone and TV;
+  `HomeVm.snapshotIo`). Fire TV 1.2.98 cold start: Main blocked 1088 ms and 1609 ms.
+  `HomeVm.load` decoded the saved catalog (up to 1.5 MB) on Main, and each row answer
+  encoded the whole map on Main. Both now run on one background thread, in answer order.
+  Rows wait for the cache, so a cached Home shows no loading rows first. JVM, 64 pools
+  (998 KB): decode 1.7 ms, encode 1.6 ms; interpreted (`-Xint`) 300 ms and 92 ms. The
+  stack sampled on the TV was Compose layout, so this is one part of the block, not all
+  of it. Unverified on a device.
+- **Failover froze the TV** (APK; `PlayPolicy.ordered`). Fire TV 1.2.98, Leo: Main
+  blocked 1237 ms and 1314 ms, one per failover. The sort parsed each row's url
+  (`fileKey`) on every comparison, and a failover sorts 5 to 8 times. Each key is now
+  worked out once per row. Real lists of 60 to 85 rows: `fileKey` calls 379 to 541 down
+  to one per row, JVM 4.99 to 0.74 ms per sort, order the same in 624 cases. Unverified
+  on the TV.
+- **Server length facts reach the device row of the same file** (APK; `FileTags.mergeLength`).
+  Leo: the `?full=1` answer marked a VidBolt file 6407 s and `lengthSuspect`; the merge
+  onto the device row kept only its languages. Both same-file merges now carry
+  `durationSec` and `lengthSuspect`, onto every device row of that file. A device row that
+  measured full length does not take a mark for a short server length. The row stays
+  listed and pickable. Unverified on a device.
+- **Old loading text on a new play** (APK; `PlayerVm.clearLoading`). The TV showed "VidBolt 1
+  didn't start. Trying CastleTV. 3 of 3 tried" from the play before. The card draws once
+  before `start()`, and `leave()` kept the attempts, labels, clock and health probe.
+  `leave()` and every start now clear them. Unverified on a device.
 - **Subtitle files no longer hold up the first frame** (APK; `ExternalSubs`). media3
   1.5.1 waits for every attached subtitle file before it plays. Phone trace 2026-12-24:
   one host answered in 8.4 s and the first frame came 4.7 s after video and audio were

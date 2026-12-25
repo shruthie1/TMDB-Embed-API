@@ -526,13 +526,13 @@ object Ranking {
      * are never replaced by labels) and is not added again. Ids stay, so the playing
      * row is never switched. Returns (list, provider of each updated row).
      */
-    fun mergeMoreLanguages(sources: List<Source>, more: StreamsResponse, preferred: String, codecs: CodecSupport, pin: String? = null, manual: Boolean = false): Pair<List<Source>, List<String>> {
+    fun mergeMoreLanguages(sources: List<Source>, more: StreamsResponse, preferred: String, codecs: CodecSupport, pin: String? = null, manual: Boolean = false, runtimeMin: Int? = null): Pair<List<Source>, List<String>> {
         fun key(s: Source) = s.provider.lowercase() to com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
         val out = sources.toMutableList()
         val updated = ArrayList<String>()
         // Raw indexes of full rows that are the same file as a shown row: they update it, never join.
         val absorbed = HashSet<Int>()
-        var refused = false
+        var rerank = false
         more.streams.forEachIndexed { i, raw ->
             val f = toSource(raw, i, codecs) ?: return@forEachIndexed
             if (f.provider.equals("netmirror", true)) return@forEachIndexed
@@ -545,12 +545,18 @@ object Ranking {
                 // The full answer's byte check reaches the row already shown (same id, nothing dropped).
                 if (f.bytesRefused && !out[j].bytesRefused) {
                     out[j] = out[j].copy(bytesRefused = true)
-                    refused = true
+                    rerank = true
                     android.util.Log.i("Chitram", "[bytes] full follow-up: ${out[j].provider} bytes refused (${raw.byteCheck?.reason ?: "?"}), row sinks, kept")
+                }
+                // So do its length facts (durationSec, lengthSuspect): kept, the row re-ranks.
+                com.chitram.app.resolve.FileTags.mergeLength(out[j], f, runtimeMin)?.let {
+                    out[j] = it
+                    rerank = true
+                    android.util.Log.i("Chitram", "[runtime] full follow-up: ${it.provider} length ${it.durationSec?.let { s -> Math.round(s / 60) }}m${if (it.lengthSuspect) " suspect" else ""}, kept")
                 }
             }
         }
-        val changed = if (updated.isEmpty() && !refused) sources else applyPin(rank(out, preferred), pin, preferred, manual)
+        val changed = if (updated.isEmpty() && !rerank) sources else applyPin(rank(out, preferred), pin, preferred, manual)
         return mergeMore(changed, more.copy(streams = more.streams.filterIndexed { i, _ -> i !in absorbed }), preferred, codecs, pin, manual) to updated
     }
 

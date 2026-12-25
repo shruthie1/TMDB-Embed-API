@@ -85,6 +85,24 @@ object FileTags {
         return withLanguages(target, from.languages, from.languageSource ?: target.languageSource)
     }
 
+    /**
+     * [target] with the server's length facts for the same file, or null when nothing changes:
+     * [from]'s durationSec when [target] has none, and its lengthSuspect mark. Fire TV 1.2.98
+     * (Leo 949229): the full answer marked a VidBolt file 6407 s and lengthSuspect, the merge
+     * onto the device row kept only languages, and the mark was lost.
+     * The mark is not taken only when both lengths are known and the device's own reaches
+     * full length ([runtimeMin]) while the server's does not. Every other case keeps it: the
+     * server also marks rows for a namesake's language (FilmIdentity.Want.namesakes).
+     */
+    fun mergeLength(target: Source, from: Source, runtimeMin: Int? = null): Source? {
+        val sec = target.durationSec ?: from.durationSec
+        val deviceFull = target.durationSec != null && from.durationSec != null &&
+            com.chitram.app.player.PlayPolicy.fullLengthKnown(target, runtimeMin) && !com.chitram.app.player.PlayPolicy.fullLengthKnown(from, runtimeMin)
+        val suspect = target.lengthSuspect || (from.lengthSuspect && !deviceFull)
+        if (sec == target.durationSec && suspect == target.lengthSuspect) return null
+        return target.copy(durationSec = sec, lengthSuspect = suspect)
+    }
+
     /** [s] carrying [langs] as its languages (and audioLanguages where it had them). */
     fun withLanguages(s: Source, langs: List<String>, source: String?): Source = s.copy(
         languages = langs,

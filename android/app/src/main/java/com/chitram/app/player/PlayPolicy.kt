@@ -378,40 +378,63 @@ object PlayPolicy {
         return "$file|${langs.joinToString(",")}|${s.quality}"
     }
 
+    /** One row's sort keys for [ordered], worked out once per row (Fire TV 1.2.98: per comparison froze Main 1.2 s). */
+    private class Keys(val index: Int, val s: Source, val suspect: Int, val unsupported: Int, val otherLang: Int, val deadFile: Int,
+                       val lang: Int, val guess: Int, val bytesRefused: Int, val refused: Int, val proven: Int, val dist: Int)
+
+    private val KEYS_ORDER: Comparator<Keys> =
+        // A lengthSuspect row (server) comes after every other row, any language.
+        compareBy<Keys> { it.suspect }
+            .thenBy { it.unsupported }
+            .thenBy { it.otherLang }
+            // A row with the same file as a dead row, before any row of another language.
+            .thenBy { it.deadFile }
+            .thenBy { it.lang }
+            // Inside rank 1: untagged-ok, then the failed guess, then plain untagged.
+            .thenBy { it.guess }
+            // Refused bytes sink inside the language, never below another language.
+            .thenBy { it.bytesRefused }
+            // F3: rows the start race refused this play sink the same way; the row itself is not marked.
+            .thenBy { it.refused }
+            // Start race: rows proven this play go first inside their language (RowRace).
+            .thenBy { it.proven }
+            .thenBy { it.dist }
+            .thenBy { it.index }
+
     /**
      * Every row not in [dead], in [nextAlive]'s order (PreCheck probes the first of them).
      * A row with the same file as a dead row comes after the others, but before any row that
-     * declares only another language.
+     * declares only another language. Each key is worked out once per row: [fileKeyOf] parses
+     * a url, and a comparator calls its keys about 2 n log n times.
      */
-    fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?, proven: Set<String> = emptySet(), refused: Set<String> = emptySet()): List<Source> {
+    fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?, proven: Set<String> = emptySet(), refused: Set<String> = emptySet(),
+                fileKeyOf: (Source) -> String? = ::fileKey): List<Source> {
         val h = height?.takeIf { it > 0 }
-        fun langRank(s: Source): Int = langRank(s, lang)
         fun dist(s: Source): Int {
             if (h == null) return 0
             val sh = Ranking.height(s)
             return if (sh <= 0) Int.MAX_VALUE else kotlin.math.abs(sh - h)
         }
-        val deadFiles = sources.filter { it.id in dead }.mapNotNullTo(HashSet()) { fileKey(it) }
+        val deadFiles = sources.filter { it.id in dead }.mapNotNullTo(HashSet()) { fileKeyOf(it) }
         return sources.withIndex()
             .filter { (_, s) -> s.id !in dead }
-            .sortedWith(
-                // A lengthSuspect row (server) comes after every other row, any language.
-                compareBy<IndexedValue<Source>> { if (it.value.lengthSuspect) 1 else 0 }
-                    .thenBy { if (it.value.unsupported) 1 else 0 }
-                    .thenBy { if (langRank(it.value) == 2) 1 else 0 }
-                    .thenBy { if (deadFiles.isNotEmpty() && fileKey(it.value) in deadFiles) 1 else 0 }
-                    .thenBy { langRank(it.value) }
-                    // Inside rank 1: untagged-ok, then the failed guess, then plain untagged.
-                    .thenBy { if (langRank(it.value) == 1) Ranking.langRankOrder(it.value) else 0 }
-                    // Refused bytes sink inside the language, never below another language.
-                    .thenBy { if (it.value.bytesRefused) 1 else 0 }
-                    // F3: rows the start race refused this play sink the same way; the row itself is not marked.
-                    .thenBy { if (refused.isNotEmpty() && it.value.id in refused) 1 else 0 }
-                    // Start race: rows proven this play go first inside their language (RowRace).
-                    .thenBy { if (proven.isNotEmpty() && it.value.id in proven) 0 else 1 }
-                    .thenBy { dist(it.value) }
-                    .thenBy { it.index },
-            )
-            .map { it.value }
+            .map { (i, s) ->
+                val rank = langRank(s, lang)
+                Keys(
+                    index = i, s = s,
+                    suspect = if (s.lengthSuspect) 1 else 0,
+                    unsupported = if (s.unsupported) 1 else 0,
+                    otherLang = if (rank == 2) 1 else 0,
+                    deadFile = if (deadFiles.isNotEmpty() && fileKeyOf(s) in deadFiles) 1 else 0,
+                    lang = rank,
+                    guess = if (rank == 1) Ranking.langRankOrder(s) else 0,
+                    bytesRefused = if (s.bytesRefused) 1 else 0,
+                    refused = if (refused.isNotEmpty() && s.id in refused) 1 else 0,
+                    proven = if (proven.isNotEmpty() && s.id in proven) 0 else 1,
+                    dist = dist(s),
+                )
+            }
+            .sortedWith(KEYS_ORDER)
+            .map { it.s }
     }
 }

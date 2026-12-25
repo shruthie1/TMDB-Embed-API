@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One home row. `progress` is set only on Continue watching. `thin` hides a
@@ -141,6 +142,12 @@ class HomeVm(
     private val myList: com.chitram.app.data.MyListStore = App.instance.myList,
     private val snapshots: CatalogSnapshotStore = CatalogSnapshotStore(PrefsKeyValue(App.instance, "catalog")),
     private val scope: kotlinx.coroutines.CoroutineScope? = null,
+    /**
+     * Every snapshot read and write runs here, never on Main: the first read decodes up to
+     * 1.5 MB of JSON and each write encodes the whole map. One thread, so writes land in the
+     * order rows answered and a newer pool is never overwritten by an older one.
+     */
+    private val snapshotIo: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
 ) : ViewModel() {
     /** Every planned row, deduplicated; render `rows.filter { it.shown }`. */
     var rows by mutableStateOf<List<Row>>(emptyList()); private set
@@ -167,25 +174,35 @@ class HomeVm(
     private val stale = HashSet<String>()
     private fun pool(kind: String) = "$kind|${loadedFor.orEmpty().joinToString(",")}"
 
-    /** Called on route entry/resume. Keep layout while expired pools refresh individually. */
+    /**
+     * Called on route entry/resume. Keep layout while expired pools refresh individually.
+     * The saved catalog is read on [snapshotIo]; rows are rebuilt only once it is in, so a
+     * cached Home never shows loading rows first, and Main is not blocked by the decode.
+     */
     fun load(force: Boolean = false) {
         val chosen = prefs.effective()
-        if (loadedFor != chosen) {
+        val changed = loadedFor != chosen
+        if (changed) {
             currentGeneration = generation.next()
             jobs.values.forEach { it.cancel() }; jobs.clear(); recJob?.cancel()
             loadedFor = chosen
             raw.clear(); failed.clear(); stale.clear(); recs = emptyList(); kept.clear(); local.clear()
             seedsFor = null
             base = HomeRows.plan(chosen)
-            heroTitles = null
-            for (r in base) if (!r.personal) snapshots.get(pool(r.kind))?.let {
-                raw[r.kind] = it.titles
-                if (!snapshots.fresh(pool(r.kind))) stale += r.kind
-            }
         }
-        refreshLocal()
-        for (r in base) if (!r.personal && (force || r.kind in failed || r.kind in stale || !snapshots.fresh(pool(r.kind)))) fetch(r.kind, force)
-        loadRecs()
+        val id = currentGeneration
+        val pools = base.filter { !it.personal }.associate { it.kind to pool(it.kind) }
+        (scope ?: viewModelScope).launch {
+            val saved = withContext(snapshotIo) { pools.mapValues { (_, p) -> snapshots.get(p)?.let { it to snapshots.fresh(p) } } }
+            if (!generation.current(id)) return@launch
+            if (changed) {
+                heroTitles = null
+                for ((kind, s) in saved) s?.let { (snap, fresh) -> raw[kind] = snap.titles; if (!fresh) stale += kind }
+            }
+            refreshLocal()
+            for (kind in pools.keys) if (force || kind in failed || kind in stale || saved[kind]?.second != true) fetch(kind, force)
+            loadRecs()
+        }
     }
 
     fun retry(kind: String) {
@@ -201,6 +218,7 @@ class HomeVm(
         val rowGeneration = rowGenerations.getOrPut(kind) { CatalogGeneration() }
         val requestId = rowGeneration.next()
         fun current() = generation.current(id) && rowGeneration.current(requestId)
+        val poolKey = pool(kind)
         val query = "langs=" + loadedFor.orEmpty().joinToString(",")
         jobs[kind] = (scope ?: viewModelScope).launch {
             try {
@@ -212,15 +230,18 @@ class HomeVm(
                     stale += kind
                     failed += kind
                 } else {
-                    snapshots.put(pool(kind), result)
+                    withContext(snapshotIo) { snapshots.put(poolKey, result) }
+                    if (!current()) return@launch
                     raw[kind] = result.titles
                     failed.remove(kind); stale.remove(kind)
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 if (!current()) return@launch
+                val saved = withContext(snapshotIo) { snapshots.get(poolKey) != null }
+                if (!current()) return@launch
                 // A hard bound: expired last-good content is not retained forever in memory.
-                if (snapshots.get(pool(kind)) == null) raw.remove(kind)
+                if (!saved) raw.remove(kind)
                 failed += kind
                 if (kind in raw) stale += kind
             }
