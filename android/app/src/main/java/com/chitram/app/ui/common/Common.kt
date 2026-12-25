@@ -82,7 +82,6 @@ object Tok {
     val radiusLg = RoundedCornerShape(16.dp)
     val pill = RoundedCornerShape(999.dp)
     val scrimBottom = Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.7f), bg))
-    val scrimTop = Brush.verticalGradient(listOf(bg.copy(alpha = 0.85f), Color.Transparent))
     val scrimLeft = Brush.horizontalGradient(listOf(bg, bg.copy(alpha = 0.75f), Color.Transparent))
 }
 
@@ -106,8 +105,6 @@ object Focus {
     /** Web --focus-glow on TV: 0 12px 32px black at .55. */
     val shadow = Color.Black.copy(alpha = 0.55f)
     val shadowElevation = 14.dp
-    /** Selected but not focused (filter chip, season): the shared selected tint. */
-    val selectedFill get() = Btn.selBg
 
     /** Phone (and any non-TV screen): web tokens.css :root. --btn-scale-focus 1.04 (controls),
      *  --card-scale-focus 1.05 (pictures), --duration-base 180ms, cards.css --lift-ms 200ms. */
@@ -566,7 +563,6 @@ class Nav(start: Screen) {
     val top: Screen get() = stack.last()
     init { moved() }
     fun push(s: Screen) { stack.add(s); moved() }
-    fun replaceAll(s: Screen) { stack.clear(); stack.add(s); moved() }
     fun tab(s: Screen) { stack.clear(); stack.add(Screen.Home); if (s != Screen.Home) stack.add(s); moved() }
     fun pop(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); moved(); true } else false
     /** The screen a main-thread freeze is tagged with (FreezeMeter). */

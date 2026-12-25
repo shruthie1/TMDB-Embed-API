@@ -316,8 +316,6 @@ class Updater(
         kv.put(KEY_DISMISS, null)
     }
 
-    fun dismissResult() { if (state is UpdateState.UpToDate || (state is UpdateState.Failed && state.release == null)) state = UpdateState.Idle }
-
     /** Is the bar drawn? */
     fun promptVisible(playerOpen: Boolean): Boolean {
         val r = state.release

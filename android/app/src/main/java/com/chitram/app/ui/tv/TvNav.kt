@@ -123,8 +123,6 @@ internal object TvWeb {
     const val HERO_OVERVIEW = 20f
     /** .actions margin-top --space-6 24px: gap between the hero copy and its buttons. */
     const val HERO_ACTIONS_TOP = 24f
-    /** .home-hero margin-bottom --space-9 36px. */
-    const val HERO_BOTTOM = 36f
     /** Hero.jsx ROTATE_MS; six titles. */
     const val HERO_ROTATE_MS = 8000L
     const val HERO_COUNT = 6
@@ -132,8 +130,6 @@ internal object TvWeb {
     // Detail page (nav.css, globals.css .hero / .hero-inner, tv-compact.css).
     /** .detail padding-top --space-4 + 3vh = 16 + 32.4 = 48.4px, raised to the safe area [SAFE_Y] 54px. */
     const val DETAIL_TOP = SAFE_Y
-    /** .detail-back 20px, min 56px. */
-    const val BACK_FONT = 20f
     /** .hero-inner padding --space-11 44px top, --space-7 28px bottom; poster 168px 2/3; gap 30px. */
     const val DETAIL_PAD_TOP = 44f
     const val DETAIL_PAD_BOTTOM = 28f

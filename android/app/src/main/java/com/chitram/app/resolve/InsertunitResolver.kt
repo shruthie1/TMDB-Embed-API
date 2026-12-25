@@ -91,7 +91,6 @@ class InsertunitResolver(
         const val BUDGET_MS = 12_000L
         const val STEP_MS = 6_000L
         private val IMDB = Regex("^tt\\d+$")
-        private val MOVIE_HLS = Regex("""\bhls:\s*"(https?://[^"]+)"""")
 
         /** The page's HLS master for a movie, or for one episode; null when none. */
         fun masterFromPage(html: String?, type: String, season: Int, episode: Int, hlsPatterns: List<String> = InsertunitConfig().hlsPatterns, seasonsPatterns: List<String> = InsertunitConfig().seasonsPatterns): String? {

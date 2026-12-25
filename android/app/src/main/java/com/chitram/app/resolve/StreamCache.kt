@@ -124,12 +124,6 @@ class StreamCache(
     /** A VM row failed in playback, or the VM was asked to refresh: drop both VM answers for this title. */
     fun evictVm(title: String, persist: ((() -> Unit) -> Unit)? = null) = edit(title, persist) { slots -> slots - VM - VM_FULL }
 
-    /** "Refresh sources": drop every slot of this title (all providers, all languages, both VM answers). */
-    fun evictTitle(title: String) = synchronized(lock) {
-        load()
-        if (titles.remove(title) != null) save()
-    }
-
     /** Urls of every live row kept for [title] (device and VM): what a refresh compares against. */
     fun urls(title: String): Set<String> = synchronized(lock) {
         load()

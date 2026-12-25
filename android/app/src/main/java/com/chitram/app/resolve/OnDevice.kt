@@ -938,8 +938,6 @@ class OnDeviceResolver(
         const val NOTE_UNAVAILABLE = "NetMirror unavailable"
         /** The provider's name on the Check row: its record label, else the name itself. */
         fun displayName(name: String): String = com.chitram.app.data.ProviderRecords.label(name) ?: name
-        /** Server insertunit/vidout budgetMs: page or catalogue + master together. */
-        const val TAGGED_BUDGET_MS = 12_000L
         const val SHOWSST_BUDGET_MS = 15_000L
         const val ONETOUCH_BUDGET_MS = 20_000L
         const val CASTLE_BUDGET_MS = 25_000L

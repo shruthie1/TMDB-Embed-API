@@ -29,8 +29,6 @@ object WvcCast {
     private const val STORE_MARKET = "market://details?id=$PACKAGE"
     private const val STORE_WEB = "https://play.google.com/store/apps/details?id=$PACKAGE"
     const val HLS_MIME = "application/x-mpegurl"
-    /** WVC 6.2.0 matches no activity for this type (nor for mixed-case x-mpegURL). Never sent. */
-    const val DASH_MIME = "application/dash+xml"
     private val NEEDED = listOf("Referer", "Origin", "User-Agent")
 
     data class Spec(

@@ -49,7 +49,6 @@ class WasmModule private constructor(
     internal fun exportIndex(name: String): Int = exports[name] ?: throw WasmException("no export $name")
     internal fun typeOf(func: Int): FuncType = types[funcTypes[func]]
     internal fun body(func: Int): Body = bodies[func]
-    internal fun hasMemoryExport() = memoryExport != null
 
     companion object {
         private const val MAGIC = 0x6d736100

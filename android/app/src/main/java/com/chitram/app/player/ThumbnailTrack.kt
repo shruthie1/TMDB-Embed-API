@@ -330,8 +330,3 @@ fun rememberSeekThumbs(
     }
     return chosen
 }
-
-/** The playing row's own track only (kept for callers without the row list). */
-@Composable
-fun rememberThumbnailTrack(thumbs: Thumbnails?, framed: Boolean): ThumbnailTrack? =
-    rememberSeekThumbs(thumbs, thumbs?.vtt, null, emptyList(), framed, 0L) { true }

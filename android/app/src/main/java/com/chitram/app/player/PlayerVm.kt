@@ -2705,7 +2705,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     var checking by mutableStateOf<String?>(null); private set
     /** Result of the last Check per on-device provider name, shown on its Check row. */
     val checkNotes = androidx.compose.runtime.mutableStateMapOf<String, String>()
-    val checkingNetmirror: Boolean get() = checking == com.chitram.app.resolve.OnDeviceResolver.NETMIRROR
     val netmirrorNote: String? get() = checkNotes[com.chitram.app.resolve.OnDeviceResolver.NETMIRROR]
     fun checkNetmirror() = checkProvider(com.chitram.app.resolve.OnDeviceResolver.NETMIRROR)
     /** 1.2.67: Check for any on-device provider (a row group or its name); the note says the real reason. */

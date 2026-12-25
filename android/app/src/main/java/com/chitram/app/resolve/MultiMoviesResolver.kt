@@ -856,12 +856,6 @@ class MultiMoviesResolver(
 
         private const val TELUGU = "Telugu"
 
-        /**
-         * Server mpdTimeoutMs, kept for reference. Since 1.2.50 the device caps each
-         * index.mpd GET at the master cap instead: the MPD is a dash-direct row's
-         * liveness check, so a slow-but-alive MPD must not drop the row.
-         */
-        const val MPD_TIMEOUT_MS = 2_500L
         private const val MPD_HOST = "sacdn.hakunaymatata.com"
         private val SIGNED = listOf("Policy", "Signature", "Key-Pair-Id")
         /**

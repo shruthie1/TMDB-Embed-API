@@ -120,7 +120,6 @@ object LoadingModel {
         const val STOPPED = "stopped loading"
         const val SERVER = "server error"
         const val NOT_FOUND = "not found"
-        const val NOT_TELUGU = "not Telugu"
     }
 
     /** A search-phase row: the backend call or one on-device resolver. `found` null while it runs. */
@@ -173,8 +172,6 @@ object LoadingModel {
         val showTryAgain: Boolean,
         val rows: List<Row>,
         val footer: String,
-        /** Kept for the old failure card; the end card now shows Try again (showTryAgain) instead. */
-        val showRefresh: Boolean = false,
         /** End card with rows that all failed: "Pick a source" opens the server list. */
         val showPickSource: Boolean = false,
     )

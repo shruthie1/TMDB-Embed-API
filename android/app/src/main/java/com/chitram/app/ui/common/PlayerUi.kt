@@ -24,7 +24,6 @@ object PlayerUi {
     val focusBg = Color.White
     val focusFg = Tok.bg
     val focusFgMuted = Tok.bg.copy(alpha = 0.70f)
-    val pressedBg = Color.White.copy(alpha = 0.16f)
     /** --player-panel-bg rgb(12 12 16 / .88). */
     val panelBg = Color(red = 12, green = 12, blue = 16, alpha = (0.88f * 255).toInt())
 

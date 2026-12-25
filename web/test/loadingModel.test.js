@@ -62,7 +62,6 @@ describe('loadingModel timing rules', () => {
     expect(v.phase).toBe(Phase.FAILED);
     // Owner 2026-11-24: the end card offers Try again (re-resolve).
     expect(v.showTryAgain).toBe(true);
-    expect(v.showRefresh).toBe(false);
     expect(v.headline).toBe("Couldn't play any source");
     expect(v.detail).toBe('We tried 5 sources. None of them played.');
   });

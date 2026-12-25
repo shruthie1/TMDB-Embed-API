@@ -60,7 +60,6 @@ data class Row(
 
 object HomeRows {
     private val contract get() = DiscoveryContract.bundled
-    val GENRES get() = contract.genreRows.map { it.id to it.label }
 
     /**
      * Both surfaces consume the same build-time versioned row/query descriptors.

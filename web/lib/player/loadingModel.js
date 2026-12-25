@@ -58,7 +58,6 @@ export const Reason = {
   STOPPED: 'stopped loading',
   SERVER: 'server error',
   NOT_FOUND: 'not found',
-  NOT_TELUGU: 'not Telugu',
   // Web only: the 15s startup verdict (Player.jsx STARTUP_SWITCH_MS). The APK has none.
   NO_PICTURE_STARTUP: 'no picture in 15s',
   // Web only: no picture and no other row by 45 s (useStartupSwitch STARTUP_GIVE_UP_MS).
@@ -240,8 +239,8 @@ export function loadingView(i) {
 
   const rows = list == null ? checkRows(i) : sourceRows(i, list, label, preferred);
   const footer = `Started ${secs(t)}s ago${list != null ? ` · ${k} of ${n} tried` : ''}`;
-  const view = (phase, headline, detail, showChooser, showTryAgain, showRefresh = false, noSources = false) =>
-    ({ phase, headline, detail, showChooser, showTryAgain, rows, footer, showRefresh, noSources });
+  const view = (phase, headline, detail, showChooser, showTryAgain, noSources = false) =>
+    ({ phase, headline, detail, showChooser, showTryAgain, rows, footer, noSources });
 
   // The end card (owner 2026-11-24): Try again re-resolves. The streams call
   // finished with 0 rows, or 45 s passed with none: "No sources found for
@@ -257,7 +256,7 @@ export function loadingView(i) {
       ? `We tried ${distinct} sources. None of them played.`
       : (i.failed && i.failMessage) || (i.serviceDown ? Copy.SERVICE_DOWN_FAILED : 'No playable source found.');
     return view(Phase.FAILED, none ? noSourcesHeadline(i.title) : FAIL_COPY.COULDNT_PLAY, detail,
-      false, true, false, none);
+      false, true, none);
   }
   const chooser = list != null && !i.framed && t >= LOADING_CHOOSER_MS;
   const cur = attempts[attempts.length - 1];
