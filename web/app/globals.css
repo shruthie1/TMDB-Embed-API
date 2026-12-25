@@ -1139,6 +1139,16 @@ kbd{
   font-size:12px;color:var(--paper);font-variant-numeric:tabular-nums;letter-spacing:.02em;
   background:rgb(var(--rgb-black) / .72);padding:2px var(--space-1-5);border-radius:var(--radius-sm);white-space:nowrap;
 }
+/* Sized before the picture lands (cues parsed, or a frame on its way): the
+   box keeps its final size, so it never jumps from the time-only width. */
+.pctl-thumb-img.pending{background-image:none}
+/* Native TV controls: the remote scrub's target over the film while a seek key
+   moves it (lib/player/tvScrub.js). The film keeps playing underneath. */
+.tvscrub-label{
+  position:absolute;left:50%;bottom:12%;transform:translateX(-50%);z-index:6;pointer-events:none;
+  font-size:20px;color:var(--paper);font-variant-numeric:tabular-nums;
+  background:rgb(var(--rgb-black) / .72);padding:var(--space-1) var(--space-3);border-radius:var(--radius-sm);
+}
 @keyframes pctl-thumb-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){ .pctl-thumb{animation:none} }
 /* NO ring on the track. Keyboard focus is shown by the knob appearing and the
@@ -3120,9 +3130,11 @@ body:has(.hero-art) .topbar::before{opacity:0}
 /* Details title slot while the logo is unknown (skeleton, fast record): the
    logo box height, the text title settled to its bottom. 58 of 60 Home-row
    titles have a logo, so most titles do not move when the full record lands
-   (user 2026-12-25: the phone row jumped 57px). test/components/detailLogoSlot. */
-.detail-title.logo-slot{min-height:clamp(64px,14vh,140px);display:flex;flex-direction:column;justify-content:flex-end}
-@media (max-width:559px), (max-width:719px) and (orientation:portrait){ .title-logo{width:min(100%,17rem);height:84px} .detail-title.logo-slot{min-height:84px} }
+   (user 2026-12-25: the phone row jumped 57px). test/components/detailLogoSlot.
+   The Home hero takes the same box while its logo is looked up (TitleLogo
+   holds it quietly for a never-seen title: lib/logoBook.js HOLD_MS). */
+.detail-title.logo-slot,.home-hero-title.logo-slot{min-height:clamp(64px,14vh,140px);display:flex;flex-direction:column;justify-content:flex-end}
+@media (max-width:559px), (max-width:719px) and (orientation:portrait){ .title-logo{width:min(100%,17rem);height:84px} .detail-title.logo-slot,.home-hero-title.logo-slot{min-height:84px} }
 
 /* "Refresh sources" (components/RefreshSources.jsx). Secondary next to Play;
    the result line wraps under it on a phone. Cooldown stays focusable. */

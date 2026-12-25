@@ -69,10 +69,14 @@ describe('TV remote scrub on the seek bar', () => {
     expect(scrub.getAttribute('aria-valuetext')).toBe('1:50');
   });
 
-  it('OK confirms at once and resumes', () => {
+  it('OK confirms after its own keyup and resumes', () => {
     const { scrub, video, time } = setup();
     fireEvent.keyDown(scrub, { key: 'ArrowLeft' });
+    fireEvent.keyUp(scrub, { key: 'ArrowLeft' });
     fireEvent.keyDown(scrub, { key: 'Enter' });
+    expect(time()).toBe(100);                       // OK still down: no seek
+    expect(video.play).not.toHaveBeenCalled();      // and no pause toggle either
+    fireEvent.keyUp(scrub, { key: 'Enter' });
     expect(time()).toBe(90);
     expect(video.play).toHaveBeenCalled();
   });

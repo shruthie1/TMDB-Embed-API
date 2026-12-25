@@ -10,6 +10,7 @@
 
 import { abortReason, isAbort } from './abortReason';
 import { takeEarly } from './earlyRows';
+import { rememberLogo } from './logoBook';
 
 // Endpoints that only ever existed on the VM: /api/stats, /api/validate,
 // /api/sources and /api/embed. The local backend has none of them, so these
@@ -196,9 +197,16 @@ async function getJson(url, { timeoutMs = JSON_TIMEOUT_MS, signal, hedgeMs = 0, 
 export const fetchTitle = (type, id, opts) =>
   getJson(`/api/title/${type}/${id}`, opts);
 
-/** Full record for the detail page: adds runtime, genres, language. */
+/**
+ * Full record for the detail page: adds runtime, genres, language and the
+ * title logo. Every answer notes the logo on the device (lib/logoBook.js), so
+ * the next open of this title draws the logo before any request.
+ */
 export const fetchTitleFull = (type, id, opts) =>
-  getJson(`/api/title/${type}/${id}/full`, opts);
+  getJson(`/api/title/${type}/${id}/full`, opts).then((r) => {
+    if (r?.ok && r.body && typeof r.body === 'object' && 'logo' in r.body) rememberLogo(type, id, r.body.logo);
+    return r;
+  });
 
 /** "More like this" for the title page. */
 export const fetchSimilar = (type, id, opts) =>

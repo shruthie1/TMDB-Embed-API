@@ -1,7 +1,8 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { logoUrl } from '../../lib/api';
 import { imgIsDark } from '../../lib/player/logoTone';
+import { HOLD_MS } from '../../lib/logoBook';
 
 /**
  * The film's name in the player: the TMDB title logo when the title has one,
@@ -19,22 +20,43 @@ import { imgIsDark } from '../../lib/player/logoTone';
  * - Reading the pixels needs a CORS load. TMDB sends no `Vary: Origin`, so a
  *   copy the browser cached from a plain <img> fails that load. It is retried
  *   once as a plain image: the logo shows, only the dark test is skipped.
+ * - A logo decoded before in this tab shows at once, with its dark test reused
+ *   (APK: logoDark in PlayerScreen.kt): the top bar remounts with the controls,
+ *   and it drew the text and faded to the logo on every reveal.
+ * - A logo not seen yet holds its slot quietly for HOLD_MS (lib/logoBook.js)
+ *   before the text shows, so a fast decode does not flash the text first.
  */
+const seen = new Map(); // logo path -> drawn white
+
 export default function PlayerTitle({ title, logo, variant = 'bar' }) {
   const [path] = useState(() => logo || null);
-  const [state, setState] = useState('wait'); // wait | shown | failed
-  const [dark, setDark] = useState(false);
+  const [state, setState] = useState(() => (path && seen.has(path) ? 'shown' : 'wait')); // wait | shown | failed
+  const [dark, setDark] = useState(() => seen.get(path) === true);
   const [cors, setCors] = useState(true);
+  const [hold, setHold] = useState(() => !!path && !seen.has(path));
+  useEffect(() => {
+    if (!hold) return undefined;
+    const timer = setTimeout(() => setHold(false), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [hold]);
   const src = path && state !== 'failed' ? logoUrl(path) : null;
   if (!src) return <span className="plogo-text">{title}</span>;
   return (
-    <span className={`plogo plogo-${variant}${state === 'shown' ? ' is-shown' : ''}${dark ? ' is-dark' : ''}`}>
+    <span className={`plogo plogo-${variant}${state === 'shown' ? ' is-shown' : ''}${hold && state === 'wait' ? ' is-holding' : ''}${dark ? ' is-dark' : ''}`}>
       <span className="plogo-text">{title}</span>
       <img key={cors ? 'cors' : 'plain'} className="plogo-img" src={src} alt="" aria-hidden="true"
            crossOrigin={cors ? 'anonymous' : undefined}
            decoding="async" draggable={false}
-           onLoad={(e) => { if (cors) setDark(imgIsDark(e.currentTarget)); setState('shown'); }}
+           onLoad={(e) => {
+             const d = cors ? imgIsDark(e.currentTarget) : seen.get(path) === true;
+             if (cors || !seen.has(path)) seen.set(path, d);
+             setDark(d);
+             setState('shown');
+           }}
            onError={() => (cors ? setCors(false) : setState('failed'))} />
     </span>
   );
 }
+
+/** Tests only. */
+export function forgetPlayerLogos() { seen.clear(); }

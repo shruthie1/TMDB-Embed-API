@@ -79,10 +79,10 @@ class ReviewFixes1220Test {
     }
 
     @Test fun everyVaplayerPlayerClientStrips() {
-        // The player (PlayerVm.sourceFor, probeClient), FileTags and cast (forRow) pass the row's provider.
+        // The player (PlayerVm.sourceFor, probeClient, previewSourceFor), FileTags and cast (forRow) pass the row's provider.
         val src = listOf("src/main/java/com/chitram/app", "app/src/main/java/com/chitram/app").map { File(it) }.first { it.exists() }
         val vm = File(src, "player/PlayerVm.kt").readText()
-        assertEquals(2, Regex("""(?s)StreamInterceptor\.playerClient\((?:(?!playerClient).){0,400}?provider = s\.provider""").findAll(vm).count())
+        assertEquals(3, Regex("""(?s)StreamInterceptor\.playerClient\((?:(?!playerClient).){0,400}?provider = s\.provider""").findAll(vm).count())
         assertTrue(File(src, "resolve/FileTags.kt").readText().contains("provider = s.provider"))
         assertTrue(File(src, "resolve/StreamHttp.kt").readText().contains("signedFrom(s), provider = s.provider"))
     }

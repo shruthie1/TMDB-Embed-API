@@ -101,6 +101,10 @@ class App : Application(), ImageLoaderFactory {
         myList = MyListStore(kv)
         lastProvider = LastProviderStore(kv)
         recent = RecentSearchStore(kv)
+        // Title logos seen before (data/LogoBook.kt), in their own small prefs file,
+        // read once off the main thread so the first hero does not wait on disk.
+        com.chitram.app.data.LogoBook.shared = com.chitram.app.data.LogoBook(PrefsKeyValue(this, com.chitram.app.data.LogoBook.PREFS_FILE))
+            .also { book -> CoroutineScope(Dispatchers.IO).launch { book.size() } }
         playerPrefs = PlayerPrefs(kv)
         isTv = Device.isTv(this)
         // mapple and vaplayer resolve from this device; their hosts, paths and

@@ -10,9 +10,9 @@ it('checks once initially and per explicit continuation, preserving rows during 
   listSources.mockResolvedValueOnce(partial).mockResolvedValueOnce(null).mockResolvedValueOnce(complete);
   const mergeSources=vi.fn();
   const {result}=renderHook(()=>useNetmirrorSources({hasStream:true,mediaType:'tv',tmdbId:1,season:2,episode:1,mergeSources}));
-  await act(async()=>{});expect(mergeSources).toHaveBeenLastCalledWith(partial);
+  await act(async()=>{});expect(mergeSources).toHaveBeenLastCalledWith(partial,'tv/1/2/1');
   await act(async()=>result.current.check());expect(mergeSources).toHaveBeenCalledTimes(1);
-  await act(async()=>result.current.check());expect(mergeSources).toHaveBeenLastCalledWith(complete);
+  await act(async()=>result.current.check());expect(mergeSources).toHaveBeenLastCalledWith(complete,'tv/1/2/1');
   expect(listSources).toHaveBeenCalledTimes(3);
   expect(listSources.mock.calls[2][2]).toMatchObject({provider:'netmirror',season:2,episode:1});
 });
@@ -24,7 +24,7 @@ it('deduplicates clicks and aborts stale episode results before merging', async 
   await act(async()=>result.current.check());expect(listSources).toHaveBeenCalledTimes(1);
   rerender({episode:2});expect(oldSignal.aborted).toBe(true);
   await act(async()=>first.resolve([{id:'wrong'}]));expect(mergeSources).not.toHaveBeenCalled();expect(result.current.loading).toBe(true);
-  await act(async()=>next.resolve([{id:'correct'}]));expect(mergeSources).toHaveBeenCalledWith([{id:'correct'}]);expect(result.current.loading).toBe(false);
+  await act(async()=>next.resolve([{id:'correct'}]));expect(mergeSources).toHaveBeenCalledWith([{id:'correct'}],'tv/1/2/2');expect(result.current.loading).toBe(false);
 });
 it('waits for playback and aborts explicit continuation on unmount', async () => {
   listSources.mockResolvedValueOnce([]);const pending=deferred();listSources.mockReturnValueOnce(pending.promise);

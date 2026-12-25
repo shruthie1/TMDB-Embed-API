@@ -10,6 +10,7 @@ import { Row } from './Row';
 import HeroBackdrop from './HeroBackdrop';
 import Icon from './Icon';
 import { backOrHome } from '../lib/backOrHome';
+import TitleLogo, { resolveLogo } from './TitleLogo';
 
 /**
  * The hero's poster, text and actions while the title loads. Each text bar
@@ -18,13 +19,18 @@ import { backOrHome } from '../lib/backOrHome';
  * synopsis lines and the Read more line are reserved on desktop and TV
  * (globals.css), so the loaded hero does not grow or shrink on arrival.
  */
-export function HeroInnerSkeleton({ seed = null }) {
+export function HeroInnerSkeleton({ seed = null, type, id }) {
+  // A tapped card's title: its logo when the device has noted one (a title
+  // opened before), else the quiet logo box, the name for screen readers.
+  const logo = seed?.title ? resolveLogo(type, id, undefined) : undefined;
   return (
     <div className="hero-inner">
       {seed?.poster ? <SeedPoster seed={seed} /> : <Skeleton className="hero-poster" />}
       <div className="hero-text">
-        <h1 className="detail-title logo-slot">
-          {seed?.title || <span className="skel skel-line" style={{ width: '56%' }} />}
+        <h1 className={`detail-title${logo ? ' has-logo' : ' logo-slot'}`}>
+          {seed?.title
+            ? <TitleLogo title={seed.title} logo={logo} type={type} id={id} pending />
+            : <span className="skel skel-line" style={{ width: '56%' }} />}
         </h1>
         <p className="tagline"><span className="skel skel-line" style={{ width: '32%' }} /></p>
         <div className="detail-meta">
@@ -116,7 +122,7 @@ export default function TitleSkeleton({ onBack }) {
       </button>
       <div className="hero">
         <HeroBackdrop path={seed?.backdrop || null} />
-        <HeroInnerSkeleton seed={seed} />
+        <HeroInnerSkeleton seed={seed} type={params?.type} id={params?.id} />
       </div>
       {params?.type === 'tv' && <EpisodeListSkeleton />}
       <CastRowSkeleton />

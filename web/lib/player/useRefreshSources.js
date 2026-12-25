@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { refreshStreams, sourcesFromResponse } from '../backend';
+import { requestKeyOf } from './seekPreviewRules';
 import {
   REFRESH_COOLDOWN_MS, claimRefresh, initialRefresh, refreshBlocked, refreshFinish, refreshKey,
   refreshLabel, refreshNote, refreshOutcome, refreshReadyAt, refreshStart, refreshState,
@@ -20,6 +21,8 @@ export function useRefreshSources({ mediaType, tmdbId, season = 0, episode = 0, 
   const [model, setModel] = useState(() => ({ ...initialRefresh, readyAt: refreshReadyAt(key) }));
   const [now, setNow] = useState(() => Date.now());
   const busy = useRef(false);
+  const keyRef = useRef(key);
+  keyRef.current = key;
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   // Another title: its own cooldown.
@@ -38,6 +41,9 @@ export function useRefreshSources({ mediaType, tmdbId, season = 0, episode = 0, 
     setNow(t0);
     if (!claimRefresh(key, t0)) { setModel((m) => refreshBlocked(m, t0, refreshReadyAt(key))); return; }
     busy.current = true;
+    // The request this job was started for: its rows are labelled with it,
+    // and the player drops them if the viewer has moved to another episode.
+    const request = requestKeyOf(mediaType, tmdbId, season, episode);
     const was = new Set(typeof before === 'function' ? before() : []);
     setModel(refreshStart(t0, t0 + REFRESH_COOLDOWN_MS));
     let rows = null;
@@ -48,10 +54,13 @@ export function useRefreshSources({ mediaType, tmdbId, season = 0, episode = 0, 
     } catch { rows = null; }
     busy.current = false;
     if (!alive.current) return;
+    // The viewer moved to another title or episode while this ran: its answer
+    // is not this one's, so it reports nothing and adds no rows.
+    if (keyRef.current !== key) return;
     const t1 = Date.now();
     setNow(t1);
     setModel((m) => refreshFinish(m, t1, refreshOutcome(was, rows || [], rows == null, preferred)));
-    if (rows?.length) onRows?.(rows, answer);
+    if (rows?.length) onRows?.(rows, answer, request);
   }, [key, mediaType, tmdbId, season, episode, preferred, before, onRows, fetcher]);
 
   return {

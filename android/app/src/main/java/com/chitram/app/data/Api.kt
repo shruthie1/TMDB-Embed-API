@@ -436,7 +436,23 @@ class Api(
     private suspend fun catalogTitles(path: String, refresh: Boolean = false): CatalogTitles =
         decode(CatalogTitles.serializer(), catalogBody(path, refresh))
 
-    suspend fun titleFull(type: String, id: Long): TitleFull = getJson("/api/title/$type/$id/full", TitleFull.serializer())
+    /**
+     * Every answer that carries a `logo` field notes it on the device (LogoBook), so the
+     * next hero draws it at once. The short record (TMDB down) has no field: nothing noted.
+     */
+    suspend fun titleFull(type: String, id: Long): TitleFull =
+        decodeFull(get("/api/title/$type/$id/full")).also { noteLogo(type, id, it) }
+
+    /** /full decoded once, on Default, with [TitleFull.logoKnown] set from the answer's own keys. */
+    private suspend fun decodeFull(body: String): TitleFull = withContext(Dispatchers.Default) {
+        val el = json.parseToJsonElement(body)
+        json.decodeFromJsonElement(TitleFull.serializer(), el)
+            .copy(logoKnown = (el as? kotlinx.serialization.json.JsonObject)?.containsKey("logo") == true)
+    }
+
+    private fun noteLogo(type: String, id: Long, t: TitleFull) {
+        if (t.logoKnown) LogoBook.shared?.note(type, id, t.logo)
+    }
 
     /**
      * /full from the disk cache only, fresh or up to [FULL_MAX_STALE_S] past its max-age;
@@ -446,7 +462,7 @@ class Api(
     suspend fun titleFullCached(type: String, id: Long): TitleFull? = try {
         val req = request("/api/title/$type/$id/full").newBuilder().cacheControl(
             CacheControl.Builder().onlyIfCached().maxStale(FULL_MAX_STALE_S, TimeUnit.SECONDS).build()).build()
-        decode(TitleFull.serializer(), call(catalogJsonClient, req))
+        decodeFull(call(catalogJsonClient, req)).also { noteLogo(type, id, it) }
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
     /** "More like this" and "Because you watched": /api/similar/:type/:id. */

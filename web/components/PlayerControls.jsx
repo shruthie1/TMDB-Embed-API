@@ -15,9 +15,12 @@ import { videoChoices, audioChoices, pairingFor, videoIdOf } from '../lib/player
 import { SIZES } from '../lib/subtitles';
 import { toggleFullscreen } from '../lib/player/useRotateFullscreen';
 import { addAudioLanguages } from './player/addAudioJourney';
-import { cueAt, tileStyle, previewBox } from '../lib/player/seekThumbs';
+import { cueAt, tileStyle, previewBox, rowThumbnails } from '../lib/player/seekThumbs';
 import { useSeekThumbnails } from '../lib/player/useSeekThumbnails';
-import { seekStepSecs, SEEK_REPEAT_MS } from '../lib/tvKeys';
+import { useFrameGrab } from '../lib/player/useFrameGrab';
+import { boxHeight, hiddenPlayerAllowed, pickPicture } from '../lib/player/seekPreviewRules';
+import { isTvDevice } from '../lib/player/hlsConfig';
+import { createTvScrub, scrubDir, SCRUB_SETTLE_MS } from '../lib/player/tvScrub';
 
 // How long the settings sheet stays open with no interaction; any action
 // inside it restarts the clock. 3s was too short everywhere: a remote needs
@@ -48,8 +51,8 @@ const fmt = (s) => {
 // sheet and the standalone quality/audio menus share one implementation.
 const Row = MenuRow;
 
-/** Remote scrub: ms after the last key before the seek happens. */
-export const SCRUB_SETTLE_MS = 700;
+/** Remote scrub: ms after the last keyup before the seek happens (lib/player/tvScrub.js). */
+export { SCRUB_SETTLE_MS };
 /**
  * Seconds one remote scrub step moves, by how many steps this scrub has
  * taken. A tap moves 10s; holding the key speeds up to 2 minutes a step.
@@ -315,6 +318,13 @@ export default function PlayerControls({
   // True while the loading screen covers the bar (before the first frame):
   // nothing behind it can take focus or a tap.
   covered = false,
+  // The player's TV scrub (lib/player/tvScrub.js), shared with its own key
+  // handler so a hidden-bar press and the media keys move the same marker.
+  // Absent (tests, embeds): the bar keeps one of its own.
+  tvScrub = null,
+  // The playing title/season/episode (useResolve requestKey): borrowed
+  // thumbnails come only from rows loaded for it.
+  requestKey = null,
 }) {
   const [state, setState] = useState({ playing: false, t: 0, dur: 0, buffered: 0, muted: false, vol: 1 });
   // Which picker is open. Visibility itself is owned by the player
@@ -528,10 +538,12 @@ export default function PlayerControls({
   const scrubRef = useRef(null);
 
   /**
-   * Seek preview: the sprite tile for the time under the mouse, the finger or
-   * the remote's preview marker, with the time under it. The playing picture's
-   * row supplies the thumbnails (a pair's video half). Fetched once playback
-   * has started, never before the first frame. No thumbnails: time only.
+   * Seek preview: a picture for the time under the mouse, the finger or the
+   * remote's preview marker, with the time under it. The playing picture's
+   * row (a pair's video half) decides the source, best first: its own sprite,
+   * a sprite borrowed from a same-length row of this title, a frame grabbed
+   * on the device (direct rows only), the time alone
+   * (lib/player/seekPreviewRules.js). Nothing loads before the first frame.
    */
   const [hover, setHover] = useState(null);
   const [started, setStarted] = useState(false);
@@ -540,7 +552,17 @@ export default function PlayerControls({
     const id = videoIdOf(currentSourceId, sources);
     return (sources || []).find((s) => s && s.id === id) || null;
   }, [currentSourceId, sources]);
-  const thumbTrack = useSeekThumbnails(playingRow, started);
+  const thumbTrack = useSeekThumbnails(playingRow, started, sources, state.dur, requestKey);
+  const ownThumbs = Boolean(rowThumbnails(playingRow?.thumbnails));
+  const previewFrac = drag !== null ? drag / 100 : hover;
+  const grab = useFrameGrab({
+    row: playingRow, videoRef, started, enabled: !ownThumbs,
+    want: previewFrac != null && state.dur ? previewFrac * state.dur : null,
+    // A TV step grabs at once (the marker moves in steps); a pointer waits to rest.
+    immediate: tv && drag !== null,
+    // A small or unknown-size TV runs no hidden player (hiddenPlayerAllowed).
+    allowHidden: hiddenPlayerAllowed({ tv, device: isTvDevice(), deviceMemory: typeof navigator === 'undefined' ? undefined : navigator.deviceMemory }),
+  });
   const fracFrom = (clientX) => {
     const el = scrubRef.current;
     if (!el) return 0;
@@ -585,28 +607,34 @@ export default function PlayerControls({
    * Remote scrub on a TV, the model every TV player uses:
    * - Left/Right move a preview marker, not the video. A held key repeats and
    *   the step grows the longer it is held (seekStepSecs in lib/tvKeys.js).
-   * - The seek happens once, on release: 700ms after the last key, on OK, or
-   *   when focus leaves the bar. Playback then resumes.
+   * - While a key is down the film keeps playing: no seek, no pause. The seek
+   *   happens once, SCRUB_SETTLE_MS after the last keyup, after OK's keyup, or
+   *   when focus leaves the bar after release. Playback then resumes. Rules
+   *   and Back/lost-key handling: lib/player/tvScrub.js.
    * - Down goes to Play. The first Up hides the bar; an Up after the bar was
    *   brought back goes on up to Close.
    */
-  const preview = useRef(null);          // { t, start, last } while a remote scrub is open
-  const commitTimer = useRef(null);
+  const ownScrub = useMemo(() => (tvScrub ? null : createTvScrub({
+    getTime: () => videoRef.current?.currentTime || 0,
+    getDuration: () => videoRef.current?.duration || 0,
+    seek: (t) => {
+      const el = videoRef.current;
+      if (!el?.duration) return;
+      el.currentTime = t;
+      el.play().catch(() => {});
+    },
+  })), [tvScrub, videoRef]);
+  const scrub = tvScrub || ownScrub;
   const upHid = useRef(false);
-  useEffect(() => () => clearTimeout(commitTimer.current), []);
-
-  const commitScrub = () => {
-    clearTimeout(commitTimer.current);
-    const p = preview.current;
-    const el = v();
-    preview.current = null;
-    if (!p || !el?.duration) return;
-    el.currentTime = p.t;
-    setDrag(null);
-    setScrubbing(false);
-    el.play().catch(() => {});
-    onReveal?.();
-  };
+  useEffect(() => () => ownScrub?.dispose(), [ownScrub]);
+  // The marker follows the held target; the real progress keeps running
+  // underneath and never pulls it back. Ends (seek, Back, lost key): the bar
+  // shows the video again.
+  useEffect(() => scrub.subscribe((st) => {
+    const dur = videoRef.current?.duration || 0;
+    if (st.active && dur) { setScrubbing(true); setDrag((st.target / dur) * 100); onReveal?.(); }
+    else { setDrag(null); setScrubbing(false); onReveal?.(); }
+  }), [scrub, videoRef]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Keyboard seeking, which the range input used to provide for free. */
   const onScrubKey = (e) => {
@@ -614,33 +642,23 @@ export default function PlayerControls({
     if (!el?.duration) return;
     if (tv) {
       if (e.key === 'ArrowDown') {
-        if (preview.current) commitScrub();
+        scrub.commit();
         upHid.current = false;
         scrubRef.current?.closest('.pctl')?.querySelector('[data-primary]')?.focus({ preventScroll: true });
       } else if (e.key === 'ArrowUp') {
-        if (preview.current) commitScrub();
+        scrub.commit();
         if (upHid.current) { upHid.current = false; return; }   // lib/dpad.js moves on to Close
         upHid.current = true;
         scrubRef.current?.blur();
         onHide?.();
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        clearTimeout(commitTimer.current);
+        // Marker only: the film keeps playing until the key is released.
         upHid.current = false;
-        // The step grows with how long the key is held (seekStepSecs).
-        const now = Date.now();
-        const p = preview.current ?? { t: el.currentTime, start: now, last: 0 };
-        if (!e.repeat) p.start = now;
-        else if (now - p.last < SEEK_REPEAT_MS) { e.preventDefault(); e.stopPropagation(); return; }
-        p.last = now;
-        const d = seekStepSecs(now - p.start) * (e.key === 'ArrowRight' ? 1 : -1);
-        p.t = Math.max(0, Math.min(el.duration - 1, p.t + d));
-        preview.current = p;
-        setScrubbing(true);
-        setDrag((p.t / el.duration) * 100);
+        scrub.press(scrubDir(e), { repeat: e.repeat });
         onReveal?.();
       } else if (e.key === 'Enter') {
-        if (preview.current) commitScrub();
-        else el.paused ? el.play().catch(() => {}) : el.pause();
+        // OK during a scrub seeks after its own keyup (onScrubKeyUp).
+        if (!scrub.ok()) el.paused ? el.play().catch(() => {}) : el.pause();
       } else return;
       e.preventDefault();
       e.stopPropagation();
@@ -664,14 +682,10 @@ export default function PlayerControls({
     e.stopPropagation();
   };
 
-  // Release settles the scrub: the seek waits until the key has been up for
-  // a moment, so tapping Right three times is one seek, not three.
-  const onScrubKeyUp = (e) => {
-    if (!tv || !preview.current) return;
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    clearTimeout(commitTimer.current);
-    commitTimer.current = setTimeout(commitScrub, SCRUB_SETTLE_MS);
-  };
+  // Release settles the scrub: the seek waits SCRUB_SETTLE_MS after the keyup,
+  // so tapping Right three times is one seek, not three. Idempotent: the
+  // player's window keyup may already have handled this key.
+  const onScrubKeyUp = (e) => { if (tv) scrub.release(e); };
 
   const nudge = (d) => { const el = v(); if (el?.duration) el.currentTime = Math.max(0, Math.min(el.duration, el.currentTime + d)); };
 
@@ -813,16 +827,37 @@ export default function PlayerControls({
   // Tile width: the study's 160 px box, 140 on a phone, larger at TV distance.
   const thumbW = tv ? 240 : compact ? 140 : 160;
   function seekPreview() {
-    const frac = drag !== null ? drag / 100 : hover;
+    const frac = previewFrac;
     if (frac == null || !state.dur) return null;
     const t = frac * state.dur;
     const cue = thumbTrack ? cueAt(thumbTrack.cues, t) : null;
-    const tile = cue && thumbTrack.loaded.has(cue.url) ? tileStyle(cue, thumbTrack.sheets, thumbW) : null;
+    const style = cue ? tileStyle(cue, thumbTrack.sheets, thumbW) : null;
+    const tile = style && thumbTrack.loaded.has(cue.url) ? style : null;
+    const el = videoRef.current;
+    const aspect = el?.videoWidth && el?.videoHeight ? el.videoWidth / el.videoHeight : 0;
+    const pic = pickPicture({
+      ownTile: thumbTrack?.own ? tile : null,
+      frame: grab.frameFor(t),
+      borrowedTile: thumbTrack && !thumbTrack.own ? tile : null,
+      lastFrame: grab.capable ? grab.lastFrame : null,
+      // A box that will hold a picture keeps its size from the start: own
+      // thumbnails (cues parsed or not), a borrowed cue, or a frame on its way.
+      expectPicture: (ownThumbs && !thumbTrack?.failed) || Boolean(style) || grab.capable,
+    });
+    const h = style ? style.height : boxHeight(thumbW, { aspect });
+    const picture = pic.kind === 'own' || pic.kind === 'borrowed' ? <span className="pctl-thumb-img" style={pic.tile} />
+      : pic.kind === 'frame' || pic.kind === 'stale' ? (
+        <span className={`pctl-thumb-img${pic.kind === 'stale' ? ' stale' : ''}`}
+              data-frame-t={pic.kind === 'frame' ? grab.bucket(t) : undefined}
+              style={{ width: thumbW, height: h, backgroundImage: `url("${pic.frame}")`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
+      )
+      : pic.kind === 'pending' ? <span className="pctl-thumb-img pending" style={{ width: thumbW, height: h }} />
+      : null;
     const width = scrubRef.current?.getBoundingClientRect().width || 0;
     return (
-      <div className={`pctl-thumb${tile ? '' : ' time-only'}`} aria-hidden="true"
-           style={{ left: previewBox(frac, width, tile ? thumbW : 64) }}>
-        {tile && <span className="pctl-thumb-img" style={tile} />}
+      <div className={`pctl-thumb${picture ? '' : ' time-only'}`} aria-hidden="true" data-picture={pic.kind}
+           style={{ left: previewBox(frac, width, picture ? thumbW : 64) }}>
+        {picture}
         <span className="pctl-thumb-time">{fmt(t)}</span>
       </div>
     );
@@ -898,7 +933,7 @@ export default function PlayerControls({
              onPointerDown={onScrubDown}
              onPointerMove={onScrubHover} onPointerLeave={onScrubLeave}
              onKeyDown={onScrubKey} onKeyUp={onScrubKeyUp}
-             onBlur={() => { if (preview.current) commitScrub(); }}>
+             onBlur={() => { scrub.lost(); }}>
           {seekPreview()}
           <div className="pctl-track">
             <span className="pctl-buf" style={{ width: `${bufPct}%` }} />

@@ -83,8 +83,10 @@ describe('details title slot', () => {
   it('the slot height equals the logo box height at every breakpoint', () => {
     const css = readFileSync('app/globals.css', 'utf8');
     const logo = css.match(/\.title-logo\{[^}]*height:(clamp\([^)]*\))/)[1];
-    expect(css).toMatch(new RegExp(`\\.detail-title\\.logo-slot\\{[^}]*min-height:${logo.replace(/[()]/g, '\\$&')}`));
-    expect(css).toMatch(/\{ \.title-logo\{width:min\(100%,17rem\);height:84px\} \.detail-title\.logo-slot\{min-height:84px\} \}/);
+    // The Home hero shares the rule while its logo is looked up (TitleLogo hold).
+    const slots = '\\.detail-title\\.logo-slot,\\.home-hero-title\\.logo-slot';
+    expect(css).toMatch(new RegExp(`${slots}\\{[^}]*min-height:${logo.replace(/[()]/g, '\\$&')}`));
+    expect(css).toMatch(new RegExp(`\\{ \\.title-logo\\{width:min\\(100%,17rem\\);height:84px\\} ${slots}\\{min-height:84px\\} \\}`));
     expect(css).toMatch(/\.detail \.title-logo\{height:56px;width:min\(100%,15rem\)\}\s*\.detail \.detail-title\.logo-slot\{min-height:56px\}/);
   });
 });

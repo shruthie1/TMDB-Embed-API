@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import RefreshSources from '../../components/RefreshSources';
 import VideoMenu from '../../components/player/VideoMenu';
 import { PlayerError } from '../../components/player/overlays';
@@ -59,6 +59,7 @@ describe('Refresh sources button', () => {
     expect(url).toContain('/api/streams/movie/579974');
     expect(url).toContain('refresh=1');
     expect(onRows.mock.calls[0][0].map((s) => s.masterUrl)).toEqual(['https://h/te-new.m3u8']);
+    expect(onRows.mock.calls[0][2]).toBe('movie/579974/0/0');   // the request the job was started for
     await waitFor(() => expect(note(container).textContent).toBe('Updated: 1 source (1 Telugu)'));
     // The new answer is kept for Play (client stream cache, 30 min).
     expect(getSlot(titleKey('movie', 579974, 0, 0), 'vm')?.streams?.[0]?.url).toContain('te-new');
@@ -141,9 +142,10 @@ describe('Player: refresh while playing keeps the stream (gap 10.3)', () => {
   });
   it('Player.jsx: no start while playing; the list is replaced keeping the playing row', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', '..', 'components', 'Player.jsx'), 'utf8');
-    const body = src.split('refreshRowsRef.current = (rows, answer) => {')[1].split('\n  };\n')[0];
+    const body = src.split('refreshRowsRef.current = (rows, answer, request) => {')[1].split('\n  };\n')[0];
     expect(body).toContain('if (refreshAutoStart(Boolean(resolve.error), rows))');
-    expect(body).toContain('resolve.replaceSources(rows, currentSourceIdRef.current)');
+    expect(body).toContain('if (request !== resolve.requestKey) return;');
+    expect(body).toContain('resolve.replaceSources(rows, currentSourceIdRef.current, request)');
     expect((body.match(/resolve\.load\(/g) || []).length).toBe(1);
     const hook = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'player', 'useResolve.js'), 'utf8');
     expect(hook).toContain('keepPlayingRow(prev, next, keepId)');
@@ -189,6 +191,27 @@ describe('where it shows', () => {
     const none = loadingView({ now: 90000, playAt: 0, title: 'RRR', sources: [], labels: {}, failed: true, attempts: [] });
     expect(none.headline).toBe('No sources found for RRR');
     expect(tvFocus(loadingView({ now: 1000, playAt: 0, title: 'RRR', sources: null, labels: {}, attempts: [] }))).toBe('details');
+  });
+});
+
+describe('a refresh that outlives its episode', () => {
+  it('reports nothing and hands no rows to the next episode', async () => {
+    let finish;
+    const fetcher = vi.fn(() => new Promise((r) => { finish = r; }));
+    const onRows = vi.fn();
+    function Ep({ episode }) {
+      const r = useRefreshSources({ mediaType: 'tv', tmdbId: 80, season: 2, episode, before: () => [], onRows, fetcher });
+      return <RefreshSources r={r} />;
+    }
+    const { container, rerender } = render(<Ep episode={1} />);
+    fireEvent.click(button(container));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    rerender(<Ep episode={2} />);
+    const label = button(container).textContent;
+    await act(async () => { finish(ANSWER); });
+    expect(onRows).not.toHaveBeenCalled();
+    expect(button(container).textContent).toBe(label);
+    expect(note(container).textContent).not.toMatch(/Updated|No new sources|No sources found/);
   });
 });
 

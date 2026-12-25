@@ -167,6 +167,34 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     var phase by mutableStateOf<Phase>(Phase.Resolving); private set
     var request by mutableStateOf<PlayRequest?>(null); private set
     var sources by mutableStateOf<List<Source>>(emptyList()); private set
+    /** The request [sources] was loaded for (ThumbBorrow refuses rows of an older request). */
+    var sourcesFor by mutableStateOf<PlayRequest?>(null); private set
+    /** Seek-preview decoders to release before a main source or quality switch and on a main error. */
+    private val previewStops = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+    fun addPreviewStop(f: () -> Unit) { previewStops += f }
+    fun removePreviewStop(f: () -> Unit) { previewStops -= f }
+    private fun stopPreviews() = previewStops.forEach { runCatching { it() } }
+    private fun filmKey(r: PlayRequest) = ThumbBorrow.key(r.type, r.id, r.season, r.episode)
+
+    /**
+     * Another title or episode: the old list leaves at once, so no menu tap, failover,
+     * start race or row update can play the old episode while the new one resolves.
+     * A reload of the same episode keeps every row (ThumbBorrow.keepsList).
+     */
+    private fun dropOtherList(r: PlayRequest) {
+        if (ThumbBorrow.keepsList(sourcesFor?.let(::filmKey), filmKey(r))) return
+        if (sources.isNotEmpty()) android.util.Log.i("Chitram", "[sources] ${sources.size} row(s) of ${sourcesFor?.let(::filmKey) ?: "?"} dropped for ${filmKey(r)}")
+        sources = emptyList()
+        sourcesFor = null
+        current = null
+    }
+
+    /** True when [row]'s list is labelled with another request than the one playing (logged, refused). */
+    private fun otherRequest(row: Source): Boolean {
+        if (ThumbBorrow.playable(sourcesFor?.let(::filmKey), request?.let(::filmKey))) return false
+        android.util.Log.i("Chitram", "[sources] refused ${row.provider} row of ${sourcesFor?.let(::filmKey)} while ${request?.let(::filmKey)} plays")
+        return true
+    }
     var current by mutableStateOf<Source?>(null); private set
     var status by mutableStateOf(""); private set
     var isPlaying by mutableStateOf(false); private set
@@ -651,7 +679,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     fun start(r: PlayRequest) {
         if (request == r) return
+        stopPreviews()
         saveProgress()
+        dropOtherList(r)
         if (request?.id != r.id || request?.type != r.type) { selectedAudioLanguage = null; sameNameFilm = false }
         request = r
         // A new playback session: every report of this title/episode carries this id.
@@ -798,7 +828,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val (shown, twinMap) = StartRace.splitTwins(backend, first.device)
             twins = twinMap
             val list = Ranking.merge(backend, shown, preferred, pin, manualPin)
-            putSources(list)
+            putSources(list, loadedFor = r)
             if (firstListSize == 0) firstListSize = list.size
             // An empty first list keeps "Finding sources…": later paths may still bring rows.
             listReady = list.isNotEmpty()
@@ -1037,6 +1067,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * rows are merged on the device (Task 6 path).
      */
     fun play(row: Source, startMs: Long = player.currentPosition.coerceAtLeast(0), pairAudio: Source? = null, audioLanguage: String? = selectedAudioLanguage, fused: Boolean = false) {
+        if (otherRequest(row)) return // every switch path: a row of another request never plays
+        stopPreviews() // the preview decoder goes before the main source changes
         // Direct when the server's provider config allows it and this row has
         // not failed direct before; else the proxied url, as before (DirectRoute).
         stopHedgeUnless(row)
@@ -1260,6 +1292,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /** Fatal error policy (web/lib/player/fatalPolicy.js): stale link refreshes once, else next source. */
     private fun handleError(e: PlaybackException) {
+        stopPreviews()
         val http = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
         val pos = player.currentPosition.coerceAtLeast(0)
         val cur = current
@@ -2313,6 +2346,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         request = null
         current = null
         sources = emptyList()
+        sourcesFor = null
         nextUp = null
         notice = ""
         clearLoading()
@@ -2392,12 +2426,21 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** [Ranking.sharedTeluguMasters] lines already logged this screen. */
     private val sharedLogged = HashSet<String>()
 
-    private fun putSources(list: List<Source>) = applyPrepared(SourceJoin.prepare(list, snap()))
+    /**
+     * [loadedFor]: the request a newly loaded list belongs to, captured when its job
+     * started. Null = the list on screen re-applied (tags, audio, a refused mark): its
+     * label is kept. A job of an older request writes nothing (ThumbBorrow.write).
+     */
+    private fun putSources(list: List<Source>, loadedFor: PlayRequest? = null) =
+        applyPrepared(SourceJoin.prepare(list, snap()), loadedFor)
 
     private fun snap() = SourceJoin.Snap(sources, labels, HashMap(discoveredAudio), HashSet(muxedIds))
 
-    private fun applyPrepared(p: SourceJoin.Prepared) {
+    private fun applyPrepared(p: SourceJoin.Prepared, loadedFor: PlayRequest? = null) {
+        val w = ThumbBorrow.write(sourcesFor, loadedFor, request)
+        if (!w.ok) return
         sources = p.sources
+        sourcesFor = w.stamp
         // Gap 9.10: two providers calling one master "Telugu" is logged for review; no tag changes.
         p.sharedLines.filter { sharedLogged.add(it) }.forEach { android.util.Log.i("Chitram", it) }
         labels = p.labels
@@ -2414,7 +2457,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private suspend fun <T> joinSources(r: PlayRequest, change: (List<Source>) -> Pair<List<Source>, T>): T? =
         joins.run(read = ::snap, same = SourceJoin::same, alive = { request == r },
             compute = { s -> val (list, extra) = change(s.sources); SourceJoin.prepare(list, s) to extra },
-            apply = { applyPrepared(it.first) })?.second
+            apply = { applyPrepared(it.first, loadedFor = r) })?.second
 
     private fun recordAudio(t: Tracks) {
         if (pairedAudio != null) return
@@ -2634,6 +2677,24 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun play() { if (player.playbackState == Player.STATE_ENDED) player.seekTo(0); player.play() }
     fun pause() { player.pause() }
     fun togglePlay() { if (player.isPlaying) pause() else play() }
+    /**
+     * The playing row's media for the seek-preview decoder (FrameGrabber): the same
+     * headers, token and timeouts as [sourceFor], but no TS audio swap, no playlist
+     * cache and no transfer listener, so preview bytes never count as the main
+     * play's progress. Only for rows SeekPreviewRules.grabbable allows (direct).
+     */
+    fun previewSourceFor(s: Source): androidx.media3.exoplayer.source.MediaSource {
+        val item = MediaItem.Builder().setUri(s.url).apply { PlayPolicy.mimeFor(s)?.let { setMimeType(it) } }.build()
+        val client = StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s),
+            signedFrom = StreamInterceptor.signedFrom(s), readMs = PlayPolicy.segmentTimeoutMs(s), provider = s.provider)
+        return DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)).createMediaSource(item)
+    }
+
+    /** The main play's HLS segment length (target duration), 0 when unknown. */
+    fun segmentMs(): Long = runCatching {
+        (player.currentManifest as? androidx.media3.exoplayer.hls.HlsManifest)?.mediaPlaylist?.targetDurationUs?.div(1000) ?: 0L
+    }.getOrDefault(0L)
+
     fun seekTo(ms: Long) { player.seekTo(ms.coerceIn(0, if (player.duration > 0) player.duration else Long.MAX_VALUE)); positionMs = player.currentPosition }
     fun seekBy(ms: Long) { player.seekTo((player.currentPosition + ms).coerceIn(0, if (player.duration > 0) player.duration else Long.MAX_VALUE)); positionMs = player.currentPosition }
 
@@ -2687,7 +2748,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             try {
                 val (rows, note) = providerCheck(name, onOutcome = { out, n -> reportOutcome(name, t0, out, n, r) }) { withContext(com.chitram.app.resolve.UserTap() + Dispatchers.Default) { g.onDevice.resolveAll(name, r.type, r.id, r.season, r.episode, g.codecs, desiredAudio(), fresh = true, title = r.title) } }
                 android.util.Log.i("Chitram", "[$name] check: ${rows.size} rows, note=$note")
-                if (request == r) putSources(Ranking.merge(sources, rows, desiredAudio(), null))
+                if (request == r) putSources(Ranking.merge(sources, rows, desiredAudio(), null), loadedFor = r)
                 // A cached answer comes back in ~100ms; keep "Checking sources…" up long enough to read.
                 delay((600 - (System.currentTimeMillis() - t0)).coerceAtLeast(0))
                 if (request == r) checkNotes[name] = note
@@ -2754,7 +2815,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         lateJobs.forEach { it.cancel() }
         fullJob?.cancel(); tagJob?.cancel(); endFullWait()
         twins = twinMap
-        putSources(list)
+        putSources(list, loadedFor = r)
         listReady = true
         refreshModel = refreshModel.finish(t, RefreshModel.outcome(before, list, false, preferred))
         android.util.Log.i("Chitram", "[refresh] list replaced: ${list.size} row(s); playing ${if (errored) "none (failed)" else current?.provider ?: "none"}")
@@ -2877,6 +2938,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun choose(key: String) {
+        stopPreviews() // any source, language, audio or quality pick
         val p = key.split(":")
         // A viewer pick (source, language, audio, track, quality) cancels the start race; its late results are ignored.
         if (p[0] in setOf("add", "lang", "src", "pair", "trk", "q")) { raceRun?.cancel(); raceRun = null }

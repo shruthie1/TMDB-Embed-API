@@ -57,6 +57,12 @@ data class TitleFull(
     val imdbId: String? = null,
     /** TMDB title logo path (server pickLogo: original language, en, none); null shows the text title. */
     val logo: String? = null,
+    /**
+     * The answer carried a `logo` field (Api.decodeFull). False for the short record
+     * /full sends when TMDB fails (web lib/catalog.js), which says nothing about the
+     * logo: LogoBook then notes nothing, so the next open asks again.
+     */
+    @kotlinx.serialization.Transient val logoKnown: Boolean = false,
 ) {
     fun asTitle() = Title(tmdbId, mediaType, title, poster, backdrop, year, rating, originalLang, overview)
 }

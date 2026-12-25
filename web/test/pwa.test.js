@@ -29,6 +29,8 @@ function loadSw(origin = 'https://chtrm.vercel.app', fetchImpl = null) {
           match: async req => entries.get(key(req))?.clone(),
           put: async (req, res) => {
             sandbox.__puts.push(key(req));
+            // Cache API put replaces the entry and appends it: keys() order moves.
+            entries.delete(key(req));
             entries.set(key(req), res.clone());
           },
           keys: async () => [...entries.keys()],
@@ -292,6 +294,59 @@ describe('service worker: artwork refetch survives a no-cors HTTP cache entry', 
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe(url);
     expect(calls[0].init).toMatchObject({ mode: 'cors', credentials: 'omit', cache: 'no-cache' });
+  });
+});
+
+describe('service worker: artwork stays on the device, bounded', () => {
+  const day = 24 * 3600e3;
+  async function get(sw, url) {
+    const waits = [];
+    let responded;
+    sw.listeners.fetch({
+      request: { url, method: 'GET', mode: 'no-cors', destination: 'image', headers: { get: () => null } },
+      respondWith: (p) => { responded = p; },
+      waitUntil: (p) => { waits.push(p); },
+    });
+    const res = await responded;
+    await Promise.all(waits);
+    return res;
+  }
+  const img = (at) => new Response('img', { status: 200, headers: { 'x-sw-cached-at': String(at) } });
+
+  it('second open: a stored logo is served from the cache with no network request', async () => {
+    let calls = 0;
+    const sw = loadSw('https://chtrm.vercel.app', async () => { calls += 1; return new Response('img', { status: 200 }); });
+    const url = 'https://image.tmdb.org/t/p/w500/logo.png';
+    await get(sw, url);
+    expect(calls).toBe(1);
+    const again = await get(sw, url);
+    expect(again.status).toBe(200);
+    expect(calls).toBe(1);
+  });
+
+  it('a hit older than a day is stored again, so the least recently used goes first', async () => {
+    const sw = loadSw('https://chtrm.vercel.app', async () => { throw new Error('no network expected'); });
+    const cache = await sw.caches.open('chitram-img-v1');
+    const a = 'https://image.tmdb.org/t/p/w500/a.png';
+    const b = 'https://image.tmdb.org/t/p/w342/b.jpg';
+    await cache.put(a, img(Date.now() - 2 * day));
+    await cache.put(b, img(Date.now() - 2 * day));
+    await get(sw, a);
+    expect(await cache.keys()).toEqual([b, a]);
+  });
+
+  it('hero backdrops (original, w1280) have their own short list', async () => {
+    const sw = loadSw('https://chtrm.vercel.app', async () => new Response('big', { status: 200 }));
+    await get(sw, 'https://image.tmdb.org/t/p/original/bg.jpg');
+    await get(sw, 'https://image.tmdb.org/t/p/w342/p.jpg');
+    expect(await (await sw.caches.open('chitram-img-big-v1')).keys()).toEqual(['https://image.tmdb.org/t/p/original/bg.jpg']);
+    expect(await (await sw.caches.open('chitram-img-v1')).keys()).toEqual(['https://image.tmdb.org/t/p/w342/p.jpg']);
+  });
+
+  it('the caps are set for small TVs', () => {
+    const src = readFileSync(resolve(root, 'public/sw.js'), 'utf8');
+    expect(Number(src.match(/IMAGE_MAX_ENTRIES = (\d+)/)[1])).toBeLessThanOrEqual(800);
+    expect(Number(src.match(/IMAGE_BIG_MAX_ENTRIES = (\d+)/)[1])).toBeLessThanOrEqual(30);
   });
 });
 

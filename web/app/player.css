@@ -371,7 +371,7 @@ html[data-tv="true"]:root .player .ov-spinner.loader-ring{width:var(--loader-rin
 }
 :root .player .plogo.is-dark .plogo-img{filter:brightness(0) invert(1) drop-shadow(0 1px 3px rgb(var(--rgb-black) / .6))}
 :root .player .plogo.is-shown .plogo-img{opacity:1}
-:root .player .plogo.is-shown .plogo-text{opacity:0}
+:root .player .plogo.is-shown .plogo-text,:root .player .plogo.is-holding .plogo-text{opacity:0}
 /* The slot has its own width: the hidden text of a short title ("Vikram") must
    not set the logo's size. */
 :root .player .plogo-load{height:var(--player-logo-load-h);width:var(--player-logo-load-w);max-width:86vw;margin-inline:auto;display:flex;align-items:center;justify-content:center}

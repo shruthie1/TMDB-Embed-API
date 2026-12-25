@@ -154,6 +154,7 @@ import com.chitram.app.update.mandatory
 import com.chitram.app.ui.common.prefetchArt
 import com.chitram.app.ui.common.HeroTitle
 import com.chitram.app.ui.common.rememberHeroLogo
+import com.chitram.app.ui.common.PreloadHeroLogo
 import com.chitram.app.data.Api
 import com.chitram.app.data.Credit
 import com.chitram.app.data.Episode
@@ -448,6 +449,7 @@ private fun HeroCarousel(titles: List<Title>?, at: Int, onAt: (Int) -> Unit, nav
     val pager = rememberPagerState(initialPage = at.coerceIn(0, titles.size - 1)) { titles.size }
     // The VM holds the slide on screen, so a refreshed list keeps it (HomeRows.stableHero).
     LaunchedEffect(pager.currentPage) { onAt(pager.currentPage) }
+    PreloadHeroLogo(if (titles.size > 1) titles[(pager.currentPage + 1) % titles.size] else null)
     LaunchedEffect(at, titles.size) { if (at in titles.indices && at != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(at) }
     // Reduced motion (system animations off): do not auto-advance. Mirrors the
     // web hero's prefers-reduced-motion pause; swipe still changes slides.
@@ -654,7 +656,10 @@ private fun PhoneDetail(nav: Nav, type: String, id: Long, rowPoster: String? = n
         val pastArt by remember(detailList, pastPx) { derivedStateOf { detailList.firstVisibleItemIndex > 0 || detailList.firstVisibleItemScrollOffset > pastPx } }
         if (t == null) {
             // Never blank: the loaded layout's shape, with the tapped card's art and title.
-            DetailSkeleton(cardTitle, cardBackdrop, rowPoster, vm.error, wide, heroH, padS, padE) { vm.retry() }
+            // The title's noted logo (LogoBook) reaches the skeleton through LocalSkeletonLogo.
+            androidx.compose.runtime.CompositionLocalProvider(LocalSkeletonLogo provides remember(type, id) { com.chitram.app.data.LogoBook.shared?.get(type, id) }) {
+                DetailSkeleton(cardTitle, cardBackdrop, rowPoster, vm.error, wide, heroH, padS, padE) { vm.retry() }
+            }
         } else LazyColumn(state = detailList, modifier = Modifier.fillMaxSize().padding(bottom = navBottom), contentPadding = PaddingValues(bottom = PageEnd.PHONE_DP.dp)) {
             item(key = "art") {
                 val posterArt: @Composable () -> Unit = {
@@ -891,12 +896,20 @@ private fun WideHero(backdrop: String?, height: Dp, padS: Dp, padE: Dp, poster: 
  * known (both are Coil cache hits). On error the message and Try again replace
  * the overview lines.
  */
+/** The opened title's LogoBook note for [DetailSkeleton]; null when never seen. */
+private val LocalSkeletonLogo = androidx.compose.runtime.compositionLocalOf<com.chitram.app.data.LogoBook.Note?> { null }
+
 @Composable
 private fun DetailSkeleton(title: String?, backdrop: String?, poster: String?, error: String?, wide: Boolean, heroH: Dp, padS: Dp, padE: Dp, onRetry: () -> Unit) {
+    val logo = LocalSkeletonLogo.current
     val pill = Tok.surfaceSolid
     val posterArt: @Composable () -> Unit = { if (poster != null) Art(poster, Api.POSTER_PHONE, Modifier.fillMaxSize(), title) }
+    // The tapped card's title as the loaded page draws it (web TitleSkeleton): the noted
+    // logo (LogoBook) at once; never seen, the logo box held quietly; no logo, the text.
     val titleText: @Composable ColumnScope.() -> Unit = {
-        if (!title.isNullOrBlank()) Text(title, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = Tok.text, maxLines = if (wide) 2 else 3, overflow = TextOverflow.Ellipsis)
+        if (!title.isNullOrBlank()) HeroTitle(logo?.p?.ifEmpty { null }, title, maxW = if (wide) 240.dp else 220.dp, maxH = if (wide) 56.dp else 80.dp, pending = logo == null) {
+            Text(title, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = Tok.text, maxLines = if (wide) 2 else 3, overflow = TextOverflow.Ellipsis)
+        }
         else Box(Modifier.fillMaxWidth(0.7f).height(24.dp).background(pill, Tok.radiusMd))
     }
     val errorOrLines: @Composable ColumnScope.() -> Unit = {

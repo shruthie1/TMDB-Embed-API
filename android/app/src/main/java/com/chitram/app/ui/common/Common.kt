@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -435,23 +436,48 @@ fun Art(path: String?, size: String, modifier: Modifier = Modifier, contentDescr
     }
 }
 
+/** A hero title slot's logo: the path (null when none or not known yet), and whether the record that carries it is still on the way. */
+data class HeroLogo(val path: String?, val pending: Boolean)
+
+@Composable
+fun HeroTitle(logo: HeroLogo, title: String, maxW: androidx.compose.ui.unit.Dp, maxH: androidx.compose.ui.unit.Dp, text: @Composable () -> Unit) =
+    HeroTitle(logo.path, title, maxW, maxH, pending = logo.pending, text = text)
+
 /**
- * Hero title: the TMDB logo when there is one, else [text]. The text shows
- * until the logo has decoded, and again if it fails, so the hero is never
- * blank. The logo keeps its aspect inside [maxW] x [maxH], anchored bottom-left
- * where the text starts. It fills that box (2026-12-19): at its own size a w500 png
- * is 500 px / density, 167 dp on a 360 dp phone and 250 dp on a tablet, so the box
- * that scales with the screen (PhoneSizing.heroLogo) never mattered.
+ * Hero title: the TMDB logo when there is one, else [text]. The logo keeps its
+ * aspect inside [maxW] x [maxH], anchored bottom-left where the text starts. It
+ * fills that box (2026-12-19): at its own size a w500 png is 500 px / density,
+ * 167 dp on a 360 dp phone and 250 dp on a tablet, so the box that scales with
+ * the screen (PhoneSizing.heroLogo) never mattered.
+ *
+ * Which of logo, quiet box or text: [logoView] (web components/TitleLogo.jsx).
+ * User 2026-12-25: the text showed first and swapped to the logo on every open.
+ * A logo seen before takes its noted shape (LogoBook) at once and draws as soon
+ * as Coil has it, with no text first. A never-seen title whose record is still
+ * on the way ([pending]) holds the logo box quietly for LogoBook.HOLD_MS, the
+ * name composed at alpha 0 for TalkBack. A failed image, no logo, or a slow
+ * first open: the text.
  */
 @Composable
-fun HeroTitle(logo: String?, title: String, maxW: androidx.compose.ui.unit.Dp, maxH: androidx.compose.ui.unit.Dp, text: @Composable () -> Unit) {
+fun HeroTitle(logo: String?, title: String, maxW: androidx.compose.ui.unit.Dp, maxH: androidx.compose.ui.unit.Dp, pending: Boolean = false, text: @Composable () -> Unit) {
     val url = Api.image(logo, Api.LOGO)
-    var shown by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
+    val book = com.chitram.app.data.LogoBook.shared
+    var loaded by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
     var failed by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
-    var ratio by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf<Float?>(null) }
-    if (url == null || failed) { text(); return }
+    var ratio by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(book?.ratioOf(logo)) }
+    var holdOver by androidx.compose.runtime.remember(title) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(title) { kotlinx.coroutines.delay(com.chitram.app.data.LogoBook.HOLD_MS); holdOver = true }
+    val view = com.chitram.app.data.logoView(url, pending, failed, loaded, holdOver)
+    if (url == null || failed) {
+        if (view == com.chitram.app.data.LogoView.QUIET) {
+            Box(Modifier.heightIn(min = maxH), contentAlignment = androidx.compose.ui.Alignment.BottomStart) {
+                Box(Modifier.graphicsLayer { alpha = 0f }) { text() }
+            }
+        } else text()
+        return
+    }
     Box {
-        if (!shown) text()
+        if (view == com.chitram.app.data.LogoView.TEXT) text()
         AsyncImage(
             // A w500 png is small: decode it whole, independent of the box size.
             model = ImageRequest.Builder(LocalContext.current).data(url).size(coil.size.Size.ORIGINAL).build(),
@@ -459,12 +485,14 @@ fun HeroTitle(logo: String?, title: String, maxW: androidx.compose.ui.unit.Dp, m
             contentScale = ContentScale.Fit,
             alignment = androidx.compose.ui.Alignment.BottomStart,
             modifier = Modifier.sizeIn(maxWidth = maxW, maxHeight = maxH)
-                .then(ratio?.let { Modifier.aspectRatio(it) } ?: Modifier)
-                .graphicsLayer { alpha = if (shown) 1f else 0f },
+                .then(ratio?.let { Modifier.aspectRatio(it) } ?: Modifier),
             onSuccess = { s ->
                 val px = s.painter.intrinsicSize
-                if (px.width > 0f && px.height > 0f && px.width.isFinite() && px.height.isFinite()) ratio = px.width / px.height
-                shown = true
+                if (px.width > 0f && px.height > 0f && px.width.isFinite() && px.height.isFinite()) {
+                    ratio = px.width / px.height
+                    if (logo != null) book?.noteRatio(logo, px.width / px.height)
+                }
+                loaded = true
             },
             onError = { failed = true },
         )
@@ -472,15 +500,48 @@ fun HeroTitle(logo: String?, title: String, maxW: androidx.compose.ui.unit.Dp, m
 }
 
 /**
- * Logo path for a home-hero title. Row titles carry none, so read the full
- * record: the same /full url the detail screen opens next (OkHttp catalog
- * cache, 1 h). Null while loading, on error, or when the title has no logo.
+ * Logo for a home-hero title. Row titles carry none: the device's note
+ * (LogoBook) answers at once for a title seen before; else the full record,
+ * the same /full url the detail screen opens next (OkHttp catalog cache, 1 h),
+ * which notes it. Pending until that answer; null path when the title has none.
  */
 @Composable
-fun rememberHeroLogo(t: com.chitram.app.data.Title): String? =
-    androidx.compose.runtime.produceState<String?>(null, t.key) {
-        value = runCatching { com.chitram.app.App.instance.api.titleFull(t.mediaType, t.tmdbId).logo }.getOrNull()
-    }.value
+fun rememberHeroLogo(t: com.chitram.app.data.Title): HeroLogo {
+    val book = com.chitram.app.data.LogoBook.shared
+    val noted = androidx.compose.runtime.remember(t.key) { book?.get(t.mediaType, t.tmdbId) }
+    // Keyed state, not produceState: its value outlives a key change, so the
+    // next slide would draw one frame with the last slide's logo.
+    val state = androidx.compose.runtime.remember(t.key) {
+        androidx.compose.runtime.mutableStateOf(noted?.let { HeroLogo(it.p.ifEmpty { null }, pending = false) } ?: HeroLogo(null, pending = true))
+    }
+    androidx.compose.runtime.LaunchedEffect(t.key) {
+        if (noted != null && !book!!.isStale(noted)) return@LaunchedEffect
+        val logo = runCatching { com.chitram.app.App.instance.api.titleFull(t.mediaType, t.tmdbId).logo }
+        // A failed refresh keeps the noted logo; a failed first look shows the text.
+        if (logo.isSuccess || noted == null) state.value = HeroLogo(logo.getOrNull(), pending = false)
+    }
+    return state.value
+}
+
+/**
+ * The next hero slide's logo, looked up and decoded ahead of the rotation (web
+ * Hero.jsx useHeroLogo `next`): the noted path (LogoBook), else /full, which
+ * notes it. The request matches HeroTitle's, so the slide finds it in Coil's
+ * memory cache and draws the logo at once.
+ */
+@Composable
+fun PreloadHeroLogo(next: com.chitram.app.data.Title?) {
+    val ctx = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(next?.key) {
+        if (next == null) return@LaunchedEffect
+        val book = com.chitram.app.data.LogoBook.shared
+        val note = book?.get(next.mediaType, next.tmdbId)
+        val path = if (note != null && !book.isStale(note)) note.p.ifEmpty { null }
+            else runCatching { com.chitram.app.App.instance.api.titleFull(next.mediaType, next.tmdbId).logo }.getOrNull()
+        val url = Api.image(path, Api.LOGO) ?: return@LaunchedEffect
+        coil.Coil.imageLoader(ctx).enqueue(ImageRequest.Builder(ctx).data(url).size(coil.size.Size.ORIGINAL).build())
+    }
+}
 
 sealed interface Screen {
     data object Home : Screen

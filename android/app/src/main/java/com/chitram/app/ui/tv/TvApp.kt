@@ -168,6 +168,7 @@ import com.chitram.app.ui.common.Art
 import com.chitram.app.data.Api
 import com.chitram.app.ui.common.HeroTitle
 import com.chitram.app.ui.common.rememberHeroLogo
+import com.chitram.app.ui.common.PreloadHeroLogo
 import com.chitram.app.ui.common.DetailVm
 import com.chitram.app.ui.common.Focus
 import com.chitram.app.ui.common.Btn
@@ -666,6 +667,7 @@ private fun reducedMotion(): Boolean {
 private fun TvHero(pool: List<Title>, at: Int, onIndex: (Int) -> Unit, nav: Nav, restore: MutableState<String?>, geo: NavGeo, onDown: () -> Boolean, onFocusTop: () -> Unit) {
     val i = at % pool.size
     val t = pool[i]
+    PreloadHeroLogo(if (pool.size > 1) pool[(i + 1) % pool.size] else null)
     var paused by remember { mutableStateOf(false) }
     val reduce = reducedMotion()
     val fill = remember { Animatable(0f) }
@@ -878,12 +880,14 @@ private fun CardSkeleton(modifier: Modifier = Modifier) {
  * animate its skeletons).
  */
 @Composable
-private fun DetailSkeleton() {
+private fun DetailSkeleton(logo: String? = null) {
     fun Modifier.bar(wf: Float, h: Dp) = this.fillMaxWidth(wf).height(h).background(Tok.surfaceSolid, RADIUS)
     Row(Modifier.padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_PAD_TOP.px), verticalAlignment = Alignment.Bottom) {
         Box(Modifier.size(TvWeb.DETAIL_POSTER_W.px, (TvWeb.DETAIL_POSTER_W * 1.5f).px).background(Tok.surfaceSolid, RADIUS))
         Column(Modifier.padding(start = TvWeb.DETAIL_POSTER_GAP.px).fillMaxWidth(0.7f)) {
-            Box(Modifier.bar(0.6f, TvWeb.DETAIL_TITLE.px))
+            // A title opened before: its noted logo (LogoBook) in the loaded page's box, as web TitleSkeleton.
+            if (logo != null) HeroTitle(logo, "", maxW = LOGO_MAX_W.px, maxH = LOGO_MAX_H.px) { Box(Modifier.bar(0.6f, TvWeb.DETAIL_TITLE.px)) }
+            else Box(Modifier.bar(0.6f, TvWeb.DETAIL_TITLE.px))
             Box(Modifier.padding(top = 10.dp).bar(0.35f, TvWeb.TAGLINE.px))
             Box(Modifier.padding(top = 10.dp).bar(0.5f, TvWeb.DETAIL_META.px))
             Box(Modifier.padding(top = 14.dp).bar(0.95f, TvWeb.DETAIL_OVERVIEW.px))
@@ -1149,7 +1153,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     if (t == null) {
                         Box(Modifier.fillMaxWidth().heightIn(min = (TvWeb.HERO_H - TvWeb.BTN_H - TvWeb.DETAIL_PAD_BOTTOM - 66f).px), contentAlignment = Alignment.BottomStart) {
                             if (vm.error != null) Text(vm.error!!, color = Tok.textMuted, fontSize = TvWeb.DETAIL_META.pxSp, modifier = Modifier.padding(start = GUTTER, top = 16.dp))
-                            else DetailSkeleton()
+                            else DetailSkeleton(remember(type, id) { com.chitram.app.data.LogoBook.shared?.get(type, id)?.p?.ifEmpty { null } })
                         }
                         return@item
                     }

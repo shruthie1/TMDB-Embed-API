@@ -10,6 +10,7 @@ import { keepPlayingRow } from './refreshModel';
 import { streamFromRow } from './directRoute';
 import { clearSegments } from './segmentCache';
 import { hedgeRows, runHedge, raceMark, clearRaceMarks } from './startRace';
+import { requestKeyOf, keepRequest, playableFor } from './seekPreviewRules';
 
 // The VM failed or found nothing: OneTouchTV resolved in this browser. Rows a
 // details-page prewarm already kept (30 min) cost no request; a prewarm still
@@ -173,6 +174,13 @@ function keptTags(prev, entry) {
 // at once. `onSwitch(row)` moves the player (Player.jsx switchSource).
 // `hedge` is for tests.
 export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtimeRef = null, raceRef = null }) {
+  // The request the player is on now: the scrub binds to it, and borrowed
+  // thumbnails come only from rows labelled with it. Rows from a later job
+  // (refresh, Servers list, NetMirror) are accepted only for this request.
+  const requestKey = requestKeyOf(mediaType, tmdbId, season, episode);
+  const requestRef = useRef(requestKey);
+  requestRef.current = requestKey;
+  const loadedFor = useRef(null);   // the request the last load() ran for
   const [stream, setStream] = useState(null);
   // The server says another film has this name (answer sameNameFilm). It may
   // come only with the ?full=1 answer; once true it holds for the title
@@ -245,11 +253,20 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
     setRefreshing(Boolean(refresh));
     setSourcesPending(true);
     setMorePending(false);
+    // Every row this load adds is labelled with the request it was loaded for,
+    // so a row list that still holds the last episode's rows can never lend
+    // them to this one (seekPreviewRules thumbCandidates).
+    const request = requestKeyOf(mediaType, tmdbId, season, episode);
     // "Refresh sources" after a failure: its answer replaces the old rows.
     if (prefetched) setSources([]);
+    // Next episode (the player is not remounted): the last request's rows
+    // leave at once, so the Servers menu shows its loading state and no tap,
+    // failover or start race can play the previous episode. A reload of the
+    // same request keeps every row, labelled or not.
+    else if (loadedFor.current !== request) setSources((prev) => keepRequest(prev, request));
+    loadedFor.current = request;
     cancelRef.current?.();
     cancelRace();
-
     cancelRef.current = resolveStreamLive(mediaType, tmdbId, {
       season, episode,
       provider: getLastProvider(mediaType, tmdbId, season, episode),
@@ -270,6 +287,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
               // A plain mp4 rather than a playlist: useHls must attach it to
               // the video element directly, so the flag has to survive here.
               progressive: e.progressive ?? false,
+              request,
             };
             const at = prev.findIndex(x => x.provider === e.provider);
             if (at === -1) return [...prev, entry];
@@ -350,7 +368,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
             for (const src of d.sources) {
               const at = merged.findIndex(m => sameSource(m, src));
               const entry = { ...src, best: bestLabel(src.variants, null),
-                audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null };
+                audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null, request };
               if (at === -1) merged.push(entry);
               else merged[at] = { ...merged[at], ...entry };
             }
@@ -375,7 +393,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
           for (const src of more) {
             const at = merged.findIndex(m => sameSource(m, src));
             const entry = { ...src, best: bestLabel(src.variants, null),
-              audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null };
+              audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null, request };
             if (at === -1) {
               let id = entry.id;
               for (let n = 2; id != null && taken.has(id); n++) id = `${src.id}~${n}`;
@@ -413,6 +431,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   /** Switch to an already-validated source. No re-resolve: we hold the url. */
   const switchSource = useCallback((src) => {
     if (!src?.masterUrl) return null;
+    if (!playableFor(src, requestRef.current)) return null;   // a row of another episode
     // A pick (or any switch) ends a start race; its late result is ignored.
     cancelRace();
     // A switch carries an ALREADY-resolved url, so there is no resolve leg to
@@ -440,8 +459,11 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
    * place instead of replaced, so switching source does not reset the picker
    * under the viewer's finger.
    */
-  const mergeSources = useCallback((found) => {
+  const mergeSources = useCallback((found, request) => {
     if (!found?.length) return;
+    // Rows join under the request their job was started for. A job of an
+    // older title or episode must not add rows to this list.
+    if (request == null || request !== requestRef.current) return;
     setSources(prev => {
       const merged = [...prev];
       for (const src of found) {
@@ -450,7 +472,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
         // ships a film as several rows - one per audio language / platform -
         // so a later row overwrote the earlier one and its language vanished.
         const at = merged.findIndex(m => sameSource(m, src));
-        const entry = { ...src, best: bestLabel(src.variants, src.bestResolution) };
+        const entry = { ...src, best: bestLabel(src.variants, src.bestResolution), request };
         if (at === -1) merged.push(entry);
         else merged[at] = { ...merged[at], ...entry };
       }
@@ -476,11 +498,12 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
    * touched: when the new answer lacks it, it stays in the list so the menu
    * still ticks it. `stream` is not changed, so playback goes on.
    */
-  const replaceSources = useCallback((fresh, keepId = null) => {
+  const replaceSources = useCallback((fresh, keepId = null, request = null) => {
     if (!fresh?.length) return;
+    if (request == null || request !== requestRef.current) return;   // an older request's refresh
     setSources((prev) => {
       const next = fresh.map((src) => ({ ...src, best: bestLabel(src.variants, null),
-        audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null }));
+        audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null, request }));
       return keepPlayingRow(prev, next, keepId);
     });
     setSourcesPending(false);
@@ -527,7 +550,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
     setError(reason);
   }, []);
 
-  return { stream, sources, currentSource, currentSourceId, sourcesPending, morePending, log, stage, error, providers, refreshing, serviceDown,
+  return { requestKey, stream, sources, currentSource, currentSourceId, sourcesPending, morePending, log, stage, error, providers, refreshing, serviceDown,
            sameNameFilm,
            mergeSources, replaceSource, replaceSources, requestedAt,
            load, switchSource, setError, stop, raceVerdict, hedgeHeadBytes, hedgeHeadFailed };

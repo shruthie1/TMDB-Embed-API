@@ -17,7 +17,7 @@
  *
  *   static   /_next/static/*        immutable, content-hashed: cache-first
  *   asset    icons, svg, css, fonts  stale-while-revalidate
- *   image    TMDB / Amazon artwork   cache-first, 30 day TTL, size-capped
+ *   image    TMDB / Amazon artwork   cache-first, 180 day TTL, LRU, size-capped
  *   catalog  rows, title, season...  stale-while-revalidate, fresh for 1 hour
  *   navigate page HTML               network-first, cache only as offline fallback
  *
@@ -39,13 +39,25 @@ const SHELL_CACHE = VERSION + '-shell';
 // title, and catalogue entries carry their own age. Bump these suffixes only
 // when the stored format changes.
 const IMAGE_CACHE = 'chitram-img-v1';
+const IMAGE_BIG_CACHE = 'chitram-img-big-v1';
 const API_CACHE = 'chitram-api-v2';
-const KEEP_CACHES = [SHELL_CACHE, IMAGE_CACHE, API_CACHE];
+const KEEP_CACHES = [SHELL_CACHE, IMAGE_CACHE, IMAGE_BIG_CACHE, API_CACHE];
 
 // TMDB image paths are content-addressed (hash filenames), so a stored poster
-// never goes stale: keep many, for a long time. w185/w342 are ~10-40KB each.
-const IMAGE_MAX_ENTRIES = 1500;
+// never goes stale: keep them for a long time, least recently used dropped
+// first. Sizes measured 2026-12-25 (headless Chrome, Home + a title page):
+// w342 posters median 38 KB, w500 posters and logos median 66 KB (max 111 KB),
+// w1280 115 KB, original backdrops 432 KB. Small TVs have little storage, so
+// the hero backdrops (original, w1280) get their own short list:
+//   small: 800 entries, about 40 MB typical, 90 MB at the measured max
+//   big:    30 entries, about 13 MB typical
+const IMAGE_MAX_ENTRIES = 800;
+const IMAGE_BIG_MAX_ENTRIES = 30;
 const IMAGE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+// A hit older than this is stored again, which moves it to the end of the
+// eviction order (keys() is insertion order): a logo used every day stays,
+// a poster seen once goes first.
+const IMAGE_TOUCH_MS = 24 * 60 * 60 * 1000;
 const API_MAX_ENTRIES = 200;
 const API_FRESH_MS = 60 * 60 * 1000;          // serve without a refresh
 const API_MAX_STALE_MS = 24 * 60 * 60 * 1000; // older than this: network first
@@ -280,11 +292,22 @@ async function staleWhileRevalidateAsset(event) {
 
 // Artwork: cache-first for 30 days. The cache key is the plain URL so a
 // no-cors <img> request and the CORS refetch share one entry.
+/** Hero backdrops are large: their own short list (see IMAGE_BIG_MAX_ENTRIES). */
+function imageBucket(url) {
+  return /\/t\/p\/(original|w1280)\//.test(url)
+    ? { name: IMAGE_BIG_CACHE, max: IMAGE_BIG_MAX_ENTRIES }
+    : { name: IMAGE_CACHE, max: IMAGE_MAX_ENTRIES };
+}
+
 async function cacheFirstImage(event) {
   const url = event.request.url;
-  const cache = await caches.open(IMAGE_CACHE);
+  const bucket = imageBucket(url);
+  const cache = await caches.open(bucket.name);
   const hit = await cache.match(url);
-  if (hit && ageOf(hit) < IMAGE_TTL_MS) return hit;
+  if (hit && ageOf(hit) < IMAGE_TTL_MS) {
+    if (ageOf(hit) > IMAGE_TOUCH_MS) event.waitUntil(store(bucket.name, url, hit.clone(), bucket.max));
+    return hit;
+  }
   try {
     // cache:'no-cache' revalidates the browser HTTP cache entry. image.tmdb.org
     // sends access-control-allow-origin ONLY when the request carries Origin,
@@ -298,7 +321,7 @@ async function cacheFirstImage(event) {
     // low-memory TVs.
     const response = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-cache' });
     if (cacheable(response)) {
-      event.waitUntil(store(IMAGE_CACHE, url, response.clone(), IMAGE_MAX_ENTRIES));
+      event.waitUntil(store(bucket.name, url, response.clone(), bucket.max));
       return response;
     }
     if (hit) return hit;

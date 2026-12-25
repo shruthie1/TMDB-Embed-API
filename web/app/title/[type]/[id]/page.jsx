@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react
 import { useParams, useRouter } from 'next/navigation';
 import { fetchTitle, fetchTitleFull, fetchSimilar, poster, TITLE_HEDGE_MS } from '../../../../lib/api';
 import { posterSources } from '../../../../lib/posterSources';
-import TitleLogo from '../../../../components/TitleLogo';
+import TitleLogo, { resolveLogo } from '../../../../components/TitleLogo';
 import dynamic from 'next/dynamic';
 import ErrorBoundary from '../../../../components/ErrorBoundary';
 import CastRow, { CastRowSkeleton } from '../../../../components/CastRow';
@@ -260,6 +260,9 @@ export default function TitlePage() {
   // episode) is in, or once it failed with the fast record kept. Until then
   // the row is a skeleton: a key press during loading plays nothing.
   const ready = full || fullFailed;
+  // The fast record has no logo field; the device's note (lib/logoBook.js)
+  // draws a title seen before with its logo before /full answers.
+  const logoPath = t ? resolveLogo(type, id, t.logo) : undefined;
 
   if (!t && loadError) return <ErrorScreen error={loadError} onRetry={() => setAttempt(n => n + 1)} />;
 
@@ -294,7 +297,7 @@ export default function TitlePage() {
         {backButton}
         <div className="hero">
           <HeroBackdrop path={seed?.backdrop || null} />
-          <HeroInnerSkeleton seed={seed} />
+          <HeroInnerSkeleton seed={seed} type={type} id={id} />
         </div>
         {isTv && <EpisodeListSkeleton />}
         <CastRowSkeleton />
@@ -331,7 +334,7 @@ export default function TitlePage() {
             <HeroPoster key={`${type}/${id}`} title={t} placeholder={seed?.posterSrc || null} />
           )}
           <div className="hero-text">
-            <h1 className={`detail-title${t.logo ? ' has-logo' : ''}${!ready && !t.logo ? ' logo-slot' : ''}`}><TitleLogo title={t.title} logo={t.logo} /></h1>
+            <h1 className={`detail-title${logoPath ? ' has-logo' : ''}${!ready && !logoPath ? ' logo-slot' : ''}`}><TitleLogo title={t.title} logo={logoPath} type={type} id={id} pending={!ready} /></h1>
             {/* Held open only while the full record loads. A title with no
                 tagline keeps no blank line under its logo. The copy is
                 anchored to the hero bottom, so meta and buttons stay put. */}

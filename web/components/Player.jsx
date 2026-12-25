@@ -10,7 +10,10 @@ import TvBar from './player/TvBar';
 import Icon from './Icon';
 import { listSources, poster, reportPlayback } from '../lib/api';
 import { isTv as isTvMode, readOverride } from '../lib/dpad';
-import { isVidaa, mediaKeyAction, MEDIA_SEEK_SECS, tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
+import { isVidaa, mediaKeyAction, tvPlayerKey, tvPlayerBack } from '../lib/tvKeys';
+import { scrubDir, clockText } from '../lib/player/tvScrub';
+import { requestKeyOf, playableFor } from '../lib/player/seekPreviewRules';
+import { useTvScrub, useTvScrubState } from '../lib/player/useTvScrub';
 import { forgetProvider, rememberProvider, playedTimer } from '../lib/lastProvider';
 import { lateTeluguTarget, preferredState } from '../lib/player/lateTelugu';
 import { abortReason } from '../lib/abortReason';
@@ -96,11 +99,6 @@ function playbackConnection() {
   return navigator.connection?.effectiveType || null;
 }
 
-/** Move playback by `d` seconds, clamped to the media. */
-function seekBy(video, d) {
-  if (!video?.duration) return;
-  video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + d));
-}
 
 // The offline banner's words, also used by the error card an outage leaves.
 const OFFLINE_MESSAGE = "You're offline. Playback will resume when the connection returns.";
@@ -203,7 +201,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // row (refreshRowsRef, set beside retryAll below).
   const refreshRowsRef = useRef(null);
   const refreshBefore = useCallback(() => sourceListRef.current.map((s) => s.masterUrl), []);
-  const refreshOnRows = useCallback((rows, answer) => refreshRowsRef.current?.(rows, answer), []);
+  const refreshOnRows = useCallback((rows, answer, request) => refreshRowsRef.current?.(rows, answer, request), []);
   const refreshSources = useRefreshSources({
     mediaType: title.mediaType, tmdbId: title.tmdbId, season, episode,
     before: refreshBefore, onRows: refreshOnRows,
@@ -1098,12 +1096,14 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // again a few seconds later, which is when the background providers land.
     if (!menuOpen && !(useNative && stream)) return;
     const ac = new AbortController();
+    // The rows' label: the request this lookup was started for.
+    const request = requestKeyOf(title.mediaType, title.tmdbId, season, episode);
     const ask = () => listSources(title.mediaType, title.tmdbId,
                                   { season, episode, signal: ac.signal })
       .then(found => {
         // null means the request failed; keep what we already have rather
         // than emptying a menu the viewer is looking at.
-        if (found?.length) mergeSources(found);
+        if (found?.length) mergeSources(found, request);
       })
       .catch(() => { /* a stale list is better than an empty one */ });
     ask();
@@ -1187,6 +1187,20 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl, fit: autoFit.resolved || (fit === 'auto' ? 'contain' : fit),
                                enabled: !useNative, layout: autoFit.layout });
   const revealControls = controls.reveal;
+  // One TV scrub for every key that moves the film (bar, hidden bar, media
+  // keys, native path). The film keeps playing while a key is held; the seek
+  // happens once after release (lib/player/tvScrub.js). Declared before the
+  // keydown effect below so its Back/OK listener runs first.
+  // Overlays read at key time: a menu, the server chooser, the Next-episode
+  // card or an error card owns OK (okTakesScrub).
+  const scrubOverlayRef = useRef(false);
+  const tvScrub = useTvScrub({
+    videoRef, onCommit: () => revealControls(),
+    request: resolve.requestKey,
+    overlay: () => scrubOverlayRef.current,
+  });
+  scrubOverlayRef.current = Boolean(menuOpen || sourceChooserOpen || (ep.ended && ep.nextEp) || error);
+  const tvScrubState = useTvScrubState(tvScrub);
   // The bar control a remote last stood on: revealing the bar returns there.
   const lastBarFocus = useRef(null);
   useEffect(() => {
@@ -1370,9 +1384,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
        */
       // FastForward/Rewind are dedicated keys, so unlike the arrows they seek
       // even with focus on a control, and on the native path too.
+      // They move the TV scrub marker; the film seeks once after release.
       if (media === 'forward' || media === 'rewind') {
-        seekBy(v, media === 'forward' ? MEDIA_SEEK_SECS : -MEDIA_SEEK_SECS);
+        tvScrub.press(media === 'forward' ? 'right' : 'left', { repeat: e.repeat });
+        if (!useNative) revealControls();
         e.preventDefault();
+        e.stopPropagation();
         return;
       }
       // Explicit Play and Pause are idempotent, so they are safe on the native
@@ -1399,8 +1416,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           // Focus lands in the bar it reveals, never on <body>: a seek on the
           // timeline (the next Left/Right scrubs, as on Netflix), OK on Play.
           if (act === 'rewind' || act === 'forward') {
-            seekBy(v, act === 'rewind' ? -MEDIA_SEEK_SECS : MEDIA_SEEK_SECS);
+            // The first press with the bar hidden is a scrub too: marker only,
+            // one seek after release. Stopped here so the slider, focused
+            // below, never sees the same key twice.
+            tvScrub.press(act === 'rewind' ? 'left' : 'right', { repeat: e.repeat });
             if (!inBar) bar?.querySelector('[role="slider"]')?.focus({ preventScroll: true });
+            e.stopPropagation();
           } else if (act === 'toggle') {
             v.paused ? v.play().catch(() => {}) : v.pause();
             if (!inBar) bar?.querySelector('[data-primary]')?.focus({ preventScroll: true });
@@ -1421,9 +1442,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
       if (useNative) {
         if (onControl) return;               // let the D-pad navigate
-        const step = e.shiftKey ? 60 : 10;
-        if (e.key === 'ArrowRight') { seekBy(v, step); e.preventDefault(); return; }
-        if (e.key === 'ArrowLeft')  { seekBy(v, -step); e.preventDefault(); return; }
+        // A TV remote: the same scrub, shown by the label over the film.
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          tvScrub.press(scrubDir(e), { repeat: e.repeat });
+          e.preventDefault();
+          return;
+        }
         // Everything else on native belongs to the UA's own controls.
         return;
       }
@@ -1469,8 +1493,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           v.paused ? v.play().catch(() => {}) : v.pause(); break;
         case 'l': seek(10); break;
         case 'j': seek(-10); break;
-        case 'ArrowRight': if (navigating) return; seek(10); break;
-        case 'ArrowLeft':  if (navigating) return; seek(-10); break;
+        // A TV keeps playing while the key is held (tvScrub); a laptop seeks.
+        case 'ArrowRight': if (navigating) return; if (onTvDevice) tvScrub.press('right', { repeat: e.repeat }); else seek(10); break;
+        case 'ArrowLeft':  if (navigating) return; if (onTvDevice) tvScrub.press('left', { repeat: e.repeat }); else seek(-10); break;
         case 'ArrowUp':    if (navigating) return;
           v.volume = Math.min(1, v.volume + 0.1); v.muted = false; break;
         case 'ArrowDown':  if (navigating) return;
@@ -2072,6 +2097,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // three variants on movie/1440735, only one of which carries the Kannada
     // and Telugu audio renditions. Compare identity when we have it.
     if (!src?.masterUrl) { setNotice(`${rowLabel(src?.id, src?.provider) || 'This server'} has no playable stream.`); return; }
+    // A row kept from the previous episode never plays under this one.
+    if (!playableFor(src, resolve.requestKey)) return;
     const sameRow = src.id != null && currentSourceId != null
       ? src.id === currentSourceId
       : src.provider === currentSource;
@@ -2530,7 +2557,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // A refresh came back with rows. Failure card: start the best one from that
   // answer, with retryAll's resets and no second request. Anything else: the
   // list is replaced in one update and what plays keeps playing.
-  refreshRowsRef.current = (rows, answer) => {
+  refreshRowsRef.current = (rows, answer, request) => {
+    // A refresh started for another title or episode: its rows are not this list's.
+    if (request !== resolve.requestKey) return;
     if (refreshAutoStart(Boolean(resolve.error), rows)) {
       playAtRef.current = Date.now();
       searchAtRef.current = playAtRef.current;
@@ -2541,7 +2570,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       resumeAt.current = retryResumeAt(videoRef.current?.currentTime, lastPlayedAtRef.current);
       resolve.load(false, { prefetched: answer });
     } else {
-      resolve.replaceSources(rows, currentSourceIdRef.current);
+      resolve.replaceSources(rows, currentSourceIdRef.current, request);
     }
   };
   // A row picked in Details plays at once, like the Servers menu. It ends a
@@ -2606,6 +2635,11 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           first frame the loading overlay owns the screen, and TvBar mounts open
           (z-index 5) and showed through the semi-transparent overlay on Fire TV
           (Chrome 70 ignores the :has() guard, so gate it here). */}
+      {/* Native path: the remote scrub's target, while a seek key moves it. */}
+      {useNative && tvScrubState.active && (
+        <div className="tvscrub-label" aria-hidden="true">{clockText(tvScrubState.target)}</div>
+      )}
+
       {stream && useNative && !embedOn && framedOnce && (
         <TvBar
           sources={tvSources}
@@ -2657,6 +2691,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           onMenuChange={setMenuOpen}
           menuOpen={menuOpen}
           tv={tvRemote}
+          tvScrub={tvScrub}
+          requestKey={resolve.requestKey}
           sources={menuSources}
           labels={rowLabels}
           covered={!framedOnce}

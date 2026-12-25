@@ -228,8 +228,19 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     val menuAnchors = remember { mutableStateMapOf<Menu, Rect>() }
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var seekHint by remember { mutableIntStateOf(0) } // -1 back, 1 forward, for the double-tap badge
-    // Seek-bar thumbnails of the playing row: fetched after the first frame, kept while the bar hides.
-    val thumbTrack = com.chitram.app.player.rememberThumbnailTrack(vm.current?.thumbnails, vm.framed)
+    // Seek-bar thumbnails: the playing row's own, else borrowed from another row of the same
+    // title and episode whose VTT fits the film's length (ThumbBorrow). Fetched after the first
+    // frame and only while the main buffer has room; kept while the bar hides.
+    fun filmKey(r: PlayRequest?) = r?.let { com.chitram.app.player.ThumbBorrow.key(it.type, it.id, it.season, it.episode) }
+    val playingKey = filmKey(vm.request)
+    // Rows carry the request they were loaded for (vm.sourcesFor): an older request's rows are refused.
+    val listKey = filmKey(vm.sourcesFor).orEmpty()
+    val tilePx = with(LocalDensity.current) { (if (isTv) 240 else 140).dp.roundToPx() }
+    val thumbTrack = com.chitram.app.player.rememberSeekThumbs(
+        own = vm.current?.thumbnails, rowKey = vm.current?.let { com.chitram.app.player.DirectRoute.key(it) },
+        playingKey = playingKey, rows = vm.sources.map { com.chitram.app.player.ThumbBorrow.Row(listKey, it.thumbnails) },
+        framed = vm.framed, durationMs = vm.durationMs, boxPx = tilePx,
+    ) { com.chitram.app.player.SeekPreviewRules.mainHasRoom(vm.framed, vm.buffering, vm.positionMs, vm.bufferedMs, vm.durationMs) }
     val playerPrefs = App.instance.playerPrefs
     // Every film starts in Fit (largest real picture, nothing cut); a hand choice
     // holds for this film only and is not saved (PlayerPrefs.fitFor).
@@ -239,6 +250,34 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     val playFocus = remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
     val remote = remember { PlayerRemote() }
+    // TV scrub (PlayerRemote.TvScrub): keys move only the marker; one seek after the key-up.
+    val scrub = remember { PlayerRemote.TvScrub() }
+    val hold = remember { PlayerRemote.HoldSeek() }
+    var scrubTick by remember { mutableIntStateOf(0) }
+    fun scrubKey(sign: Int, repeat: Int) {
+        // Phone: headset and media keys seek at once, as before (the 700 ms scrub is TV only).
+        if (!PlayerRemote.scrubs(isTv)) { vm.seekBy(sign * PlayerRemote.seekStepMs(0)); return }
+        scrub.keyDown(PlayerRemote.scrubStep(sign, repeat, hold.step(repeat), vm.durationMs), vm.positionMs, vm.durationMs)
+        scrubTick++
+    }
+    // A new title or episode cancels a pending scrub; a source switch in the same film keeps it.
+    val scrubFilm = vm.request?.let { com.chitram.app.player.ThumbBorrow.key(it.type, it.id, it.season, it.episode) }
+    SideEffect { if (scrub.bind(scrubFilm)) scrubTick++ }
+    fun scrubLost() { scrub.lost()?.let { vm.seekTo(it) }; scrubTick++ }
+    LaunchedEffect(scrubTick) {
+        val wait = scrub.waitMs(android.os.SystemClock.uptimeMillis()) ?: return@LaunchedEffect
+        delay(wait)
+        scrub.due(android.os.SystemClock.uptimeMillis())?.let { vm.seekTo(it) }
+        scrubTick++
+    }
+    // A key-up that never comes (window or app lost) ends the scrub with no seek.
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    LaunchedEffect(windowInfo) { androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.collect { if (!it && scrub.active) scrubLost() } }
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE && scrub.active) scrubLost() }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
     var seekOnReveal by remember { mutableStateOf(false) }
     val rootFocus = remember { FocusRequester() }
     // TV: each sheet's button, so closing a sheet hands focus back to the button
@@ -252,8 +291,9 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     fun poke() { lastInput = System.currentTimeMillis() }
 
     // Auto-hide the controls after 4s of no input while playing (5s on TV).
-    LaunchedEffect(controls, menu, vm.isPlaying, lastInput) {
-        if (controls && menu == null && vm.isPlaying) {
+    LaunchedEffect(controls, menu, vm.isPlaying, lastInput, scrubTick) {
+        // Never while a scrub is pending: a slow or silent held key must not lose the bar.
+        if (controls && menu == null && vm.isPlaying && !scrub.active) {
             delay(PlayerUi.hideMs(isTv))
             controls = false
         }
@@ -276,7 +316,8 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         android.util.Log.i("Chitram", "[back] menu=$menu provider=$serverProvider details=$details")
         // The first Back hides visible controls, playing or paused (user 2026-12-20).
         when (PlayerRemote.back(details, menu == Menu.Server && serverProvider != null, menu != null,
-                vm.nextUp != null, controls, framed = vm.phase is PlayerVm.Phase.Playing && vm.framed)) {
+                vm.nextUp != null, controls, framed = vm.phase is PlayerVm.Phase.Playing && vm.framed, scrubbing = scrub.active)) {
+            PlayerRemote.Back.CANCEL_SCRUB -> { scrub.cancel(); scrubTick++ }
             PlayerRemote.Back.CLOSE_DETAILS -> details = false
             PlayerRemote.Back.SERVER_UP -> serverProvider = null
             PlayerRemote.Back.CLOSE_MENU -> menu = null
@@ -300,6 +341,15 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
                     if (e.type == KeyEventType.KeyUp) { poke(); back() }
                     return@onPreviewKeyEvent true
                 }
+                // TV scrub: the key-up starts the settle timer; OK commits on its own key-up.
+                val isScrubKey = e.key == Key.DirectionLeft || e.key == Key.DirectionRight || e.key == Key.MediaRewind || e.key == Key.MediaFastForward
+                if (isScrubKey && e.type == KeyEventType.KeyUp && scrub.held) { scrub.keyUp(android.os.SystemClock.uptimeMillis()); scrubTick++ }
+                // Not on the next-episode card or a sheet: there OK is theirs (it starts the next episode).
+                if ((e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter) &&
+                    PlayerRemote.okTakesScrub(scrub.active, overlay = menu != null || vm.nextUp != null)) {
+                    if (e.type == KeyEventType.KeyDown && scrub.okDown()) { poke(); return@onPreviewKeyEvent true }
+                    if (e.type == KeyEventType.KeyUp) scrub.okUp()?.let { vm.seekTo(it); scrubTick++; return@onPreviewKeyEvent true }
+                }
                 val button = when (e.key) {
                     Key.DirectionLeft -> PlayerRemote.Button.LEFT
                     Key.DirectionRight -> PlayerRemote.Button.RIGHT
@@ -322,8 +372,9 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
                     PlayerRemote.Action.TOGGLE -> vm.togglePlay()
                     PlayerRemote.Action.PLAY -> vm.play()
                     PlayerRemote.Action.PAUSE -> vm.pause()
-                    PlayerRemote.Action.SEEK_BACK -> vm.seekBy(-10_000)
-                    PlayerRemote.Action.SEEK_FORWARD -> vm.seekBy(10_000)
+                    // Hidden-bar Left/Right and RW/FF: the same scrub as the bar, no seek until key-up.
+                    PlayerRemote.Action.SEEK_BACK -> scrubKey(-1, e.nativeKeyEvent.repeatCount)
+                    PlayerRemote.Action.SEEK_FORWARD -> scrubKey(1, e.nativeKeyEvent.repeatCount)
                     else -> Unit
                 }
                 if (decision.reveal) {
@@ -374,6 +425,11 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         val frameW = if (vs.width > 0 && vs.height > 0) vs.width * AutoFit.safePar(vs.pixelWidthHeightRatio).toDouble() else 1920.0
         val frameH = if (vs.width > 0 && vs.height > 0) vs.height.toDouble() else 1080.0
         var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+        // Seek-preview frames made on the device (FrameGrab.kt): free copies of the main video.
+        val appCtx = LocalContext.current.applicationContext
+        val lowRam = remember { com.chitram.app.player.ThumbnailFetch.lowRam(appCtx) }
+        val totalMem = remember { com.chitram.app.player.PreviewFrames.totalMem(appCtx) }
+        val previewFrames = com.chitram.app.player.rememberPreviewFrames(vm, surfaceView, lowRam, isTv, totalMem)
         BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
             val sw = maxWidth.value.toDouble(); val sh = maxHeight.value.toDouble()
             // Sample only when removing bars can change the size here (re-checked on
@@ -450,7 +506,8 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (controls && (isTv || landscape) && vm.phase is PlayerVm.Phase.Playing && vm.framed && vm.nextUp == null) {
             Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); poke() }, autoAs = autoAs, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
-                onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r }, thumbs = thumbTrack)
+                onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r }, thumbs = thumbTrack,
+                seek = SeekInput(scrubTick.let { scrub.target }, ::scrubKey, ::scrubLost, previewFrames))
         }
 
         vm.nextUp?.let { next -> NextUpCard(next, isTv, onPlay = { vm.start(next) }, onDismiss = { vm.dismissNext(); controls = true }) }
@@ -727,13 +784,17 @@ private fun PlayerLogo(logo: String?, font: TextUnit, bar: Boolean, modifier: Mo
     var shown by remember(url) { mutableStateOf(url != null && url in logoDark) }
     var failed by remember(url) { mutableStateOf(false) }
     var dark by remember(url) { mutableStateOf(logoDark[url] == true) }
+    // First open: the slot stays quiet for LogoBook.HOLD_MS, so a fast decode never
+    // draws the text first (web PlayerTitle is-holding). The text stays composed for TalkBack.
+    var holdOver by remember(url) { mutableStateOf(url == null || url in logoDark) }
+    androidx.compose.runtime.LaunchedEffect(url) { if (!holdOver) { kotlinx.coroutines.delay(com.chitram.app.data.LogoBook.HOLD_MS); holdOver = true } }
     if (url == null || failed) { Box(modifier) { text() }; return }
     val h = (font.value * if (bar) PlayerUi.Logo.BAR_H else PlayerUi.Logo.LOAD_H).dp
     val w = (font.value * if (bar) PlayerUi.Logo.BAR_W else PlayerUi.Logo.LOAD_W).dp
     val fade by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f, tween(PlayerUi.Logo.FADE_MS), label = "logo")
     val align = if (bar) Alignment.CenterStart else Alignment.Center
     Box(modifier.then(if (bar) Modifier.fillMaxWidth() else Modifier.widthIn(max = w).fillMaxWidth()).height(h), contentAlignment = align) {
-        Box(Modifier.graphicsLayer { alpha = 1f - fade }) { text() }
+        Box(Modifier.graphicsLayer { alpha = if (holdOver) 1f - fade else 0f }) { text() }
         coil.compose.AsyncImage(
             // allowHardware(false): the pixels are read once to test for a dark logo.
             model = coil.request.ImageRequest.Builder(LocalContext.current).data(url).size(coil.size.Size.ORIGINAL).allowHardware(false).build(),
@@ -796,6 +857,7 @@ private fun Controls(
     onMenu: (Menu) -> Unit, onBack: () -> Unit, poke: () -> Unit,
     onAnchor: (Menu, Rect) -> Unit = { _, _ -> },
     thumbs: com.chitram.app.player.ThumbnailTrack? = null,
+    seek: SeekInput = SeekInput(),
 ) {
     val m = CtlMetrics.of(isTv)
     fun anchor(k: Menu) = Modifier.onGloballyPositioned { onAnchor(k, it.boundsInRoot()) }.focusRequester(menuFocus.getValue(k))
@@ -856,7 +918,7 @@ private fun Controls(
             Row(Modifier.fillMaxWidth().padding(horizontal = m.side), verticalAlignment = Alignment.CenterVertically) {
                 val tw = Modifier.width(m.timeWidth)
                 BasicText(fmtTime(vm.positionMs), style = TextStyle(color = Tok.text, fontSize = m.time, fontWeight = FontWeight.Medium), modifier = tw)
-                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { SeekBar(vm, isTv, seekFocus, poke, thumbs) }
+                Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { SeekBar(vm, isTv, seekFocus, poke, thumbs, seek) }
                 BasicText(
                     when { vm.durationMs <= 0 -> "--:--"; remaining -> "-" + fmtTime(vm.durationMs - vm.positionMs); else -> fmtTime(vm.durationMs) },
                     style = TextStyle(color = Tok.text, fontSize = m.time, fontWeight = FontWeight.Medium, textAlign = TextAlign.End),
@@ -914,29 +976,27 @@ internal class CtlMetrics(
  * Left/Right then seek 10 s. Focus shows as a thicker line and a bigger knob,
  * no outline round the bar.
  *
- * Seek preview (docs/api/thumbnails.md): while a finger drags, or for 1.5 s
- * after each Left/Right on TV, the sprite tile for that time sits above the
- * bar with the time under it. No thumbnails or tile not loaded: time only.
+ * Seek preview (docs/api/thumbnails.md): while a finger drags, or while a TV
+ * scrub is pending, the picture for that time sits above the bar with the time
+ * under it. TV keys move only the marker (PlayerRemote.TvScrub); the film keeps
+ * playing and seeks once, after the key-up. Picture order: a frame made on the
+ * device for that bucket, the sprite tile (own or borrowed), the last picture
+ * shown, a dark placeholder, the time only.
  */
 @Composable
 private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke: () -> Unit,
-    thumbs: com.chitram.app.player.ThumbnailTrack? = null) {
+    thumbs: com.chitram.app.player.ThumbnailTrack? = null, seek: SeekInput = SeekInput()) {
     val dur = vm.durationMs
     var drag by remember { mutableStateOf<Float?>(null) }
-    // TV: where the last Left/Right sent the video, shown until 1.5 s after the last key.
-    var tvTarget by remember { mutableLongStateOf(-1L) }
-    var tvKeys by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tvKeys) { if (tvKeys > 0) { kotlinx.coroutines.delay(1_500); tvTarget = -1L } }
-    fun tvStep(delta: Long) {
-        val from = if (tvTarget >= 0) tvTarget else vm.positionMs
-        tvTarget = (from + delta).coerceIn(0L, maxOf(0L, dur))
-        tvKeys++
-        vm.seekBy(delta)
-    }
-    val hold = remember { com.chitram.app.player.PlayerRemote.HoldSeek() }
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val frac = drag ?: if (dur > 0) (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    // Focus leaving the bar mid-scrub (not the first unfocused report) ends it (TvScrub.lost).
+    var hadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (focused) hadFocus = true else if (hadFocus) { hadFocus = false; seek.onLost() } }
+    val target = if (isTv && dur > 0) seek.target else -1L
+    // The real progress keeps moving underneath; the knob follows the held target.
+    val frac = if (dur > 0) (vm.positionMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val knobFrac = drag ?: if (target >= 0) (target.toFloat() / dur).coerceIn(0f, 1f) else frac
     val buf = if (dur > 0) (vm.bufferedMs.toFloat() / dur).coerceIn(0f, 1f) else 0f
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(if (isTv) 28.dp else 32.dp)
@@ -945,9 +1005,9 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke
                 .onPreviewKeyEvent { e ->
                         if (!focused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
-                            // Held: the step grows with hold time (PlayerRemote.seekStepMs).
-                            Key.DirectionLeft -> { hold.step(e.nativeKeyEvent.repeatCount).let { if (it > 0) tvStep(-it) }; poke(); true }
-                            Key.DirectionRight -> { hold.step(e.nativeKeyEvent.repeatCount).let { if (it > 0) tvStep(it) }; poke(); true }
+                            // Held: the marker step grows with hold time (PlayerRemote.seekStepMs).
+                            Key.DirectionLeft -> { seek.onKey(-1, e.nativeKeyEvent.repeatCount); poke(); true }
+                            Key.DirectionRight -> { seek.onKey(1, e.nativeKeyEvent.repeatCount); poke(); true }
                             else -> false
                         }
                     }
@@ -977,29 +1037,108 @@ private fun SeekBar(vm: PlayerVm, isTv: Boolean, seekFocus: FocusRequester, poke
             Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Color.White))
         }
         val knob = when { focused -> 26.dp; active -> 18.dp; isTv -> 16.dp; else -> 14.dp }
-        Box(Modifier.offset(x = (w - knob) * frac).size(knob).shadow(3.dp, Tok.pill).background(Color.White, Tok.pill))
-        val previewMs = when { dur <= 0 -> -1L; drag != null -> (drag!! * dur).toLong(); isTv && focused && tvTarget >= 0 -> tvTarget; else -> -1L }
-        if (previewMs >= 0) SeekPreview(thumbs, previewMs, (previewMs.toFloat() / dur).coerceIn(0f, 1f), w, isTv, barHalf = if (isTv) 14.dp else 16.dp)
+        Box(Modifier.offset(x = (w - knob) * knobFrac).size(knob).shadow(3.dp, Tok.pill).background(Color.White, Tok.pill))
+        val previewMs = when { dur <= 0 -> -1L; drag != null -> (drag!! * dur).toLong(); target >= 0 -> target; else -> -1L }
+        PreviewGrab(vm, seek.frames, previewMs, drag != null)
+        if (previewMs >= 0) SeekPreview(thumbs, seek.frames, previewMs, (previewMs.toFloat() / dur).coerceIn(0f, 1f), w, isTv, barHalf = if (isTv) 14.dp else 16.dp)
     }
 }
 
-/** The tile and time above the seek bar at [frac] of width [w], kept inside the bar. */
+/** TV scrub state and device frames for the seek bar; PlayerScreen owns them. */
+internal class SeekInput(
+    val target: Long = -1L,
+    val onKey: (sign: Int, repeat: Int) -> Unit = { _, _ -> },
+    val onLost: () -> Unit = {},
+    val frames: com.chitram.app.player.PreviewFrames? = null,
+)
+
+/**
+ * Asks the second decoder (FrameGrab.kt) for the frame of the previewed bucket:
+ * only for a direct row (SeekPreviewRules.grabbable), not on a low-RAM device,
+ * after the first frame, with room in the main buffer. Drag waits for a 120 ms
+ * rest; a TV step asks at once. A newer bucket cancels the older request. The
+ * decoder lives while the bar is up and is released on hide, source switch and exit.
+ */
 @Composable
-private fun SeekPreview(track: com.chitram.app.player.ThumbnailTrack?, ms: Long, frac: Float, w: Dp, isTv: Boolean, barHalf: Dp) {
-    val cue = track?.let { com.chitram.app.player.ThumbVtt.cueAt(it.cues, ms) }
-    var shown by remember { mutableStateOf<Pair<com.chitram.app.player.ThumbVtt.Cue, android.graphics.Bitmap>?>(null) }
-    LaunchedEffect(cue, track?.spritesReady) {
-        val bitmap = if (cue != null) track?.tile(cue) else null
-        shown = if (cue != null && bitmap != null) cue to bitmap else null
+private fun PreviewGrab(vm: PlayerVm, frames: com.chitram.app.player.PreviewFrames?, previewMs: Long, drag: Boolean) {
+    val ctx = LocalContext.current.applicationContext
+    val row = vm.current
+    val rowKey = row?.let { com.chitram.app.player.DirectRoute.key(it) + "|" + it.url }
+    val grabber = remember(rowKey) { arrayOfNulls<com.chitram.app.player.FrameGrabber>(1) }
+    val lastStart = remember(rowKey) { longArrayOf(-1L) }
+    fun drop() { grabber[0]?.release(); grabber[0] = null }
+    DisposableEffect(rowKey) { onDispose { drop() } }
+    // Released before a main source or quality switch and on a main error (PlayerVm.stopPreviews).
+    DisposableEffect(rowKey) {
+        val stop: () -> Unit = { drop() }
+        vm.addPreviewStop(stop)
+        onDispose { vm.removePreviewStop(stop) }
     }
-    val tile = shown?.takeIf { it.first == cue }
-    // The tile's own aspect from xywh: 140 dp wide on a phone, 240 on TV.
-    val box = tile?.let { com.chitram.app.player.ThumbVtt.previewDp(it.first, isTv) }
+    // Released when the app goes to the background.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, rowKey) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE || e == Lifecycle.Event.ON_STOP) drop() }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    val f = frames ?: return
+    if (row == null || !com.chitram.app.player.SeekPreviewRules.grabbable(row) || !f.secondDecoder) return
+    // Room in the main buffer, re-checked twice a second: the decoder's loads stop when it is lost.
+    LaunchedEffect(rowKey) {
+        while (true) {
+            grabber[0]?.room = com.chitram.app.player.SeekPreviewRules.mainHasRoom(vm.framed, vm.buffering, vm.positionMs, vm.bufferedMs, vm.durationMs)
+            delay(500)
+        }
+    }
+    val bucket = if (previewMs >= 0) f.bucketOf(previewMs) else -1L
+    LaunchedEffect(rowKey, bucket) {
+        if (bucket < 0 || f.has(bucket)) return@LaunchedEffect
+        // Drag rests 120 ms; a held key starts at most one grab per 500 ms. A newer bucket cancels this one.
+        delay(com.chitram.app.player.SeekPreviewRules.grabWaitMs(drag, android.os.SystemClock.uptimeMillis(), lastStart[0]))
+        if (!com.chitram.app.player.SeekPreviewRules.mainHasRoom(vm.framed, vm.buffering, vm.positionMs, vm.bufferedMs, vm.durationMs)) return@LaunchedEffect
+        val g = grabber[0] ?: runCatching {
+            com.chitram.app.player.FrameGrabber(ctx, vm.previewSourceFor(row), com.chitram.app.player.SeekPreviewRules.frameWidthPx(f.lowRam))
+        }.getOrNull()?.also { grabber[0] = it } ?: return@LaunchedEffect
+        if (g.dead) return@LaunchedEffect
+        lastStart[0] = android.os.SystemClock.uptimeMillis()
+        g.grab(bucket)?.let { f.put(bucket, it) }
+    }
+}
+
+/** The picture and time above the seek bar at [frac] of width [w], kept inside the bar. */
+@Composable
+private fun SeekPreview(track: com.chitram.app.player.ThumbnailTrack?, frames: com.chitram.app.player.PreviewFrames?,
+    ms: Long, frac: Float, w: Dp, isTv: Boolean, barHalf: Dp) {
+    val cue = track?.let { com.chitram.app.player.ThumbVtt.cueAt(it.cues, ms) }
+    // Scrub direction, so the tile ahead decodes first.
+    var lastMs by remember { mutableLongStateOf(ms) }
+    val dir = if (ms >= lastMs) 1 else -1
+    SideEffect { lastMs = ms }
+    var tile by remember(track) { mutableStateOf<Pair<com.chitram.app.player.ThumbVtt.Cue, android.graphics.Bitmap>?>(null) }
+    LaunchedEffect(cue, track?.spritesReady) {
+        if (cue == null || track == null) return@LaunchedEffect
+        track.tile(cue)?.let { tile = cue to it }
+        track.prefetch(cue, dir)
+    }
+    val frame = frames?.let { it.version; it.frameAt(ms) }
+    val fresh = com.chitram.app.player.SeekPreviewRules.pick(frame, tile?.takeIf { it.first == cue }?.second)
+    // The last picture stays until the new one is decoded: no flicker, no box jump.
+    var shown by remember(track, frames) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val pic = com.chitram.app.player.SeekPreviewRules.nextShown(shown, fresh)
+    SideEffect { if (fresh != null && fresh !== shown) shown = fresh }
+    // The box is sized before any tile decodes: the first tile's own aspect from xywh
+    // (140 dp wide on a phone, 240 on TV) once a sprite is on disk, else the video's aspect
+    // once a device frame exists. A sprite can take over 60 s direct (COVERAGE 3 of 10), so
+    // until one lands the time (or a device frame) shows, never an empty box.
+    val spriteOnDisk = (track?.spritesReady ?: 0) > 0
+    val box = com.chitram.app.player.ThumbVtt.previewDp(track?.firstTile?.takeIf { spriteOnDisk }, isTv)
+        ?: com.chitram.app.player.SeekPreviewRules.boxDp(null, frames?.aspect ?: 0f, (frames?.let { it.version; it.count } ?: 0) > 0, isTv)
+    val hasBox = box != null
     val boxW = box?.first?.dp ?: 0.dp
     val boxH = box?.second?.dp ?: 0.dp
     val label = if (isTv) 30.dp else 24.dp
-    val total = if (tile != null) boxH + 4.dp + label else label
-    val width = if (tile != null) boxW else 72.dp
+    val total = if (hasBox) boxH + 4.dp + label else label
+    val width = if (hasBox) boxW else 72.dp
     val x = (w * frac - width / 2).coerceIn(0.dp, maxOf(0.dp, w - width))
     Column(
         // requiredHeight: the bar's Box caps children at 28/32 dp, which squeezed the
@@ -1007,11 +1146,14 @@ private fun SeekPreview(track: com.chitram.app.player.ThumbnailTrack?, ms: Long,
         Modifier.offset(x = x, y = -(total / 2 + barHalf + 6.dp)).width(width).requiredHeight(total).zIndex(2f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (tile != null) androidx.compose.foundation.Image(
-            bitmap = tile.second.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds,
-            modifier = Modifier.size(boxW, boxH).clip(RoundedCornerShape(4.dp)).border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(4.dp)),
-        )
-        if (tile != null) Spacer(Modifier.height(4.dp))
+        if (hasBox) {
+            val shape = RoundedCornerShape(4.dp)
+            val boxMod = Modifier.size(boxW, boxH).clip(shape).border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+            if (pic != null) androidx.compose.foundation.Image(
+                bitmap = pic.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = boxMod,
+            ) else Box(boxMod.background(Color.Black.copy(alpha = 0.72f)))
+            Spacer(Modifier.height(4.dp))
+        }
         BasicText(fmtTime(ms), style = TextStyle(color = Color.White, fontSize = if (isTv) 17.sp else 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
             modifier = Modifier.height(label).background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
     }
@@ -1352,7 +1494,9 @@ internal fun rememberBakedBars(vm: PlayerVm, surface: SurfaceView?, sample: Bool
             while (!guard.dead) {
                 delay(if (!tracker.sure && tracker.samples < AutoFit.FAST_SAMPLES) AutoFit.FAST_MS else AutoFit.SLOW_MS)
                 if (!vm.player.isPlaying || !vm.framed || vm.videoSize.width <= 0) continue
-                if (!guard.start()) break
+                // One copy at a time on this surface: the seek-preview frames share the gate.
+                if (!com.chitram.app.player.SeekPreviewRules.surfaceGate.tryAcquire(android.os.SystemClock.uptimeMillis())) continue
+                if (!guard.start()) { com.chitram.app.player.SeekPreviewRules.surfaceGate.release(); break }
                 val t = vm.player.currentPosition / 1000.0
                 val t0 = android.os.SystemClock.uptimeMillis()
                 // A jump the clock does not explain is a seek: the next vote is a new scene.
@@ -1362,10 +1506,12 @@ internal fun rememberBakedBars(vm: PlayerVm, surface: SurfaceView?, sample: Bool
                     suspendCancellableCoroutine { cont ->
                         try {
                             PixelCopy.request(sv, bmp, { r ->
+                                com.chitram.app.player.SeekPreviewRules.surfaceGate.release()
                                 if (guard.callback() === AutoFit.CopyGuard.Free) { bmp.recycle(); thread.quitSafely() }
                                 else if (cont.isActive) cont.resume(r)
                             }, handler)
                         } catch (e: Exception) {
+                            com.chitram.app.player.SeekPreviewRules.surfaceGate.release()
                             guard.fail() // unsupported or invalid surface
                             if (cont.isActive) cont.resume(-1)
                         }

@@ -21,9 +21,18 @@ All notable changes to this project will be documented in this file.
   gets Settings > Picture. Fit width by hand always fills the width. One shared limit,
   `MAX_CROP` 0.1, and one shared fixture for both clients. A crop found in Fill no longer stays
   after going back to Auto.
+- **Seek previews show pictures for more films** (web and APK): own thumbnails first, then those of
+  another row of the same title and episode when the lengths are within 90 s, then frames made on
+  the device, then the time only. Frame making stays off on low-memory devices and small TVs.
+- **TV: the film keeps playing while a seek key is held** (web and APK). Only the marker, time and
+  preview move. One seek runs 700 ms after the key is released. OK seeks at once, Back cancels.
+- **Title logos show at once on a title opened before** (web and APK): the logo address is now kept
+  on the device, so the text name no longer shows first.
 
 ### Fixed
 
+- **The Server menu no longer offers the previous episode's rows after Next episode** (web and
+  APK): a list belongs to the title and episode it was loaded for.
 - **TV details page**: focus goes to Play only when nothing else holds it (page, rail or update
   bar), once per title and attempt. A fast load no longer pulls focus back to Play (APK). Each
   title has its own page, so Back never leaves focus on a card that is off screen.

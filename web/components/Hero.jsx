@@ -59,8 +59,9 @@ export default function Hero({ titles = [], loading, keep }) {
     }
   }, [loading, titles, pool.length]);
 
-  // Row titles carry no logo; the full record has it (text title until then).
-  const heroLogo = useHeroLogo(current);
+  // Row titles carry no logo: the device's note, else the full record. The
+  // next slide's logo is looked up and warmed so a rotation draws it at once.
+  const heroLogo = useHeroLogo(current, pool.length > 1 ? pool[(i + 1) % pool.length] : null);
 
   useEffect(() => {
     if (paused || pool.length < 2) return;
@@ -153,7 +154,9 @@ export default function Hero({ titles = [], loading, keep }) {
            style={{ '--bg-lg': `url(${heroBackdrop(t.backdrop, false)})`, '--bg-sm': `url(${heroBackdrop(t.backdrop, true)})` }}
            aria-hidden="true" />
       <div className="home-hero-in">
-        <h1 className={`home-hero-title${heroLogo ? ' has-logo' : ''}`}><TitleLogo title={t.title} logo={heroLogo} /></h1>
+        <h1 className={`home-hero-title${heroLogo ? ' has-logo' : ''}${heroLogo === undefined ? ' logo-slot' : ''}`}>
+          <TitleLogo title={t.title} logo={heroLogo} type={t.mediaType} id={t.tmdbId} pending={heroLogo === undefined} />
+        </h1>
         <div className="detail-meta">
           {meta.map((m, k) => <span key={k}>{m}</span>)}
           {t.originalLang && <span><Badge>{languageName(t.originalLang)}</Badge></span>}

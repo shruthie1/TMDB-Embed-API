@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
-import PlayerTitle from '../../components/player/PlayerTitle';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import PlayerTitle, { forgetPlayerLogos } from '../../components/player/PlayerTitle';
+import { HOLD_MS } from '../../lib/logoBook';
 import { Loading } from '../../components/player/overlays';
 import { loadingView, CHECK_SERVER } from '../../lib/player/loadingModel';
 
@@ -8,7 +9,7 @@ import { loadingView, CHECK_SERVER } from '../../lib/player/loadingModel';
 // text on the loading screen and in the top bar; the text otherwise.
 vi.mock('../../components/Icon', () => ({ default: () => null }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); forgetPlayerLogos(); vi.useRealTimers(); });
 
 const LOGO = '/abc.png';
 
@@ -67,6 +68,39 @@ describe('PlayerTitle', () => {
     rerender(<PlayerTitle title="RRR" logo={LOGO} variant="bar" />);
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('.plogo')).toBeNull();
+  });
+
+  // User 2026-12-25: the logo reloaded with the text first on every open.
+  it('a logo decoded before shows at once when the bar mounts again, no text first', () => {
+    const first = render(<PlayerTitle title="RRR" logo={LOGO} variant="bar" />);
+    fireEvent.load(first.container.querySelector('img'));
+    first.unmount();
+    const { container } = render(<PlayerTitle title="RRR" logo={LOGO} variant="bar" />);
+    expect(container.querySelector('.plogo').classList.contains('is-shown')).toBe(true);
+    expect(container.querySelector('.plogo').classList.contains('is-holding')).toBe(false);
+  });
+
+  it('first open: the slot stays quiet for HOLD_MS, then a slow logo shows the text', () => {
+    vi.useFakeTimers();
+    const { container } = render(<PlayerTitle title="RRR" logo={LOGO} variant="load" />);
+    const slot = container.querySelector('.plogo');
+    expect(slot.classList.contains('is-holding')).toBe(true);
+    // Screen readers still have the name.
+    expect(container.querySelector('.plogo-text').textContent).toBe('RRR');
+    act(() => { vi.advanceTimersByTime(HOLD_MS); });
+    expect(container.querySelector('.plogo').classList.contains('is-holding')).toBe(false);
+    expect(container.querySelector('.plogo').classList.contains('is-shown')).toBe(false);
+  });
+
+  it('first open: a logo that decodes inside the hold never shows the text', () => {
+    vi.useFakeTimers();
+    const { container } = render(<PlayerTitle title="RRR" logo={LOGO} variant="load" />);
+    act(() => { vi.advanceTimersByTime(HOLD_MS / 2); });
+    fireEvent.load(container.querySelector('img'));
+    const slot = container.querySelector('.plogo');
+    expect(slot.classList.contains('is-shown')).toBe(true);
+    act(() => { vi.advanceTimersByTime(HOLD_MS); });
+    expect(container.querySelector('.plogo').classList.contains('is-shown')).toBe(true);
   });
 
   it('loads through CORS so a dark logo can be tested, and never blocks', () => {

@@ -211,7 +211,7 @@ class ThumbnailFetch(client: OkHttpClient, private val dir: File, private val ma
  * then tiles decoded one region at a time (BitmapRegionDecoder, RGB_565,
  * sampled on low RAM) into a small LRU. Never decodes the whole sprite.
  */
-class ThumbnailTrack(private val fetch: ThumbnailFetch, val thumbs: Thumbnails, private val lowRam: Boolean) {
+class ThumbnailTrack(private val fetch: ThumbnailFetch, val thumbs: Thumbnails, private val lowRam: Boolean, private val boxPx: Int = 0) {
     var cues by mutableStateOf<List<ThumbVtt.Cue>>(emptyList()); private set
     /** Bumped when a sprite lands, so the seek bar asks for its tile again. */
     var spritesReady by mutableIntStateOf(0); private set
@@ -224,12 +224,28 @@ class ThumbnailTrack(private val fetch: ThumbnailFetch, val thumbs: Thumbnails, 
     }
 
     /** Idempotent; a cancelled load resumes from disk. */
-    suspend fun load() {
+    suspend fun load() { loadCues(); loadSprites() }
+
+    /** The VTT only (about 34 KB): enough to size the box and to check a borrowed track's length. */
+    suspend fun loadCues() {
         if (cues.isEmpty()) cues = fetch.cues(thumbs)
+    }
+
+    suspend fun loadSprites() {
         for (url in cues.filter { it.hasTile }.map { it.url }.distinct().take(MAX_SPRITES)) {
             if (files.containsKey(url)) continue
             fetch.sprite(url, thumbs)?.let { files[url] = it; spritesReady++ }
         }
+    }
+
+    /** The first cue with a tile: the box takes its size before any tile decodes. */
+    val firstTile: ThumbVtt.Cue? get() = cues.firstOrNull { it.hasTile }
+
+    /** Decode the tiles beside [cue] in the scrub [direction], so the next step shows at once. */
+    suspend fun prefetch(cue: ThumbVtt.Cue, direction: Int) {
+        val list = cues
+        val i = list.indexOf(cue)
+        for (n in SeekPreviewRules.neighbours(list, i, direction)) tile(n)
     }
 
     /** The tile for [cue], or null while its sprite is not on disk (the bar then shows the time only). */
@@ -247,7 +263,8 @@ class ThumbnailTrack(private val fetch: ThumbnailFetch, val thumbs: Thumbnails, 
                 if (rect.width() <= 0 || rect.height() <= 0) return@withLock null
                 val options = BitmapFactory.Options().apply {
                     inPreferredConfig = Bitmap.Config.RGB_565
-                    inSampleSize = ThumbVtt.sampleSize(lowRam)
+                    // Sized to the preview box: no pixels the box cannot show.
+                    inSampleSize = SeekPreviewRules.tileSample(cue.w, boxPx, lowRam)
                 }
                 runCatching { decoder.decodeRegion(rect, options) }.getOrNull()?.also { tiles.put(key, it) }
             }
@@ -268,14 +285,53 @@ class ThumbnailTrack(private val fetch: ThumbnailFetch, val thumbs: Thumbnails, 
 }
 
 /**
- * The playing row's track. Nothing is fetched until [framed] (first frame
- * rendered): the sprite can take ~17 s and must never compete with startup.
+ * The seek thumbnails for the playing row (ThumbBorrow): its own track, else a
+ * borrowed track from another row of the same title and episode whose VTT fits
+ * the film's length, else null (device frames or the time only). Nothing is
+ * fetched until [framed] and the main player has room ([SeekPreviewRules.mainHasRoom]):
+ * the sprite can take ~17 s and must never compete with the main stream. A
+ * late row with thumbnails restarts the search; a chosen track is kept.
  */
 @Composable
-fun rememberThumbnailTrack(thumbs: Thumbnails?, framed: Boolean): ThumbnailTrack? {
+fun rememberSeekThumbs(
+    own: Thumbnails?, rowKey: String?, playingKey: String?, rows: List<ThumbBorrow.Row>,
+    framed: Boolean, durationMs: Long, boxPx: Int = 0, room: () -> Boolean,
+): ThumbnailTrack? {
     val context = LocalContext.current.applicationContext
-    val track = remember(thumbs) { thumbs?.let { ThumbnailTrack(ThumbnailFetch.shared(context), it, ThumbnailFetch.lowRam(context)) } }
-    DisposableEffect(track) { onDispose { track?.release() } }
-    LaunchedEffect(track, framed) { if (track != null && framed) track.load() }
-    return track
+    var chosen by remember(rowKey, own) { mutableStateOf<ThumbnailTrack?>(null) }
+    // VTTs already refused for this row (wrong length or no cues): never fetched twice.
+    val refused = remember(rowKey, own) { HashSet<String>() }
+    val candidates = ThumbBorrow.candidates(own, playingKey, rows)
+    val lengthKnown = durationMs > 0
+    DisposableEffect(chosen) { val c = chosen; onDispose { c?.release() } }
+    LaunchedEffect(rowKey, own, candidates, framed, lengthKnown) {
+        if (!framed) return@LaunchedEffect
+        chosen?.let { it.loadSprites(); return@LaunchedEffect }
+        val fetch = ThumbnailFetch.shared(context)
+        val lowRam = ThumbnailFetch.lowRam(context)
+        for (t in candidates) {
+            if (t.vtt in refused) continue
+            val mine = t == own
+            if (!mine && !lengthKnown) return@LaunchedEffect // a borrowed VTT is checked against the length
+            while (!room()) kotlinx.coroutines.delay(1_000)
+            val track = ThumbnailTrack(fetch, t, lowRam, boxPx)
+            var keep = false
+            try {
+                track.loadCues()
+                if (mine || ThumbBorrow.accepts(track.cues, durationMs)) {
+                    keep = true
+                    chosen = track
+                    track.loadSprites()
+                    return@LaunchedEffect
+                }
+                refused += t.vtt
+            } finally { if (!keep) track.release() }
+        }
+    }
+    return chosen
 }
+
+/** The playing row's own track only (kept for callers without the row list). */
+@Composable
+fun rememberThumbnailTrack(thumbs: Thumbnails?, framed: Boolean): ThumbnailTrack? =
+    rememberSeekThumbs(thumbs, thumbs?.vtt, null, emptyList(), framed, 0L) { true }
