@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Focused player control is a solid white fill with dark ink** (web and APK): bar
+  buttons, server, audio, settings and overlay buttons. It was 12% white, not visible
+  over a film. Rest and mouse hover are unchanged.
+- **Repeated frame times repaired on web** (`web/lib/player/tsFrameTimes.js`), the twin of
+  the APK's `FrameTimes.kt`. CastleTV Vikram on a test page in Chrome: 12.96 to 24.00 fps,
+  350 to 0 dropped frames. Clean files are unchanged byte for byte.
 - Skill `chitram-provider-check`: checks streams as the VM, web and APK ask for them.
 - **Admin design foundation (web only).** New shell, tokens, charts, table, filters,
   dialogs and toast, a redone sign-in page and a dev-only `/admin/gallery`.

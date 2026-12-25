@@ -53,14 +53,21 @@ class PlayerUiTest {
         assertEquals(phone.target, phone.primary)
     }
 
-    @Test fun noBackgroundAtRestSoftHighlightOnFocusNoSelectedFill() {
+    @Test fun noBackgroundAtRestWhiteFillDarkInkOnFocusNoSelectedFill() {
         assertEquals(Color.Transparent, PlayerUi.controlContainer(false))
         assertEquals(Color.Transparent, PlayerUi.rowContainer(false))
-        assertEquals(0.12f, PlayerUi.controlContainer(true).alpha, 0.005f)
+        // Owner 2026-12-25: the focused control must read at once over a film.
+        assertEquals(Color.White, PlayerUi.controlContainer(true))
+        assertEquals(Color.White, PlayerUi.rowContainer(true))
+        for (ink in listOf(PlayerUi.controlContent(true), PlayerUi.rowContent(true, true), PlayerUi.mark(true))) assertEquals(PlayerUi.focusFg, ink)
+        assertEquals(PlayerUi.focusFgMuted, PlayerUi.rowDetail(true))
+        assertEquals("rgb(var(--rgb-white))", tok("--player-focus-bg"))
+        assertEquals("var(--color-bg)", tok("--player-focus-fg"))
+        assertEquals(0.70f, PlayerUi.focusFgMuted.alpha, 0.005f)
+        assertTrue(tok("--player-focus-fg-muted").endsWith("/ .7)"))
         assertEquals(PlayerUi.rowContainer(false), Color.Transparent)
         assertEquals(Color.White, PlayerUi.rowContent(selected = true, focused = false))
         assertEquals(0.70f, PlayerUi.rowContent(selected = false, focused = false).alpha, 0.005f)
-        assertTrue(tok("--player-focus-bg").endsWith("/ .12)"))
         assertEquals("rgb(12 12 16 / .88)", tok("--player-panel-bg"))
         assertEquals(0.88f, PlayerUi.panelBg.alpha, 0.01f)
     }
@@ -68,7 +75,7 @@ class PlayerUiTest {
     @Test fun dimRowsStayMutedUnlessFocused() {
         assertEquals(PlayerUi.fgMuted, PlayerUi.rowContent(selected = false, focused = false, dim = true))
         assertEquals(PlayerUi.fgMuted, PlayerUi.rowContent(selected = true, focused = false, dim = true))
-        assertEquals(Color.White, PlayerUi.rowContent(selected = false, focused = true, dim = true))
+        assertEquals(PlayerUi.focusFg, PlayerUi.rowContent(selected = false, focused = true, dim = true))
     }
 
     @Test fun hideIsFiveSecondsOnTvAndFourOnAPhone() {

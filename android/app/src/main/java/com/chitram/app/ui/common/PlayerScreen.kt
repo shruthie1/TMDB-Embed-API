@@ -634,8 +634,8 @@ private fun LoadingDetails(v: LoadingModel.View, isTv: Boolean, focusId: String?
                     BasicText("$mark ${row.title}", style = if (isTv) TextStyle(color = ink, fontSize = 17.sp) else TextStyle(color = ink, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines))
                     BasicText(
                         row.status + if (focused && isTv) " · OK to play" else "",
-                        style = if (isTv) TextStyle(color = PlayerUi.fgMuted, fontSize = 14.sp)
-                            else TextStyle(color = PlayerUi.fgMuted, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines),
+                        style = if (isTv) TextStyle(color = PlayerUi.rowDetail(focused), fontSize = 14.sp)
+                            else TextStyle(color = PlayerUi.rowDetail(focused), fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines),
                         modifier = Modifier.padding(start = 16.dp, top = if (isTv) 1.dp else 0.dp),
                     )
                 }
@@ -933,7 +933,7 @@ private fun CtlButton(
 ) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    // The player style (PlayerUi): nothing at rest, a soft highlight on focus.
+    // The player style (PlayerUi): nothing at rest, a white fill with dark ink on focus.
     // The play disc stands out by size, not by a brighter fill.
     val bg = PlayerUi.controlContainer(focused)
     val fg = PlayerUi.controlContent(focused)
@@ -978,7 +978,7 @@ private fun NextUpCard(next: PlayRequest, isTv: Boolean, onPlay: () -> Unit, onD
     }
 }
 
-/** Player card and screen buttons (PlayerUi): nothing at rest, a soft highlight on focus. No ring. */
+/** Player card and screen buttons (PlayerUi): nothing at rest, a white fill with dark ink on focus. No ring. */
 @Composable
 fun PillButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, icon: ImageVector? = null, busy: Boolean = false, trailingIcon: ImageVector? = null, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
@@ -1077,7 +1077,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
             Row(Modifier.fillMaxWidth().heightIn(min = if (isTv) 44.dp else 40.dp).padding(horizontal = if (isTv) 8.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onUp != null) {
                     // Back arrow: no box at rest, a round hit target shown only by the
-                    // soft highlight on focus, the chevron on the rows' check column.
+                    // white fill on focus, the chevron on the rows' check column.
                     val pui = PlayerUi.sizes(isTv)
                     val upSource = remember { MutableInteractionSource() }
                     val upFocused by upSource.collectIsFocusedAsState()
@@ -1085,7 +1085,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                         .background(PlayerUi.controlContainer(upFocused))
                         .clickable(interactionSource = upSource, indication = null, onClick = onUp)
                         .semantics { contentDescription = "Back to servers" }, contentAlignment = Alignment.Center) {
-                        Icon(Glyphs.back, contentDescription = null, tint = PlayerUi.fg, modifier = Modifier.size(pui.chevron))
+                        Icon(Glyphs.back, contentDescription = null, tint = PlayerUi.mark(upFocused), modifier = Modifier.size(pui.chevron))
                     }
                 }
                 Icon(icon, contentDescription = null, tint = Tok.textSecondary, modifier = Modifier.padding(start = 4.dp).size(if (isTv) 18.dp else 16.dp))
@@ -1140,9 +1140,9 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                         Box(Modifier.size(if (isTv) 20.dp else 16.dp), contentAlignment = Alignment.Center) {
                             // "Refresh sources": a small spinner while it runs, the refresh glyph otherwise.
                             if (item.key == com.chitram.app.player.REFRESH_KEY) {
-                                if (item.label == com.chitram.app.player.RefreshModel.Copy.RUNNING) CircularProgressIndicator(color = if (focused) PlayerUi.fg else Tok.accent, strokeWidth = 2.dp, modifier = Modifier.size(if (isTv) 16.dp else 13.dp).clearAndSetSemantics { })
+                                if (item.label == com.chitram.app.player.RefreshModel.Copy.RUNNING) CircularProgressIndicator(color = if (focused) PlayerUi.focusFg else Tok.accent, strokeWidth = 2.dp, modifier = Modifier.size(if (isTv) 16.dp else 13.dp).clearAndSetSemantics { })
                                 else Icon(Glyphs.restart, contentDescription = null, tint = PlayerUi.controlContent(focused), modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
-                            } else if (item.selected) Icon(Glyphs.check, contentDescription = "Selected", tint = PlayerUi.fg, modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
+                            } else if (item.selected) Icon(Glyphs.check, contentDescription = "Selected", tint = PlayerUi.mark(focused), modifier = Modifier.size(if (isTv) 18.dp else 14.dp))
                         }
                         Spacer(Modifier.width(if (isTv) 12.dp else 8.dp))
                         Column(Modifier.weight(1f)) {
@@ -1150,7 +1150,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             val weight = if (item.selected) FontWeight.Medium else FontWeight.Normal
                             BasicText(item.label, style = if (isTv) TextStyle(color = labelColor, fontSize = 17.sp, lineHeight = 21.sp, lineHeightStyle = TightLines, fontWeight = weight)
                                 else TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines, fontWeight = weight), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val detailColor = PlayerUi.fgMuted
+                            val detailColor = PlayerUi.rowDetail(focused)
                             val detailStyle = if (isTv) TextStyle(color = detailColor, fontSize = 13.sp, lineHeight = 16.sp, lineHeightStyle = TightLines)
                                 else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines)
                             // Server cards (provider rows and the rows inside one): ONE line, never

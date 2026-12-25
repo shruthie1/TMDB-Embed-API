@@ -4,8 +4,8 @@
    button style. Loaded after buttons.css.
    - Controls: plain icons and labels on a top and bottom gradient scrim. No
      background at rest. No outline, border or ring in any state.
-   - Focus (keyboard, D-pad): white icon, soft round highlight, small growth.
-     Hover (mouse): the soft highlight only. Pressed: a touch brighter.
+   - Focus (keyboard, D-pad): solid white fill, dark icon and text, small growth.
+     Hover (mouse): a soft highlight only. Pressed: a touch brighter.
    - Panels: one dark translucent sheet. Side sheet on desktop and TV, bottom
      sheet on phone. Plain rows; the active row has a check and white text.
    Values: tokens.css "Player". Tests: test/playerStyle.test.js. */
@@ -33,11 +33,11 @@
 /* Focus: keyboard on desktop, D-pad on TV (plain :focus there). */
 :root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus-visible,
 html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus{
-  background:var(--player-focus-bg);color:var(--player-fg);
+  background:var(--player-focus-bg);color:var(--player-focus-fg);
   outline:none;border:0;box-shadow:none;transform:scale(var(--player-focus-scale));
 }
 :root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus-visible *,
-html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus *{color:var(--player-fg)}
+html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus *{color:var(--player-focus-fg)}
 :root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):active{background:var(--player-pressed-bg)}
 
 /* ── Scrims and type ───────────────────────────────────────────────────── */
@@ -154,7 +154,7 @@ html[data-tv="true"]:root .player .sheet-picks .pctl-pick-btn:focus{transform:no
 }
 :root .player :is(.pmenu-item,.ov-load-row.focusable):focus-visible,
 html[data-tv="true"]:root .player :is(.pmenu-item,.ov-load-row.focusable):focus{
-  background:var(--player-row-focus-bg);color:var(--player-fg);outline:none;box-shadow:none;transform:none;
+  background:var(--player-row-focus-bg);color:var(--player-focus-fg);outline:none;box-shadow:none;transform:none;
 }
 :root .player :is(.pmenu-item,.ov-load-row.focusable):focus-visible *,
 html[data-tv="true"]:root .player :is(.pmenu-item,.ov-load-row.focusable):focus *{color:inherit}
@@ -191,7 +191,7 @@ html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta.pmenu-oneline{display:
 :root .player .sub-seg{background:none;border:0}
 :root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset,.pmenu-chip,.pmenu-tag-btn):focus-visible,
 html[data-tv="true"]:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-bar-reset,.pmenu-chip,.pmenu-tag-btn):focus{
-  background:var(--player-row-focus-bg);color:var(--player-fg);outline:none;box-shadow:none;transform:none;
+  background:var(--player-row-focus-bg);color:var(--player-focus-fg);outline:none;box-shadow:none;transform:none;
 }
 
 /* ── Cards and overlays inside the player ──────────────────────────────── */
@@ -212,11 +212,11 @@ html[data-tv="true"]:root .player :is(.sub-seg-btn,.sub-step,.sub-reset,.sync-ba
 }
 :root .player :is(.btn,.ov-back,.ov-pill,.pbuffer-btn,.pnetwork-retry,.row-retry):focus-visible,
 html[data-tv="true"]:root .player :is(.btn,.ov-back,.ov-pill,.pbuffer-btn,.pnetwork-retry,.row-retry):focus{
-  background:var(--player-focus-bg);color:var(--player-fg);outline:none;border:0;box-shadow:none;
+  background:var(--player-focus-bg);color:var(--player-focus-fg);outline:none;border:0;box-shadow:none;
   transform:scale(var(--player-card-scale));
 }
 :root .player :is(.btn,.ov-back,.ov-pill,.pbuffer-btn,.pnetwork-retry,.row-retry):focus-visible *,
-html[data-tv="true"]:root .player :is(.btn,.ov-back,.ov-pill,.pbuffer-btn,.pnetwork-retry,.row-retry):focus *{color:var(--player-fg)}
+html[data-tv="true"]:root .player :is(.btn,.ov-back,.ov-pill,.pbuffer-btn,.pnetwork-retry,.row-retry):focus *{color:var(--player-focus-fg)}
 
 /* TV bar (Fire TV native path): plain labels; the active one is white with a check. */
 :root .player .tvbar{background:var(--player-scrim-bottom);border:0;box-shadow:none}
@@ -245,7 +245,7 @@ html[data-tv="true"]:root .player :is(.pmenu .pmenu-item,.pmenu-sheet .pmenu-ite
 html[data-tv="true"]:root .player .pmenu-copy .pmenu-text{font-size:var(--player-row-font)}
 html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta{font-size:var(--player-row-meta-font);display:block;-webkit-line-clamp:unset;overflow:visible}
 html[data-tv="true"]:root .player .pmenu-item .pmenu-marker svg{width:var(--player-check);height:var(--player-check)}
-html[data-tv="true"]:root .player .pmenu-item:focus .pmenu-marker{color:var(--player-fg)}
+html[data-tv="true"]:root .player .pmenu-item:focus .pmenu-marker{color:var(--player-focus-fg)}
 html[data-tv="true"]:root .player :is(.pmenu-label,.pmenu-sheet-head){font-size:var(--player-section-font)}
 html[data-tv="true"]:root .player .pmenu-heading{font-size:var(--player-row-font)}
 html[data-tv="true"]:root .player .sheet-picks .pctl-pick-btn{
@@ -271,7 +271,7 @@ html:root .player .pmenu-sheet .sheet-sub :is(.pmenu,.pmenu-pick){
 
 /* Panel back arrow: no box at rest, a --player-chevron glyph whose left edge
    sits on the rows' check column, a round --player-back-hit target shown only
-   by the soft highlight on hover or focus. No outline. */
+   on hover (soft) or focus (white fill). No outline. */
 html:root .player :is(.pmenu-sheet-head,.pmenu-picker-head) [aria-label^="Back to"]{
   flex:none;width:var(--player-back-hit);height:var(--player-back-hit);min-width:0;min-height:0;padding:0;
   margin-left:calc((var(--player-back-hit) - var(--player-chevron)) / -2);
@@ -288,3 +288,26 @@ html:root .player :is(.pmenu-sheet-head,.pmenu-picker-head) [aria-label^="Back t
 html[data-tv="true"]:root .player :is(.pmenu-sheet-head,.pmenu-picker-head) [aria-label^="Back to"]:focus{
   background:var(--player-focus-bg);outline:none;box-shadow:none;transform:none;
 }
+
+/* ── Ink on the focus fill ─────────────────────────────────────────────────
+   Last in the file: the rest colours above (settings values, chevrons, panel
+   head icons, the active TV pick) have the same weight as a :focus-visible
+   rule, so they would stay white on white. No icon or text shadow on the fill. */
+:root .player .pmenu-sheet-head .icon-btn:focus-visible,
+:root .player .tvbar-btn.on:focus-visible,
+:root .player .sheet-picks .pctl-pick-btn:focus-visible,
+html[data-tv="true"]:root .player .tvbar-btn.on:focus,
+html[data-tv="true"]:root .player .sheet-picks .pctl-pick-btn:focus,
+html:root .player :is(.pmenu-sheet-head,.pmenu-picker-head) [aria-label^="Back to"]:focus-visible,
+html[data-tv="true"]:root .player :is(.pmenu-sheet-head,.pmenu-picker-head) [aria-label^="Back to"]:focus{color:var(--player-focus-fg)}
+:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus-visible,
+html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus{text-shadow:none}
+:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus-visible svg,
+html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus svg{filter:none}
+:root .player .sheet-picks .pctl-pick-btn:focus-visible :is(.pctl-pick-badge,.pctl-pick-chev),
+:root .player .pmenu-item:focus-visible .pmenu-copy :is(.pmenu-meta,.pmenu-meta *),
+html[data-tv="true"]:root .player .sheet-picks .pctl-pick-btn:focus :is(.pctl-pick-badge,.pctl-pick-chev),
+html[data-tv="true"]:root .player .pmenu-item:focus .pmenu-copy :is(.pmenu-meta,.pmenu-meta *){color:var(--player-focus-fg-muted)}
+:root .player .pmenu-item.dim:focus-visible,
+html[data-tv="true"]:root .player .pmenu-item.dim:focus{opacity:1}
+:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar-open,.pbtn):focus-visible:active{background:var(--player-focus-pressed-bg)}

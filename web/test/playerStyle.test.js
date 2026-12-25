@@ -51,7 +51,10 @@ describe('player tokens', () => {
     expect(tok('--player-row-h-touch')).toBe('48px');
     expect(tok('--player-row-font')).toBe('15px');
     expect(tok('--player-panel-w')).toBe('320px');
-    expect(tok('--player-focus-bg')).toMatch(/\/ \.12\)/);
+    expect(tok('--player-focus-bg')).toBe('rgb(var(--rgb-white))');
+    expect(tok('--player-focus-fg')).toBe('var(--color-bg)');
+    expect(tok('--player-focus-fg-muted')).toMatch(/--rgb-bg\) \/ \.7\)/);
+    expect(tok('--player-row-focus-bg')).toBe('var(--player-focus-bg)');
     expect(tok('--player-panel-bg')).toBe('rgb(12 12 16 / .88)');
   });
   it('TV sizes live in --player-tv-* and are mapped under [data-tv]', () => {
@@ -88,9 +91,13 @@ describe('player style', () => {
     expect(decl(rest.body, 'outline')).toBe('none');
     expect(decl(rest.body, 'box-shadow')).toBe('none');
   });
-  it('focus is the soft highlight token, never a white fill', () => {
+  it('no focus rule leaves white ink on the white fill', () => {
+    for (const r of all) if (/:focus/.test(r.sel)) expect(r.body, r.sel).not.toMatch(/(^|;|\s)color:var\(--player-fg/);
+  });
+  it('focus is the solid white fill with dark ink (owner 2026-12-25)', () => {
     const focus = all.find((r) => CONTROLS.every((c) => r.sel.includes(c)) && /:focus-visible/.test(r.sel));
     expect(decl(focus.body, 'background')).toBe('var(--player-focus-bg)');
+    expect(decl(focus.body, 'color')).toBe('var(--player-focus-fg)');
     expect(focus.sel).toContain('html[data-tv="true"]');
   });
   it('no rule sets an outline, a border colour, or a border on focus', () => {

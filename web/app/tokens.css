@@ -183,7 +183,10 @@
   --player-label:13px;                                  /* labels beside icons, time */
   --player-title:18px;
   --player-weight:var(--weight-medium);                 /* desktop weight on every surface, never bold */
-  --player-focus-bg:rgb(var(--rgb-white) / .12);        /* soft round highlight, focus only */
+  --player-focus-bg:rgb(var(--rgb-white));              /* solid fill, focus only (owner 2026-12-25: 12% was not visible over a film) */
+  --player-focus-fg:var(--color-bg);                    /* dark icon and label on that fill */
+  --player-focus-fg-muted:rgb(var(--rgb-bg) / .7);      /* second line, value and chevron on that fill */
+  --player-focus-pressed-bg:rgb(var(--rgb-white) / .82);
   --player-hover-bg:rgb(var(--rgb-white) / .10);        /* mouse hover only */
   --player-pressed-bg:rgb(var(--rgb-white) / .16);
   --player-focus-scale:1.04;                            /* icons grow on focus */
@@ -206,7 +209,7 @@
   --player-row-font:15px;
   --player-row-meta-font:13px;
   --player-row-radius:var(--radius-md);
-  --player-row-focus-bg:rgb(var(--rgb-white) / .12);
+  --player-row-focus-bg:var(--player-focus-bg);
   --player-check:20px;
   --player-section-font:12px;
   --player-hide-ms:4000;                                /* useControlVisibility HIDE_MS */

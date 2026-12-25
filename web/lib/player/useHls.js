@@ -4,6 +4,7 @@ import { playableUrl, proxiedSegment, PREFERRED_LANGUAGE } from '../backend';
 import { getPrefs, PREF_LANGS } from '../prefs';
 import { languageName } from '../subtitles';
 import { probeTsAudio, swapPids } from './tsAudio';
+import { repairFrameTimes } from './tsFrameTimes';
 import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
 import { cachedPlaylistLoader } from './playlistCache';
 import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segmentCache';
@@ -358,7 +359,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // its own, so a real #EXT-X-MEDIA graph always wins.
       let hls = null;
       const muxed = {
-        tracks: null, slot: -1, pid: -1, probes: 0, loaders: new Set(),
+        tracks: null, slot: -1, pid: -1, probes: 0, framesMoved: 0, loaders: new Set(),
         active() { return Array.isArray(this.tracks) && this.tracks.length > 1; },
         transform(response, ctx) {
           if (ctx?.frag?.type !== 'main' || !(response?.data instanceof ArrayBuffer)) return;
@@ -383,6 +384,11 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
             }
           }
           if (this.active() && this.pid !== this.slot) swapPids(u8, this.slot, this.pid);
+          // Repeated frame times (CastleTV Vikram): Chrome dropped 1 frame in 3.
+          // Changes frame times only; a clean segment is untouched.
+          const moved = repairFrameTimes(u8);
+          if (moved && !this.framesMoved) console.info(`[frames] repeated frame times repaired (${moved} in sn ${ctx.frag.sn})`);
+          this.framesMoved += moved;
         },
       };
       muxedRef.current = muxed;
