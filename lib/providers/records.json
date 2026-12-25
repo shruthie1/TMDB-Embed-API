@@ -586,6 +586,29 @@
         "base": "https://vidout.pages.dev",
         "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      },
+      "source": {
+        "entryUrls": {
+          "movie": "{base}/movie/{tmdb}",
+          "tv": "{base}/tv/{tmdb}/S{season}.json"
+        },
+        "tvEntry": "episode-map",
+        "masterHeaders": {
+          "Referer": "{base}/",
+          "Origin": "{base}"
+        },
+        "rejectLinkPatterns": [
+          "#",
+          "\\/(e|v|embed)\\/[a-z0-9]+$"
+        ],
+        "primaryFolder": "hls",
+        "extraFolders": [
+          "orion",
+          "bigbang",
+          "kisskh"
+        ],
+        "extraPolicyPattern": "[?&]api_key=",
+        "extraNeedsPattern": "\\.m3u8$"
       }
     },
     {
@@ -647,6 +670,38 @@
         ],
         "base": "https://api.insertunit.ws",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      },
+      "source": {
+        "pageUrls": {
+          "movie": "{base}/embed/imdb/{imdb}",
+          "tv": "{base}/embed/imdb/{imdb}"
+        },
+        "notListedStatus": [
+          404
+        ],
+        "seasons": {
+          "season": "season",
+          "episodes": "episodes",
+          "episode": "episode",
+          "url": "hls",
+          "subtitles": "cc"
+        },
+        "subtitles": {
+          "pattern": "(?:\\bcc|\"cc\")\\s*:\\s*\\[",
+          "idPrefix": "iu-cc-",
+          "languages": {
+            "рус": "Russian",
+            "русский": "Russian",
+            "укр": "Ukrainian",
+            "украинский": "Ukrainian",
+            "англ": "English",
+            "анг": "English",
+            "eng": "English",
+            "english": "English",
+            "rus": "Russian",
+            "ukr": "Ukrainian"
+          }
+        }
       }
     },
     {
@@ -722,6 +777,15 @@
       },
       "config": {
         "enabled": true
+      },
+      "source": {
+        "base": "https://streams.theneozen.com",
+        "directUrls": {
+          "movie": "{base}/embed/movie/{imdb}?key={key}",
+          "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
+        },
+        "linkFinderServer": "^gd mirror$",
+        "keyParam": "key"
       }
     },
     {
@@ -790,6 +854,15 @@
       },
       "config": {
         "enabled": true
+      },
+      "source": {
+        "base": "https://rozgarlelo.modiplay.xyz",
+        "directUrls": {
+          "movie": "{base}/embed/tmdb/movie?id={tmdb}",
+          "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
+        },
+        "linkFinderServer": "^cineverse$",
+        "listedPattern": "data-code=\"(?!{tmdb}:)[^\"]+\""
       }
     },
     {
@@ -844,6 +917,10 @@
         "candidates": [
           "https://moviesnexus.fun"
         ]
+      },
+      "source": {
+        "root": "https://www.moviesnexus.fun",
+        "linkFinderServer": "^nexus$"
       }
     },
     {

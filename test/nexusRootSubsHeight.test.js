@@ -97,9 +97,13 @@ test('a rotated Next-Action id (token POST 409 "Server Action unavailable.", liv
  }
 });
 
-test('catalogue unavailable stays an outage',async()=>{
- stub({catalog:async()=>null});
- await assert.rejects(()=>nexus.getNexusStreams('1737773','movie'),/catalog unavailable/);
+// docs/provider-architecture.md section 7: Nexus needs only the TMDB id and its
+// configured address, so the MultiMovies page is not read when that answers.
+test('the configured root answers: the page is never read, even when it is down',async()=>{
+ let pageReads=0;
+ stub({catalog:async()=>{pageReads++;return null;}});
+ assert.ok((await nexus.getNexusStreams('1737773','movie')).length>0);
+ assert.equal(pageReads,0);
 });
 
 test('a configured root replaces the built-in one',async()=>{
@@ -228,8 +232,8 @@ test('an old success (over 10 min) does not make 1016 a miss',async()=>{
 });
 test('a success on another root does not count',async()=>{
  let t=3_000_000;
- stub();nexus._deps.now=()=>t; // catalogue root nexus.example
- await nexus.getNexusStreams('579974','movie');
+ stub();nexus._deps.now=()=>t;
+ await require('../utils/upstreamBase').withBase('nexus','https://candidate.example',()=>nexus.getNexusStreams('579974','movie'));
  stub({catalog:async()=>({notListed:true,servers:[]}),extractReply:R1016});nexus._deps.now=()=>t+1000;
  await assert.rejects(()=>nexus.getNexusStreams('1000000','movie'),/Nexus extract HTTP 502/);
 });
@@ -244,10 +248,30 @@ test('heal: a tested or healed host is asked even when the page lists a Nexus se
  for(const c of asked)assert.equal(new URL(c.url).origin,'https://candidate.example');
 });
 
-test('heal: without a healed host the page server is still used',async()=>{
- const calls=stub();
+test('heal: without a healed host the configured root is asked, not the page server',async()=>{
+ let pageReads=0;
+ const calls=stub({catalog:async()=>{pageReads++;return {servers:[{name:'Nexus',url:'https://nexus.example/movie/579974'}]};}});
  await nexus.getNexusStreams('579974','movie');
- assert.equal(new URL(calls.find(c=>c.options.method==='POST').url).origin,'https://nexus.example');
+ assert.equal(new URL(calls.find(c=>c.options.method==='POST').url).origin,'https://www.moviesnexus.fun');
+ assert.equal(pageReads,0);
+});
+
+test('the configured root fails: the page names the moved root, which is asked and remembered',async()=>{
+ let pageReads=0;
+ const calls=stub({catalog:async()=>{pageReads++;return {servers:[{name:'Nexus',url:'https://nexus.example/movie/579974'}]};}});
+ const read=nexus._deps.read;
+ nexus._deps.read=async(url,options={})=>new URL(url).hostname==='www.moviesnexus.fun'?(calls.push({url,options}),{status:500,text:'down'}):read(url,options);
+ assert.ok((await nexus.getNexusStreams('579974','movie')).length>0);
+ assert.equal(pageReads,1);
+ const before=calls.length;
+ assert.ok((await nexus.getNexusStreams('579974','movie')).length>0);
+ assert.equal(pageReads,1,'the moved root is kept in memory');
+ assert.equal(new URL(calls.slice(before).find(c=>c.options.method==='POST').url).origin,'https://nexus.example');
+});
+
+test('the configured root fails and the page names the same root: the first error stands',async()=>{
+ stub({catalog:async()=>({servers:[{name:'Nexus',url:'https://www.moviesnexus.fun/movie/579974'}]}),extractReply:()=>({status:500,text:'oops'})});
+ await assert.rejects(()=>nexus.getNexusStreams('579974','movie'),/Nexus extract HTTP 500/);
 });
 
 test('heal: Nexus is wired to its remote candidate list',()=>{

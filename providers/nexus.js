@@ -12,7 +12,7 @@ const UA=require('../lib/mmhub/linkedResolver').UA;
 // Nexus's own site. Its extract API is keyed on the TMDB id, so a title
 // MultiMovies has no page for (Srimathi 1737773, live 2026-12-23) is asked
 // here. Config: resolve-config `nexus.root` (selfheal layers), this default.
-const ROOT='https://www.moviesnexus.fun';
+const ROOT=(require('../lib/providers/records').get('nexus').source||{}).root||'https://www.moviesnexus.fun';
 // fetchPublic's checks, with the body kept as bytes: res.text() decodes UTF-8
 // and loses the mp4 header's binary fields. Used for the file head read only.
 async function readBytes(url,{signal,maxBytes=4096,headers={}}={}){
@@ -32,6 +32,8 @@ const upstream=require('../utils/upstreamBase');
 const {createDropAccount,attach,record:recordDrops}=require('../lib/selfheal/dropAccount');
 const _deps={read:(url,options={})=>options.bytes?readBytes(url,options):fetchPublic(url,options),catalog:page.read,now:Date.now,headerBook:()=>headerProfile.headerBook()};
 let blockedUntil=0;
+// The address the MultiMovies page gave after the configured one failed. Memory only.
+let learnedRoot=null;
 // Root origin -> when it last answered a good extract (servers listed).
 // Process memory only. A 1016 for one title while the same root served
 // another within RECENT_OK_MS is that title's miss, not an outage.
@@ -142,17 +144,31 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  const ctx={tmdbId:String(tmdbId),type,season,episode};
  // Step times for the log: where a slow run spent its time.
  const t0=Date.now(),steps=[];const mark=(step)=>steps.push(`${step}=${Date.now()-t0-steps.reduce((a,x)=>a+Number(x.split('=')[1]),0)}`);
- const listed=await _deps.catalog(ctx,{signal});mark('catalog');if(!listed)throw new Error('Nexus catalog unavailable');
  const cfg=require('../lib/selfheal/config');
- // No Nexus server on the MultiMovies page (or no page): Nexus's own root.
- const server=(listed.servers||[]).find(s=>/^nexus$/i.test(s.name));
- let root=null;
- // A healed host, or the candidate a heal run is testing, goes before the page's
- // server: else a candidate would pass its check without ever being asked.
+ // Nexus is keyed on the TMDB id, so its configured address is asked
+ // directly; the MultiMovies page is read only after that address failed, to
+ // find where Nexus moved (docs/provider-architecture.md, section 7).
+ // A healed host, or the candidate a heal run is testing, goes first: else a
+ // candidate would pass its check without ever being asked.
  const seedRoot=cfg.cfg('nexus','root',ROOT),base=upstream.getBase('nexus',seedRoot);
- if(base!==seedRoot)root=new URL(base).origin;
- else if(server)root=new URL(server.url).origin;
- else{const configured=seedRoot;try{root=new URL(configured).protocol==='https:'?new URL(configured).origin:null;}catch{root=null;}if(!root)throw new Error('Nexus root configuration invalid');}
+ const httpsOrigin=(v)=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.origin:null;}catch{return null;}};
+ const healed=base!==seedRoot;
+ const first=healed?new URL(base).origin:(learnedRoot||httpsOrigin(seedRoot));
+ if(!first)throw new Error('Nexus root configuration invalid');
+ try{return await attempt(first);}
+ catch(error){
+  // A rate limit, our own budget, or a heal candidate's failure is final.
+  if(healed||signal.aborted||error.status===429||error.throttleScope)throw error;
+  let found=null;
+  try{found=await require('../lib/linkfinder/multimovies').server(ctx,cfg.cfg('nexus','linkFinderServer',(require('../lib/providers/records').get('nexus').source||{}).linkFinderServer||'^nexus$'),{signal,read:_deps.catalog});}catch{found=null;}
+  mark('catalog');
+  const moved=found&&found.status==='listed'?httpsOrigin(found.server.url):null;
+  if(!moved||moved===first)throw error;
+  console.log(`[nexus] ${first} failed (${String(error.message).slice(0,80)}); the MultiMovies page names ${moved}`);
+  learnedRoot=moved;
+  return attempt(moved);
+ }
+ async function attempt(root){
  const action=cfg.cfg('nexus','nextAction',ACTION),formatKey=cfg.cfg('nexus','formatKey',FORMAT_KEY);
  if(!/^[a-f0-9]{40,64}$/i.test(action))throw new Error('Nexus action configuration invalid');
  const read=async(url,options={})=>{const left=deadline-_deps.now();if(left<=0)throw new Error('Nexus budget spent');const r=await _deps.read(url,{...options,signal:AbortSignal.any([signal,AbortSignal.timeout(Math.min(6000,left))])});quota(r);return r;};
@@ -302,7 +318,10 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  // The manifest reasons go into the error: the bare message hid them.
  if(!rows.length)throw new Error(`Nexus returned no supported media manifests${reasons.length?` (${reasons.join(', ')})`:''}`.slice(0,300));
  return attach(rows,summary);
+ }
 }
 const UPSTREAM={name:'nexus',seed:ROOT,verifyTitle:{tmdbId:'579974',mediaType:'movie'},
  healRun:require('../lib/selfheal/candidates').candidateRun('nexus',{seed:ROOT,tmdbId:'579974'})};
-module.exports={getNexusStreams,UPSTREAM,decodeUrl,tokenData,solve,mp4Dimensions,serverSubtitles,ROOT,_deps,_reset(){blockedUntil=0;lastGoodExtract.clear();},CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};
+// Late-bound, so a replaced getNexusStreams (tests, fixture capture) is the one called.
+const resolve=require('../lib/providers/contract').fromLegacy((...a)=>module.exports.getNexusStreams(...a));
+module.exports={getNexusStreams,resolve,UPSTREAM,decodeUrl,tokenData,solve,mp4Dimensions,serverSubtitles,ROOT,_deps,_reset(){blockedUntil=0;learnedRoot=null;lastGoodExtract.clear();},CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};

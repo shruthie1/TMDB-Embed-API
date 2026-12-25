@@ -19,12 +19,18 @@
 //     utils/dnsFallback.js), so every fetch here uses the fallback lookup.
 //   - Max 720p. Signed for 10 days (`t`).
 //
-// Language comes only from the master (lib/media/taggedHlsRow.js).
+// The code is the generic embed-hls type (providers/types/embed-hls.js); the
+// site's address, patterns and subtitle rules are in its record
+// (lib/providers/records.json). This file keeps the older exports.
 
 const tagged = require('../lib/media/taggedHlsRow');
+const embedHls = require('./types/embed-hls');
+const RECORD = require('../lib/providers/records').get('insertunit');
+// The site's facts: `config` (also served to apps) and `source` (server only).
+const SPEC = { ...RECORD.config, ...RECORD.source };
 
-const ORIGIN = 'https://api.insertunit.ws';
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const ORIGIN = SPEC.base;
+const UA = SPEC.userAgent;
 
 const _config = {
     budgetMs: Number(process.env.INSERTUNIT_BUDGET_MS) || 12000,
@@ -39,187 +45,51 @@ const _deps = {
 };
 
 // Page patterns (Part B item 3): read from resolve-config `insertunit` at call
-// time, tried in order; these code defaults stand in when the config has none.
-// The first is the form measured 2026-11-24 (`hls: "https://..."`); the
-// others are the shapes the same player config takes when serialised as JSON
-// or as a jwplayer-style `file:`.
+// time, tried in order; the record's values stand in when the config has none.
 const CONFIG_DEFAULTS = {
     enabled: true, base: ORIGIN, userAgent: UA, budgetMs: 12000, stepTimeoutMs: 6000,
-    hlsPatterns: [
-        '\\bhls:\\s*"(https?:\\/\\/[^"]+)"',
-        '"hls"\\s*:\\s*"(https?:\\/\\/[^"]+)"',
-        '\\bfile:\\s*"(https?:\\/\\/[^"]+\\.m3u8[^"]*)"',
-    ],
-    seasonsPatterns: [
-        '\\bseasons:\\s*\\[',
-        '"seasons"\\s*:\\s*\\[',
-    ],
+    hlsPatterns: [...SPEC.hlsPatterns],
+    seasonsPatterns: [...SPEC.seasonsPatterns],
 };
 
-function patterns(override) {
-    const pick = (field) => {
-        if (override && Array.isArray(override[field])) return override[field];
-        try { return require('../lib/selfheal/config').cfg('insertunit', field, CONFIG_DEFAULTS[field]); } catch { return CONFIG_DEFAULTS[field]; }
-    };
-    // Config first, then any code default it does not already list.
-    const merged = (field) => [...new Set([...pick(field), ...CONFIG_DEFAULTS[field]])];
-    return { hls: merged('hlsPatterns'), seasons: merged('seasonsPatterns') };
-}
-function safeRe(src) { try { return new RegExp(src); } catch { return null; } }
+const resolver = embedHls.create(RECORD, { deps: _deps, limits: _config });
+const pats = (override) => embedHls.patterns('insertunit', CONFIG_DEFAULTS, override);
 
 // The canary's validation title (providers/registry.js verifyTitleOf): RRR,
 // where the Telugu rendition was found. No heal: this provider has one host.
 const CANARY_TITLE = { tmdbId: '579974', mediaType: 'movie' };
 
 function embedUrl(imdbId, base = ORIGIN) {
-    return `${base}/embed/imdb/${imdbId}`;
-}
-
-// The JSON array that starts at `from` ('[' ... matching ']'), or null.
-function arrayAt(s, from) {
-    let depth = 0; let inStr = false; let esc = false;
-    for (let i = from; i < s.length; i++) {
-        const c = s[i];
-        if (inStr) {
-            if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false;
-            continue;
-        }
-        if (c === '"') inStr = true;
-        else if (c === '[') depth++;
-        else if (c === ']' && --depth === 0) {
-            try { return JSON.parse(s.slice(from, i + 1)); } catch { return null; }
-        }
-    }
-    return null;
-}
-
-/** The seasons array on a series page, or null. */
-function seasonsFromPage(s, pats) {
-    for (const src of pats.seasons) {
-        const re = safeRe(src);
-        const m = re && re.exec(s);
-        if (!m) continue;
-        const seasons = arrayAt(s, s.indexOf('[', m.index));
-        if (Array.isArray(seasons)) return seasons;
-    }
-    return null;
+    return require('./types/template').fill(SPEC.pageUrls.movie, { base, imdb: imdbId });
 }
 
 /** Pure: the page's HLS master for a movie, or for one episode; null when none. */
 function masterFromPage(html, type, season = null, episode = null, override = null) {
-    const s = String(html || '');
-    const pats = patterns(override);
-    if (type !== 'tv') {
-        for (const src of pats.hls) {
-            const re = safeRe(src);
-            const m = re && re.exec(s);
-            if (m && m[1]) return m[1];
-        }
-        return null;
-    }
-    const seasons = seasonsFromPage(s, pats);
-    if (!Array.isArray(seasons)) return null;
-    const se = seasons.find((x) => x && Number(x.season) === Number(season));
-    const ep = se && Array.isArray(se.episodes) && se.episodes.find((x) => x && Number(x.episode) === Number(episode));
-    const url = ep && typeof ep.hls === 'string' ? ep.hls : null;
-    return url && /^https?:\/\//.test(url) ? url : null;
+    return embedHls.masterFromPage(html, type, season, episode, pats(override), { ...embedHls.SEASON_FIELDS, ...SPEC.seasons });
 }
 
-// Subtitle names are Russian-site labels: "Рус. форсированные - 1",
-// "Eng. full - 3". Only a known prefix names a language; any other name is
-// kept as written (never a guessed language).
-const CC_LANG = { 'рус': 'Russian', 'русский': 'Russian', 'укр': 'Ukrainian', 'украинский': 'Ukrainian', 'англ': 'English', 'анг': 'English', 'eng': 'English', 'english': 'English', 'rus': 'Russian', 'ukr': 'Ukrainian' };
-function ccLanguage(name) {
-    const word = String(name || '').trim().split(/[\s.,\-]+/)[0].toLowerCase();
-    return CC_LANG[word] || require('../utils/streamSchema').knownLanguage(word) || null;
-}
-
-/**
- * Pure: the page's subtitle files. A movie page's player opts carry
- * `cc: [{url, name}]`; a series episode carries `"cc": [...]` of its own.
- * Absolute http(s) urls only, no url twice. [] when none.
- */
+/** Pure: the page's subtitle files ([] when none). Rules from the record. */
 function subtitlesFromPage(html, type, season = null, episode = null, override = null) {
-    const s = String(html || '');
-    let list = null;
-    if (type !== 'tv') {
-        const m = /(?:\bcc|"cc")\s*:\s*\[/.exec(s);
-        list = m ? arrayAt(s, s.indexOf('[', m.index)) : null;
-    } else {
-        const seasons = seasonsFromPage(s, patterns(override));
-        const se = Array.isArray(seasons) && seasons.find((x) => x && Number(x.season) === Number(season));
-        const ep = se && Array.isArray(se.episodes) && se.episodes.find((x) => x && Number(x.episode) === Number(episode));
-        list = ep ? ep.cc : null;
-    }
-    const out = [];
-    for (const c of Array.isArray(list) ? list : []) {
-        if (!c || typeof c.url !== 'string' || !/^https?:\/\//.test(c.url) || out.some((x) => x.url === c.url)) continue;
-        const label = String(c.name || '').trim() || null;
-        out.push({ url: c.url, lang: ccLanguage(label) || label || `Subtitle ${out.length + 1}`, label: label || `Subtitle ${out.length + 1}`, id: `iu-cc-${out.length}` });
-    }
-    return out;
+    return embedHls.subtitlesFromPage(html, type, season, episode, pats(override), SPEC.subtitles, { ...embedHls.SEASON_FIELDS, ...SPEC.seasons });
 }
 
 /** Pure: the row for a fetched master. */
 function rowFromMaster(masterText, masterUrl, agent = UA, subtitles = []) {
-    return tagged.rowFromMaster(masterText, masterUrl, { provider: 'insertunit', display: 'Insertunit', headers: { 'User-Agent': agent }, subtitles });
+    return embedHls.rowFromMaster(RECORD, masterText, masterUrl, agent, subtitles);
 }
 
-async function getInsertunitStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
-    const type = mediaType === 'tv' ? 'tv' : 'movie';
-    if (type === 'tv' && !(seasonNum && episodeNum)) {
-        console.log(`[insertunit] tv ${tmdbId} without season/episode - no rows (never guess S1E1)`);
-        return [];
-    }
-    const config = require('../lib/mmhub/extractorConfig').current('insertunit', CONFIG_DEFAULTS, _config);
-    if (!config.enabled) return Object.assign([], { notListed: true });
-    const t0 = Date.now();
-    const deadline = t0 + config.budgetMs;
-    const left = () => require('../lib/mmhub/extractorConfig').remaining(deadline, config.stepTimeoutMs);
-    const imdb = await _deps.imdbOf(type, tmdbId);
-    if (!imdb || !/^tt\d+$/.test(imdb)) {
-        console.log(`[insertunit] no IMDb id for ${type} ${tmdbId} - no rows`);
-        return [];
-    }
-    const page = await _deps.fetchText(embedUrl(imdb, config.base), { 'User-Agent': config.userAgent }, left());
-    if (page.status === 404) {
-        console.log(`[insertunit] not-found ${imdb} (HTTP 404)`);
-        // Upstream says "no such title": not a failure, keep it out of the
-        // breaker (see providers/vidout.js notListed).
-        return Object.assign([], { notListed: true });
-    }
-    if (!(page.status >= 200 && page.status < 300)) throw new Error(`insertunit: page HTTP ${page.status} for ${imdb}`);
-    const masterUrl = masterFromPage(page.text, type, seasonNum, episodeNum, config);
-    if (!masterUrl) {
-        console.log(`[insertunit] no hls master on the page for ${imdb}${type === 'tv' ? ` S${seasonNum}E${episodeNum}` : ''}`);
-        // No pattern matched anything (a series page with no seasons array,
-        // or a movie page with no master): keep a redacted copy for diagnosis.
-        if (type !== 'tv' || !seasonsFromPage(String(page.text || ''), patterns())) {
-            require('../lib/mmhub/page').parseFailed('insertunit', page.text, { sampleDir: _deps.sampleDir });
-        }
-        return [];
-    }
-    const master = await _deps.fetchText(masterUrl, { 'User-Agent': config.userAgent }, left());
-    if (!(master.status >= 200 && master.status < 300)) throw new Error(`insertunit: master HTTP ${master.status} for ${imdb}`);
-    const row = rowFromMaster(master.text, masterUrl, config.userAgent, subtitlesFromPage(page.text, type, seasonNum, episodeNum, config));
-    if (!row) throw new Error(`insertunit: master without variants for ${imdb}`);
-    if (type === 'movie') {
-        const runtime = await _deps.runtimeMinutes(tmdbId).catch(() => null);
-        const rc = await tagged.runtimeCheck(master.text, masterUrl, runtime,
-            (u) => _deps.fetchText(u, { 'User-Agent': config.userAgent }, left()));
-        const mins = rc.seconds ? Math.round(rc.seconds / 60) : '-';
-        if (rc.verdict === 'mismatch') {
-            console.log(`[insertunit] runtime mismatch ${tmdbId}: ${mins}m vs ${runtime}m - row dropped`);
-            return [];
-        }
-        console.log(`[insertunit] runtime ${rc.verdict} ${tmdbId}: ${mins}m vs ${runtime || '-'}m`);
-    }
-    console.log(`[insertunit] ok ${tmdbId} in ${Date.now() - t0}ms rows=1 langs=[${row.languages.join(',')}] ${row.quality}`);
-    return [row];
+function getInsertunitStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
+    return resolver.legacy(tmdbId, mediaType, seasonNum, episodeNum);
 }
+
+// resolve(ctx) runs the exported function late-bound, so a caller that
+// replaces getInsertunitStreams (tests, fixture capture) sees the call; the bridge keeps
+// the very same array and marks.
+const resolve = require('../lib/providers/contract').fromLegacy((...a) => module.exports.getInsertunitStreams(...a));
 
 module.exports = {
     getInsertunitStreams,
+    resolve,
     CONFIG_DEFAULTS,
     CANARY_TITLE,
     UA,

@@ -1,22 +1,19 @@
 'use strict';
+// GD mirror: MultiMovies' "GD mirror" server, an embed page (and directory)
+// that lists other services. The code is the generic linked type
+// (providers/types/linked.js); its direct link is in its record
+// (lib/providers/records.json). The link needs a key that only the
+// MultiMovies page shows: it is learned there once, kept in memory, and
+// learned again only after the direct link is refused.
 const {resolveLinked}=require('../lib/mmhub/linkedResolver');
 const page=require('../lib/mmhub/page');
-const _deps={read:page.read,resolveLinked,imdbOf:(type,id)=>require('../utils/tmdb').resolveImdbId(type,id)};
-async function getGdMirrorStreams(tmdbId,mediaType='movie',season=null,episode=null){
- if(mediaType!=='movie'&&!(season&&episode))return Object.assign([],{notListed:true});
- const signal=AbortSignal.timeout(16000);
- const ctx={tmdbId:String(tmdbId),type:mediaType==='movie'?'movie':'tv',season,episode};
- let siteError=null;
- const catalog=await _deps.read(ctx,{signal,onSiteFailure:e=>{siteError=e;}});
- // The site's reason (e.g. "HTTP 301 moved to <host>") reaches the admin page.
- if(!catalog)throw new Error(`GD mirror: catalog lookup unavailable${siteError?`: ${siteError.message}`:''}`);
- const server=catalog.servers.find(s=>/^gd mirror$/i.test(s.name));
- if(!server){
-  // Prod 2026-12-19: 7 runs said only "returned 0 streams". Name the empty.
-  console.warn(`[gdmirror] ${ctx.tmdbId} not listed: ${catalog.notListed||!catalog.path?'MultiMovies catalogue has no page for the title':`MultiMovies page ${catalog.path} has no GD mirror server`}`);
-  return Object.assign([],{notListed:true});
- }
- ctx.imdbId=await _deps.imdbOf(ctx.type,ctx.tmdbId);
- return _deps.resolveLinked(server.url,ctx,{provider:'gdmirror',display:'GD mirror',signal});
-}
-module.exports={getGdMirrorStreams,_deps,CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};
+const linked=require('./types/linked');
+const {fetchPublic}=require('../lib/mmhub/publishedSources');
+const RECORD=require('../lib/providers/records').get('gdmirror');
+const _deps={read:page.read,resolveLinked,imdbOf:(type,id)=>require('../utils/tmdb').resolveImdbId(type,id),fetchPage:fetchPublic};
+const resolver=linked.create(RECORD,{deps:_deps});
+function getGdMirrorStreams(tmdbId,mediaType='movie',season=null,episode=null){return resolver.legacy(tmdbId,mediaType,season,episode);}
+// Late-bound, so a replaced getGdMirrorStreams (tests, fixture capture) is the one called.
+const bridge=require('../lib/providers/contract').fromLegacy((...a)=>module.exports.getGdMirrorStreams(...a));
+async function resolve(ctx){return linked.withFailedProvider(await bridge(ctx),'gdmirror');}
+module.exports={getGdMirrorStreams,resolve,_deps,_reset:linked._reset,CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};

@@ -12,7 +12,8 @@ test('Nexus resolves exact episode, preserves media headers and reads actual tag
   return {status:200,text:master};};
  const rows=await nexus.getNexusStreams('200946','tv',2,3);
  assert.equal(rows.length,1);assert.deepEqual(rows[0].languages,['Telugu']);
- assert.equal(calls[0].url,'https://nexus.example/tv/200946/2/3');
+ // Keyed on the TMDB id: the configured root is asked, not the page's server (section 7).
+ assert.equal(calls[0].url,'https://www.moviesnexus.fun/tv/200946/2/3');
  assert.deepEqual(JSON.parse(calls[0].options.body),['200946-s2e3','tv']);
  assert.ok(calls[1].url.includes('season=2')&&calls[1].url.includes('episode=3'));
  assert.equal(rows[0].headers.Referer,'https://nexus.example/');
@@ -126,20 +127,29 @@ test('catalog says title not listed -> GD mirror, Cineverse and Nexus answer not
  const gd=require('../providers/gdmirror'),cv=require('../providers/cineverse');
  const keep=[{...gd._deps},{...cv._deps}];
  const notListed={site:'https://mm.example',path:null,pattern:null,servers:[],notListed:true};
+ // Cineverse asks its direct link first (docs section 7); here it is down, so
+ // the page is asked after the failure. No call leaves the process.
+ const down=async()=>{throw Object.assign(new TypeError('fetch failed'),{cause:{code:'ECONNREFUSED'}});};
+ let pageReads=0;
  try{
-  gd._deps.read=async()=>notListed;cv._deps.read=async()=>notListed;nexus._deps.catalog=async()=>notListed;
+  gd._reset();
+  gd._deps.read=async()=>notListed;cv._deps.read=async()=>{pageReads++;return notListed;};nexus._deps.catalog=async()=>notListed;
+  cv._deps.fetchPage=down;cv._deps.resolveLinked=async()=>{throw new Error('not reached');};
   let fetched=0;nexus._deps.read=async()=>{fetched++;return {status:500,text:''};};
   for(const r of [await gd.getGdMirrorStreams('857598'),await cv.getCineverseStreams('857598')]){
    assert.equal(r.notListed,true);assert.equal(r.length,0);
   }
-  // Nexus is keyed on the TMDB id: with no MultiMovies page it asks its own
-  // root (audit 2026-12-23, Srimathi), and a failure there is an error.
+  assert.equal(pageReads,1);
+  // Nexus is keyed on the TMDB id: it asks its own root (audit 2026-12-23,
+  // Srimathi), and a failure there is an error.
   await assert.rejects(()=>nexus.getNexusStreams('857598'),/Nexus token HTTP 500/);
   assert.ok(fetched>0);
+  // GD mirror needs the page for its key: no page, no answer. Cineverse and
+  // Nexus keep their own direct error when the page is down too.
   gd._deps.read=async()=>null;cv._deps.read=async()=>null;nexus._deps.catalog=async()=>null;
   await assert.rejects(()=>gd.getGdMirrorStreams('857598'),/catalog lookup unavailable/);
-  await assert.rejects(()=>cv.getCineverseStreams('857598'),/catalog lookup unavailable/);
-  await assert.rejects(()=>nexus.getNexusStreams('857598'),/catalog unavailable/);
+  await assert.rejects(()=>cv.getCineverseStreams('857598'),/fetch failed/);
+  await assert.rejects(()=>nexus.getNexusStreams('857598'),/Nexus token HTTP 500/);
  }finally{Object.assign(gd._deps,keep[0]);Object.assign(cv._deps,keep[1]);}
 });
 // Prod 2026-12-19: 7 gdmirror runs logged "returned 0 streams" with no reason.
