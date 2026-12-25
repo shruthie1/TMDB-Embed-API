@@ -9,6 +9,9 @@ All notable changes to this project will be documented in this file.
 - **TV details page**: focus goes to Play only when nothing else holds it (page, rail or update
   bar), once per title and attempt. A fast load no longer pulls focus back to Play (APK). Each
   title has its own page, so Back never leaves focus on a card that is off screen.
+- **CastleTV finds titles whose words are joined or split differently** (server): "Aakasamlo Oka
+  Tara" now matches Castle's "Aakasam Lo Oka Tara". A film TMDB lists under an English title is
+  also searched by its romanised other names, with the year checked.
 - **Home rows on the device** (APK): a row is no longer kept for 1 hour when the server says 10 minutes.
 - **The Home banner is no longer late after a browser-cached answer** (web): the browser and the
   service worker no longer serve stored Home rows; the CDN still does.

@@ -1,6 +1,6 @@
 const { createDecipheriv } = require('crypto');
 const { getDetails } = require('../utils/tmdb');
-const { searchSpellings, findTitleMatch, findTitleMatches } = require('../utils/titleMatch');
+const { searchSpellings, findTitleMatch, findTitleMatches, compactTitle } = require('../utils/titleMatch');
 const filmIdentity = require('../lib/media/filmIdentity');
 const { canonicalLanguage } = require('../utils/streamSchema');
 
@@ -597,8 +597,6 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             console.log(`[CastleTV] No search results for "${candidate}"`);
         }
 
-        if (rows.length === 0) return notListed();
-
         // Title matching lives in utils/titleMatch.js, shared by every
         // title-based provider. It deaccents FIRST (a macron used to fall
         // outside [a-z0-9] and become a SPACE, so "Bahubali" normalised to
@@ -610,7 +608,16 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         // film with a plausible-looking stream - we served "Beginning" instead
         // of "Bahubali: The Beginning" and reported the film as Tamil-only.
         // Returning nothing lets another provider win instead.
-        const matches = matchCastleRows(rows, title, { year, series: type === 'series' });
+        let matches = matchCastleRows(rows, title, { year, series: type === 'series' });
+        // The title found nothing: ask by the film's other romanised names.
+        if (!matches.length && type !== 'series') {
+            const byName = await matchByOtherNames(otherNames(details), year, async (name) => unwrap(await searchCastle(secKey, name)).rows || []);
+            if (byName) {
+                console.log(`[CastleTV] "${title}" found by its other name "${byName.name}"`);
+                matches = byName.matches;
+            }
+        }
+        if (!matches.length && rows.length === 0) return notListed();
         const picked = matches.length > 1 && type !== 'series' ? await pickSameTitle(secKey, matches, details, tmdbId) : null;
         const match = picked ? picked.row : matches[0] || null;
         if (!match) {
@@ -854,22 +861,63 @@ async function pickSameTitle(secKey, matches, want, tmdbId, { detailsOf = getCas
 
 function matchCastleRows(rows, title, { year = null, series = false } = {}) {
     const want = Number(year) || null;
-    if (series || !want) return findTitleMatches(rows, title);
-    const within = (d) => (r) => { const y = castleYear(r); return y == null || Math.abs(y - want) <= d; };
-    const exact = findTitleMatches(rows.filter(within(0)), title);
-    return exact.length ? exact : findTitleMatches(rows.filter(within(1)), title);
+    const gated = !series && want;
+    const within = (d) => (r) => { const y = castleYear(r); return !gated || y == null || Math.abs(y - want) <= d; };
+    // The shared passes first (exact year, then one either side), then the same
+    // title with its spaces ignored: the app's order (TitleMatch.kt search).
+    // Under 4 letters never matches this way.
+    const joined = compactTitle(title);
+    const sameJoined = (list) => (joined.length < 4 ? [] : list.filter((r) => compactTitle(r.title || r.name || '') === joined));
+    for (const match of [(list) => findTitleMatches(list, title), sameJoined]) {
+        for (const d of gated ? [0, 1] : [0]) {
+            const hits = match(rows.filter(within(d)));
+            if (hits.length) return hits;
+        }
+    }
+    return [];
+}
+
+// Other Latin-script names of a non-English film (TMDB original and alternative
+// titles), at most OTHER_NAMES_MAX. Under 6 letters is an abbreviation ("AOT").
+const OTHER_NAMES_MAX = 3;
+function otherNames(details) {
+    const d = details || {};
+    if (!d.original_language || d.original_language === 'en') return [];
+    const seen = new Set([compactTitle(d.title || '')]);
+    const out = [];
+    for (const name of [d.original_title, ...((d.alternative_titles || {}).titles || []).map((t) => t && t.title)]) {
+        const key = compactTitle(name || '');
+        if (key.length < 6 || /[^\u0000-\u024f\u1e00-\u1eff\u2010-\u2019]/.test(name) || seen.has(key)) continue;
+        seen.add(key);
+        out.push(String(name).trim());
+    }
+    return out.slice(0, OTHER_NAMES_MAX);
+}
+
+/**
+ * First name with a match, or null. An other name is weaker evidence than the
+ * title, so the row must state a year, within one of the film's.
+ */
+async function matchByOtherNames(names, year, search) {
+    if (!names.length || !Number(year)) return null;
+    let failed = null;
+    const found = await Promise.all(names.map((n) => search(n).catch((e) => { failed = e; return []; })));
+    for (let i = 0; i < names.length; i += 1) {
+        const matches = matchCastleRows(found[i].filter((r) => castleYear(r) != null), names[i], { year });
+        if (matches.length) return { name: names[i], matches };
+    }
+    if (failed) throw failed;                    // a failed search is not "not listed"
+    return null;
 }
 
 function matchCastleRow(rows, title, { year = null, series = false } = {}) {
     const want = Number(year) || null;
-    if (series || !want) return findTitleMatch(rows, title);
-    const within = (d) => (r) => { const y = castleYear(r); return y == null || Math.abs(y - want) <= d; };
-    const hit = findTitleMatch(rows.filter(within(0)), title) || findTitleMatch(rows.filter(within(1)), title);
-    if (!hit) {
+    const hit = matchCastleRows(rows, title, { year, series })[0] || null;
+    if (!hit && !series && want) {
         const far = findTitleMatch(rows, title);
         if (far) console.log(`[CastleTV] year-mismatch "${title}" (${want}): "${far.title || far.name}" is ${castleYear(far)} - skipping`);
     }
-    return hit || null;
+    return hit;
 }
 
-module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { matchCastleRow, matchCastleRows, pickSameTitle, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };
+module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { matchCastleRow, matchCastleRows, otherNames, matchByOtherNames, pickSameTitle, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };

@@ -35,11 +35,21 @@ function slimCredits(json) {
   const crew = json.credits && Array.isArray(json.credits.crew) ? json.credits.crew : [];
   return { ...json, credits: { crew: crew.filter((c) => c && c.job === 'Director').map((c) => ({ id: c.id, job: 'Director' })) } };
 }
+// TMDB can hold only an English title and a native-script original ("A STAR IN
+// THE SKY" / "ఆకాశం లో ఒక తార", 1322273 on 2026-12-25), while catalogues list the
+// romanised name, which sits in alternative_titles ("Aakasam Lo Oka Tara"). Only
+// Latin names are kept; same one request.
+const LATIN_NAME = /^[\x20-\x7e\u00c0-\u024f\u1e00-\u1eff\u2010-\u2019]+$/;
+function slimAlternatives(json) {
+  if (!json || typeof json !== 'object' || !('alternative_titles' in json)) return json;
+  const list = json.alternative_titles && Array.isArray(json.alternative_titles.titles) ? json.alternative_titles.titles : [];
+  return { ...json, alternative_titles: { titles: list.filter((t) => t && LATIN_NAME.test(t.title || '')).map((t) => ({ title: t.title })) } };
+}
 async function getDetails(type, tmdbId) {
   const key = `${type}:${tmdbId}:details`;
   const cached = cache.details.get(key);
   if (isFresh(cached)) return cached.data;
-  const json = slimCredits(await tmdbFetchJson(`https://api.tmdb.org/3/${type}/${tmdbId}${type === 'movie' ? '?append_to_response=credits' : ''}`));
+  const json = slimAlternatives(slimCredits(await tmdbFetchJson(`https://api.tmdb.org/3/${type}/${tmdbId}${type === 'movie' ? '?append_to_response=credits,alternative_titles' : ''}`)));
   cache.details.set(key, { data: json, ts: Date.now() });
   return json;
 }
@@ -87,4 +97,4 @@ async function searchMovies(query, { year = null } = {}) {
 async function resolveImdbId(type, tmdbId) {
   try { const ext = await getExternalIds(type, tmdbId); return ext.imdb_id || null; } catch { return null; }
 }
-module.exports = { getExternalIds, getDetails, searchTitles, searchMovies, resolveImdbId, slimCredits };
+module.exports = { getExternalIds, getDetails, searchTitles, searchMovies, resolveImdbId, slimCredits, slimAlternatives };

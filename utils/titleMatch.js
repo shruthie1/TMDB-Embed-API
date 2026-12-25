@@ -120,6 +120,14 @@ function looseTitle(value) {
     return normalizeTitle(value).replace(/([aeiou])\1+/g, '$1');
 }
 
+/**
+ * Title with every space gone: Telugu joins words freely, so TMDB "Aakasamlo
+ * Oka Tara" is Castle's "Aakasam Lo Oka Tara". App twin: TitleMatch.kt compact.
+ */
+function compactTitle(value) {
+    return normalizeTitle(stripLanguageTag(value)).replace(/ /g, '');
+}
+
 /** Drop a leading article for comparison only. */
 function withoutArticle(value) {
     return String(value || '').replace(LEADING_ARTICLE, '').trim();
@@ -366,7 +374,7 @@ async function findBestMatchWithRetry(query, variants, search) {
 module.exports = {
     findBestMatch, findBestMatchWithRetry,
     SUFFIX_NOISE,
-    deaccent, normalizeTitle, looseTitle, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
+    deaccent, normalizeTitle, looseTitle, compactTitle, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
     partNumber, conflictingParts, samePart, splitPart,
     isPrefixWithSuffixNoise, searchSpellings, findTitleMatch, findTitleMatches,
 };
