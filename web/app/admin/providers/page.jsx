@@ -1,16 +1,17 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAdminHeader } from '../../../components/admin/ShellContext';
 import { useToast } from '../../../components/admin/Toast';
 import { EmptyState, ErrorState, Panel, Skel, StaleNote } from '../../../components/admin/States';
 import AdminIcon from '../../../components/admin/AdminIcon';
 import Drawer from '../../../components/admin/Drawer';
+import ConfirmDialog from '../../../components/admin/ConfirmDialog';
 import ReasonDialog from '../../../components/admin/providerAdmin/ReasonDialog';
 import ProviderRows from '../../../components/admin/providerAdmin/ProviderRows';
 import ProviderForm from '../../../components/admin/providerAdmin/ProviderForm';
 import HistoryList from '../../../components/admin/providerAdmin/HistoryList';
 import TestView, { TitleFields } from '../../../components/admin/providerAdmin/TestView';
-import { DEFAULT_TEST_TITLE, errorText, providerApi, sortProviders, storageWarning, titleForApi, turnOnBlock } from '../../../lib/adminProviders';
+import { DEFAULT_TEST_TITLE, errorText, ONE_TEST_ONLY, providerApi, sortProviders, storageWarning, titleForApi, turnOnBlock, undoNoticeText } from '../../../lib/adminProviders';
 import '../../../components/admin/providerAdmin/providerAdmin.css';
 
 /**
@@ -33,6 +34,8 @@ export default function AdminProvidersPage({ api = providerApi }) {
   const [askErr, setAskErr] = useState(null);
   const [fieldErrors, setFieldErrors] = useState([]);
   const [version, setVersion] = useState(0);
+  const [warnTest, setWarnTest] = useState(null);
+  const noticeRef = useRef(null);
   const toast = useToast();
 
   const load = useCallback(async () => {
@@ -48,6 +51,13 @@ export default function AdminProvidersPage({ api = providerApi }) {
     } finally { setLoading(false); }
   }, [api]);
   useEffect(() => { load(); }, [load]);
+  // A notice sits above the table; the owner may be far down the list: bring it into view.
+  useEffect(() => {
+    const el = noticeRef.current;
+    if (!notice || !el) return;
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }, [notice, drawer]);
 
   useAdminHeader({ title: 'Providers', updatedAt: data ? updatedAt : null, error, loading, onRefresh: load, staleAfterMs: 15 * 60000 });
 
@@ -61,17 +71,26 @@ export default function AdminProvidersPage({ api = providerApi }) {
     if (!ask) return;
     setAskBusy(true); setAskErr(null);
     try {
-      await ask.run(reason);
+      const result = await ask.run(reason);
       const done = ask.done;
+      const restoredOff = result?.notice?.code === 'RESTORED_OFF';
       setAsk(null);
       setFieldErrors([]);
-      setNotice(null);
+      // Undo may restore the content with the provider off: say so, with Test as the next step.
+      setNotice(result?.notice ? { tone: 'warn', text: undoNoticeText(result.notice), testId: restoredOff ? ask.id : null } : null);
       if (ask.closeDrawer) setDrawer(null);
       await load();
       setVersion((v) => v + 1);
-      toast.show(done, { tone: 'ok' });
+      if (!result?.notice) toast.show(done, { tone: 'ok' });
     } catch (e) {
-      if (e?.code === 'REVISION_CONFLICT') {
+      if (e?.code === 'SAVE_UNKNOWN') {
+        // Saved or not is unknown: no retry from here. Reload and let the owner look first.
+        setAsk(null);
+        if (ask.closeDrawer) setDrawer(null);
+        await load();
+        setVersion((v) => v + 1);
+        setNotice({ tone: 'warn', text: errorText(e) });
+      } else if (e?.code === 'REVISION_CONFLICT') {
         setAsk(null);
         await load();
         setNotice({ tone: 'warn', text: errorText(e) });
@@ -113,12 +132,12 @@ export default function AdminProvidersPage({ api = providerApi }) {
     undo: (p) => open({
       title: p.deleted ? `Undo the delete of ${nameOf(p)}?` : `Undo the last change to ${nameOf(p)}?`,
       body: 'The value before the latest change comes back, as a new revision in the history.',
-      confirmLabel: p.deleted ? 'Undo delete' : 'Undo change',
+      confirmLabel: p.deleted ? 'Undo delete' : 'Undo change', id: p.id,
       done: p.deleted ? `${nameOf(p)} is back.` : `The last change to ${nameOf(p)} is undone.`,
       run: (reason) => api.undo(p.id, p.revision, reason),
     }),
     edit: (p) => { setFieldErrors([]); setNotice(null); setDrawer({ kind: 'edit', id: p.id }); },
-    test: (p) => setDrawer({ kind: 'test', id: p.id }),
+    test: (p) => (ONE_TEST_ONLY[p.id] ? setWarnTest(p) : setDrawer({ kind: 'test', id: p.id })),
     history: (p) => setDrawer({ kind: 'history', id: p.id }),
   };
 
@@ -155,10 +174,14 @@ export default function AdminProvidersPage({ api = providerApi }) {
     off: list.filter((p) => !p.deleted && p.state !== 'on').length,
     custom: list.filter((p) => p.custom && !p.deleted).length,
   } : null;
+  const noticeTest = notice?.testId ? byId(notice.testId) : null;
   const noticeEl = notice && (
-    <p className={`con-pa-notice con-tone-${notice.tone}`} role="alert">
+    <div ref={noticeRef} tabIndex={-1} className={`con-pa-notice con-tone-${notice.tone}`} role="alert">
       <AdminIcon name={notice.tone === 'bad' ? 'bad' : 'warn'} size={14} /> <span>{notice.text}</span>
-    </p>
+      {noticeTest && !drawer && (
+        <button type="button" className="con-btn con-btn-sm con-btn-primary con-pa-notice-act" onClick={() => on.test(noticeTest)}>Test {nameOf(noticeTest)}</button>
+      )}
+    </div>
   );
 
   return (
@@ -202,6 +225,10 @@ export default function AdminProvidersPage({ api = providerApi }) {
         )}
       </Drawer>
 
+      <ConfirmDialog open={Boolean(warnTest)} title={warnTest ? `Test ${nameOf(warnTest)}?` : ''} body={warnTest ? ONE_TEST_ONLY[warnTest.id] : null}
+                     confirmLabel="Open the test" onCancel={() => setWarnTest(null)}
+                     onConfirm={() => { const p = warnTest; setWarnTest(null); setDrawer({ kind: 'test', id: p.id }); }} />
+
       <ReasonDialog open={Boolean(ask)} title={ask?.title} body={ask?.body} confirmLabel={ask?.confirmLabel} tone={ask?.tone}
                     busy={askBusy} error={askErr} onConfirm={confirm} onCancel={() => setAsk(null)} />
     </div>
@@ -225,10 +252,11 @@ function TestPanel({ p, api, onTested, onTurnOn }) {
   const block = turnOnBlock(p);
   return (
     <div className="con-pa-form">
+      {ONE_TEST_ONLY[p.id] && <p className="con-pa-notice con-tone-warn" role="note"><AdminIcon name="warn" size={14} /> <span>{ONE_TEST_ONLY[p.id]}</span></p>}
       <p className="con-pa-note">The test plays one title through this provider: it finds links, reads the playlists, checks the film length and reads one video segment. It saves nothing except the result.</p>
       <TitleFields value={title} onChange={setTitle} disabled={running} />
       <div className="con-pa-actions">
-        <button type="button" className="con-btn con-btn-primary" onClick={run} disabled={running} aria-busy={running || undefined}>
+        <button type="button" className="con-btn con-btn-primary" onClick={run} disabled={running || Boolean(ONE_TEST_ONLY[p.id] && (test || err))} aria-busy={running || undefined}>
           {running ? 'Testing…' : 'Run test'}
         </button>
         {p.state !== 'on' && (

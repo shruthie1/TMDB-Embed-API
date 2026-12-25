@@ -7,7 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, within, act, fireEvent, waitFor } from '@testing-library/react';
 import AdminProvidersPage from '../app/admin/providers/page';
 import { ShellCtx } from '../components/admin/ShellContext';
-import { diffChanges, formToSource, sourceToForm, stepText, storageWarning, turnOnBlock } from '../lib/adminProviders';
+import { diffChanges, formToSource, limitKeys, limitsExample, sourceToForm, stepText, storageWarning, turnOnBlock } from '../lib/adminProviders';
 
 const NOW = Date.now();
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
@@ -219,6 +219,98 @@ describe('provider admin page', () => {
     expect(result.textContent).toMatch(/Could not read the quality playlist at cdn.example.com\/\* \(HTTP 403\)/);
     expect(result.textContent).toMatch(/Video segment\. Not run: an earlier step failed/);
   });
+
+  it('SAVE_UNKNOWN: says the change may or may not be saved, reloads, and offers no retry', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([custom()]),
+      'PATCH /api/admin/providers/myembed': json({ success: false, error: 'SAVE_UNKNOWN', message: 'no answer' }, 503),
+    });
+    renderPage();
+    fireEvent.click(within(await row('myembed')).getByRole('switch'));
+    const gets = () => calls.filter((c) => c.key === 'GET /api/admin/providers').length;
+    const before = gets();
+    await giveReason('owner pick', 'Mark favourite');
+    expect(gets()).toBe(before + 1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toMatch(/may or may not be saved/);
+    expect(alert.textContent).toMatch(/reloaded/);
+    expect(within(alert).queryByRole('button')).toBeNull();
+    expect(calls.filter((c) => c.key === 'PATCH /api/admin/providers/myembed')).toHaveLength(1);
+  });
+
+  it('SAVE_UNKNOWN on a form save closes the form, so nothing is sent twice by a blind retry', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([custom()]),
+      'PATCH /api/admin/providers/myembed': json({ success: false, error: 'SAVE_UNKNOWN' }, 503),
+    });
+    renderPage();
+    fireEvent.click(within(await row('myembed')).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(within(screen.getByRole('dialog')).getByPlaceholderText('My Embed'), { target: { value: 'Renamed' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save changes' }));
+    await giveReason('rename', 'Save');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toMatch(/may or may not be saved/);
+    expect(calls.filter((c) => c.key === 'PATCH /api/admin/providers/myembed')).toHaveLength(1);
+  });
+
+  it('undo RESTORED_OFF: shows the notice with Test as the next step', async () => {
+    stubApi({
+      'GET /api/admin/providers': listBody([custom({ revision: 5 })]),
+      'POST /api/admin/providers/myembed/undo': { success: true, provider: {}, notice: { code: 'RESTORED_OFF', message: 'restored with state off', contentHash: 'h' } },
+    });
+    renderPage();
+    fireEvent.click(within(await row('myembed')).getByRole('button', { name: 'Undo last change' }));
+    await giveReason('go back', 'Undo change');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/Restored, but off.*Test it, then turn it on/);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Test My Embed' }));
+    expect(screen.getByRole('dialog').textContent).toMatch(/Test: My Embed/);
+    expect(screen.getByRole('button', { name: 'Run test' })).toBeTruthy();
+  });
+
+  it('NetMirror: Test warns in the page first, then allows one test only', async () => {
+    const nm = shipped({ id: 'netmirror', record: { ...shipped().record, id: 'netmirror', label: 'NetMirror' } });
+    const { calls, confirmSpy } = stubApi({
+      'GET /api/admin/providers': listBody([nm]),
+      'POST /api/admin/providers/netmirror/test': { success: true, test: { passed: true, videoBytes: true, steps: [{ step: 'resolve', ok: true, rows: 1, ms: 10 }], at: NOW } },
+    });
+    renderPage();
+    fireEvent.click(within(await row('netmirror')).getByRole('button', { name: 'Test' }));
+    const warn = screen.getByRole('alertdialog');
+    expect(warn.textContent).toMatch('One test only. Repeated requests make NetMirror block us.');
+    expect(screen.queryByRole('button', { name: 'Run test' })).toBeNull();
+    fireEvent.click(within(warn).getByRole('button', { name: 'Open the test' }));
+    const run = screen.getByRole('button', { name: 'Run test' });
+    await act(async () => { fireEvent.click(run); });
+    await screen.findByRole('region', { name: 'Test result' });
+    expect(screen.getByRole('button', { name: 'Run test' }).disabled).toBe(true);
+    expect(calls.filter((c) => c.key === 'POST /api/admin/providers/netmirror/test')).toHaveLength(1);
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it('another provider opens its test without the NetMirror warning', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped()]) });
+    renderPage();
+    fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Test' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run test' })).toBeTruthy();
+  });
+
+  it('limits help names only what the provider reads', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped(), custom()]) });
+    renderPage();
+    fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Edit' }));
+    let d = screen.getByRole('dialog');
+    expect(d.textContent).toMatch(/reads segmentTimeoutMs \(milliseconds\)/);
+    expect(d.textContent).not.toMatch(/budgetMs|cooldownMs/);
+    expect(d.querySelector('textarea[placeholder*="segmentTimeoutMs"]')).toBeTruthy();
+    fireEvent.click(within(d).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(await row('myembed')).getByRole('button', { name: 'Edit' }));
+    d = screen.getByRole('dialog');
+    expect(d.textContent).toMatch(/reads budgetMs, stepTimeoutMs, segmentTimeoutMs/);
+    expect(d.textContent).not.toMatch(/cooldownMs/);
+  });
 });
 
 describe('provider admin rules', () => {
@@ -240,6 +332,14 @@ describe('provider admin rules', () => {
   it('diffChanges keeps only what differs', () => {
     const rec = custom().record;
     expect(diffChanges(rec, { label: 'My Embed', order: 5, favourite: false, surfaces: { server: true, web: true, apk: true } })).toEqual({ order: 5 });
+  });
+  it('limit keys per kind of provider; no example names cooldownMs', () => {
+    expect(limitKeys('code')).toEqual(['segmentTimeoutMs']);
+    expect(limitKeys('linked')).toEqual(['budgetMs', 'stepTimeoutMs', 'segmentTimeoutMs']);
+    for (const t of ['code', 'embed-hls', 'catalogue-hls', 'linked']) {
+      const ex = JSON.parse(limitsExample(t));
+      expect(Object.keys(ex).filter((k) => k !== 'why').every((k) => limitKeys(t).includes(k))).toBe(true);
+    }
   });
   it('storageWarning is null when the database is on', () => {
     expect(storageWarning({ supabase: 'on' })).toBeNull();

@@ -65,6 +65,7 @@ export function errorText(e) {
     PROVIDER_NOT_FOUND: 'The server does not know this provider. Reload the list.',
     BAD_TITLE: 'The test title is not valid.',
     STORE_UNAVAILABLE: 'The database write failed. Nothing was saved. Try again.',
+    SAVE_UNKNOWN: 'The database did not answer, so this change may or may not be saved. The list is reloaded: check it before you change anything again.',
     JSON_REQUIRED: 'The request was refused (JSON only).',
     INTERNAL_ERROR: 'The server failed. Nothing may have been saved: reload the list.',
   };
@@ -88,6 +89,28 @@ export function storageWarning(storage) {
 }
 
 // ---- turning on -------------------------------------------------------------
+
+/** The undo notice in words, or null. RESTORED_OFF: the content is back, off until a test passes. */
+export function undoNoticeText(notice) {
+  if (!notice) return null;
+  if (notice.code === 'RESTORED_OFF') return 'Restored, but off: this content has no passing test less than 24 hours old. Test it, then turn it on.';
+  return notice.message || notice.code || null;
+}
+
+/** NetMirror blocks repeated requests: the page warns before its test. */
+export const ONE_TEST_ONLY = { netmirror: 'One test only. Repeated requests make NetMirror block us.' };
+
+/**
+ * The limits a provider reads (lib/providers/schema.js): data types read
+ * budgetMs, stepTimeoutMs and segmentTimeoutMs; code providers read only
+ * segmentTimeoutMs. `why` is free text for both.
+ */
+export function limitKeys(type) {
+  return ['embed-hls', 'catalogue-hls', 'linked'].includes(type) ? ['budgetMs', 'stepTimeoutMs', 'segmentTimeoutMs'] : ['segmentTimeoutMs'];
+}
+export function limitsExample(type) {
+  return limitKeys(type).includes('budgetMs') ? '{"budgetMs": 12000, "stepTimeoutMs": 6000, "why": "slow host"}' : '{"segmentTimeoutMs": 20000, "why": "slow segments"}';
+}
 
 /** Why "Turn on" is disabled, or null when it may be pressed. */
 export function turnOnBlock(p) {
@@ -329,7 +352,7 @@ export function formToCommon(f) {
   let limits = null;
   if (lt) {
     try { limits = JSON.parse(lt); } catch { limits = undefined; }
-    if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw new FormError('limits', 'Limits must be a JSON object, for example {"budgetMs": 12000}');
+    if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw new FormError('limits', 'Limits must be a JSON object, for example {"segmentTimeoutMs": 20000}');
   }
   return {
     label: String(f.label || '').trim(),

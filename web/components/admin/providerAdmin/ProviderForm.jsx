@@ -3,9 +3,12 @@ import { useId, useState } from 'react';
 import AdminIcon from '../AdminIcon';
 import TestView, { TitleFields } from './TestView';
 import {
-  commonToForm, DEFAULT_TEST_TITLE, diffChanges, errorText, exampleSource, formToCommon, formToSource,
+  commonToForm, DEFAULT_TEST_TITLE, diffChanges, errorText, exampleSource, formToCommon, formToSource, limitKeys, limitsExample,
   PROXY_REASON_WORDS, SOURCE_FIELDS, sourceToForm, titleForApi, TYPE_INFO,
 } from '../../../lib/adminProviders';
+
+// Placeholders for "More source fields": a field each type accepts beyond the form.
+const EXTRA_EXAMPLE = { 'embed-hls': '{"notListedStatus": [404]}', 'catalogue-hls': '{"primaryFolder": "hls"}', linked: '{"budgetMs": 16000}' };
 
 const COMMON = ['label', 'group', 'order', 'favourite', 'needsProxy', 'proxyReason', 'surfaces', 'limits'];
 
@@ -205,7 +208,7 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
           ))}
           <details className="con-pa-more">
             <summary>More source fields (JSON)</summary>
-            <textarea className="con-input con-pa-textarea con-mono" rows={4} value={src.extra} onChange={setS('extra')} placeholder='{"budgetMs": 12000}' />
+            <textarea className="con-input con-pa-textarea con-mono" rows={4} value={src.extra} onChange={setS('extra')} placeholder={EXTRA_EXAMPLE[type] || '{}'} />
             {fieldErr('source.extra')}
           </details>
         </fieldset>
@@ -214,7 +217,8 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
       {can('limits') && (
         <details className="con-pa-more">
           <summary>Limits (JSON)</summary>
-          <textarea className="con-input con-pa-textarea con-mono" rows={2} value={f.limits} onChange={set('limits')} placeholder='{"budgetMs": 12000, "why": "slow host"}' />
+          <textarea className="con-input con-pa-textarea con-mono" rows={2} value={f.limits} onChange={set('limits')} placeholder={limitsExample(type)} />
+          <span className="con-pa-hint">This provider reads {limitKeys(type).join(', ')} (milliseconds), plus why as free text.</span>
           {fieldErr('limits')}
         </details>
       )}
