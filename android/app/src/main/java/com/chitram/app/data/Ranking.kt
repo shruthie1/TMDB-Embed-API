@@ -79,6 +79,8 @@ data class Source(
     val durationSec: Double? = null,
     /** The server doubts the row's length: below every other row, still pickable (web rankSources). */
     val lengthSuspect: Boolean = false,
+    /** The server's facts for the weighted order; null for a device row or an older server (Lift). */
+    val rankFacts: Lift.Facts? = null,
 )
 
 /** Answers "can this device decode this video codec family?" null = unknown. */
@@ -391,7 +393,16 @@ object Ranking {
             langRank = s.langRank?.takeIf { it == GUESS_FAILED || it == UNTAGGED_OK },
             durationSec = s.durationSec?.takeIf { it.isFinite() && it > 0 },
             lengthSuspect = s.lengthSuspect,
+            rankFacts = factsOf(s.rankFacts),
         )
+    }
+
+    /** The server's `rankFacts`, each number finite or left out; null when the row has none. */
+    internal fun factsOf(e: kotlinx.serialization.json.JsonElement?): Lift.Facts? {
+        val o = e as? kotlinx.serialization.json.JsonObject ?: return null
+        fun n(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { !it.isString }
+            ?.let { runCatching { it.content.toDouble() }.getOrNull() }?.takeIf { it.isFinite() }
+        return Lift.Facts(bad = n("bad"), learned = n("learned"), step = n("step"))
     }
 
     /** Known playable choices, excluding catalogue-only or unselectable audio. */
@@ -432,7 +443,58 @@ object Ranking {
     /** Inside tier 3: working untagged rows, then the failed guess, then the rest. */
     fun langRankOrder(s: Source): Int = when (s.langRank) { UNTAGGED_OK -> 0; GUESS_FAILED -> 1; else -> 2 }
 
-    fun rank(sources: List<Source>, preferred: String): List<Source> =
+    /**
+     * Today's order (the sort below), then the weighted order on top (Lift,
+     * docs/provider-architecture.md section 6): favourite and direct-here lift move a
+     * row up inside its group while the lift covers the cost. Group: every key the sort
+     * puts above the server's order (lengthSuspect, unsupported, Telugu or not, and
+     * langRankOrder outside Telugu). With no favourite and every row direct (or every
+     * row proxied) the list is today's.
+     */
+    fun rank(sources: List<Source>, preferred: String): List<Source> {
+        val base = baseRank(sources, preferred)
+        if (base.size < 2) return base
+        val tiers = IntArray(base.size) { tier(base[it], preferred) }
+        val group = { i: Int -> val s = base[i]; listOf(s.lengthSuspect, s.unsupported, if (tiers[i] <= 2) 0 else 1 + langRankOrder(s)) }
+        return lifted(base, group) { i, j ->
+            val row = base[i]; val above = base[j]
+            when {
+                // On-device vaplayer keeps today's rule: it goes after the other rows.
+                row.onDevice == VAPLAYER && above.onDevice != VAPLAYER -> Double.POSITIVE_INFINITY
+                else -> (if (tiers[i] <= 2 && tiers[j] <= 2) TIER_COST * maxOf(0, tiers[i] - tiers[j]) else 0.0) +
+                    (if (row.progressive && !above.progressive) HLS_COST else 0.0)
+            }
+        }
+    }
+
+    /** Passing a better Telugu tier (0, 1, 2) costs this much per tier. */
+    const val TIER_COST = 0.5
+    /** Passing an HLS row with a progressive one costs this much. */
+    const val HLS_COST = 0.5
+
+    /** True when this row plays direct on the APK: a direct route, and the record does not need the proxy. */
+    fun directHere(s: Source): Boolean =
+        (s.onDevice != null || !s.directUrl.isNullOrEmpty() || s.proxyUrl != null) && ProviderRecords.get(s.provider)?.needsProxy != true
+
+    /** Favourite weight if the row's provider is a favourite, plus direct weight if it plays direct here. */
+    fun deviceLift(s: Source, w: Map<String, Double> = Lift.weights, favourites: Set<String> = Favourites.active): Double =
+        (if (s.provider.lowercase() in favourites) w.getValue("favourite") else 0.0) + (if (directHere(s)) w.getValue("direct") else 0.0)
+
+    /** The row's facts: the server's, else the step from its height. A refused row is known bad. */
+    fun facts(s: Source): Lift.Facts {
+        val f = s.rankFacts ?: Lift.Facts(bad = 0.0, step = Lift.qualityStep(height(s)).toDouble())
+        return if (s.bytesRefused) f.copy(bad = maxOf(f.bad ?: 0.0, Lift.BAD_FULL)) else f
+    }
+
+    private fun lifted(base: List<Source>, group: (Int) -> Any, extra: (Int, Int) -> Double): List<Source> {
+        val w = Lift.weights
+        val fav = Favourites.active
+        val items = base.indices.map { i -> Lift.Item(group(i), deviceLift(base[i], w, fav), facts(base[i])) }
+        if (items.all { it.lift == items[0].lift }) return base
+        return Lift.order(items, w, extra).map { base[it] }
+    }
+
+    private fun baseRank(sources: List<Source>, preferred: String): List<Source> =
         sources.sortedWith(
             // A lengthSuspect row (server) goes below every other row, any language (web rankSources).
             compareBy<Source> { if (it.lengthSuspect) 1 else 0 }
@@ -468,7 +530,21 @@ object Ranking {
         return code in com.chitram.app.resolve.FirstSegment.REFUSED_CODES
     }
 
-    fun menuOrder(sources: List<Source>): List<Source> =
+    /**
+     * The server menu: the sort below, then the same weighted order as [rank]
+     * (favourites and direct play), so menu and playback agree. Group: lengthSuspect,
+     * unsupported, Telugu or not.
+     */
+    fun menuOrder(sources: List<Source>): List<Source> {
+        val base = baseMenuOrder(sources)
+        if (base.size < 2) return base
+        val telugu = BooleanArray(base.size) { i -> playableAudioLanguages(base[i]).any { lang -> sameLanguage(lang, "Telugu") } }
+        return lifted(base, { i -> listOf(base[i].lengthSuspect, base[i].unsupported, telugu[i]) }) { i, j ->
+            if (base[i].progressive && !base[j].progressive) HLS_COST else 0.0
+        }
+    }
+
+    private fun baseMenuOrder(sources: List<Source>): List<Source> =
         sources.sortedWith(
             // A lengthSuspect row is listed last, still pickable (web menuOrder.orderMenuChoices).
             compareBy<Source> { if (it.lengthSuspect) 1 else 0 }

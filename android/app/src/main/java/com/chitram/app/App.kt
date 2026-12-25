@@ -33,6 +33,8 @@ class App : Application(), ImageLoaderFactory {
     lateinit var progress: ProgressStore
     lateinit var myList: MyListStore
     lateinit var lastProvider: LastProviderStore
+    /** Favourite servers, on this device only (data/Favourites.kt). */
+    lateinit var favourites: com.chitram.app.data.FavouriteStore
     lateinit var recent: RecentSearchStore
     lateinit var playerPrefs: PlayerPrefs
     lateinit var resolveConfig: ResolveConfigStore
@@ -100,6 +102,8 @@ class App : Application(), ImageLoaderFactory {
         progress = ProgressStore(kv)
         myList = MyListStore(kv)
         lastProvider = LastProviderStore(kv)
+        favourites = com.chitram.app.data.FavouriteStore(kv)
+        com.chitram.app.data.Favourites.begin(favourites)
         recent = RecentSearchStore(kv)
         // Title logos seen before (data/LogoBook.kt), in their own small prefs file,
         // read once off the main thread so the first hero does not wait on disk.

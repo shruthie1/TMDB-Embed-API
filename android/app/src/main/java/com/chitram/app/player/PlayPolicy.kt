@@ -378,6 +378,15 @@ object PlayPolicy {
         return "$file|${langs.joinToString(",")}|${s.quality}"
     }
 
+    /** True when every row has the same device lift (Ranking.deviceLift): the ranked list is today's order. */
+    internal fun sameLift(sources: List<Source>): Boolean {
+        if (sources.size < 2) return true
+        val w = com.chitram.app.data.Lift.weights
+        val fav = com.chitram.app.data.Favourites.active
+        val first = Ranking.deviceLift(sources[0], w, fav)
+        return sources.all { Ranking.deviceLift(it, w, fav) == first }
+    }
+
     /** One row's sort keys for [ordered], worked out once per row (Fire TV 1.2.98: per comparison froze Main 1.2 s). */
     private class Keys(val index: Int, val s: Source, val suspect: Int, val unsupported: Int, val otherLang: Int, val deadFile: Int,
                        val lang: Int, val guess: Int, val bytesRefused: Int, val refused: Int, val proven: Int, val dist: Int)
@@ -409,7 +418,10 @@ object PlayPolicy {
      */
     fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?, proven: Set<String> = emptySet(), refused: Set<String> = emptySet(),
                 fileKeyOf: (Source) -> String? = ::fileKey): List<Source> {
-        val h = height?.takeIf { it > 0 }
+        // The weighted order (favourite, direct here) moved rows in the ranked list: then the
+        // failover walks that list, with no re-sort by picture height. With every lift equal
+        // the height match stays as before (docs/provider-architecture.md section 6).
+        val h = height?.takeIf { it > 0 }?.takeIf { sameLift(sources) }
         fun dist(s: Source): Int {
             if (h == null) return 0
             val sh = Ranking.height(s)

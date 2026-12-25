@@ -163,6 +163,8 @@ data class RawStream(
     val lengthSuspect: Boolean = false,
     /** Seek-bar thumbnails `{vtt, sprite?, headers}` (docs/api/thumbnails.md). Read as JSON so an odd value never fails the parse. */
     val thumbnails: kotlinx.serialization.json.JsonElement? = null,
+    /** Server `rankFacts` {bad, learned, step} of the weighted order (lib/ordering/lift.js). Read as JSON: an odd value never fails the parse. */
+    val rankFacts: kotlinx.serialization.json.JsonElement? = null,
 )
 
 /**

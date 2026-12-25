@@ -34,6 +34,11 @@ android {
         val providerRoutes = rootProject.file("../lib/routing/provider-routes.generated.json").readText()
             .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
         buildConfigField("String", "PROVIDER_ROUTES", "\"$providerRoutes\"")
+        // Start weights of the weighted order (docs/provider-architecture.md section 6).
+        // The live resolve-config `ordering` replaces them (data/Lift.kt).
+        val orderDefaults = rootProject.file("../lib/ordering/defaults.json").readText()
+            .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+        buildConfigField("String", "ORDER_DEFAULTS", "\"$orderDefaults\"")
         // Only ship the locales and densities we use.
         resourceConfigurations += listOf("en")
     }

@@ -30,7 +30,8 @@ class OrderedOnceTest {
 
     /** PlayPolicy.ordered as shipped in 1.2.98 (the reference order). */
     private fun legacy(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?, proven: Set<String>, refused: Set<String>, key: (Source) -> String?): List<Source> {
-        val h = height?.takeIf { it > 0 }
+        // Weighted order (favourites spec item 8): when the device lift moved rows, failover walks the ranked list.
+        val h = height?.takeIf { it > 0 }?.takeIf { PlayPolicy.sameLift(sources) }
         fun langRank(s: Source): Int = PlayPolicy.langRank(s, lang)
         fun dist(s: Source): Int {
             if (h == null) return 0

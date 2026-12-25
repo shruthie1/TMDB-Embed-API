@@ -198,6 +198,8 @@ data class ResolveConfig(
     val tmdb: TmdbAuth = TmdbAuth(),
     /** Provider records: shipped, overlaid with the served `providers` list (data/ProviderRecords.kt). */
     val providers: Map<String, com.chitram.app.data.ProviderRecord> = com.chitram.app.data.ProviderRecords.SHIPPED,
+    /** Weights of the weighted order (`ordering`, data/Lift.kt): each bad or missing one is the shipped default. */
+    val ordering: Map<String, Double> = com.chitram.app.data.Lift.DEFAULTS,
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -292,6 +294,7 @@ data class ResolveConfig(
                 prewarmExplicit = PREWARM_SECTIONS.any { prewarmFlag(root, it) != null },
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
                 providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
+                ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
             )
         }
 
@@ -539,6 +542,7 @@ class ResolveConfigStore(
             val old = current()
             mem = Copy(cfg, at, from)
             com.chitram.app.data.ProviderRecords.use(cfg.providers)
+            com.chitram.app.data.Lift.use(cfg.ordering)
             kv.put(KEY, r.body)
             kv.put(KEY_AT, at.toString())
             kv.put(KEY_FROM, from)
@@ -562,7 +566,7 @@ class ResolveConfigStore(
         val at = kv.get(KEY_AT)?.toLongOrNull() ?: 0L
         // No source recorded: written by a build that only fetched from the VM.
         val from = kv.get(KEY_FROM) ?: FROM_VM
-        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers) } }
+        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
     }
 
     /**

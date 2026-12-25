@@ -69,6 +69,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -1289,10 +1292,14 @@ private fun PhoneSettings(nav: Nav) {
     val st = updater.state
     // Re-read on return from the Languages screen.
     val langs = remember(nav.stack.size) { SettingsModel.languagesValue(App.instance.prefs) }
+    val favRows = remember { SettingsModel.favouriteRows() }
+    // Stored on this device only; a change counts from the next title opened.
+    var favs by remember { mutableStateOf(App.instance.favourites.ids().toSet()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GUTTER)) {
         PageTitle(SettingsModel.TITLE)
-        SettingsModel.groups(updater.isEnabled).forEach { g ->
-            Text(g.title, color = Tok.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp).semantics { heading() })
+        SettingsModel.groups(updater.isEnabled, favRows).forEach { g ->
+            Text(g.title, color = Tok.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = if (g.help != null) 2.dp else 8.dp).semantics { heading() })
+            if (g.help != null) Text(g.help, color = Tok.textMuted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
             Column(Modifier.fillMaxWidth().background(Tok.surfaceSolid, Tok.radiusLg)) {
                 g.rows.forEachIndexed { i, r ->
                     if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(Tok.border))
@@ -1304,12 +1311,41 @@ private fun PhoneSettings(nav: Nav) {
                                 onClick = if (tap == UpdateTap.None) null else ({ updater.tap(tap) }))
                         }
                         "version" -> SettingsRow(r.label, value = updater.currentName, chevron = false, onClick = null)
+                        else -> r.provider?.let { id ->
+                            FavouriteRow(r.label, on = id in favs) { App.instance.favourites.toggle(id); favs = App.instance.favourites.ids().toSet() }
+                        }
                     }
                 }
             }
         }
         // Web .lang-modal-credit: --text-xs, muted, centred. Was on the Languages tab.
         Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp))
+    }
+}
+
+/**
+ * A Favourite servers row, at least 56 dp: the record's label and a star, filled when
+ * on. The whole row is one toggle; TalkBack reads the label and "Favourite" or
+ * "Not favourite". Keyboard focus draws the rounded-rect ring. Web twin: the Settings
+ * star toggle (aria-pressed).
+ */
+@Composable
+private fun FavouriteRow(label: String, on: Boolean, onToggle: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .focusRing(focused, FocusTarget.SettingsRow, isTv = false, corner = 16.dp)
+            .clip(Tok.radiusLg)
+            .toggleable(value = on, interactionSource = src, indication = androidx.compose.material3.ripple(),
+                role = androidx.compose.ui.semantics.Role.Switch, onValueChange = { onToggle() })
+            .semantics { stateDescription = SettingsModel.favouriteState(on) }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Tok.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Icon(if (on) Icons.Filled.Star else Icons.Outlined.StarOutline, contentDescription = null,
+            tint = if (on) Tok.accent else Tok.textMuted, modifier = Modifier.padding(start = 8.dp).size(24.dp))
     }
 }
 

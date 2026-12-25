@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import com.chitram.app.App
@@ -1359,7 +1360,7 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             .semantics {
                                 if (item.key == com.chitram.app.player.REFRESH_KEY) { contentDescription = "${item.label}. ${item.detail}"; role = Role.Button; liveRegion = LiveRegionMode.Polite }
                                 else {
-                                    stateDescription = if (item.selected) "Selected" else "Not selected"
+                                    stateDescription = listOfNotNull(if (item.selected) "Selected" else "Not selected", SettingsModel.FAVOURITE.takeIf { item.favourite }).joinToString(", ")
                                     // "+N" on a Servers row: TalkBack hears every language.
                                     item.a11y.takeIf { it.isNotEmpty() }?.let { contentDescription = "${item.label}. ${item.detail}. $it" }
                                 }
@@ -1401,6 +1402,9 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                             }
                             else if (item.detail.isNotEmpty()) BasicText(item.detail, style = detailStyle)  // Rule 1: wraps, never cut
                         }
+                        // A favourite server (Settings > Favourite servers): a filled star. Said in stateDescription.
+                        if (item.favourite) Icon(androidx.compose.material.icons.Icons.Filled.Star, contentDescription = null,
+                            tint = if (focused) PlayerUi.mark(true) else Tok.accent, modifier = Modifier.padding(start = 8.dp).size(if (isTv) 18.dp else 14.dp))
                     }
                 } }
             }

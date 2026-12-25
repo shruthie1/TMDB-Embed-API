@@ -65,6 +65,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2125,7 +2131,10 @@ private fun TvUpdateBar(
 private fun TvSettings(nav: Nav, at: MutableState<String?>) {
     val updater = App.instance.updater
     val st = updater.state
-    val order = SettingsModel.focusOrder(updater.isEnabled)
+    val favRows = remember { SettingsModel.favouriteRows() }
+    // Stored on this device only; a change counts from the next title opened.
+    var favs by remember { mutableStateOf(App.instance.favourites.ids().toSet()) }
+    val order = SettingsModel.focusOrder(updater.isEnabled, favRows)
     val reqs = remember(order) { order.associateWith { FocusRequester() } }
     val entry = reqs.getValue(SettingsModel.entry(at.value, order))
     val contentEntry = LocalContentEntry.current
@@ -2133,12 +2142,14 @@ private fun TvSettings(nav: Nav, at: MutableState<String?>) {
     SideEffect { contentEntry.value = entry }
     LaunchedEffect(Unit) { entry.focusWhenAttached() }
     val langs = remember { SettingsModel.languagesValue(App.instance.prefs) }
-    Column(Modifier.fillMaxSize().padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)) {
+    // Scrolls: the Favourite servers rows run past one screen. A focused row is brought into view.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px)) {
         Text(SettingsModel.TITLE, style = TextStyle(color = Tok.text, fontSize = TvWeb.PAGE_TITLE.pxSp, fontWeight = FontWeight.ExtraLight), modifier = Modifier.padding(bottom = 10.dp))
         // Room for the ring (3px at a 3px offset) on every side of the rows.
         Column(Modifier.widthIn(max = 520.dp).padding(horizontal = FOCUS_PAD_X / 2)) {
-            SettingsModel.groups(updater.isEnabled).forEach { g ->
-                Text(g.title, color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+            SettingsModel.groups(updater.isEnabled, favRows).forEach { g ->
+                Text(g.title, color = Tok.textSecondary, fontSize = TvWeb.ROW_LABEL.pxSp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp, bottom = if (g.help != null) 2.dp else 6.dp))
+                if (g.help != null) Text(g.help, color = Tok.textMuted, fontSize = TvWeb.SUMMARY.pxSp, modifier = Modifier.padding(bottom = 6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     g.rows.forEach { r ->
                         val mod = reqs[r.key]?.let { fr ->
@@ -2165,6 +2176,9 @@ private fun TvSettings(nav: Nav, at: MutableState<String?>) {
                                 TvSettingsRow(r.label, SettingsModel.updateValue(st), dot = SettingsModel.hasUpdate(st), modifier = mod) { updater.tap(tap) }
                             }
                             "version" -> TvSettingsRow(r.label, updater.currentName, modifier = mod, onClick = null)
+                            else -> r.provider?.let { id ->
+                                TvFavouriteRow(r.label, on = id in favs, modifier = mod) { App.instance.favourites.toggle(id); favs = App.instance.favourites.ids().toSet() }
+                            }
                         }
                     }
                 }
@@ -2172,6 +2186,38 @@ private fun TvSettings(nav: Nav, at: MutableState<String?>) {
         }
         // Web .lang-modal-credit on TV: --text-sm 15px, muted. Was in the Languages panel.
         Text(Attribution.TMDB, color = Tok.textMuted, fontSize = 15f.pxSp, modifier = Modifier.padding(top = 16.dp))
+    }
+}
+
+/**
+ * A Favourite servers row on TV: the record's label and a star, filled when on. OK
+ * toggles it. Same button style and ring as [TvSettingsRow]; the screen reader hears the
+ * label and "Favourite" or "Not favourite". Phone twin: FavouriteRow.
+ */
+@Composable
+private fun TvFavouriteRow(label: String, on: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Surface(
+        onClick = onToggle,
+        modifier = modifier.returnTarget().fillMaxWidth().focusRing(focused, FocusTarget.SettingsRow, isTv = true, corner = TvWeb.RADIUS.px)
+            .semantics { role = androidx.compose.ui.semantics.Role.Switch; stateDescription = SettingsModel.favouriteState(on) },
+        shape = ClickableSurfaceDefaults.shape(RADIUS),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Tok.surface, contentColor = Tok.text,
+            focusedContainerColor = Btn.bgFocus, focusedContentColor = Btn.fgFocus,
+            pressedContainerColor = Btn.bgFocusPressed,
+        ),
+        glow = ClickableSurfaceDefaults.glow(),
+        interactionSource = src,
+    ) {
+        val ink = if (focused) Btn.fgFocus else Tok.text
+        Row(Modifier.fillMaxWidth().heightIn(min = 72f.px).padding(horizontal = 20f.px), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = ink, fontSize = TvWeb.BTN_FONT.pxSp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Icon(if (on) Icons.Filled.Star else Icons.Outlined.StarOutline, contentDescription = null,
+                tint = if (focused) Btn.fgFocus else if (on) Tok.accent else Tok.textMuted, modifier = Modifier.padding(start = 8f.px).size(32f.px))
+        }
     }
 }
 
