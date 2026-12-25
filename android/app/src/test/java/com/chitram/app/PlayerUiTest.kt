@@ -3,6 +3,7 @@ package com.chitram.app
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chitram.app.ui.common.CtlMetrics
 import com.chitram.app.ui.common.PlayerUi
 import org.junit.Assert.*
 import org.junit.Test
@@ -39,6 +40,17 @@ class PlayerUiTest {
         assertEquals(px("--player-back-hit").dp, PlayerUi.phone.backHit)
         assertEquals(px("--player-tv-back-hit").dp, PlayerUi.tv.backHit)
         assertEquals(tok("--player-tv-hide-ms").toLong(), PlayerUi.tv.hideMs)
+    }
+
+    /** The bar is slim: the focus highlight is as high as the button (owner, 2026-12-25). */
+    @Test fun barButtonsStaySlim() {
+        val phone = CtlMetrics.of(false); val tv = CtlMetrics.of(true)
+        assertEquals(px("--player-hit-touch").dp, phone.target)
+        assertEquals(px("--player-icon").dp, phone.glyph)
+        assertEquals(40.dp, tv.target)
+        assertEquals(20.dp, tv.glyph)
+        assertEquals("play is no bigger than the rest", tv.target, tv.primary)
+        assertEquals(phone.target, phone.primary)
     }
 
     @Test fun noBackgroundAtRestSoftHighlightOnFocusNoSelectedFill() {

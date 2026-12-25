@@ -32,11 +32,22 @@ const tvBlock = tokens.slice(tokens.indexOf('[data-tv="true"]{'));
 const all = rules(css);
 const CONTROLS = ['.icon-btn', '.pctl-pick-btn', '.pbtn'];
 
+describe('web TV bar', () => {
+  it('stays slim: no older TV rule sets a target over 52px', () => {
+    const old = read('../app/tv-compact.css');
+    const m = old.match(/\.pctl \.icon-btn\{min-width:clamp\((\d+)px,[\d.]+vw,(\d+)px\)/);
+    expect(Number(m[1])).toBeLessThanOrEqual(40);
+    expect(Number(m[2])).toBeLessThanOrEqual(52);
+  });
+});
+
 describe('player tokens', () => {
   it('exist in :root with the agreed sizes', () => {
-    expect(tok('--player-icon')).toBe('24px');
-    expect(tok('--player-hit')).toBe('44px');
-    expect(tok('--player-row-h')).toBe('44px');
+    expect(tok('--player-icon')).toBe('20px');
+    expect(tok('--player-hit')).toBe('36px');
+    expect(tok('--player-hit-touch')).toBe('44px');
+    expect(css).toMatch(/@media \(pointer:coarse\)\{html:not\(\[data-tv="true"\]\):root \.player\{--player-hit:var\(--player-hit-touch\);--player-row-h:var\(--player-row-h-touch\)/);
+    expect(tok('--player-row-h')).toBe('40px');
     expect(tok('--player-row-h-touch')).toBe('48px');
     expect(tok('--player-row-font')).toBe('15px');
     expect(tok('--player-panel-w')).toBe('320px');
@@ -44,9 +55,10 @@ describe('player tokens', () => {
     expect(tok('--player-panel-bg')).toBe('rgb(12 12 16 / .88)');
   });
   it('TV sizes live in --player-tv-* and are mapped under [data-tv]', () => {
-    expect(tok('--player-tv-icon')).toBe('36px');
-    expect(tok('--player-tv-row-h')).toBe('56px');
-    expect(tok('--player-tv-row-font')).toBe('20px');
+    expect(tok('--player-tv-icon')).toBe('28px');
+    expect(tok('--player-tv-hit')).toBe('48px');
+    expect(tok('--player-tv-row-h')).toBe('48px');
+    expect(tok('--player-tv-row-font')).toBe('18px');
     expect(tok('--player-tv-panel-w')).toBe('420px');
     expect(tok('--player-tv-title')).toBe('28px');
     expect(tok('--player-tv-subtitle')).toBe('18px');

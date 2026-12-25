@@ -65,6 +65,16 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Slimmer player bar** (web and APK; `--player-*`, `CtlMetrics`). The owner found the buttons
+  and their focus highlight bulky. Fire TV: buttons 60 to 40 dp, play disc 64 to 40 dp, list
+  rows 56 to 44 dp, a shorter dark strip behind the bar. Web: buttons 44 to 36 px with a mouse;
+  touch keeps 44 px. Web TV at 1920 wide: buttons 84 to
+  52 px, icons 38 to 28 px, time text 31 to 22 px, thinner seek line.
+- **Freeze just after the picture starts** (APK; `Ranking`, `AudioMenuMemo`). Joining the full
+  server list built 41 MB of short-lived objects per run, and the top chip rebuilt the Audio
+  sheet twice a second, so the main thread waited for memory cleanup. One run now makes 1.7 MB,
+  same rows, order and languages. Fire TV, Leo: 1372 ms, then 1246 and 736 ms before; none in
+  two plays after.
 - **TV cut the left and right of wide films** (APK, TV). A saved "Fill" drew KGF 2 at
   2529x1080 on the 1920 wide Fire TV, 304 px off each side. The picture options sat below
   the quality rows, off screen, so the setting could not be seen. The TV bar now has a

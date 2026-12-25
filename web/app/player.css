@@ -51,7 +51,7 @@ html[data-tv="true"]:root .player :is(.icon-btn,.pctl-pick-btn,.tvbar-btn,.tvbar
 html[data-tv="true"]:root .player .pctl-row{gap:var(--space-3)}
 
 /* Icon with its value beside it ("Audio  Telugu"): a plain label, no chip. */
-:root .player .pctl-pick-btn{width:auto;padding:0 var(--space-3);gap:var(--space-2)}
+:root .player .pctl-pick-btn{width:auto;padding:0 var(--space-2-5);gap:var(--space-1-5)}
 :root .player .pctl-pick-badge{font-size:var(--player-label);font-weight:var(--player-weight);
   color:inherit;max-width:16ch;letter-spacing:0}
 :root .player .pctl-pick-chev{display:none}
@@ -83,8 +83,10 @@ html[data-tv="true"]:root .player :is(.pmenu,.pmenu-sheet,.pmenu-pick){right:var
     padding-bottom:env(safe-area-inset-bottom);
   }
   html:not([data-tv="true"]):root .player :is(.pmenu-item,.pctl-pick-btn,.sheet-picks .pctl-pick-btn){min-height:var(--player-row-h-touch)}
-  html:not([data-tv="true"]):root .player{--player-back-hit:44px}
+  html:not([data-tv="true"]):root .player{--player-back-hit:44px;--player-hit:var(--player-hit-touch)}
 }
+/* Any touch screen (wide phone, tablet) keeps the 44px target; a mouse gets the slim one. */
+@media (pointer:coarse){html:not([data-tv="true"]):root .player{--player-hit:var(--player-hit-touch);--player-row-h:var(--player-row-h-touch)}}
 /* The settings sheet's wrapper is a plain column. */
 :root .player .pmenu-settings{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
 /* Quality or Server opened from Settings: its list takes the sheet's place. */
@@ -238,7 +240,7 @@ html[data-tv="true"]:root .player .sheet-sub :is(.pmenu,.pmenu-pick,.pmenu-unifi
   position:static;width:auto;max-height:none;border-radius:0;background:none;
 }
 html[data-tv="true"]:root .player :is(.pmenu .pmenu-item,.pmenu-sheet .pmenu-item,.pmenu-item){
-  min-height:var(--player-row-h);padding:var(--space-2) var(--player-row-pad-x);font-size:var(--player-row-font);
+  min-height:var(--player-row-h);padding:var(--space-1) var(--player-row-pad-x);font-size:var(--player-row-font);
 }
 html[data-tv="true"]:root .player .pmenu-copy .pmenu-text{font-size:var(--player-row-font)}
 html[data-tv="true"]:root .player .pmenu-copy .pmenu-meta{font-size:var(--player-row-meta-font);display:block;-webkit-line-clamp:unset;overflow:visible}

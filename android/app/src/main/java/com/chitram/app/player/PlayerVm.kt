@@ -2776,10 +2776,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     private fun groups(type: Int) = tracks.groups.filter { it.type == type }
 
-    fun audioItems(): List<MenuItem> =
-        audioMenu(groups(C.TRACK_TYPE_AUDIO), sources, current,
-            unnamed = current?.let { LoadingModel.langOf(it, desiredAudio()) },
-            curLang = current?.let { LoadingModel.langOf(it, g.prefs.preferredAudio()) })
+    /** [audioItems] for its last inputs: the top chip asks on every recomposition (AudioMenuMemo). */
+    private val audioMemo = AudioMenuMemo()
+
+    fun audioItems(): List<MenuItem> {
+        val cur = current
+        val unnamed = cur?.let { LoadingModel.langOf(it, desiredAudio()) }
+        val curLang = cur?.let { LoadingModel.langOf(it, g.prefs.preferredAudio()) }
+        return audioMemo.get(tracks, sources, cur, unnamed, curLang) { audioMenu(groups(C.TRACK_TYPE_AUDIO), sources, cur, unnamed, curLang) }
+    }
 
     /** Top-chip language: what plays, else the viewer's pick ([desiredAudio]), else the row's. */
     fun audioLabel(): String? = current?.let { audioLabel(audioItems(), it, desiredAudio()) }

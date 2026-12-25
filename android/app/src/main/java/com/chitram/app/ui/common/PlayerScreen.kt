@@ -754,8 +754,8 @@ private fun Controls(
 
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.85f))))
-                .padding(top = 36.dp, bottom = if (isTv) 24.dp else 6.dp),
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.4f), Color.Black.copy(alpha = 0.78f))))
+                .padding(top = 24.dp, bottom = if (isTv) 20.dp else 6.dp),
         ) {
             // Time | seek line | length. Tap the length for time remaining.
             var remaining by remember { mutableStateOf(false) }
@@ -769,7 +769,7 @@ private fun Controls(
                     modifier = tw.then(if (isTv) Modifier else Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { remaining = !remaining; poke() }),
                 )
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(start = inset, end = inset, top = if (isTv) 10.dp else 0.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(start = inset, end = inset, top = if (isTv) 4.dp else 0.dp)) {
                 // Labels only where all of them fit at full size; icons always do.
                 // Need: about 840dp on TV and 700dp on a phone. The Next episode pill
                 // adds about 100dp; on TV the Picture label and some gap make room for it.
@@ -798,14 +798,17 @@ private fun Controls(
     }
 }
 
-/** Sizes per form factor. Phone targets are 48dp (touch floor); TV targets 60dp. */
-private class CtlMetrics(
+/**
+ * Bar sizes per form factor. Slim on purpose (owner, 2026-12-25: "bulky"): the focus
+ * highlight is as high as the target. Phone keeps 44dp, --player-hit-touch. PlayerUiTest.
+ */
+internal class CtlMetrics(
     val side: Dp, val target: Dp, val primary: Dp, val glyph: Dp, val primaryGlyph: Dp, val gap: Dp,
     val title: TextUnit, val small: TextUnit, val time: TextUnit, val label: TextUnit, val timeWidth: Dp,
 ) {
     companion object {
-        private val phone = CtlMetrics(20.dp, 48.dp, 52.dp, 24.dp, 28.dp, 4.dp, 17.sp, 13.sp, 13.sp, 13.sp, 58.dp)
-        private val tv = CtlMetrics(48.dp, 60.dp, 64.dp, 28.dp, 32.dp, 12.dp, 26.sp, 16.sp, 17.sp, 17.sp, 84.dp)
+        private val phone = CtlMetrics(20.dp, 44.dp, 44.dp, 20.dp, 24.dp, 4.dp, 17.sp, 13.sp, 13.sp, 13.sp, 58.dp)
+        private val tv = CtlMetrics(48.dp, 40.dp, 40.dp, 20.dp, 22.dp, 10.dp, 24.sp, 15.sp, 15.sp, 15.sp, 76.dp)
         fun of(isTv: Boolean) = if (isTv) tv else phone
     }
 }
@@ -944,12 +947,12 @@ private fun CtlButton(
             .clip(shape)
             .background(bg)
             .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .padding(horizontal = if (label == null) 0.dp else 12.dp),
+            .padding(horizontal = if (label == null) 0.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         Glyph(icon, contentDescription = description, tint = fg, size = if (primary) m.primaryGlyph else m.glyph, numeral = numeral)
-        if (label != null) BasicText(label, style = TextStyle(color = fg, fontSize = m.label, fontWeight = FontWeight.Medium), maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        if (label != null) BasicText(label, style = TextStyle(color = fg, fontSize = m.label, fontWeight = FontWeight.Medium), maxLines = 1, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -1130,8 +1133,8 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                                     item.a11y.takeIf { it.isNotEmpty() }?.let { contentDescription = "${item.label}. ${item.detail}. $it" }
                                 }
                             }
-                            .heightIn(min = if (isTv) 56.dp else 40.dp)
-                            .padding(horizontal = if (isTv) 12.dp else 10.dp, vertical = if (isTv) 10.dp else 4.dp),
+                            .heightIn(min = if (isTv) 44.dp else 40.dp)
+                            .padding(horizontal = if (isTv) 12.dp else 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(if (isTv) 20.dp else 16.dp), contentAlignment = Alignment.Center) {
@@ -1145,10 +1148,10 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
                         Column(Modifier.weight(1f)) {
                             val labelColor = PlayerUi.rowContent(item.selected, focused, item.dim)
                             val weight = if (item.selected) FontWeight.Medium else FontWeight.Normal
-                            BasicText(item.label, style = if (isTv) TextStyle(color = labelColor, fontSize = 18.sp, fontWeight = weight)
+                            BasicText(item.label, style = if (isTv) TextStyle(color = labelColor, fontSize = 17.sp, lineHeight = 21.sp, lineHeightStyle = TightLines, fontWeight = weight)
                                 else TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 17.sp, lineHeightStyle = TightLines, fontWeight = weight), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val detailColor = PlayerUi.fgMuted
-                            val detailStyle = if (isTv) TextStyle(color = detailColor, fontSize = 14.sp)
+                            val detailStyle = if (isTv) TextStyle(color = detailColor, fontSize = 13.sp, lineHeight = 16.sp, lineHeightStyle = TightLines)
                                 else TextStyle(color = detailColor, fontSize = 12.sp, lineHeight = 14.sp, lineHeightStyle = TightLines)
                             // Server cards (provider rows and the rows inside one): ONE line, never
                             // taller (2026-12-24, user). Only the language names give way, with an

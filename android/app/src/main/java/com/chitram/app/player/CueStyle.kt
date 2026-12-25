@@ -31,8 +31,8 @@ internal object CueStyle {
     /** Clearance above the controls while they are shown. */
     const val BAR_GAP_DP = 12f
     /** Height of the bottom controls (seek bar and button row), without the gap. */
-    const val PHONE_CONTROLS_DP = 118f
-    const val TV_CONTROLS_DP = 158f
+    const val PHONE_CONTROLS_DP = 98f
+    const val TV_CONTROLS_DP = 112f
     const val MAX_LINES = 2
     const val LINE_HEIGHT = 1.25f
     val COLOR = Color(0xFFF2F2F2)

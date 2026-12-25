@@ -86,7 +86,8 @@ describe('player control row', () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const strip = (f) => readFileSync(resolve(process.cwd(), f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(strip('app/tokens.css')).toMatch(/--player-hit:44px/);
+    expect(strip('app/tokens.css')).toMatch(/--player-hit-touch:44px/);
+    expect(strip('app/player.css')).toMatch(/--player-hit:var\(--player-hit-touch\)/);
     expect(strip('app/player.css')).toMatch(/\.player :is\(\.icon-btn,[^)]*\)\{[^}]*min-width:var\(--player-hit\);min-height:var\(--player-hit\)/);
   });
 

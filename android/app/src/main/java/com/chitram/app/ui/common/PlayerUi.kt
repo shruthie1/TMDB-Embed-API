@@ -33,9 +33,9 @@ object PlayerUi {
         val chevron: Dp, val backHit: Dp,
     )
     /** :root --player-*. */
-    val phone = Sizes(24.dp, 44.dp, 14.sp, 18.sp, 14.sp, 320.dp, 44.dp, 15.sp, 13.sp, 20.dp, 12.sp, 4000L, 20.dp, 40.dp)
+    val phone = Sizes(20.dp, 36.dp, 13.sp, 18.sp, 14.sp, 320.dp, 40.dp, 15.sp, 13.sp, 20.dp, 12.sp, 4000L, 20.dp, 40.dp)
     /** --player-tv-*. */
-    val tv = Sizes(36.dp, 64.dp, 20.sp, 28.sp, 18.sp, 420.dp, 56.dp, 20.sp, 17.sp, 24.dp, 16.sp, 5000L, 24.dp, 48.dp)
+    val tv = Sizes(28.dp, 48.dp, 18.sp, 28.sp, 18.sp, 420.dp, 48.dp, 18.sp, 15.sp, 24.dp, 16.sp, 5000L, 24.dp, 48.dp)
     /** --player-row-h-touch. */
     val rowHTouch = 48.dp
 

@@ -174,23 +174,24 @@
   --player-fg-dim:rgb(var(--rgb-white) / .7);           /* panel rows that are not active */
   --player-fg-muted:rgb(var(--rgb-white) / .55);        /* secondary lines, section labels */
   --player-icon-shadow:drop-shadow(0 1px 3px rgb(var(--rgb-black) / .6));
-  --player-icon:24px;                                   /* bar icon glyph */
-  --player-hit:44px;                                    /* bar icon target */
-  --player-center-play:72px;                            /* phone centre play target */
-  --player-center-play-icon:40px;
-  --player-center-seek-icon:32px;
-  --player-label:14px;                                  /* labels beside icons, time */
+  --player-icon:20px;                                   /* bar icon glyph */
+  --player-hit:36px;                                    /* bar icon target */
+  --player-hit-touch:44px;                              /* same target on a phone */
+  --player-center-play:60px;                            /* phone centre play target */
+  --player-center-play-icon:34px;
+  --player-center-seek-icon:28px;
+  --player-label:13px;                                  /* labels beside icons, time */
   --player-title:18px;
   --player-weight:var(--weight-medium);                 /* desktop weight on every surface, never bold */
   --player-focus-bg:rgb(var(--rgb-white) / .12);        /* soft round highlight, focus only */
   --player-hover-bg:rgb(var(--rgb-white) / .10);        /* mouse hover only */
   --player-pressed-bg:rgb(var(--rgb-white) / .16);
-  --player-focus-scale:1.1;                             /* icons grow on focus */
+  --player-focus-scale:1.04;                            /* icons grow on focus */
   --player-card-scale:1.03;                             /* cards and pills lift on focus */
   --player-scrim-top:linear-gradient(to bottom,rgb(var(--rgb-black) / .6),rgb(var(--rgb-black) / 0));
   --player-scrim-bottom:linear-gradient(to top,rgb(var(--rgb-black) / .78),rgb(var(--rgb-black) / .4) 55%,rgb(var(--rgb-black) / 0));
   --player-scrim-top-h:128px;
-  --player-scrim-bottom-h:200px;
+  --player-scrim-bottom-h:150px;
   --player-panel-bg:rgb(12 12 16 / .88);
   --player-panel-blur:blur(20px);
   --player-panel-radius:var(--radius-lg);
@@ -198,7 +199,7 @@
   --player-panel-bottom:96px;                           /* panel sits above the control bar, bottom-right */
   --player-panel-pad:var(--space-4);
   --player-divider:rgb(var(--rgb-white) / .08);         /* at most one, under the panel title */
-  --player-row-h:44px;
+  --player-row-h:40px;
   --player-row-h-touch:48px;                            /* phone touch target */
   --player-row-pad-x:var(--space-4);
   --player-row-gap:var(--space-3);
@@ -213,18 +214,18 @@
   --player-chevron:20px;                                /* panel back arrow glyph */
   --player-back-hit:40px;                               /* its hit target, round highlight */
   /* TV (1920x1080, ten feet). Mapped onto --player-* under [data-tv="true"]. */
-  --player-tv-icon:36px;
-  --player-tv-hit:64px;
-  --player-tv-label:20px;                               /* time, pick labels */
+  --player-tv-icon:28px;
+  --player-tv-hit:48px;
+  --player-tv-label:18px;                               /* time, pick labels */
   --player-tv-title:28px;
   --player-tv-subtitle:18px;
-  --player-tv-scrim-bottom-h:300px;
+  --player-tv-scrim-bottom-h:220px;
   --player-tv-panel-w:420px;
-  --player-tv-panel-bottom:200px;                       /* clears the timeline (y 899 of 1080) */
-  --player-tv-row-h:56px;
+  --player-tv-panel-bottom:140px;                       /* clears the timeline (y 940 of 1080) */
+  --player-tv-row-h:48px;
   --player-tv-row-pad-x:var(--space-5);
-  --player-tv-row-font:20px;
-  --player-tv-row-meta-font:17px;
+  --player-tv-row-font:18px;
+  --player-tv-row-meta-font:15px;
   --player-tv-check:24px;
   --player-tv-section-font:16px;
   --player-tv-hide-ms:5000;                             /* HIDE_TV_MS in v2 */

@@ -121,6 +121,13 @@ object Ranking {
     private val knownNames: Map<String, String> = java.util.Locale.getISOLanguages().mapNotNull { code ->
         codeName(code)?.let { it.lowercase(java.util.Locale.ROOT) to it }
     }.toMap()
+    /**
+     * Lower-case English name -> first ISO 639 code with that name, in getISOLanguages order:
+     * [languageCode]'s scan, built once. Fire TV 1.2.99: the scan built ~188 Locales per call.
+     */
+    private val codeByName: Map<String, String> = HashMap<String, String>().also { m ->
+        for (code in java.util.Locale.getISOLanguages()) codeName(code)?.let { m.putIfAbsent(it.lowercase(java.util.Locale.ROOT), code) }
+    }
     private val WORD = Regex("[A-Za-z]+")
     private val INDEX_PREFIX = Regex("^\\[\\d+]\\s*")
     private val NOT_A_LANGUAGE = Regex("^(?:track|audio|default|unknown|und|original)(?:\\s*[-#]?\\s*\\d+)?$", RegexOption.IGNORE_CASE)
@@ -148,8 +155,27 @@ object Ranking {
      * letters, 4 letters or 3 digits and the base is a known language, so
      * Telugu-Hindi is never split. pt-BR stays as given. Unknown values are kept raw.
      */
-    fun languageLabel(value: String?): String? {
-        val raw = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    fun languageLabel(value: String?): String? = value?.let { v -> memo(labelMemo, v, ::labelOf) }
+
+    /**
+     * [f] of [v], worked out once per value: a label depends only on the value and the
+     * JVM's locale names. Fire TV 1.2.99 (Leo): ranking 33 rows of 29 languages called
+     * it for each language on each comparison. Values are language strings, a small set;
+     * past [MEMO_MAX] a new value is worked out each time, never stored.
+     */
+    private fun memo(table: java.util.concurrent.ConcurrentHashMap<String, Any>, v: String, f: (String) -> String?): String? {
+        table[v]?.let { return if (it === NONE) null else it as String }
+        val out = f(v)
+        if (table.size < MEMO_MAX) table[v] = out ?: NONE
+        return out
+    }
+    private val NONE = Any()
+    private const val MEMO_MAX = 4096
+    private val labelMemo = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val canonMemo = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    private fun labelOf(value: String): String? {
+        val raw = value.trim().takeIf(String::isNotEmpty) ?: return null
         val key = raw.lowercase(java.util.Locale.ROOT).replace('_', '-')
         if (key.substringBefore('-') in setOf("und", "mul", "zxx", "unknown")) return null
         if (key in KEEP_REGION) return raw
@@ -176,11 +202,11 @@ object Ranking {
     /** ISO 639-1 code for a language in any spelling (Telugu, tel, tel-IN -> te), or null. */
     fun languageCode(value: String?): String? {
         val name = languageLabel(value) ?: return null
-        return java.util.Locale.getISOLanguages().firstOrNull { codeName(it)?.equals(name, true) == true }
+        return codeByName[name.lowercase(java.util.Locale.ROOT)]
     }
 
     /** The one audio-language comparison key: lower-case canonical label, null for unknown/und. */
-    fun canonLang(value: String?): String? = languageLabel(value)?.lowercase(java.util.Locale.ROOT)?.replace('_', '-')
+    fun canonLang(value: String?): String? = value?.let { v -> memo(canonMemo, v) { languageLabel(it)?.lowercase(java.util.Locale.ROOT)?.replace('_', '-') } }
 
     /** True when both values name the same known language (te == Telugu == tel-IN). */
     fun sameLanguage(a: String?, b: String?): Boolean {
@@ -526,9 +552,14 @@ object Ranking {
      * are never replaced by labels) and is not added again. Ids stay, so the playing
      * row is never switched. Returns (list, provider of each updated row).
      */
-    fun mergeMoreLanguages(sources: List<Source>, more: StreamsResponse, preferred: String, codecs: CodecSupport, pin: String? = null, manual: Boolean = false, runtimeMin: Int? = null): Pair<List<Source>, List<String>> {
-        fun key(s: Source) = s.provider.lowercase() to com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
+    fun mergeMoreLanguages(sources: List<Source>, more: StreamsResponse, preferred: String, codecs: CodecSupport, pin: String? = null, manual: Boolean = false, runtimeMin: Int? = null,
+                           fileKeyOf: (String) -> String = com.chitram.app.resolve.FileTags::fileKey): Pair<List<Source>, List<String>> {
+        fun key(s: Source) = s.provider.lowercase() to fileKeyOf(s.directUrl ?: s.url)
         val out = sources.toMutableList()
+        // Each shown row keyed once (Fire TV 1.2.99, Leo: once per full row was 4080 url parses per merge).
+        // An update below changes languages, bytesRefused or length, never provider or url, so the keys hold.
+        val at = HashMap<Pair<String, String>, MutableList<Int>>()
+        out.forEachIndexed { j, s -> at.getOrPut(key(s)) { ArrayList(1) } += j }
         val updated = ArrayList<String>()
         // Raw indexes of full rows that are the same file as a shown row: they update it, never join.
         val absorbed = HashSet<Int>()
@@ -536,9 +567,7 @@ object Ranking {
         more.streams.forEachIndexed { i, raw ->
             val f = toSource(raw, i, codecs) ?: return@forEachIndexed
             if (f.provider.equals("netmirror", true)) return@forEachIndexed
-            val k = key(f)
-            val hits = out.indices.filter { key(out[it]) == k }
-            if (hits.isEmpty()) return@forEachIndexed
+            val hits = at[key(f)] ?: return@forEachIndexed
             absorbed += i
             for (j in hits) {
                 com.chitram.app.resolve.FileTags.mergeLanguages(out[j], f)?.let { out[j] = it; updated += it.provider }
