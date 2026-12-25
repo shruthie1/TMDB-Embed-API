@@ -41,6 +41,8 @@
 
 const axios = require('axios');
 const hls = require('../lib/media/hlsManifest');
+// Page readers shared with the heal (lib/selfheal/vidrift.js).
+const { parseEmbedMeta, bigbangUrls } = require('../lib/media/vidriftPage');
 const { trackNameLanguage, knownLanguage } = require('../utils/streamSchema');
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -142,27 +144,6 @@ const UPSTREAM = {
     }),
 };
 
-// `var embedMeta = {...};` -> object, or null when the page has none.
-function parseEmbedMeta(html) {
-    const s = String(html || '');
-    const at = s.search(/embedMeta\s*=\s*\{/);
-    if (at < 0) return null;
-    const start = s.indexOf('{', at);
-    let depth = 0; let inStr = false; let esc = false;
-    for (let i = start; i < s.length; i++) {
-        const c = s[i];
-        if (inStr) {
-            if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false;
-            continue;
-        }
-        if (c === '"') inStr = true;
-        else if (c === '{') depth++;
-        else if (c === '}' && --depth === 0) {
-            try { return JSON.parse(s.slice(start, i + 1)); } catch { return null; }
-        }
-    }
-    return null;
-}
 
 // `var subtitleTracks = [...]` -> array, or [] when the page has none.
 // RRR 2026-12-23: 69 entries {code, label, lang, url}, url relative to the
@@ -410,16 +391,6 @@ async function fetchPage(tmdbId, type, season, episode, deadline) {
     throw err;
 }
 
-// embedMeta.bigbangUrl then bigbangFallback (same master, another CDN):
-// absolute https URLs only. Measured RRR 2026-12-19: one master, AUDIO
-// renditions NAME="Russian" and NAME="Telugu", no LANGUAGE, no EXT-X-KEY.
-function bigbangUrls(meta) {
-    const out = [];
-    for (const u of [meta && meta.bigbangUrl, meta && meta.bigbangFallback]) {
-        if (typeof u === 'string' && /^https:\/\//.test(u) && !out.includes(u)) out.push(u);
-    }
-    return out;
-}
 
 // One master: the page host first, then the mirrors, inside the budget. A
 // BigBang entry carries absolute URLs: each is tried with the page host's
