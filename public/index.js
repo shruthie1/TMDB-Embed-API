@@ -152,19 +152,15 @@ function fillForm(data){
 	if(tmdbBanner){
 		const tmdbMissing = !((override.tmdbApiKeys && override.tmdbApiKeys.length) || (merged.tmdbApiKeys && merged.tmdbApiKeys.length) || override.tmdbApiKey || merged.tmdbApiKey);
 		const tmdbProvidersEnabled = [
-			merged.enableShowboxProvider !== false,
-			merged.enable4khdhubProvider !== false
+			merged.enableShowboxProvider !== false
 		].some(Boolean);
 		tmdbBanner.style.display = (tmdbMissing && tmdbProvidersEnabled)? 'block':'none';
 	}
 	const advBools = [
-		['enable4khdhubProvider','adv_enable4khdhub'],
-		['enableVixsrcProvider','adv_enableVixsrc'],
 		['enableProxy','adv_enableProxy'],
 		['disableCache','adv_disableCache'],
 		['enablePStreamApi','adv_enablePStream'],
-		['disableUrlValidation','adv_disableUrlValidation'],
-		['disable4khdhubUrlValidation','adv_disable4khdhubValidation']
+		['disableUrlValidation','adv_disableUrlValidation']
 	];
 	advBools.forEach(([cfgKey, elName])=>{ const el = f.elements[elName]; if(!el) return; const src = (override[cfgKey]!==undefined? override[cfgKey] : merged[cfgKey]); if(el.type==='checkbox'){ el.checked = !!src; } else { el.value = src? 'true':''; } });
 	const advTexts = [
@@ -174,8 +170,7 @@ function fillForm(data){
 	// Sync checkbox style advanced flags
 	const advFlagMap = {
 		adv_disableCache: 'disableCache',
-		adv_disableUrlValidation: 'disableUrlValidation',
-		adv_disable4khdhubValidation: 'disable4khdhubUrlValidation'
+		adv_disableUrlValidation: 'disableUrlValidation'
 	};
 	Object.entries(advFlagMap).forEach(([inputName, cfgKey]) => {
 		const el = f.elements[inputName];
@@ -239,13 +234,10 @@ async function save(){
 		payload.febboxCookies = cookiesVal? cookiesVal.split(',').filter(Boolean) : [];
 	}
 	const boolMap = {
-		adv_enable4khdhub:'enable4khdhubProvider',
-		adv_enableVixsrc:'enableVixsrcProvider',
 		adv_enableProxy:'enableProxy',
 		adv_disableCache:'disableCache',
 		adv_enablePStream:'enablePStreamApi',
-		adv_disableUrlValidation:'disableUrlValidation',
-		adv_disable4khdhubValidation:'disable4khdhubUrlValidation'
+		adv_disableUrlValidation:'disableUrlValidation'
 	};
 	Object.entries(boolMap).forEach(([formName,cfgKey])=>{ const el = f.elements[formName]; if(el) payload[cfgKey] = !!el.checked; });
 	const textMap = { adv_showboxCacheDir:'showboxCacheDir' };
@@ -329,14 +321,11 @@ async function clearAll(){
 		tmdbApiKey: null,
 		// Provider enable flags default to true
 		enableShowboxProvider: true,
-		enable4khdhubProvider: true,
-		enableVixsrcProvider: true,
 		enableProxy: false,
 		// Other defaults
 		disableCache: false,
 		enablePStreamApi: true,
 		disableUrlValidation: false,
-		disable4khdhubUrlValidation: false,
 		showboxCacheDir: null,
 		providerCheckTmdbId: null
 	};

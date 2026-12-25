@@ -98,8 +98,8 @@ describe('useResolve — sources', () => {
     act(() => emit.fn.onEvent({ type: 'validate-ok', provider: 'mapple',
       masterUrl: 'https://m/1.m3u8', t: 1 }));
     act(() => emit.fn.onDone({ provider: 'mapple', masterUrl: 'https://m/1.m3u8',
-      sources: [{ provider: 'mapple' }, { provider: 'videasy' }] }));
-    expect(api.sources.map(s => s.provider)).toEqual(['mapple', 'videasy']);
+      sources: [{ provider: 'mapple' }, { provider: 'vidrock' }] }));
+    expect(api.sources.map(s => s.provider)).toEqual(['mapple', 'vidrock']);
   });
 
   // movie/1440735 really returns NetMirror x3 and CastleTV x2. Keying the

@@ -33,7 +33,7 @@
 ---
 
 ## ✨ Features
-- **13 Built-in Providers** – Showbox/FebBox, 4KHDHub, VixSrc, Videasy, Vidlink, DahmerMovies, StreamFlix, VaPlayer, CastleTV, HDGharTV, NetMirror, OneTouchTV, ZXCStreams — with per-provider enable toggles + default selection.
+- **16 Built-in Providers** – Showbox/FebBox, VaPlayer, CastleTV, NetMirror, OneTouchTV, ShowsST, Mapple, MultiMovies, VidRock, VidRift, InsertUnit, VidOut, Cineverse, GDMirror, Nexus, HubCloud — with per-provider enable toggles + default selection.
 - **Multi-TMDB Key Rotation** – Supply multiple API keys; one is chosen randomly per request.
 - **🔥 Plugin System** – Drop new provider files in `providers/` and add its exported function to the registry map (`providers/registry.js` → `providerFunctionMap`). No core file edits required.
 - **Dynamic Filtering** – Minimum quality presets, custom JSON quality map, codec exclusion rules (presets + JSON).
@@ -161,11 +161,10 @@ If both `TMDB_API_KEY` and `TMDB_API_KEYS` are provided, rotation uses the array
 | `MIN_QUALITIES` | Min quality setting / JSON | Mirrored to the config model |
 | `EXCLUDE_CODECS` | Codec exclusion JSON | e.g. `{"excludeDV":true}` |
 | `FEBBOX_COOKIES` | FebBox JWT cookie(s) | Comma-separated; required for Showbox |
-| `ENABLE_<PROVIDER>_PROVIDER` | Per-provider enable flags | e.g. `ENABLE_4KHDHUB_PROVIDER=true` |
+| `ENABLE_<PROVIDER>_PROVIDER` | Per-provider enable flags | e.g. `ENABLE_CASTLETV_PROVIDER=true` |
 | `DISABLE_CACHE` | Disable internal caches | `true`/`false` |
 | `ENABLE_PSTREAM_API` | PStream API flag | Default `true` |
 | `DISABLE_URL_VALIDATION` | Skip general URL checks | Default `false` |
-| `DISABLE_4KHDHUB_URL_VALIDATION` | Skip 4khdhub URL checks | Default `false` |
 | `ENABLE_PROXY` | Mount proxy routes | Default `false` |
 | `PROVIDER_CHECK_TMDB_ID` | Title for dashboard functional checks | Default `278` |
 | `SHOWBOX_CACHE_DIR` | Custom Showbox cache directory | Optional |
@@ -214,9 +213,9 @@ Saving in the UI writes only changed keys. Setting a field to empty removes the 
 **Override File:** `utils/user-config.json`
 ```json
 {
-  "defaultProviders": ["4khdhub"],
+  "defaultProviders": ["castletv"],
   "tmdbApiKeys": ["KEY_A","KEY_B"],
-  "enable4khdhubProvider": true,
+  "enableCastletvProvider": true,
   "providerCheckTmdbId": "278"
 }
 ```
@@ -242,20 +241,12 @@ The API supports a plugin system. Drop a new provider file in the `providers/` f
 
 ### Current Built-in Providers
 - `showbox` - Showbox/FebBox streams (requires FebBox JWT cookie)
-- `4khdhub` - 4KHDHub streams
-- `vixsrc` - VixSrc streams
-- `videasy` - Videasy streams (10 servers via enc-dec.app)
-- `vidlink` - Vidlink streams
-- `dahmermovies` - DahmerMovies streams (direct file links)
-- `streamflix` - StreamFlix streams (direct MP4 links)
 - `vaplayer` - VaPlayer streams (HLS via IMDb ID)
 - `castletv` - CastleTV streams (AES-128 encrypted API)
-- `hdghartv` - HDGharTV streams (title-matched search + IMDb verification)
 - `netmirror` - NetMirror streams (Netflix direct + NewTV platform fallback)
 - `onetouchtv` - OneTouchTV streams (AES-256 encrypted API)
-- `zxcstreams` - ZXCStreams streams (multi-server backend, dynamic domain discovery)
 
-Providers that rely on title resolution against TMDB (`castletv`, `hdghartv`, `onetouchtv`, `zxcstreams`, `vaplayer`, `netmirror`) require at least one TMDB API key configured.
+Providers that rely on title resolution against TMDB (`castletv`, `onetouchtv`, `vaplayer`, `netmirror`) require at least one TMDB API key configured.
 
 ### Adding a New Provider
 1. **Create** `providers/yourprovider.js` with your stream fetching logic
@@ -265,18 +256,10 @@ Providers that rely on title resolution against TMDB (`castletv`, `hdghartv`, `o
    // providers/registry.js
    const providerFunctionMap = {
      'Showbox.js': 'getStreamsFromTmdbId',
-     '4khdhub.js': 'get4KHDHubStreams',
-     'vixsrc.js': 'getVixsrcStreams',
-     'videasy.js': 'getVideasyStreams',
-     'vidlink.js': 'getVidlinkStreams',
-     'dahmermovies.js': 'getDahmermoviesStreams',
-     'streamflix.js': 'getStreamflixStreams',
      'vaplayer.js': 'getVaplayerStreams',
      'castletv.js': 'getCastletvStreams',
-     'hdghartv.js': 'getHdghartvStreams',
      'netmirror.js': 'getNetmirrorStreams',
      'onetouchtv.js': 'getOnetouchtvStreams',
-     'zxcstreams.js': 'getZxcstreamsStreams',
      'yourprovider.js': 'getYourproviderStreams'
    };
    ```
@@ -367,7 +350,6 @@ Filtering passes through `applyFilters` to enforce min quality + codec exclusion
 | `disableCache` | false | Disables internal caches |
 | `enablePStreamApi` | true | PStream API flag |
 | `disableUrlValidation` | false | Skip general URL pattern validation checks |
-| `disable4khdhubUrlValidation` | false | Skip 4khdhub-specific URL validation |
 | `enableProxy` | false | Mounts proxy routes and rewrites stream URLs through them |
 | `providerCheckTmdbId` | `278` | TMDB ID used by dashboard functional checks |
 | `showboxCacheDir` | — | Custom Showbox cache directory |

@@ -63,7 +63,7 @@ test('a plain upstream URL, with or without a url= param, is unchanged', () => {
     for (const plain of [
         'https://up.example/hls/master.m3u8?token=x',
         'https://cdn.example/play?url=https%3A%2F%2Fx.example%2Fa.m3u8&sig=1',
-        'https://vidlink.example/proxy/wiwii/abc/master.m3u8',
+        'https://other-site.example/proxy/wiwii/abc/master.m3u8',
     ]) {
         const [row] = processStreamsForProxy([{ url: plain }], SERVER);
         assert.equal(innerOf(row.url), plain);

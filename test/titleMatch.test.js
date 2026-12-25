@@ -20,7 +20,7 @@ const src = (f) => fs.readFileSync(path.join(PROVIDERS, f), 'utf8');
 // Every provider that matches on a TITLE string must deaccent before it
 // strips to [a-z0-9]. Providers that match on an IMDB/TMDB id are immune and
 // are deliberately not listed.
-const TITLE_MATCHERS = ['castletv.js', 'netmirror.js', 'onetouchtv.js', '4khdhub.js'];
+const TITLE_MATCHERS = ['castletv.js', 'netmirror.js', 'onetouchtv.js'];
 
 test('every title-matching provider deaccents before stripping', () => {
     // The rule now lives in one place, so pin it there by BEHAVIOUR rather
@@ -32,7 +32,7 @@ test('every title-matching provider deaccents before stripping', () => {
 
     // And every title-based provider must route through it. Providers that
     // match on an IMDB/TMDB id are immune and are deliberately not listed.
-    for (const f of TITLE_MATCHERS.concat('dahmermovies.js')) {
+    for (const f of TITLE_MATCHERS) {
         assert.match(src(f), /require\(['"]\.\.\/utils\/titleMatch['"]\)/,
             `${f} does not use the shared title matcher`);
     }
@@ -124,18 +124,6 @@ test('title-matching providers query the plain-alphabet spelling too', () => {
         assert.match(src(file), /searchSpellings\(/,
             `${file} never sends a deaccented query upstream`);
     }
-});
-
-// dahmermovies puts the title straight into a URL PATH, so encodeURIComponent
-// turns a macron into %C4%81 and requests a directory that does not exist.
-test('dahmermovies tries both spellings of a path', () => {
-    // UNVERIFIED against the live host: a.111477.xyz is FortiGuard-blocked on
-    // this network, so the 403 seen there is a web-filter page, not the origin.
-    // The accented path is tried FIRST, so this can only add a candidate.
-    const s = src('dahmermovies.js');
-    assert.match(s, /require\(['"]\.\.\/utils\/titleMatch['"]\)/,
-        'dahmermovies does not deaccent');
-    assert.match(s, /plainTitle/, 'dahmermovies does not build a plain-alphabet path');
 });
 
 test('a plain-alphabet title is not fetched twice', () => {
@@ -295,7 +283,7 @@ test('utils/titleMatch shared module: tolerates a leading article differing betw
 // --- providers share one title-matching implementation ---
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'providers', f), 'utf8');
 
-for (const file of ['castletv.js', 'netmirror.js', 'onetouchtv.js', '4khdhub.js', 'dahmermovies.js']) {
+for (const file of ['castletv.js', 'netmirror.js', 'onetouchtv.js']) {
     test(`providers share one title-matching implementation: ${file} imports utils/titleMatch`, () => {
         const src = read(file);
         assert.ok(/require\(['"]\.\.\/utils\/titleMatch['"]\)/.test(src),

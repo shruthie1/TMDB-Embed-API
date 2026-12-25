@@ -753,3 +753,13 @@ matrix: only implemented discovery contracts are marked automatic.
 - Supabase takes the shipped `routes/resolve-config.json` only when its `version` is higher.
   A bump also needs `web/public/resolve-config.json` (and its `revision`) and the
   `ResolveConfig.kt` default.
+
+## Deleted providers (2026-12-25)
+
+- Deleted on owner approval: 4khdhub, hdghartv, vidlink, streamflix, zxcstreams, vixsrc, videasy,
+  dahmermovies. Evidence per provider (one VM curl each, 2026-12-25) is in the CHANGELOG entry
+  and `docs/diagnostics/`. Do not re-add one without a fresh check that it serves Telugu.
+- dahmermovies listed a real Telugu RRR file; only a Cloudflare JS challenge blocked the file.
+  If it ever comes back, the cf_clearance path in `proxy/proxyServer.js` was its only user.
+- The VM `utils/user-config.json` still holds `enable<Name>Provider` flags for deleted providers
+  (and uhdmovies, lordflix, notorrent). The loader ignores unknown keys; clean them by hand.

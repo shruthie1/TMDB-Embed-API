@@ -20,8 +20,8 @@ Goal (owner): Castle and NetMirror Telugu audio play over the video of every pro
 - [ ] **H8. No decode check.** A pair returns 200 even when the browser cannot decode it. Fix: return codecs; client checks `MediaSource.isTypeSupported` before switching.
 - [ ] **H9. Failed PTS rebase serves unshifted segments silently** (`utils/ptsRebase.js:109-113`). Fix: log a greppable line and count it.
 - [ ] **H10. NetMirror Netflix mp4 cannot donate** (full-length Telugu for Krack 784572). Fix: audio-only HLS remux route (ffmpeg `-map 0:a -c copy`, time-segmented), same pattern as castle-demux. Watch VM memory (pm2 500MB).
-- [ ] **H11. Progressive mp4/mkv video cannot take donor audio** (showsst mp4, zxcstreams mp4, 4khdhub, likely streamflix). Fix: video-side remux to HLS; mkv may need audio transcode.
-- [ ] **H12. Measure containers** for hdghartv, videasy, streamflix before deciding H11 scope.
+- [ ] **H11. Progressive mp4/mkv video cannot take donor audio** (showsst mp4). Fix: video-side remux to HLS; mkv may need audio transcode.
+- [x] **H12. Measure containers** DROPPED 2026-12-25: the three providers it named were deleted.
 - [x] **H13. Android has no hybrid** DONE 1.2.6 (c6f9f7f): MergingMediaSource [picture, Castle/NetMirror Telugu] from the Audio menu, overrides on "0:"/"1:" groups, no PTS shift (per-source TimestampAdjuster, V126Test); device A/V sync unverified. Was: (`android/.../player/PlayerVm.kt:191-216`). Option A: port `/hybrid/pair` (HLS only). Option B: media3 `MergingMediaSource` (also takes progressive mp4 video, no server remux; needs `TrackSelectionOverride` and offset handling). Ship in an app release after 1.1.8.
 - [ ] **H14. Auto pairing off since 2026-09-22** (`apiServer.js:997`). Decide with owner whether to re-enable once H1-H9 land.
 
@@ -48,7 +48,7 @@ Design done 2026-11-20 (scratchpad/wvc/, prototype master validated with ffprobe
 
 Best fit: Nuvio local-scraper JS repos (TMDB id in → `{name,title,url,quality,headers}` out; port = `.then` chains to CommonJS). Our 13 checked providers all exist there.
 
-- [ ] **P1. Refresh existing providers from fresher Nuvio copies:** SA7ANI/cb-providers (castle, netmirror, 4khdhub, dahmermovies, moviebox; 2026-11-15) and D3adlyRocket/All-in-One-Nuvio (mapple, hdghartv, videasy, vidlink). Diff against ours; may revive the four that failed upstream.
+- [ ] **P1. Refresh existing providers from fresher Nuvio copies:** SA7ANI/cb-providers (castle, netmirror, moviebox; 2026-11-15) and D3adlyRocket/All-in-One-Nuvio (mapple). Diff against ours. The dead providers once listed here were deleted 2026-12-25.
 - [ ] **P2. Telugu-tagged sources first:** einthusan (te/ta/ml/kn/hi, SA7ANI), mallumv / movieblast / allmovieland / zinkmovies / peachify (D3adlyRocket, yoruix/nuvio-providers), multimovies (mayurgj/nama), Moviezwap (`te`, NivinCNC CloudStream — compiled only, needs a JS equivalent or reverse-engineering), Fivemovierulz (phisher98, compiled only).
 - [ ] **P3. TMDB-keyed embed APIs, best VM candidates:** vidrock, vidfast, vidzee, vidsrc, xpass (D3adlyRocket, SaurabhKaperwan/CSX ProviderRegistry.kt).
 - [ ] **P4. For each new provider:** ONE live call from the VM and ONE from a residential device. VM-blocked ones go to the APK on-device path. Record language tags (Telugu-first) and container (HLS vs mp4, for hybrid H11).
@@ -123,7 +123,6 @@ Start APK items after C4 (1.2.0) lands; web player items after C3 lands.
 
 - Detail-page skeleton flicker (diagnosed, not built): reserve episodes/facts space, one backdrop element across skeleton and page, pin hero text and reserve overview height, drop staggered `.enter`.
 - Verify Krack 784572 Telugu fixes (e3ff120) on a real play-through.
-- streamflix, hdghartv, videasy, zxcstreams: all failed upstream from a residential Mac on 2026-11-20. Flags reverted to false.
 - Install APK on phone when adb reconnects.
 
 ## From the phone test of 1.1.8 (2026-11-20)

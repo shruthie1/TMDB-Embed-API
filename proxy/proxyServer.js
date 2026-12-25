@@ -384,7 +384,7 @@ function extractOriginalUrl(proxyUrl) {
         while (decoded.includes('%2F')) {
             try { decoded = decodeURIComponent(decoded); } catch { break; }
         }
-        // A bare path (like Vidlink /proxy/wiwii/...) is someone else's route.
+        // A bare path (like another site's /proxy/... path) is someone else's route.
         return /^https?:\/\//i.test(decoded) ? { url: decoded, headers: {} } : plain;
     }
     if (!/\/(m3u8-proxy|ts-proxy)$/.test(url.pathname)) return plain;
@@ -1093,19 +1093,13 @@ function createProxyRoutes(app) {
                 discardBody(resp);
             }
 
-            const cfCookie = cfCookieFor(targetUrl);
-            const cfUa = process.env.CF_CLEARANCE_UA;
             const upstreamOptions = {
                 // The client hanging up must cancel this fetch too. Every other
                 // fetch in this route passed gone.signal; this one did not.
                 signal: gone.signal,
                 headers: {
                     'User-Agent': DEFAULT_UA,
-                    ...headers,
-                    // A cf_clearance cookie is only accepted alongside the exact
-                    // User-Agent that solved the challenge, so it overrides both.
-                    ...(cfCookie ? { Cookie: [headers.Cookie, cfCookie].filter(Boolean).join('; ') } : {}),
-                    ...(cfCookie && cfUa ? { 'User-Agent': cfUa } : {})
+                    ...headers
                 }
             };
             // If client supplied a suffix range like bytes=0- we pass it; force200 strips Range
@@ -1128,13 +1122,11 @@ function createProxyRoutes(app) {
                 discardBody(resp);
                 if (isCloudflareChallenge(resp)) {
                     const host = (() => { try { return new URL(targetUrl).hostname; } catch { return 'upstream'; } })();
-                    console.log(`[ts-proxy#${reqId}] cloudflare challenge from ${host}${cfCookie ? ' (cf_clearance was sent and rejected)' : ' (no cf_clearance configured)'}`);
+                    console.log(`[ts-proxy#${reqId}] cloudflare challenge from ${host}`);
                     return res.status(403).json({
                         error: 'cloudflare_challenge',
                         host,
-                        detail: cfCookie
-                            ? 'The configured cf_clearance cookie was rejected - it has expired, or was minted by a different IP/User-Agent.'
-                            : `${host} requires a browser-solved Cloudflare challenge. Set cfClearance in utils/user-config.json to play this source.`
+                        detail: `${host} requires a browser-solved Cloudflare challenge.`
                     });
                 }
                 if (debug) console.log('[ts-proxy] upstream error', resp.status);
@@ -1199,28 +1191,6 @@ function createProxyRoutes(app) {
             res.status(500).json({ error: e.message });
         }
     });
-}
-
-// Some upstreams (DahmerMovies' p.111477.xyz) sit behind a Cloudflare JS
-// challenge. Node cannot solve it: the origin a.111477.xyz 307s into the
-// protected worker, and the worker answers every server-side request with
-// 403 + `cf-mitigated: challenge`, whatever headers we send. A browser solves
-// it and is handed a `cf_clearance` cookie, so the only way through from here
-// is to be given that cookie. CF_CLEARANCE maps hostname -> cookie string.
-//
-// The cookie is bound to the IP and User-Agent that solved the challenge, so
-// it only works when this server shares the browser's public IP, and the UA
-// must match the browser that minted it (set cfClearanceUserAgent).
-function cfCookieFor(targetUrl) {
-    let map = {};
-    try { map = JSON.parse(process.env.CF_CLEARANCE || '{}'); } catch { return null; }
-    let host = '';
-    try { host = new URL(targetUrl).hostname.toLowerCase(); } catch { return null; }
-    for (const [key, cookie] of Object.entries(map)) {
-        const k = String(key).toLowerCase();
-        if (host === k || host.endsWith(`.${k}`)) return cookie;
-    }
-    return null;
 }
 
 // Cloudflare's challenge is an HTML page served with 403. Forwarding that body

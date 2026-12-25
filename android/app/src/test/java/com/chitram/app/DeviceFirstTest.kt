@@ -79,7 +79,7 @@ class DeviceFirstTest {
 
     /** (b) VM answers in 10 s: the device Telugu row is picked first; the VM rows join late. */
     @Test fun vmSlowDeviceTeluguPickedBeforeVmAnswers() = runBlocking {
-        val vm = async { delay(10_000); listOf(row("v", "vixsrc", "Telugu", device = false)) }
+        val vm = async { delay(10_000); listOf(row("v", "cineverse", "Telugu", device = false)) }
         val hindi = async { delay(50); listOf(row("h", "mapple", "Hindi")) }
         val tel = async { delay(300); listOf(row("t", "CastleTV", "Telugu")) }
         val t0 = System.currentTimeMillis()
@@ -97,16 +97,16 @@ class DeviceFirstTest {
     @Test fun vmRequiredProviderStillAskedOfVm() = runBlocking {
         assertEquals("[route] vm-required: VM asked for providers the phone cannot resolve", StartRace.routeLines(emptyList(), vmAsked = true).single())
         // Device has nothing good: the race takes the VM's answer.
-        val vm = async { delay(200); listOf(row("v", "vixsrc", "Telugu", device = false)) }
+        val vm = async { delay(200); listOf(row("v", "cineverse", "Telugu", device = false)) }
         val dev = async { delay(50); listOf(row("h", "mapple", "Hindi")) }
         val first = StartRace().firstMany(vm, listOf(dev), "Telugu")
         assertFalse(first.backendPending)
         assertEquals(listOf("v"), first.backend.map { it.id })
         // A late VM row of a provider the phone cannot resolve always joins.
-        val (kept, dropped) = StartRace.dropVmDupes(listOf(row("t", "CastleTV", "Telugu")), listOf(row("v", "vixsrc", "Telugu", device = false)))
+        val (kept, dropped) = StartRace.dropVmDupes(listOf(row("t", "CastleTV", "Telugu")), listOf(row("v", "cineverse", "Telugu", device = false)))
         assertEquals(listOf("v"), kept.map { it.id })
         assertTrue(dropped.isEmpty())
-        assertEquals(listOf("[route] vixsrc vm-required rows=1"), StartRace.vmRequiredLines(kept + row("c2", "CastleTV", "Telugu", device = false)))
+        assertEquals(listOf("[route] cineverse vm-required rows=1"), StartRace.vmRequiredLines(kept + row("c2", "CastleTV", "Telugu", device = false)))
         // The start path still sends the VM call when its breaker is closed.
         val src = vmSource()
         assertTrue(src.contains("val vm = if (vmDown) null else viewModelScope.async {"))
@@ -120,7 +120,7 @@ class DeviceFirstTest {
             row("vn", "NetMirror", "Telugu", device = false, url = "https://n/a.m3u8"),
             row("vn2", "NetMirror", "Hindi", device = false, url = "https://n/b.m3u8"),
             row("vc2", "CastleTV", "Tamil", device = false),
-            row("vx", "vixsrc", "English", device = false),
+            row("vx", "cineverse", "English", device = false),
         )
         val (kept, dropped) = StartRace.dropVmDupes(shown, vm)
         assertEquals(listOf("vc", "vn"), dropped.map { it.id })

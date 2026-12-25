@@ -9,7 +9,7 @@ const path = require('path');
 // checkout or a `git archive` deploy has only the tracked example. Without a
 // fallback the loader saw no override at all and normalizeConfig() defaults
 // every provider flag to TRUE, so a fresh deploy silently enabled providers
-// that prod keeps off (showsst, 4khdhub, ...).
+// that prod keeps off (showsst, ...).
 const { overrideReadPath } = require('../utils/config');
 
 function dir(files) {

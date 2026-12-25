@@ -16,6 +16,17 @@ All notable changes to this project will be documented in this file.
   dead-host failure. Our own media routes on our own port (`/mm/hls/`, `/showsst/m/`) still play.
   Keep-alive, pool size and the DNS fallback are unchanged for public hosts.
 
+### Removed
+
+- **Eight dead or blocked providers are deleted** (owner decision 2026-12-25): 4khdhub, hdghartv,
+  vidlink, streamflix, zxcstreams, vixsrc, videasy and dahmermovies. Each was off on the VM and
+  unchanged since the 2026-12-23 check (Cloudflare block or challenge, closed service, gone CDN,
+  or no Telugu). Their modules, tests, fixtures, example-config flags, legacy `/config.html`
+  toggles and the "Reset" defaults that turned 4khdhub and vixsrc back on are gone. So are the
+  unused `findBestMatchWithRetry` helper, the `cfClearance` config key and the stale
+  `uhdmovies`, `lordflix`, `notorrent`, `VIDZEE_PROXY_URL`, `VIDSRC_PROXY_URL` and
+  `MOVIESMOD_PROXY_URL` keys. Old keys left in `utils/user-config.json` are ignored.
+
 ### Changed
 
 - **The picture always fills the screen width** (web and APK 1.2.107, versionCode 120, every

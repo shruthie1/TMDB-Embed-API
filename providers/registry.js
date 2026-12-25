@@ -10,18 +10,10 @@ const providerCache = new Map();
 // Function name mappings for existing providers
 const providerFunctionMap = {
   'Showbox.js': 'getStreamsFromTmdbId',
-  '4khdhub.js': 'get4KHDHubStreams',
-  'vixsrc.js': 'getVixsrcStreams',
-  'videasy.js': 'getVideasyStreams',
-  'vidlink.js': 'getVidlinkStreams',
-  'dahmermovies.js': 'getDahmermoviesStreams',
-  'streamflix.js': 'getStreamflixStreams',
   'vaplayer.js': 'getVaplayerStreams',
   'castletv.js': 'getCastletvStreams',
-  'hdghartv.js': 'getHdghartvStreams',
   'netmirror.js': 'getNetmirrorStreams',
   'onetouchtv.js': 'getOnetouchtvStreams',
-  'zxcstreams.js': 'getZxcstreamsStreams',
   'showsst.js': 'getShowsstStreams',
   'mapple.js': 'getMappleStreams',
   'multimovies.js': 'getMultimoviesStreams',

@@ -135,7 +135,7 @@ function normalizeConfig(base) {
   // Dynamic provider enable flags
   const providerNames = getProviderNames();
   const boolKeys = providerNames.map(name => `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`);
-  boolKeys.push('disableCache', 'enablePStreamApi', 'disableUrlValidation', 'disable4khdhubUrlValidation', 'enableProxy');
+  boolKeys.push('disableCache', 'enablePStreamApi', 'disableUrlValidation', 'enableProxy');
   
   boolKeys.forEach(k=>{ if (cfg[k] === 'true') cfg[k] = true; else if (cfg[k] === 'false') cfg[k] = false; });
   
@@ -151,7 +151,6 @@ function normalizeConfig(base) {
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
   // Proxy features removed; always use direct connections
   if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
-  if (cfg.disable4khdhubUrlValidation === undefined) cfg.disable4khdhubUrlValidation = false;
   // TMDB ID used by the dashboard's "Run Provider Functional Checks" feature
   if (!cfg.providerCheckTmdbId) cfg.providerCheckTmdbId = '278';
   return cfg;
@@ -168,8 +167,6 @@ function applyConfigToEnv(cfg){
   if (cfg.excludeCodecsRaw) process.env.EXCLUDE_CODECS = cfg.excludeCodecsRaw; else delete process.env.EXCLUDE_CODECS;
   if (cfg.febboxCookies && cfg.febboxCookies.length) process.env.FEBBOX_COOKIES = cfg.febboxCookies.join(',');
   else delete process.env.FEBBOX_COOKIES;
-  if (cfg.cfClearance && Object.keys(cfg.cfClearance).length) process.env.CF_CLEARANCE = JSON.stringify(cfg.cfClearance);
-  else delete process.env.CF_CLEARANCE;
   if (cfg.defaultRegion) process.env.DEFAULT_REGION = cfg.defaultRegion; else delete process.env.DEFAULT_REGION;
   
   // Dynamic provider enable flags
@@ -184,7 +181,6 @@ function applyConfigToEnv(cfg){
   process.env.DISABLE_CACHE = cfg.disableCache ? 'true':'false';
   process.env.ENABLE_PSTREAM_API = cfg.enablePStreamApi ? 'true':'false';
   process.env.DISABLE_URL_VALIDATION = cfg.disableUrlValidation ? 'true':'false';
-  process.env.DISABLE_4KHDHUB_URL_VALIDATION = cfg.disable4khdhubUrlValidation ? 'true':'false';
   process.env.ENABLE_PROXY = cfg.enableProxy ? 'true':'false';
   if (cfg.providerCheckTmdbId) process.env.PROVIDER_CHECK_TMDB_ID = String(cfg.providerCheckTmdbId);
   else delete process.env.PROVIDER_CHECK_TMDB_ID;
@@ -194,9 +190,6 @@ function applyConfigToEnv(cfg){
   delete process.env.SHOWBOX_USE_ROTATING_PROXY;
   delete process.env.SHOWBOX_PROXY_URL_VALUE;
   delete process.env.SHOWBOX_PROXY_URL_ALTERNATE;
-  delete process.env.VIDZEE_PROXY_URL;
-  delete process.env.VIDSRC_PROXY_URL;
-  delete process.env.MOVIESMOD_PROXY_URL;
   if (cfg.defaultRegion) process.env.FEBBOX_REGION = cfg.defaultRegion; // alias
 }
 
@@ -219,18 +212,12 @@ function loadConfig() {
     // with a client id/secret. Wire these up only if Febbox ships an OAuth API.
     febboxClientId: process.env.FEBBOX_CLIENT_ID || null,
     febboxClientSecret: process.env.FEBBOX_CLIENT_SECRET || null,
-    // Cloudflare clearance cookies for hosts that sit behind a JS challenge
-    // (DahmerMovies' p.111477.xyz). Shape: { "host": "cf_clearance=..." }.
-    // A browser mints these by visiting the URL once; node cannot solve the
-    // challenge itself, so the cookie has to be supplied from outside.
-    cfClearance: parseJsonMaybe(process.env.CF_CLEARANCE) || null,
     // Extended advanced config (may not exist in env)
     disableCache: process.env.DISABLE_CACHE,
     enablePStreamApi: process.env.ENABLE_PSTREAM_API,
     showboxCacheDir: process.env.SHOWBOX_CACHE_DIR || null,
     // Proxy/env paths removed; always direct connections
     disableUrlValidation: process.env.DISABLE_URL_VALIDATION,
-    disable4khdhubUrlValidation: process.env.DISABLE_4KHDHUB_URL_VALIDATION,
     enableProxy: process.env.ENABLE_PROXY,
     providerCheckTmdbId: process.env.PROVIDER_CHECK_TMDB_ID || null
   };

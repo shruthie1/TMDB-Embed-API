@@ -11,9 +11,8 @@
 //                 reported the title as Tamil-only.
 //   netmirror     same deaccent bug; also needed "Bahubali" ~ "Baahubali".
 //   onetouchtv    upstream 404s on the accented spelling, 200 on the plain one.
-//   4khdhub       same bare [^a-z0-9] strip, no deaccent at all.
-//   dahmermovies  title goes into a URL PATH, so the macron percent-encoded
-//                 into a directory that does not exist.
+//   (two more providers, deleted 2026-12-25, had the same bare strip and a
+//   title-in-URL-path variant of it.)
 //
 // A census of 15 real Indic titles found 11 normalised to garbage:
 //   "Arya" -> "rya"   "Kantara" -> "k nt r"   "Sita Ramam" -> "s t ramam"
@@ -443,8 +442,8 @@ function findTitleMatches(rows, title, opts = {}) {
     return findTitleMatch(rows, title, { ...opts, all: true });
 }
 
-// Adapter for the older call shape still used by onetouchtv.js,
-// tmdbTitleToImdb.js and hdghartv.js: (query, candidates) -> { best }.
+// Adapter for the older call shape still used by onetouchtv.js and
+// tmdbTitleToImdb.js: (query, candidates) -> { best }.
 // Candidates are { title, year?, raw }. The shared module dropped this name,
 // and those callers then threw "findBestMatch is not a function" on every
 // title (prod 2026-11-15, OneTouchTV 0 streams on all 14 bench titles).
@@ -458,18 +457,8 @@ function findBestMatch(query, candidates) {
     return { best: best || null };
 }
 
-// hdghartv: try each spelling through `search` until one matches.
-async function findBestMatchWithRetry(query, variants, search) {
-    for (const v of (variants && variants.length ? variants : [query.title])) {
-        const rows = await search(v);
-        const { best } = findBestMatch(query, rows);
-        if (best) return { best };
-    }
-    return { best: null };
-}
-
 module.exports = {
-    findBestMatch, findBestMatchWithRetry,
+    findBestMatch,
     SUFFIX_NOISE,
     deaccent, normalizeTitle, looseTitle, compactTitle, sameJoined, otherNames, matchByOtherNames, findExactTitleMatches, OTHER_NAMES_MAX, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
     partNumber, conflictingParts, samePart, splitPart,

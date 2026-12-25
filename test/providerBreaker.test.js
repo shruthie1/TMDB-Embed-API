@@ -24,9 +24,9 @@ test('repeated empty results for one title do not trip the breaker', () => {
 test('empty results across distinct titles still trip the breaker', () => {
     const m = fresh();
     for (let i = 0; i < m.BREAKER_THRESHOLD; i++) {
-        m.recordProviderOutcome('videasy', 'empty', 8000, 0, true, `movie:${1000 + i}::`);
+        m.recordProviderOutcome('mapple', 'empty', 8000, 0, true, `movie:${1000 + i}::`);
     }
-    assert.equal(m.breakerOpen('videasy'), true);
+    assert.equal(m.breakerOpen('mapple'), true);
 });
 
 test('callers without a title key keep the old counting', () => {
