@@ -5,6 +5,17 @@ export default {
   // the chunks a running `next dev` session is serving.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   /**
+   * Browse is gone (2026-12-25). Old links and bookmarks (/browse?lang=te,
+   * /browse?row=...) land on Search. Temporary, so a browser does not cache it
+   * forever. The server route /api/discover stays: published APKs call it.
+   */
+  async redirects() {
+    return [
+      { source: '/browse', destination: '/search', permanent: false },
+      { source: '/browse/:path*', destination: '/search', permanent: false },
+    ];
+  },
+  /**
    * Send the backend's own routes to the Express API in the repo root.
    *
    * This keeps every browser call same-origin, which matters for two reasons:

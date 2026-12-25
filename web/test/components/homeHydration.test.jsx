@@ -10,7 +10,8 @@ vi.mock('../../lib/prefetch', () => ({ warmContinueWatching() {}, intentProps: (
 // Prod repro (clean Chrome, 2026-11-22): with chitram:prefs:v1 = {"langs":["te"]}
 // the home page threw React #425/#418/#423 and the dev build named the row
 // "See all" href (server lang=te,ta,hi,ml,kn, client lang=te). The whole
-// document was re-rendered on the client.
+// document was re-rendered on the client. Rows have no See all now
+// (2026-12-25), so the row requests show which languages drive the rows.
 const t = (id) => ({ tmdbId: id, mediaType: 'movie', title: `T${id}`, poster: null,
                      backdrop: `/b${id}.jpg`, year: 2025, originalLang: 'te' });
 
@@ -51,9 +52,9 @@ describe('Home hydration', () => {
     expect(errors).toEqual([]);
 
     // After mount the stored choice drives the rows.
-    const hrefs = [...container.querySelectorAll('a')].map(a => a.getAttribute('href') || '');
-    expect(hrefs.some(h => h.includes('lang=te') && !h.includes('lang=te,'))).toBe(true);
-    expect(hrefs.some(h => h.includes('lang=te,ta'))).toBe(false);
+    const urls = globalThis.fetch.mock.calls.map(([u]) => decodeURIComponent(String(u)));
+    expect(urls.some(u => /langs?=te(&|$)/.test(u))).toBe(true);
+    expect(urls.some(u => u.includes('=te,ta'))).toBe(false);
     await act(async () => root.unmount());
   });
 
@@ -66,9 +67,11 @@ describe('Home hydration', () => {
     // The second mount's first render already uses the stored choice.
     const { getPrefs } = await import('../../lib/prefs');
     expect(getPrefs().langs).toEqual(['te']);
+    globalThis.fetch.mockClear();
     await act(async () => { view = render(<Home />); });
-    const hrefs = [...view.container.querySelectorAll('a')].map(a => a.getAttribute('href') || '');
-    expect(hrefs.some(h => h.includes('lang=te,ta'))).toBe(false);
+    const urls = globalThis.fetch.mock.calls.map(([u]) => decodeURIComponent(String(u)));
+    expect(urls.some(u => u.includes('=te,ta'))).toBe(false);
+    expect(view.container.querySelector('.see-all')).toBeNull();
     cleanup();
   });
 });

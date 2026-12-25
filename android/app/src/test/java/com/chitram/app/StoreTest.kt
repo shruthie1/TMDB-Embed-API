@@ -72,16 +72,11 @@ class StoreTest {
         val order = listOf("top10", "continue", "recent", "series", "genre-28", "genre-53", "genre-35", "upcoming", "list")
         val all = HomeRows.plan(emptyList())
         assertEquals(order, all.map { it.kind })
-        assertEquals(LanguagePrefs.LANGS.map { it.code }, all.first { it.kind == "recent" }.seeAll!!.langs)
         assertEquals(order, HomeRows.plan(listOf("hi")).map { it.kind })
         val rows = HomeRows.plan(listOf("ta", "te"))
         assertFalse(rows.any { it.label.startsWith("Popular ") })
-        assertEquals(listOf("ta", "te"), rows.first { it.kind == "recent" }.seeAll!!.langs)
-        assertEquals(listOf("ta", "te"), rows.first { it.kind == "genre-28" }.seeAll!!.langs)
-        // Top 10: exactly 10, and no See all (a longer list is not a top 10).
-        val top10 = rows.first { it.kind == "top10" }
-        assertEquals(10, top10.limit)
-        assertNull(top10.seeAll)
+        // Top 10: exactly 10.
+        assertEquals(10, rows.first { it.kind == "top10" }.limit)
     }
 
     @Test fun resumeAndFinished() {

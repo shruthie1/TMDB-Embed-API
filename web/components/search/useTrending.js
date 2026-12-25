@@ -7,7 +7,7 @@ import { abortReason } from '../../lib/abortReason';
 /**
  * Trending titles for the languages search ranks first (Telugu first when
  * none is chosen). Loaded once per language set; a failure leaves an empty
- * list and the page falls back to the browse chips.
+ * list and the page hides the Trending now grid.
  */
 export function useTrending(langs) {
   const key = (langs || []).join(',');

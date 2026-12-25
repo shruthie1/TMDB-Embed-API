@@ -50,15 +50,14 @@ describe('homeRows', () => {
       'genre-28', 'genre-53', 'genre-35',
       'upcoming', 'list',
     ]);
-    // The languages still scope every remote row.
-    expect(homeRows(['hi', 'te']).find(r => r.kind === 'genre-28').href).toContain('lang=hi%2Cte');
-    // top10 is a chart: ranked, capped at 10, and has no See all.
+    // Only My list keeps See all, to /list (Browse is gone, 2026-12-25;
+    // the APK keeps the same link).
+    expect(homeRows(['hi', 'te']).filter(r => 'href' in r).map(r => [r.kind, r.href])).toEqual([['list', '/list']]);
+    // top10 is a chart: ranked, capped at 10.
     const top10 = homeRows(['hi']).find(r => r.kind === 'top10');
     expect(top10.ranked).toBe(true);
     expect(top10.limit).toBe(10);
-    expect(top10.href).toBeUndefined();
     expect(homeRows(['hi']).filter(r => r.ranked).map(r => r.kind)).toEqual(['top10']);
-    expect(homeRows(['te']).find(r => r.kind === 'recent').href).toBe('/browse?row=recent&lang=te&sort=primary_release_date.desc');
   });
 
   it('shows and claims only the first 10 of the Top 10 pool, so the rest fill later rows', () => {

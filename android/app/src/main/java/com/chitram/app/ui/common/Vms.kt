@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chitram.app.App
-import com.chitram.app.data.BrowseFilters
 import com.chitram.app.data.DiscoveryContract
 import com.chitram.app.data.CatalogGeneration
 import com.chitram.app.data.CatalogSnapshotStore
@@ -42,8 +41,6 @@ data class Row(
     val thin: Int = 1,
     val error: Boolean = false,
     val rec: Boolean = false,
-    /** "See all" target; null for rows without one. */
-    val seeAll: BrowseFilters? = null,
     /** Shown once loaded this session: stays on Home so rows never collapse under the viewer. */
     val keep: Boolean = false,
     /** Last-good catalog shown while refresh is unavailable. */
@@ -66,19 +63,17 @@ object HomeRows {
 
     /**
      * Both surfaces consume the same build-time versioned row/query descriptors.
-     * Languages drive every row's ranking; there are no per-language rows.
+     * Languages drive every row's ranking (the row query); there are no per-language rows,
+     * so the plan is the same for every [chosen] set.
      */
-    fun plan(chosen: List<String>): List<Row> {
-        val langs = chosen.ifEmpty { LanguagePrefs.LANGS.map { it.code } }
+    fun plan(@Suppress("UNUSED_PARAMETER") chosen: List<String>): List<Row> {
         fun row(d: DiscoveryContract.Descriptor): Row {
             val personal = d.kind == "continue" || d.kind == "list"
-            return Row(d.kind, d.label, loading = !personal, thin = d.thin, ranked = d.ranked, limit = d.limit,
-                seeAll = if (personal || !d.seeAll) null else BrowseFilters(type = d.type, langs = langs, sort = d.sort, row = d.kind))
+            return Row(d.kind, d.label, loading = !personal, thin = d.thin, ranked = d.ranked, limit = d.limit)
         }
         return buildList {
             addAll(contract.leadingRows.map { row(it) })
-            for (g in contract.genreRows) add(Row("genre-${g.id}", g.label, thin = 6,
-                seeAll = BrowseFilters(langs = langs, genres = listOf(g.id), row = "genre-${g.id}")))
+            for (g in contract.genreRows) add(Row("genre-${g.id}", g.label, thin = 6))
             addAll(contract.tailRows.map { row(it) })
         }
     }
@@ -640,71 +635,6 @@ class PersonVm : ViewModel() {
     }
 }
 
-class BrowseVm(
-    private val api: com.chitram.app.data.Api = App.instance.api,
-    private val scope: kotlinx.coroutines.CoroutineScope? = null,
-) : ViewModel() {
-    var filters by mutableStateOf(BrowseFilters()); private set
-    var titles by mutableStateOf<List<Title>>(emptyList()); private set
-    var total by mutableStateOf<Int?>(null); private set
-    var loading by mutableStateOf(false); private set
-    var error by mutableStateOf<String?>(null); private set
-    private var page = 0
-    private var totalPages = 1
-    private var job: Job? = null
-    private var started = false
-    private val generation = CatalogGeneration()
-
-    val hasMore: Boolean get() = page < totalPages
-
-    /** First open: filters from a row's "See all", else the defaults. */
-    fun start(initial: BrowseFilters) {
-        if (started) return
-        started = true
-        set(initial)
-    }
-
-    fun set(f: BrowseFilters) {
-        filters = if (filters.row != null && f.copy(row = null) != filters.copy(row = null)) f.copy(row = null) else f
-        page = 0
-        totalPages = 1
-        titles = emptyList()
-        total = null
-        loadMore(reset = true)
-    }
-
-    fun loadMore(reset: Boolean = false, refresh: Boolean = false) {
-        if (!reset && (loading || !hasMore || error != null)) return
-        job?.cancel()
-        val f = filters
-        val next = page + 1
-        val id = generation.next()
-        loading = true
-        error = null
-        job = (scope ?: viewModelScope).launch {
-            try {
-                val r = api.discover(f, next, refresh)
-                if (!generation.current(id)) return@launch
-                if (r.status == "degraded" || r.stale) {
-                    // Keep prior complete pages. Retry this page, not the following page.
-                    if (titles.isEmpty()) titles = r.titles
-                    error = "Some catalog sources are unavailable. Try again."
-                } else {
-                    titles = (if (next == 1) r.titles else titles + r.titles).distinctBy { it.key }
-                    page = next
-                }
-                totalPages = r.totalPages
-                total = r.totalResults
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                if (generation.current(id)) error = "Could not load titles."
-            }
-            if (generation.current(id)) loading = false
-        }
-    }
-
-    fun retry() = loadMore(reset = true, refresh = true)
-}
-
 class SearchVm(
     private val searchApi: suspend (String, List<String>, Boolean) -> com.chitram.app.data.CatalogTitles =
         { q, langs, refresh -> App.instance.api.searchResult(q, langs, refresh) },
@@ -722,9 +652,11 @@ class SearchVm(
     private var trendingJob: Job? = null
     /** The languages search ranks first; Telugu leads when none is chosen. */
     val languages: List<String> get() = prefs()
-    val phase: SearchPhase get() = SearchModel.phase(query, resultsFor, loading, results.size, error != null)
-    val sections: SearchSections get() = SearchModel.sections(results)
+    val phase: SearchPhase get() = SearchModel.phase(query, resultsFor, loading, results.size + people.size, error != null)
+    /** Titles in the API's order: the one results grid. */
     var results by mutableStateOf<List<Title>>(emptyList()); private set
+    /** The people line above the grid (SearchModel.people: at most three). */
+    var people by mutableStateOf<List<com.chitram.app.data.SearchPerson>>(emptyList()); private set
     /** The trimmed query results belong to; old results are removed as soon as input changes. */
     var resultsFor by mutableStateOf(""); private set
     var loading by mutableStateOf(false); private set
@@ -749,7 +681,7 @@ class SearchVm(
         loadTrending()
     }
 
-    /** Once per language set; a failure leaves the list empty (the browse chips show instead). */
+    /** Once per language set; a failure leaves the list empty (the grid then hides). */
     fun loadTrending() {
         val langs = prefs()
         if (trendingFor == langs && (trending.isNotEmpty() || trendingJob?.isActive == true)) return
@@ -775,7 +707,6 @@ class SearchVm(
 
     fun retry() = search(debounceMs = 0, refresh = true)
     fun remember(q: String = query) { recents.add(q); recent = recents.all() }
-    fun forget(q: String) { recents.remove(q); recent = recents.all() }
     fun clearRecent() { recents.clear(); recent = emptyList() }
 
     private fun search(debounceMs: Long, refresh: Boolean = false) {
@@ -786,7 +717,7 @@ class SearchVm(
         job?.cancel()
         inFlight = null
         // Results are actionable cards: never let an old query's cards be opened for new input.
-        results = emptyList(); resultsFor = ""; error = null; degraded = false
+        results = emptyList(); people = emptyList(); resultsFor = ""; error = null; degraded = false
         if (q.length < 2) { resultsFor = q; loading = false; return }
         loading = true // Includes debounce; TV must not announce no matches yet.
         job = (scope ?: viewModelScope).launch {
@@ -796,8 +727,8 @@ class SearchVm(
             try {
                 val found = searchApi(q, langs, refresh)
                 if (!generation.current(id)) return@launch
-                // People come ranked beside the titles (SearchModel.merge).
-                results = SearchModel.merge(found.titles, found.people)
+                results = found.titles
+                people = SearchModel.people(found.people)
                 degraded = found.degraded
                 if (degraded) error = "Some search sources are unavailable. Try again."
                 resultsFor = q
@@ -812,7 +743,16 @@ class SearchVm(
 }
 
 /** TV Search focus: move to the first card once results for this query are in. */
+/** What changes the pending "move focus to the results" intent on TV search. */
+enum class SearchFocusEvent { SUBMIT, RETRY_PRESSED, RETRY_FOCUSED, RESULT_FOCUSED, TYPED }
+
 object SearchFocus {
+    /** Submit and Try again ask for the move; focus on Try again keeps it; a result taking focus or typing ends it. */
+    fun pending(before: Boolean, event: SearchFocusEvent): Boolean = when (event) {
+        SearchFocusEvent.SUBMIT, SearchFocusEvent.RETRY_PRESSED -> true
+        SearchFocusEvent.RETRY_FOCUSED -> before
+        SearchFocusEvent.RESULT_FOCUSED, SearchFocusEvent.TYPED -> false
+    }
     fun ready(pending: Boolean, query: String, resultsFor: String, loading: Boolean, count: Int, placedFor: String? = resultsFor, windowFocused: Boolean = true): Boolean =
         pending && !loading && count > 0 && resultsFor == query.trim() && placedFor == resultsFor && windowFocused
 }

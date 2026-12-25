@@ -992,7 +992,31 @@
      "overview": null
     }
    ],
-   "people": []
+   "people": [
+    {
+     "tmdbId": 146957,
+     "mediaType": "person",
+     "title": "Kalki Koechlin",
+     "name": "Kalki Koechlin",
+     "profile": "/4m81jxAeWJ1h1T6265pGBZoCC10.jpg",
+     "knownFor": "Acting",
+     "knownForTitles": [
+      {
+       "tmdbId": 61202,
+       "mediaType": "movie",
+       "title": "Zindagi Na Milegi Dobara",
+       "year": 2011
+      },
+      {
+       "tmdbId": 185008,
+       "mediaType": "movie",
+       "title": "Yeh Jawaani Hai Deewani",
+       "year": 2013
+      }
+     ],
+     "rank": 15
+    }
+   ]
   },
   "inceptoin": {
    "titles": [
@@ -1195,7 +1219,7 @@
        "year": 2018
       }
      ],
-     "rank": 7
+     "rank": 9
     },
     {
      "tmdbId": 4075270,

@@ -2,11 +2,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './Icon';
+import { SEARCH_HOME_EVENT } from './search/searchModel';
 
 const MAP = [
   { id: 'search', keys: ['/'], label: 'Search' },
   { id: 'home', keys: ['g', 'h'], label: 'Go home' },
-  { id: 'browse', keys: ['g', 'b'], label: 'Go to browse' },
   { id: 'list', keys: ['g', 'l'], label: 'Go to my list' },
   { id: 'help', keys: ['?'], label: 'This help' },
   { id: 'back', keys: ['Esc'], label: 'Back / close' },
@@ -34,6 +34,11 @@ export default function Shortcuts() {
 
   useEffect(() => {
     let pendingG = null;
+    // Already on /search: empty and focus the field, no new history entry.
+    const openSearch = () => {
+      if (window.location.pathname === '/search') window.dispatchEvent(new Event(SEARCH_HOME_EVENT));
+      else router.push('/search');
+    };
 
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -50,14 +55,15 @@ export default function Shortcuts() {
       if (pendingG) {
         clearTimeout(pendingG.timer);
         pendingG = null;
-        const go = { h: '/', b: '/browse', l: '/list', s: '/search' }[e.key];
+        const go = { h: '/', l: '/list', s: '/search' }[e.key];
+        if (go === '/search') { e.preventDefault(); openSearch(); return; }
         if (go) { e.preventDefault(); router.push(go); return; }
       }
       if (e.key === 'g') {
         pendingG = { timer: setTimeout(() => { pendingG = null; }, 900) };
         return;
       }
-      if (e.key === '/' || e.key === 's') { e.preventDefault(); router.push('/search'); }
+      if (e.key === '/' || e.key === 's') { e.preventDefault(); openSearch(); }
     };
 
     window.addEventListener('keydown', onKey);

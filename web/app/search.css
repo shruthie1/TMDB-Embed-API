@@ -1,118 +1,41 @@
-/* Search page (2026-12-20 redesign). Tokens only; raw values live in tokens.css.
-   Rules: never the outline property; focus is fill or lift plus a
-   shape-matched ring (--card-ring-focus / --avatar-ring-focus), the one button
-   style for chips and buttons (buttons.css), TV type at desktop weight.
+/* Search page (2026-12-25 spec, "keep it simple"). Tokens only; raw values
+   live in tokens.css. Rules: never the outline property; focus is the one
+   button style for chips (buttons.css) and the card ring for posters
+   (cards.css); TV type at desktop weight.
+   Idle: field, one line of recent chips, Trending now. Results: one line of
+   people, one poster grid.
    APK twin: SearchUi in ui/phone/PhoneApp.kt and ui/tv/TvApp.kt, rules in
    ui/common/SearchModel.kt. Guard: test/searchStyle.test.js. */
 
-.search-summary:empty{display:none}
 .search-page .chip{display:inline-flex;align-items:center;gap:var(--space-1-5)}
 .search-page .chip svg{flex:none;opacity:.7}
-.search-block .row-head{margin-bottom:var(--space-3)}
+.search-block .row-label{margin-bottom:var(--space-3)}
 
-/* Browse all: the first row of the empty state, a settings-style row (label,
-   one-line hint, chevron). Browse is no longer a tab (2026-12-24 spec). */
-.search-browse-all{
-  display:flex;align-items:center;gap:var(--space-3);min-height:var(--space-16);padding:var(--space-2) var(--space-4);
-  border-radius:var(--radius-md);background-color:var(--color-fill-1);
-  color:var(--color-text-primary);text-decoration:none;max-width:640px;
-  transition:background-color var(--duration-fast) var(--ease-standard);
+/* Recent: one line of chips, then Clear. The chips that would wrap are
+   hidden (SearchIdle.jsx useOneLine), so nothing clips a focus ring and the
+   D-pad never reaches a chip nobody can see. Clear always shows. */
+.search-recent-line{display:flex;align-items:center;gap:var(--space-2)}
+.search-recent{
+  display:flex;flex-wrap:wrap;gap:var(--space-2);flex:0 1 auto;min-width:0;
+  margin:0;padding:0;list-style:none;
 }
-.search-browse-all:hover{background-color:var(--color-fill-2)}
-.search-browse-all-ico,.search-browse-all-chevron{flex:none;color:var(--color-text-muted)}
-.search-browse-all-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:var(--space-0-5)}
-.search-browse-all-title{font-size:var(--text-md);font-weight:var(--weight-medium);white-space:nowrap}
-.search-browse-all-sub{font-size:var(--text-sm);color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html .search-browse-all.focusable:focus-visible,
-html[data-tv="true"] .search-browse-all.focusable:focus{
-  transform:none;background-color:var(--color-fill-3);box-shadow:var(--focus-ring);
+.search-recent-line .clear-all{flex:none;height:var(--control-h);padding:0 var(--space-3-5);border-radius:var(--radius-pill);font-size:var(--text-sm)}
+
+/* People: one line above the grid, each a chip with a small round photo. */
+/* On a phone the line scrolls sideways: cut names ("Mahesh…" three times)
+   told nobody apart. The padding is room for the focus ring. */
+.search-people{
+  display:flex;flex-wrap:nowrap;gap:var(--space-2);min-width:0;overflow-x:auto;scrollbar-width:none;
+  padding:var(--space-1-5);margin:calc(-1 * var(--space-1-5));margin-bottom:calc(var(--space-5) - var(--space-1-5));
 }
-html[data-tv="true"] .search-browse-all-title{font-size:var(--text-lg)}
-html[data-tv="true"] .search-browse-all-sub{font-size:var(--text-md)}
-
-/* Recent searches: the term and its remove button sit together. */
-.search-recent{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0;padding:0;list-style:none}
-.search-recent-item{display:inline-flex;align-items:center;gap:var(--space-1)}
-.search-recent-item .icon-btn{width:var(--control-h);height:var(--control-h);min-width:0;min-height:0}
-.search-skel-chip{display:inline-block;width:96px;height:var(--control-h);border-radius:var(--radius-pill)}
-
-/* Top result: one wide card, one focus stop. Lift is half the control lift
-   (1.02 desktop, 1.04 TV) because the card spans the content width. */
-.search-top{
-  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-6);
-  width:fit-content;max-width:100%;box-sizing:border-box;
-  padding:var(--space-3);border-radius:var(--radius-lg);background-color:var(--color-fill-1);
-  color:inherit;text-decoration:none;outline:none;position:relative;
-  transition:transform var(--duration-slow) var(--ease-out),background-color var(--duration-base) var(--ease-standard),box-shadow var(--duration-slow) var(--ease-out);
+.search-people::-webkit-scrollbar{display:none}
+.search-person{flex:none;padding-left:var(--space-1);min-width:0;max-width:100%}
+.search-person-photo{
+  flex:none;width:calc(var(--control-h) - var(--space-2));height:calc(var(--control-h) - var(--space-2));
+  border-radius:var(--radius-pill);overflow:hidden;background-color:var(--color-surface-solid);
 }
-@media (hover:hover){ .search-top:not(.is-skel):hover{background-color:var(--color-fill-2)} }
-.search-top:focus-visible,
-html[data-tv="true"] .search-top:focus{
-  outline:none;z-index:var(--z-focus);
-  background-color:var(--color-fill-3);
-  box-shadow:var(--card-ring-focus);
-  transform:scale(calc(1 + (var(--focus-scale) - 1) / 2));
-}
-.search-top-art{
-  width:clamp(280px,38vw,640px);aspect-ratio:16/9;border-radius:var(--radius-md);overflow:hidden;
-  background-color:var(--color-surface-solid);display:grid;place-items:center;
-}
-.search-top-art.is-poster{width:clamp(120px,12vw,200px);aspect-ratio:2/3}
-.search-top-art img{width:100%;height:100%;object-fit:cover;display:block}
-.search-top-body{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;max-width:62ch;padding-right:var(--space-4)}
-.search-eyebrow{margin:0;color:var(--color-text-muted);font-size:var(--text-xs);letter-spacing:.08em;text-transform:uppercase}
-.search-top-title{margin:0;font-family:var(--font-display);font-size:var(--text-2xl);line-height:var(--lh-2xl);font-weight:500;color:var(--color-text-primary);
-  overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.search-top-meta{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);color:var(--color-text-muted);font-size:var(--text-sm)}
-.search-top-overview{margin:var(--space-1) 0 0;max-width:62ch;color:var(--color-text-secondary);font-size:var(--text-md);line-height:var(--lh-md);
-  overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
-/* Person top result: a round photo in place of the art. */
-.search-top-avatar{width:clamp(120px,12vw,200px);aspect-ratio:1;border-radius:var(--radius-pill);overflow:hidden;background-color:var(--color-surface-solid)}
-.search-top-avatar img{width:100%;height:100%;object-fit:cover;display:block}
-.search-top.is-skel .search-top-body{gap:var(--space-3);width:min(56ch,48vw)}
-.search-top.is-skel .skel-line{display:block;height:var(--text-md)}
-.search-top.is-skel .search-skel-title{height:var(--text-2xl)}
+.search-person-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.search-person-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* Language chip: a label, not a control. Never hidden. */
-.lang-chip{display:inline-flex;align-items:center;padding:var(--space-0-5) var(--space-2-5);border-radius:var(--radius-pill);
-  background-color:var(--color-fill-2);color:var(--color-text-primary);font-size:var(--text-xs);line-height:1.6}
-
-/* Groups: Movies, Shows, People. */
-.search-group{margin-top:var(--space-8)}
-.search-group-label{display:flex;align-items:baseline;gap:var(--space-2)}
-.search-group-count{color:var(--color-text-dim);font-size:var(--text-sm);font-family:var(--font-sans)}
-.search-skel-label{display:block;width:120px;height:var(--text-lg);margin-bottom:var(--space-3)}
-.search-people{display:flex;flex-wrap:wrap;gap:var(--space-5)}
-.search-person{display:flex;flex-direction:column;align-items:center;gap:var(--space-2);width:112px;color:inherit;text-decoration:none;outline:none;
-  transition:transform var(--duration-slow) var(--ease-out)}
-.search-person-photo{width:96px;height:96px;border-radius:var(--radius-pill);overflow:hidden;background-color:var(--color-surface-solid);transition:box-shadow var(--duration-slow) var(--ease-out)}
-.search-person-photo img{width:100%;height:100%;object-fit:cover}
-.search-person-name{font-size:var(--text-sm);color:var(--color-text-secondary);text-align:center}
-.search-person-role{margin-top:calc(-1 * var(--space-1-5));font-size:var(--text-xs);color:var(--color-text-muted);text-align:center}
-.search-person:focus-visible,
-html[data-tv="true"] .search-person:focus{outline:none;transform:scale(var(--card-scale-focus))}
-.search-person:focus-visible .search-person-photo,
-html[data-tv="true"] .search-person:focus .search-person-photo{box-shadow:var(--avatar-ring-focus)}
-.search-person:focus-visible .search-person-name,
-html[data-tv="true"] .search-person:focus .search-person-name{color:var(--color-white)}
-
-/* No results: the message, then suggestions. */
-.search-none-try{margin-top:var(--space-6);text-align:center}
-.search-none-try .chips{justify-content:center}
-
-/* Phone: the top result stacks, art on top. */
-@media (max-width:559px){
-  .search-top{grid-template-columns:minmax(0,1fr);width:auto;gap:var(--space-3);padding:var(--space-2)}
-  .search-top-art,.search-top-art.is-poster{width:100%;aspect-ratio:16/9}
-  .search-top-body,.search-top.is-skel .search-top-body{width:auto;padding:0 var(--space-1) var(--space-2)}
-  .search-top-title{font-size:var(--text-xl);line-height:var(--lh-xl)}
-  .search-top-overview{-webkit-line-clamp:2;font-size:var(--text-sm)}
-  .search-group{margin-top:var(--space-6)}
-}
-
-/* TV: same layout and weights as desktop; the TV tokens size the type.
-   The field stays at the top so the on-screen keyboard never covers it. */
-html[data-tv="true"] .search-top-art{width:clamp(320px,30vw,600px)}
-html[data-tv="true"] .search-top-art.is-poster{width:clamp(140px,10vw,200px)}
-html[data-tv="true"] .search-top-overview{font-size:20px}
-html[data-tv="true"] .search-recent-item .icon-btn{width:var(--control-h);height:var(--control-h)}
+/* No results: the message, then Trending now. */
+.search-none .state{padding-bottom:var(--space-4)}

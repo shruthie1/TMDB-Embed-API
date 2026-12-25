@@ -17,7 +17,7 @@ taken; re-measure before trusting an old number.
 - **`/tmp/api8790.log` uses CARRIAGE RETURNS.** Always read it as
   `tr '\r' '\n' < /tmp/api8790.log | grep -a ...` — a plain `grep` sees one line.
 - Never run `npx next build` while `next dev` is running.
-- Refresh the search index (`web/lib/data/search-index.json`, guarded by `web/test/searchIndexFresh.test.js`, max 45 days): `node web/scripts/build-search-index.mjs`, one pass of 250 TMDB requests, ~13 s (2026-12-21).
+- Refresh the search index (`web/lib/data/search-index.json` and `search-people.json`, guarded by `web/test/searchIndexFresh.test.js`, max 45 days): `node web/scripts/build-search-index.mjs`, ~3,500 TMDB requests, ~110 s: titles 250 requests ~13 s, then cast, directors and also_known_as 3,263 requests 95 s (2026-12-25). `ONLY=people` rebuilds only the people file.
 - UI route is `/title/[type]/[id]`. `web/next.config.mjs` rewrites
   `/api/streams/*`, `/hybrid/*`, `/m3u8-proxy`, `/ts-proxy` to `API_ORIGIN`
   (default `http://localhost:8790`).

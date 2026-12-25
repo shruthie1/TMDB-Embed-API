@@ -62,7 +62,7 @@ class HttpCacheTest {
 
     @Test fun pathClassification() {
         for (p in listOf("/api/rows/top10", "/api/search?q=a", "/api/title/movie/1/full", "/api/similar/movie/1",
-            "/api/person/1", "/api/discover?page=1", "/api/season/1/1")) assertTrue(p, Api.isCatalogPath(p))
+            "/api/person/1", "/api/season/1/1")) assertTrue(p, Api.isCatalogPath(p))
         for (p in listOf("/api/streams/movie/1", "/api/streams/series/1?season=1&episode=1", "/api/resolve", "/api/other"))
             assertFalse(p, Api.isCatalogPath(p))
     }

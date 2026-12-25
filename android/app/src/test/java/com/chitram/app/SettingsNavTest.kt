@@ -5,10 +5,6 @@ import com.chitram.app.data.MemoryKeyValue
 import com.chitram.app.ui.common.AppTab
 import com.chitram.app.ui.common.AppTabs
 import com.chitram.app.ui.common.Screen
-import com.chitram.app.ui.common.SearchModel
-import com.chitram.app.ui.common.SearchPhase
-import com.chitram.app.ui.common.SearchSections
-import com.chitram.app.ui.common.SearchStop
 import com.chitram.app.ui.common.SettingsModel
 import com.chitram.app.ui.common.UpdateTap
 import com.chitram.app.update.PromptAction
@@ -23,7 +19,7 @@ import java.io.File
 
 /**
  * Navigation and Settings spec (2026-12-24): 5 tabs become 4, Languages becomes
- * Settings, Browse leaves the tabs and opens from Search. Pins tab names, order,
+ * Settings. Browse is gone from the app (2026-12-25 search spec). Pins tab names, order,
  * the Settings groups and their rows, and the row values. Web twin: web/test.
  */
 class SettingsNavTest {
@@ -50,7 +46,6 @@ class SettingsNavTest {
     }
 
     @Test fun innerScreensLightTheirParentTab() {
-        assertEquals(AppTab.Search, AppTabs.of(Screen.Browse()))
         assertEquals(AppTab.Search, AppTabs.of(Screen.Search))
         assertEquals(AppTab.Settings, AppTabs.of(Screen.Settings))
         assertEquals(AppTab.Settings, AppTabs.of(Screen.Langs))
@@ -65,9 +60,9 @@ class SettingsNavTest {
         assertEquals(Screen.Search, AppTab.Search.screen)
     }
 
-    /** A tab press navigates unless the viewer is already on that exact tab screen (Browse -> Search does). */
+    /** A tab press navigates unless the viewer is already on that exact tab screen. */
     @Test fun tabPressFromAnInnerScreenGoesToTheTab() {
-        assertTrue(AppTabs.navigates(AppTab.Search, Screen.Browse()))
+        assertTrue(AppTabs.navigates(AppTab.Search, Screen.Person(1)))
         assertTrue(AppTabs.navigates(AppTab.Settings, Screen.Langs))
         assertFalse(AppTabs.navigates(AppTab.Search, Screen.Search))
         assertFalse(AppTabs.navigates(AppTab.Settings, Screen.Settings))
@@ -168,14 +163,18 @@ class SettingsNavTest {
         assertEquals("Home", SettingsModel.tabLabel(AppTab.Home, true))
     }
 
-    // ---- Search: Browse all -----------------------------------------------------
+    // ---- Browse is gone (2026-12-25) -------------------------------------------
 
-    @Test fun browseAllIsTheFirstStopUnderTheEmptySearchField() {
-        val none = SearchSections(null, emptyList())
-        assertEquals(SearchStop.BROWSE_ALL, SearchModel.downFromField(SearchPhase.IDLE, 2, 8, none))
-        assertEquals(SearchStop.BROWSE_ALL, SearchModel.downFromField(SearchPhase.IDLE, 0, 0, none))
-        assertEquals("Browse all", SearchModel.BROWSE_ALL)
-        assertEquals("By language, genre or decade", SearchModel.BROWSE_ALL_SUB)
+    @Test fun noBrowseScreenRemains() {
+        assertFalse(Screen::class.java.classes.any { it.simpleName == "Browse" })
+        for (f in listOf("ui/phone/PhoneApp.kt", "ui/tv/TvApp.kt", "ui/tv/TvNav.kt", "ui/common/Common.kt", "ui/common/Settings.kt",
+                "ui/common/Vms.kt", "ui/common/SearchModel.kt", "data/Api.kt", "data/Models.kt", "data/DiscoveryContract.kt")) {
+            val s = src(f)
+            for (gone in listOf("Screen.Browse", "BrowseVm", "BrowseFilters", "BrowseOptions", "SUGGEST", "BROWSE", "seeAll", "/api/discover", "DiscoverResponse")) {
+                assertFalse("$f still has $gone", s.contains(gone))
+            }
+        }
+        assertFalse(listOf(File("src/main/java/com/chitram/app/data/Browse.kt"), File("app/src/main/java/com/chitram/app/data/Browse.kt")).any { it.exists() })
     }
 
     // ---- Source guards: both surfaces draw the shared lists ------------------------
@@ -186,8 +185,9 @@ class SettingsNavTest {
         assertFalse("no Browse tab", s.contains("Tab(Screen.Browse()"))
         assertFalse("no Languages tab", s.contains("\"Languages\", Icons"))
         assertTrue(s.contains("Screen.Settings -> PhoneSettings(nav)"))
-        assertTrue(s.contains("SearchModel.BROWSE_ALL"))
-        assertTrue("Back from Browse returns to My list", s.contains("nav.push(Screen.Browse())"))
+        // My list empty state goes to Home.
+        val list = s.substringAfter("private fun PhoneMyList(").substringBefore("\n}\n")
+        assertTrue(list.contains("nav.tab(Screen.Home)"))
         val langs = s.substringAfter("private fun PhoneLangs(").substringBefore("\n}\n")
         assertTrue(langs.contains("\"Languages\""))
         assertFalse("update entry lives in Settings", langs.contains("UpdateEntry"))
@@ -199,7 +199,6 @@ class SettingsNavTest {
         assertFalse(s.contains("RailDest(Screen.Browse()"))
         assertFalse(s.contains("RailDest(Screen.Langs"))
         assertTrue(s.contains("Screen.Settings -> TvSettings(nav, settingsAt)"))
-        assertTrue(s.contains("SearchModel.BROWSE_ALL"))
         val langs = s.substringAfter("private fun TvLangs(").substringBefore("\n}\n")
         assertTrue(langs.contains("\"Languages\""))
         assertFalse(langs.contains("UpdateEntry"))

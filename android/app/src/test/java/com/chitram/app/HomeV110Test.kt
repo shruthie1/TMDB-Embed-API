@@ -1,8 +1,6 @@
 package com.chitram.app
 
 import com.chitram.app.data.Api
-import com.chitram.app.data.BrowseFilters
-import com.chitram.app.data.DiscoverResponse
 import com.chitram.app.data.MemoryKeyValue
 import com.chitram.app.data.PersonResponse
 import com.chitram.app.data.Progress
@@ -21,7 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 1.1.0 parity: cast, person, seasons, recommendations, browse. Real fixtures from 2026-11-20. */
+/** 1.1.0 parity: cast, person, seasons, recommendations. Real fixtures from 2026-11-20. */
 class HomeV110Test {
     private val json = Api.json
 
@@ -70,19 +68,6 @@ class HomeV110Test {
         assertEquals(30, genre.titles.size)
         val up = json.decodeFromString(RowResponse.serializer(), Fixtures.read("row_upcoming.json"))
         assertEquals(18, up.titles.size)
-    }
-
-    @Test fun discoverPagingAndQuery() {
-        val d = json.decodeFromString(DiscoverResponse.serializer(), Fixtures.read("discover.json"))
-        assertEquals(27, d.totalPages)
-        assertEquals(524, d.totalResults)
-        assertEquals("RRR", d.titles.first().title)
-        assertEquals("type=movie&lang=te&page=1", BrowseFilters(langs = listOf("te")).apiQuery(1))
-        assertEquals("type=tv&genre=28,18&from=2010&to=2019&min=7&sort=vote_average.desc&page=3",
-            BrowseFilters(type = "tv", genres = listOf(28, 18), decade = "2010-2019", minRating = 7, sort = "vote_average.desc").apiQuery(3))
-        val f = BrowseFilters(langs = listOf("te", "ta"), genres = listOf(28))
-        assertEquals(listOf("Telugu", "Tamil", "Action"), f.active().map { it.first })
-        assertEquals(listOf("ta"), f.active()[0].second.langs)
     }
 
     @Test fun recsDedupeAndVisibility() {
@@ -136,7 +121,7 @@ class HomeV110Test {
         assertEquals(listOf("PEDDI", "Pushpa"), r.all())
         (1..10).forEach { r.add("q$it") }
         assertEquals(RecentSearchStore.MAX, r.all().size)
-        r.remove("q10"); assertEquals("q9", r.all().first())
+        assertEquals("q10", r.all().first())
         r.clear(); assertTrue(r.all().isEmpty())
         assertNotNull(r)
     }

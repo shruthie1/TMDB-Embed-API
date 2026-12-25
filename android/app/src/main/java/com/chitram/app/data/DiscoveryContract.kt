@@ -17,9 +17,7 @@ data class DiscoveryContract(
         /** A chart (top10): never deduped, so its rank badges are the real order. Its titles still claim later rows. */
         val ranked: Boolean = false,
         /** Show and claim only the first [limit] titles (Top 10); 0 = no cap. */
-        val limit: Int = 0,
-        /** false: no "See all" (a longer list would not be a top 10). */
-        val seeAll: Boolean = true)
+        val limit: Int = 0)
     @Serializable data class Genre(val id: Int, val label: String)
     companion object {
         val bundled: DiscoveryContract by lazy {

@@ -1,42 +1,41 @@
 package com.chitram.app.ui.common
 
-import com.chitram.app.data.LanguagePrefs
 import com.chitram.app.data.SearchPerson
 import com.chitram.app.data.Title
 
 /**
- * Search screen rules, shared by the phone and TV search screens and mirrored
- * from web/components/search/searchModel.js (2026-12-20 redesign). Pure, so the
- * JVM tests (SearchModelTest) cover them without a device.
+ * Search screen rules, shared by the phone and TV search screens (2026-12-25
+ * spec, "keep it simple"). Pure, so the JVM tests (SearchModelTest) cover them
+ * without a device.
  *
- * Ranking belongs to /api/search. This file only arranges the ranked list: the
- * first title is the top result, the rest are grouped by kind in the order the
- * ranking first reached each kind.
+ * Idle: the field, one line of recent chips, the trending grid. Results: one
+ * line of people, then one poster grid in the API's order. Ranking belongs to
+ * /api/search; this file never reorders titles.
  */
 enum class SearchPhase { IDLE, LOADING, RESULTS, EMPTY, ERROR }
-
-data class SearchGroup(val key: String, val label: String, val items: List<Title>)
-
-data class SearchSections(val top: Title?, val groups: List<SearchGroup>) {
-    /** The first poster under the top result: where Down from it lands. */
-    val firstCard: Title? get() = groups.firstOrNull()?.items?.firstOrNull()
-}
 
 /** What Back does on the search screen, innermost layer first. */
 enum class SearchBack { CLOSE_KEYBOARD, CLEAR, EXIT }
 
-/** Focus stops the TV search screen moves between with Down and Up. */
-enum class SearchStop { FIELD, BROWSE_ALL, RECENT, TRENDING, TOP, FIRST_CARD, RETRY, BROWSE }
+/** Focus stops, top to bottom. Down/Up move straight between the ones shown. */
+enum class SearchStop { FIELD, RECENT, RETRY, PEOPLE, GRID }
 
 object SearchModel {
     /** Shorter queries do not search (SearchVm). */
     const val MIN_QUERY = 2
+    const val MAX_RECENT = 6
+    const val MAX_PEOPLE = 3
+    /** Phone people line photo, dp: web .search-person-photo, --control-h (phone 32px) - --space-2 (8px). */
+    const val PERSON_PHOTO_PHONE = 24
+    /** Trending posters on the idle and no-results screens. */
+    const val MAX_TRENDING = 12
 
-    /** The empty state's first row: opens Browse. Names only filters Browse has. */
-    const val BROWSE_ALL = "Browse all"
-    const val BROWSE_ALL_SUB = "By language, genre or decade"
-
-    private val GROUPS = listOf("movie" to "Movies", "tv" to "Shows", "person" to "People")
+    const val PLACEHOLDER = "Search movies, shows and people"
+    const val RECENT = "Recent"
+    const val CLEAR = "Clear"
+    const val TRENDING = "Trending now"
+    const val NO_RESULTS_HINT = "Check the spelling or try fewer words."
+    fun noResults(q: String) = "No results for “$q”"
 
     fun phase(query: String, resultsFor: String, loading: Boolean, count: Int, failed: Boolean): SearchPhase {
         val q = query.trim()
@@ -49,68 +48,45 @@ object SearchModel {
         }
     }
 
+    /** The people line: ranked people by server rank, then unranked ones in server order, at most three. */
+    fun people(people: List<SearchPerson>): List<SearchPerson> =
+        (people.filter { it.rank != null }.sortedBy { it.rank } + people.filter { it.rank == null }).take(MAX_PEOPLE)
+
+    /** Recent chips, newest first. */
+    fun recentChips(recent: List<String>): List<String> = recent.take(MAX_RECENT)
+
     /**
-     * One ranked list from the /api/search body (web searchModel.mergeRanked). Titles
-     * come in rank order; each person carries its place in the merged order. A person
-     * is a Title with mediaType "person": poster = profile photo, overview = [personLine].
+     * How many chips fit on one line before the Clear button, which always shows.
+     * Chips keep their order: the first that does not fit ends the line.
      */
-    fun merge(titles: List<Title>, people: List<SearchPerson>): List<Title> {
-        val ranked = ArrayDeque(people.filter { it.rank != null }.sortedBy { it.rank })
-        val out = ArrayList<Title>(titles.size + people.size)
-        var ti = 0
-        while (ti < titles.size || ranked.isNotEmpty()) {
-            val next = ranked.firstOrNull()
-            if (next != null && (next.rank!! <= out.size || ti >= titles.size)) out += asTitle(ranked.removeFirst())
-            else out += titles[ti++]
+    fun chipsThatFit(widths: List<Int>, clear: Int, gap: Int, width: Int): Int {
+        var used = clear
+        var n = 0
+        for (w in widths) {
+            if (used + w + gap > width) break
+            used += w + gap
+            n++
         }
-        people.filter { it.rank == null }.forEach { out += asTitle(it) }
-        return out
+        // The newest chip always shows; when too wide it is ellipsized to firstChipRoom.
+        return if (n == 0 && widths.isNotEmpty()) 1 else n
     }
 
-    fun asTitle(p: SearchPerson) = Title(tmdbId = p.tmdbId, mediaType = "person", title = p.name, poster = p.profile, overview = personLine(p).ifEmpty { null })
+    /** The room the newest chip gets before Clear when it alone is wider than the line. */
+    fun firstChipRoom(clear: Int, gap: Int, width: Int): Int = (width - clear - gap).coerceAtLeast(0)
 
-    /** "Acting. Known for Baahubali, Salaar": the line under a person's name (web personLine). */
-    fun personLine(p: SearchPerson): String {
-        val known = p.knownForTitles.map { it.title }.filter { it.isNotBlank() }.take(2)
-        return listOfNotNull(p.knownFor?.takeIf { it.isNotBlank() }, if (known.isNotEmpty()) "Known for ${known.joinToString(", ")}" else null).joinToString(". ")
+    /** The one poster grid: results in API order, else trending (idle, no results). Empty while loading. */
+    fun grid(phase: SearchPhase, results: List<Title>, trending: List<Title>): List<Title> = when (phase) {
+        SearchPhase.RESULTS, SearchPhase.ERROR -> results
+        SearchPhase.IDLE, SearchPhase.EMPTY -> trending.take(MAX_TRENDING)
+        SearchPhase.LOADING -> emptyList()
     }
 
-    /** The department of a person result ("Acting"), from its [personLine]; null for titles. */
-    fun personRole(t: Title): String? =
-        if (t.mediaType != "person") null else t.overview?.takeUnless { it.startsWith("Known for") }?.substringBefore(". ")
+    /** The grid's label: only the trending grid has one. */
+    fun gridLabel(phase: SearchPhase): String? =
+        if (phase == SearchPhase.IDLE || phase == SearchPhase.EMPTY) TRENDING else null
 
-    /** Top result removed from its group; groups follow the rank of their best member. */
-    fun sections(titles: List<Title>): SearchSections {
-        if (titles.isEmpty()) return SearchSections(null, emptyList())
-        val top = titles.first()
-        val byKey = LinkedHashMap<String, MutableList<Title>>()
-        for (t in titles.drop(1)) {
-            val key = if (GROUPS.any { it.first == t.mediaType }) t.mediaType else "movie"
-            byKey.getOrPut(key) { mutableListOf() } += t
-        }
-        return SearchSections(top, byKey.map { (k, v) -> SearchGroup(k, GROUPS.first { it.first == k }.second, v) })
-    }
-
-    /** Names for the trending chips: unique, short enough for a chip. */
-    fun trendingTerms(titles: List<Title>, max: Int = 8): List<String> {
-        val seen = HashSet<String>()
-        val out = ArrayList<String>()
-        for (t in titles) {
-            val name = t.title.trim()
-            if (name.isEmpty() || name.length > 32 || !seen.add(name.lowercase())) continue
-            out += name
-            if (out.size >= max) break
-        }
-        return out
-    }
-
-    /** The language search ranks first; Telugu when none is chosen. */
-    fun firstLanguage(langs: List<String>): LanguagePrefs.Lang =
-        LanguagePrefs.LANGS.firstOrNull { it.code == langs.firstOrNull() } ?: LanguagePrefs.LANGS.first()
-
-    /** "Trending in Telugu" for one chosen language, else "Trending now". */
-    fun trendingLabel(langs: List<String>): String =
-        if (langs.size == 1) "Trending in ${firstLanguage(langs).label}" else "Trending now"
+    /** Index of a card in the grid; -1 when it is not shown. Back from a title page focuses it. */
+    fun gridIndex(grid: List<Title>, key: String?): Int = if (key == null) -1 else grid.indexOfFirst { it.key == key }
 
     /** Back: close the keyboard, then clear the query, then leave the screen. */
     fun back(keyboardOpen: Boolean, query: String): SearchBack = when {
@@ -119,44 +95,29 @@ object SearchModel {
         else -> SearchBack.EXIT
     }
 
-    /** Down from the field: the first thing under it in the current state. */
-    fun downFromField(phase: SearchPhase, recent: Int, trending: Int, sections: SearchSections): SearchStop = when (phase) {
-        // The empty state's first row is "Browse all", above recent and trending.
-        SearchPhase.IDLE -> SearchStop.BROWSE_ALL
-        SearchPhase.RESULTS -> if (sections.top != null) SearchStop.TOP else SearchStop.FIELD
-        SearchPhase.ERROR -> if (sections.top != null) SearchStop.TOP else SearchStop.RETRY
-        SearchPhase.EMPTY -> SearchStop.BROWSE
-        SearchPhase.LOADING -> SearchStop.FIELD
-    }
-
-    /** Down from the top result: the first poster, or nowhere when it is the only result. */
-    fun downFromTop(sections: SearchSections): SearchStop? = if (sections.firstCard != null) SearchStop.FIRST_CARD else null
-
-    /**
-     * Index of a title in the results grid: the top result at 0, then each group
-     * as a label item followed by its posters. -1 when it is not shown. Back from
-     * a title page scrolls here and focuses that card.
-     */
-    fun gridIndex(sections: SearchSections, key: String?): Int {
-        if (key == null || sections.top == null) return -1
-        if (sections.top.key == key) return 0
-        var i = 1
-        for (g in sections.groups) {
-            i++ // the group label
-            val at = g.items.indexOfFirst { it.key == key }
-            if (at >= 0) return i + at
-            i += g.items.size
+    /** The stops shown in this state, top to bottom; FIELD is always first. */
+    fun stops(phase: SearchPhase, recent: Int, people: Int, titles: Int, trending: Int): List<SearchStop> = buildList {
+        add(SearchStop.FIELD)
+        when (phase) {
+            SearchPhase.IDLE -> { if (recent > 0) add(SearchStop.RECENT); if (trending > 0) add(SearchStop.GRID) }
+            SearchPhase.LOADING -> Unit
+            SearchPhase.RESULTS -> { if (people > 0) add(SearchStop.PEOPLE); if (titles > 0) add(SearchStop.GRID) }
+            SearchPhase.EMPTY -> if (trending > 0) add(SearchStop.GRID)
+            SearchPhase.ERROR -> {
+                add(SearchStop.RETRY)
+                if (people > 0) add(SearchStop.PEOPLE)
+                if (titles > 0) add(SearchStop.GRID)
+            }
         }
-        return -1
     }
 
-    /** Up from the top result always returns to the field. */
-    fun upFromTop(): SearchStop = SearchStop.FIELD
+    /** Down from the field: the first thing shown under it, or the field itself when nothing is. */
+    fun downFromField(stops: List<SearchStop>): SearchStop = stops.getOrNull(1) ?: SearchStop.FIELD
 
-    /**
-     * Focus lift of the wide top-result card: half the control lift (1.02 phone,
-     * 1.04 TV), the same formula as web search.css
-     * `scale(calc(1 + (var(--focus-scale) - 1) / 2))`.
-     */
-    fun wideCardScale(spec: FocusSpec): Float = 1f + (spec.controlScale - 1f) / 2f
+    /** The stop above (-1) or below (+1) [from]; null at either end (no wrap) or when [from] is not shown. */
+    fun next(stops: List<SearchStop>, from: SearchStop, dir: Int): SearchStop? {
+        val i = stops.indexOf(from)
+        return if (i < 0) null else stops.getOrNull(i + dir)
+    }
+
 }

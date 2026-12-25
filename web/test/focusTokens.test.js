@@ -62,9 +62,14 @@ describe('focus tokens', () => {
     expect(cards).toMatch(/--lift-ring:var\(--card-ring-focus\)/);
     expect(cards).toMatch(/\.person\.focusable:is\(:focus,:focus-visible\) \.person-ph\{\s*box-shadow:var\(--avatar-ring-focus\)/);
     expect(globals).toMatch(/html\[data-tv="true"\] \.person\.focusable:focus \.person-ph\{box-shadow:var\(--avatar-ring-focus\)\}/);
-    // Search: the top result panel and the round person photo.
-    expect(search).toMatch(/\.search-top:focus\{[^}]*box-shadow:var\(--card-ring-focus\)/);
-    expect(search).toMatch(/\.search-person:focus \.search-person-photo\{box-shadow:var\(--avatar-ring-focus\)\}/);
+    // Search (2026-12-25): recent chips and people are .chip (the pill ring
+    // from buttons.css); search.css draws no ring of its own.
+    expect(search).not.toMatch(/ring-focus/);
+    expect(search).toMatch(/\.search-person-photo\{[^}]*border-radius:var\(--radius-pill\)/);
+    // The field: one white frame, the ring width, no fill and no underline.
+    const field = /html \.search-field:has\(\.search-input:focus-visible\)\{([^}]*)\}/.exec(globals)?.[1] || '';
+    expect(field).toMatch(/box-shadow:inset 0 0 0 var\(--focus-ring-w\) var\(--focus-ring-color\)/);
+    expect(field).not.toMatch(/background|sel-mark/);
     // Buttons and chips; Play keeps its gradient and adds the ring.
     expect(btns).toMatch(/:focus\{\s*box-shadow:var\(--btn-ring-focus\);\s*\}/);
     expect(btns).toMatch(/\.btn-play:not\(\.skel\):focus\{[^}]*box-shadow:var\(--btn-primary-ring-focus\)/);

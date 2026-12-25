@@ -3,8 +3,8 @@ import { languageSummary, settingsGroups, navActive, NAV_TABS, TV_TAB_ORDER } fr
 import { APK_LATEST_PATH } from '../components/PrefsPicker';
 
 /**
- * Navigation and Settings (2026-12-24 spec, web half). Four tabs; Browse is
- * reached from Search; Languages lives inside Settings. The APK pins the same
+ * Navigation and Settings (2026-12-24 spec, web half). Four tabs; there is
+ * no Browse (2026-12-25); Languages lives inside Settings. The APK pins the same
  * names, order and groups in its own guard test.
  */
 describe('tabs', () => {
@@ -22,9 +22,9 @@ describe('tabs', () => {
     expect(NAV_TABS.some(t => /Browse|Languages/.test(t.label))).toBe(false);
   });
 
-  it('Browse keeps the Search tab active; Settings covers its inner screens', () => {
-    expect(navActive('/browse', '/search')).toBe(true);
-    expect(navActive('/browse?lang=te', '/search')).toBe(true);
+  it('each tab is active on its own path; Settings covers its inner screens', () => {
+    expect(navActive('/browse', '/search')).toBe(false);
+    expect(navActive('/search?q=vikram', '/search')).toBe(true);
     expect(navActive('/search', '/search')).toBe(true);
     expect(navActive('/settings/languages', '/settings')).toBe(true);
     expect(navActive('/', '/')).toBe(true);

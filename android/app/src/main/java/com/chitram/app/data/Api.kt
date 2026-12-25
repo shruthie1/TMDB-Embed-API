@@ -255,7 +255,7 @@ class Api(
         /** Only these routes are cached. Anything else (streams included) is not. */
         private val CATALOG_PREFIXES = listOf(
             "/api/rows/", "/api/search", "/api/title/", "/api/similar/",
-            "/api/person/", "/api/discover", "/api/season/",
+            "/api/person/", "/api/season/",
         )
 
         fun isCatalogPath(path: String): Boolean =
@@ -300,7 +300,7 @@ class Api(
             val res = chain.proceed(chain.request())
             val path = chain.request().url.encodedPath
             val listRoute = path.startsWith("/api/rows/") || path.startsWith("/api/search") ||
-                path.startsWith("/api/discover") || path.startsWith("/api/similar/")
+                path.startsWith("/api/similar/")
             // A network interceptor sees the body before OkHttp unzips it: read the
             // plain JSON, or every gzipped list answer looks unparseable and is no-store.
             val body = if (res.isSuccessful && listRoute) runCatching {
@@ -353,7 +353,7 @@ class Api(
         // Old installed versions cached outage-derived empty lists as successes.
         // A new cache key prevents those disk entries from surviving this fix.
         if (path.startsWith("/api/rows/") || path.startsWith("/api/search") ||
-            path.startsWith("/api/discover") || path.startsWith("/api/similar/")) addQueryParameter("_catalog", "2")
+            path.startsWith("/api/similar/")) addQueryParameter("_catalog", "2")
     }.build())
         .apply { if (!isCatalogPath(path)) cacheControl(CacheControl.Builder().noStore().noCache().build()) }
         .build()
@@ -437,9 +437,6 @@ class Api(
         catalogTitles("/api/similar/$type/$id").titles
 
     suspend fun person(id: Long): PersonResponse = getJson("/api/person/$id", PersonResponse.serializer())
-
-    suspend fun discover(f: BrowseFilters, page: Int, refresh: Boolean = false): DiscoverResponse =
-        decode(DiscoverResponse.serializer(), catalogBody("/api/discover?${f.apiQuery(page)}", refresh))
 
     suspend fun season(id: Long, season: Int): List<Episode> =
         getJson("/api/season/$id/$season", SeasonResponse.serializer()).episodes

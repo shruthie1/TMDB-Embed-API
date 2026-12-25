@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Search is one simple page** (web and APK): the field, one line of recent searches and
+  trending posters; results are one poster grid, best match first, with matching people on one
+  line above it. `/search?q=` opens with results.
+- **Search understands more than exact titles**: spelling variants, film plus actor
+  ("leo vijay"), language, year and type words ("telugu movies 2022"), and people.
+- **Browse is removed** (web and APK) with its filters and the "See all" links that opened it.
+  `/browse` redirects to `/search`; `/api/discover` stays for installed older APKs.
 - **The live web app blocks developer tools** (`disable-devtool`): shortcuts, right-click menu,
   and an open panel sends the page to Home. Off on localhost and on TVs. Web only.
 - **The player shows the film's title logo** (web and APK) on the loading screen and in the top bar, with the text when there is no logo; the loading and buffering ring gains a fading tail and a soft fade-in.

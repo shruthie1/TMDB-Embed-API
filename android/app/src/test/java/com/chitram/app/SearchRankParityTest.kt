@@ -34,20 +34,19 @@ class SearchRankParityTest {
                 recents = RecentSearchStore(MemoryKeyValue()), scope = scope)
             try {
                 vm.onQuery(q); vm.submit(); yield()
-                // Titles in server order, with each person at its server rank.
-                val expected = server.titles.map { "${it.key} ${it.title}" }.toMutableList()
-                server.people.sortedBy { it.rank }.forEach { expected.add(it.rank!!, "person:${it.tmdbId} ${it.name}") }
-                assertEquals(q, expected, keys(vm.results))
+                // One grid in the server's title order; people go to their own line, by server rank.
+                assertEquals(q, keys(server.titles), keys(vm.results))
+                val people = (server.people.filter { it.rank != null }.sortedBy { it.rank } + server.people.filter { it.rank == null }).take(3)
+                assertEquals(q, people.map { it.tmdbId }, vm.people.map { it.tmdbId })
             } finally { scope.cancel() }
         }
     }
 
-    @Test fun prabhasStarFirstThenHisFilms() {
+    @Test fun prabhasStarInThePeopleLineThenHisFilms() {
         val body = Api.json.decodeFromString(CatalogTitles.serializer(), queries.getValue("prabhas").toString())
-        val merged = com.chitram.app.ui.common.SearchModel.merge(body.titles, body.people)
-        assertEquals("person:237045", merged.first().key)
-        // Baahubali, Baahubali 2, Salaar right after him.
-        assertEquals(listOf("movie:256040", "movie:350312", "movie:770906"), merged.drop(1).take(3).map { it.key })
+        assertEquals(237045L, com.chitram.app.ui.common.SearchModel.people(body.people).first().tmdbId)
+        // Baahubali, Baahubali 2, Salaar lead the grid.
+        assertEquals(listOf("movie:256040", "movie:350312", "movie:770906"), body.titles.take(3).map { it.key })
     }
 
     @Test fun ramayanaHotTitleFirst() {

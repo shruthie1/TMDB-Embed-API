@@ -12,7 +12,7 @@ data class CatalogTitles(
     val stale: Boolean = false,
     val fetchedAt: Long? = null,
     val expiresAt: Long? = null,
-    /** /api/search only: people ranked beside the titles (SearchModel.merge). Other catalogs omit it. */
+    /** /api/search only: matching people (SearchModel.people draws the line). Other catalogs omit it. */
     val people: List<SearchPerson> = emptyList(),
 ) {
     val degraded: Boolean get() = stale || status == "degraded"

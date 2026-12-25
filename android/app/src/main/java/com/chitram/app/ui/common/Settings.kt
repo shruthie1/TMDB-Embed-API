@@ -8,9 +8,8 @@ import com.chitram.app.update.release
 import com.chitram.app.update.run
 
 /**
- * The app's tabs (2026-12-24 spec: 5 tabs become 4). Browse is no longer a tab:
- * it opens from Search and lights the Search tab. Languages is an inner screen
- * of Settings. Phone and TV draw these lists; SettingsNavTest pins them.
+ * The app's tabs (2026-12-24 spec: 5 tabs become 4). Languages is an inner
+ * screen of Settings. Phone and TV draw these lists; SettingsNavTest pins them.
  */
 enum class AppTab(val label: String, val screen: Screen) {
     Home("Home", Screen.Home),
@@ -29,13 +28,13 @@ object AppTabs {
     /** The tab lit for [s]: inner screens light their parent; Detail and Person light none. */
     fun of(s: Screen): AppTab? = when (s) {
         Screen.Home -> AppTab.Home
-        Screen.Search, is Screen.Browse -> AppTab.Search
+        Screen.Search -> AppTab.Search
         Screen.MyList -> AppTab.MyList
         Screen.Settings, Screen.Langs -> AppTab.Settings
         else -> null
     }
 
-    /** A tab press moves unless [top] is already the tab's own screen (Browse -> Search does move). */
+    /** A tab press moves unless [top] is already the tab's own screen. */
     fun navigates(tab: AppTab, top: Screen): Boolean = top != tab.screen
 }
 

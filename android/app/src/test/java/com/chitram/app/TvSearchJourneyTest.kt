@@ -5,6 +5,10 @@ import com.chitram.app.ui.tv.railEntryIndex
 import com.chitram.app.ui.tv.TvWeb
 import com.chitram.app.ui.tv.SearchEntry
 import com.chitram.app.ui.tv.searchEntry
+import com.chitram.app.ui.tv.SearchTarget
+import com.chitram.app.ui.tv.searchTarget
+import com.chitram.app.ui.common.SearchFocusEvent
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -36,21 +40,57 @@ class TvSearchJourneyTest {
     }
 
     @Test fun searchEntryPrefersNavigableContentAndNeverStaleResults() {
-        assertEquals(SearchEntry.RECENT, searchEntry("", "", false, 0, false, 2))
-        assertEquals(SearchEntry.SUGGESTION, searchEntry("", "", false, 0, false, 0))
-        assertEquals(SearchEntry.RESULT, searchEntry("animal", "animal", false, 3, false, 2))
-        assertEquals(SearchEntry.FIELD, searchEntry("animal", "ani", false, 3, false, 2))
-        assertEquals(SearchEntry.FIELD, searchEntry("animal", "animal", true, 3, false, 2))
-        assertEquals(SearchEntry.RETRY, searchEntry("animal", "animal", false, 0, true, 2))
-        // Clear removes the old chip and the fallback must now reach suggestions.
-        assertEquals(SearchEntry.SUGGESTION, searchEntry("", "", false, 0, false, 0))
+        assertEquals(SearchEntry.RECENT, searchEntry("", "", false, 0, false, 2, 12))
+        assertEquals(SearchEntry.TRENDING, searchEntry("", "", false, 0, false, 0, 12))
+        assertEquals(SearchEntry.RESULT, searchEntry("animal", "animal", false, 3, false, 2, 12))
+        assertEquals(SearchEntry.FIELD, searchEntry("animal", "ani", false, 3, false, 2, 12))
+        assertEquals(SearchEntry.FIELD, searchEntry("animal", "animal", true, 3, false, 2, 12))
+        assertEquals(SearchEntry.RETRY, searchEntry("animal", "animal", false, 0, true, 2, 12))
+        // Clear removes every chip: the entry falls to the trending grid, else the field.
+        assertEquals(SearchEntry.TRENDING, searchEntry("", "", false, 0, false, 0, 12))
+        assertEquals(SearchEntry.FIELD, searchEntry("", "", false, 0, false, 0, 0))
+        // No results: the trending grid under the message.
+        assertEquals(SearchEntry.TRENDING, searchEntry("zzqx", "zzqx", false, 0, false, 2, 12))
+        assertEquals(SearchEntry.FIELD, searchEntry("zzqx", "zzqx", false, 0, false, 2, 0))
     }
 
     @Test fun partialSearchEntersUsableResultsAndEmptyFailureThenRetryRecovers() {
-        assertEquals(SearchEntry.RESULT, searchEntry("animal", "animal", false, 3, true, 0))
-        assertEquals(SearchEntry.RETRY, searchEntry("animal", "old query", false, 3, true, 0))
-        assertEquals(SearchEntry.RETRY, searchEntry("animal", "animal", false, 0, true, 0))
-        assertEquals(SearchEntry.RESULT, searchEntry("animal", "animal", false, 4, false, 0))
+        assertEquals(SearchEntry.RESULT, searchEntry("animal", "animal", false, 3, true, 0, 0))
+        assertEquals(SearchEntry.RETRY, searchEntry("animal", "old query", false, 3, true, 0, 0))
+        assertEquals(SearchEntry.RETRY, searchEntry("animal", "animal", false, 0, true, 0, 0))
+        assertEquals(SearchEntry.RESULT, searchEntry("animal", "animal", false, 4, false, 0, 0))
     }
+
+
+    /** Back from a Trending now card lands on that card, also when recent searches show (idle and no results). */
+    @Test fun backFromTrendingCardRestoresThatCard() {
+        assertEquals(SearchTarget.OPENED, searchTarget(SearchEntry.RECENT, opened = true))
+        assertEquals(SearchTarget.RECENT, searchTarget(SearchEntry.RECENT, opened = false))
+        assertEquals(SearchTarget.OPENED, searchTarget(SearchEntry.TRENDING, opened = true))
+        assertEquals(SearchTarget.FIRST_CARD, searchTarget(SearchEntry.TRENDING, opened = false))
+        assertEquals(SearchTarget.OPENED, searchTarget(SearchEntry.RESULT, opened = true))
+        assertEquals(SearchTarget.FIRST_RESULT, searchTarget(SearchEntry.RESULT, opened = false))
+        assertEquals(SearchTarget.RETRY, searchTarget(SearchEntry.RETRY, opened = true))
+        assertEquals(SearchTarget.FIELD, searchTarget(SearchEntry.FIELD, opened = true))
+    }
+
+    /** Focus on Try again keeps the pending move; pressing it asks for one. A good retry then lands on the results. */
+    @Test fun successfulRetryMovesFocusToResults() {
+        assertTrue(SearchFocus.pending(true, SearchFocusEvent.RETRY_FOCUSED))
+        assertFalse(SearchFocus.pending(false, SearchFocusEvent.RETRY_FOCUSED))
+        val afterPress = SearchFocus.pending(false, SearchFocusEvent.RETRY_PRESSED)
+        assertTrue(afterPress)
+        // Retry succeeds: the pending move fires on the new results.
+        assertTrue(SearchFocus.ready(afterPress, "animal", "animal", false, 3, "animal", true))
+        assertFalse(SearchFocus.pending(true, SearchFocusEvent.RESULT_FOCUSED))
+        assertTrue(SearchFocus.pending(false, SearchFocusEvent.SUBMIT))
+        assertFalse(SearchFocus.pending(true, SearchFocusEvent.TYPED))
+        val tv = listOf("src/main/java/com/chitram/app/ui/tv/TvApp.kt", "app/src/main/java/com/chitram/app/ui/tv/TvApp.kt")
+            .map(::File).first { it.exists() }.readText()
+        val retry = tv.substringAfter("TvChip(\"Try again\"").substringBefore("\n")
+        assertFalse("Retry focus must not cancel the pending move", retry.contains("toResults = false"))
+        assertTrue(retry.contains("SearchFocusEvent.RETRY_PRESSED"))
+    }
+
 
 }

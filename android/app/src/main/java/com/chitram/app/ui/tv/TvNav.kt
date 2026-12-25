@@ -165,11 +165,13 @@ internal object TvWeb {
     const val FACT_K = 20f
     const val FACT_V = 26f
 
-    // Browse / search / list pages.
+    // Person / search / list pages.
     /** .page-title 44px; .search-input clamp(22px,1.5vw,30px) = 28.8px; .result-count 20px; .empty 22px. */
     const val PAGE_TITLE = 44f
     const val SEARCH_INPUT = 28.8f
     const val SUMMARY = 20f
+    /** Search people line photo: web .search-person-photo, --control-h (TV 44px) - --space-2 (8px). */
+    const val SEARCH_PERSON = 36f
 }
 
 /**
@@ -215,12 +217,30 @@ internal fun railStep(at: Int, dir: Int, size: Int): Int = (at + dir).coerceIn(0
 internal fun railEntryIndex(current: Int, ancestors: List<Int>): Int =
     if (current >= 0) current else ancestors.firstOrNull { it >= 0 } ?: 1
 
-internal enum class SearchEntry { RESULT, RECENT, SUGGESTION, RETRY, FIELD }
-internal fun searchEntry(query: String, resultsFor: String, loading: Boolean, count: Int, failed: Boolean, recent: Int): SearchEntry = when {
-    query.isBlank() -> if (recent > 0) SearchEntry.RECENT else SearchEntry.SUGGESTION
-    !loading && count > 0 && query.trim() == resultsFor -> SearchEntry.RESULT
-    failed -> SearchEntry.RETRY
-    else -> SearchEntry.FIELD
+/** Where focus lands when the search screen opens: the first usable thing, never stale results. */
+internal enum class SearchEntry { RESULT, RECENT, TRENDING, RETRY, FIELD }
+
+/** What the remote lands on. OPENED: the card or person opened last, so Back returns to it. */
+internal enum class SearchTarget { OPENED, FIRST_RESULT, FIRST_CARD, RECENT, RETRY, FIELD }
+
+/** Back from a card restores that card whenever it is still shown, recent chips or not. */
+internal fun searchTarget(entry: SearchEntry, opened: Boolean): SearchTarget = when (entry) {
+    SearchEntry.RESULT -> if (opened) SearchTarget.OPENED else SearchTarget.FIRST_RESULT
+    SearchEntry.RECENT -> if (opened) SearchTarget.OPENED else SearchTarget.RECENT
+    SearchEntry.TRENDING -> if (opened) SearchTarget.OPENED else SearchTarget.FIRST_CARD
+    SearchEntry.RETRY -> SearchTarget.RETRY
+    SearchEntry.FIELD -> SearchTarget.FIELD
+}
+internal fun searchEntry(query: String, resultsFor: String, loading: Boolean, count: Int, failed: Boolean, recent: Int, trending: Int): SearchEntry {
+    val q = query.trim()
+    return when {
+        query.isBlank() -> if (recent > 0) SearchEntry.RECENT else if (trending > 0) SearchEntry.TRENDING else SearchEntry.FIELD
+        !loading && count > 0 && q == resultsFor -> SearchEntry.RESULT
+        failed -> SearchEntry.RETRY
+        // No results for this query: the trending grid under the message.
+        !loading && q == resultsFor && q.length >= com.chitram.app.ui.common.SearchModel.MIN_QUERY -> if (trending > 0) SearchEntry.TRENDING else SearchEntry.FIELD
+        else -> SearchEntry.FIELD
+    }
 }
 
 /**

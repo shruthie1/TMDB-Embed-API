@@ -3,6 +3,12 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { initDpad, isTv } from '../lib/dpad';
 
+/**
+ * A page that puts its own scroll back (search, Back to a card) sends this,
+ * so the hold at the top below lets it keep that offset.
+ */
+export const SCROLL_RESTORED_EVENT = 'chitram:scroll-restored';
+
 /** Enables remote-control navigation and 10-foot sizing on TV devices. */
 export default function Dpad() {
   const pathname = usePathname();
@@ -49,9 +55,10 @@ export default function Dpad() {
     top();
 
     // A real scroll gesture ends it. `wheel`/`touchstart`/`keydown` are the
-    // viewer's own intent; a programmatic scroll fires none of them.
+    // viewer's own intent; a programmatic scroll fires none of them. A page
+    // that restored its own offset ends it too.
     const stop = () => { cancelled = true; };
-    ['wheel', 'touchstart', 'keydown'].forEach(n =>
+    ['wheel', 'touchstart', 'keydown', SCROLL_RESTORED_EVENT].forEach(n =>
       window.addEventListener(n, stop, { passive: true, once: true }));
 
     // Cheap: a handful of frames over ~600ms, which covers the late content
@@ -85,7 +92,7 @@ export default function Dpad() {
     return () => {
       clearInterval(auto);
       clearInterval(id);
-      ['wheel', 'touchstart', 'keydown'].forEach(n2 =>
+      ['wheel', 'touchstart', 'keydown', SCROLL_RESTORED_EVENT].forEach(n2 =>
         window.removeEventListener(n2, stop));
     };
   }, [pathname]);

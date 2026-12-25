@@ -72,13 +72,6 @@ data class Person(val id: Long, val name: String = "", val profile: String? = nu
 @Serializable
 data class PersonResponse(val person: Person? = null, val titles: List<Title> = emptyList())
 
-/** /api/discover (Browse). */
-@Serializable
-data class DiscoverResponse(
-    val page: Int = 1, val totalPages: Int = 1, val totalResults: Int = 0,
-    val titles: List<Title> = emptyList(), val status: String = "success", val stale: Boolean = false,
-)
-
 @Serializable
 data class Episode(
     val episode: Int,

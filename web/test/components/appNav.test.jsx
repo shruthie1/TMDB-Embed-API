@@ -3,7 +3,7 @@ import { render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-let path = '/browse';
+let path = '/search';
 vi.mock('next/navigation', () => ({ usePathname: () => path }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }) => <a href={href} {...rest}>{children}</a>,
@@ -14,7 +14,7 @@ import { AppNav, TopNav } from '../../components/Nav';
 const labels = (root, sel) => [...root.querySelectorAll(sel)].map(a => a.textContent.trim());
 
 describe('AppNav (TV side rail / phone bottom tab bar)', () => {
-  beforeEach(() => { path = '/browse'; });
+  beforeEach(() => { path = '/search'; });
 
   it('four tabs in TV rail order, every one a D-pad stop', () => {
     const { container } = render(<AppNav />);
@@ -28,7 +28,7 @@ describe('AppNav (TV side rail / phone bottom tab bar)', () => {
     expect(nav.querySelector('button')).toBeNull();
   });
 
-  it('Browse keeps the Search tab active', () => {
+  it('the search page lights the Search tab', () => {
     const { container } = render(<AppNav />);
     const on = container.querySelectorAll('.app-nav-item.on');
     expect(on).toHaveLength(1);

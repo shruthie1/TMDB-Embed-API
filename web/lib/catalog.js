@@ -1,7 +1,9 @@
 import { searchKey, searchScore, similarity, variants, typoFixes } from './fuzzy';
 import { abortReason } from './abortReason';
-import { lookupIndex } from './searchIndex';
-import { prepQuery, prepName, matchTier, tierOf, rankCandidates, TIER, PERSON, isWellKnown, yearOf } from './searchRank';
+import { lookupIndex, browseIndex } from './searchIndex';
+import { parseQuery } from './searchQuery';
+import { lookupPeople, creditMatches, personSplits } from './searchPeople';
+import { prepQuery, prepName, matchTier, tierOf, rankCandidates, TIER, PERSON, isWellKnown, yearOf, heat, norm } from './searchRank';
 import { DEFAULT_PREFS, INDIA_PROVIDERS } from './prefs';
 import { catalogJson, catalogFetchOptions, mapCatalogDetails, noteCatalogRequest } from './catalogResult';
 
@@ -480,28 +482,41 @@ const isTitle = (m) => m.media_type === 'movie' || m.media_type === 'tv';
  * keyed on IMDb ids, so hits are converted to TMDB ids via /find — only for
  * the few that survive scoring, since each conversion is a request.
  */
-async function cinemetaSearch(query, limit = 4) {
+function cinemetaMetas(query) {
   const hit = (type) =>
     j(`${CINEMETA}/catalog/${type}/top/search=${encodeURIComponent(query)}.json`, 3000)
       .then(d => (d?.metas || []).map(m => ({ ...m, _type: type === 'series' ? 'tv' : 'movie' })))
       .catch(() => []);
+  return Promise.all([hit('movie'), hit('series')]).then(r => r.flat());
+}
 
-  const metas = (await Promise.all([hit('movie'), hit('series')])).flat();
+/**
+ * metas: a cinemetaMetas promise started early, so the catalog call runs
+ * beside the first TMDB round instead of after it. known: "name|year" of
+ * titles already found; those skip the /find conversion (one TMDB call each).
+ */
+async function cinemetaSearch(query, limit = 4, { metas: early = null, known = new Set(), wide = true } = {}) {
+  const metas = await (early || cinemetaMetas(query));
 
   const best = metas
+    .filter(m => !known.has(`${norm(m.name)}|${String(m.releaseInfo || m.year || '').slice(0, 4)}`))
     .map(m => ({ m, score: similarity(query, m.name) }))
     .filter(x => x.score >= 0.55)
     .sort((a, b) => b.score - a.score)
     // Very short prefixes are inherently ambiguous; keep more candidates so
     // one exact-looking but unrelated result cannot hide a valid regional
     // title such as Vishwanath & Sons.
-    .slice(0, query.replace(/\s+/g, '').length < 6 ? Math.max(limit, 12) : limit);
+    // wide is off when the index already matched: "devra" converted 12 junk
+    // hits with 22 TMDB calls (1.56 s, measured 2026-12-25).
+    .slice(0, wide && query.replace(/\s+/g, '').length < 6 ? Math.max(limit, 12) : limit);
 
-  const found = await Promise.all(best.map(({ m }) =>
+  const found = await Promise.all(best.map(({ m }, i) =>
     j(tmdbUrl(`/find/${m.imdb_id || m.id}`, { external_source: 'imdb_id' }), 2500)
       .then(async d => {
         const direct = (d?.movie_results || [])[0] || (d?.tv_results || [])[0];
         if (direct) return direct;
+        // The name search is a fourth sequential hop: only for the best hit.
+        if (i > 0) return null;
         const fallback = await j(tmdbUrl('/search/multi', { query: m.name, include_adult: 'false' }), 2500);
         return (fallback?.results || []).filter(isTitle)
           .sort((a, b) => similarity(m.name, b.title || b.name) - similarity(m.name, a.title || a.name))[0] || null;
@@ -533,17 +548,47 @@ export async function searchAll(q, opts = {}) {
  * mergeRanked, APK SearchModel.merge) while older clients read titles only.
  */
 export async function searchRanked(q, { limit = 24, langs = DEFAULT_PREFS.langs } = {}) {
-  const query = q?.trim();
-  if (!query) return { titles: [], people: [] };
+  const raw = q?.trim();
+  if (!raw) return { titles: [], people: [] };
+  // Title words only: "leo telugu" scores and searches "leo", with Telugu
+  // first; "telugu movies 2022" lists the index's Telugu films of 2022.
+  const parsed = parseQuery(raw);
+  const query = parsed.text || raw;
+  if (parsed.lang) langs = [parsed.lang, ...langs.filter(l => l !== parsed.lang)];
   const scoreQuery = searchKey(query) || query;
   const pq = prepQuery(scoreQuery);
+  const pqRaw = parsed.text && parsed.text !== parsed.raw ? prepQuery(parsed.raw) : null;
 
   // Local index first: synchronous, and it already holds the popular Indian
   // titles that TMDB's literal search ranks below Hollywood for a prefix.
-  const local = lookupIndex(scoreQuery);
+  // Genre filters come from TMDB discover; the index holds no genres.
+  const browse = !parsed.browse ? []
+    : parsed.genre ? (await discoverGenre(parsed, langs)).map(m => ({ m, tier: TIER.PREFIX }))
+    : browseIndex(parsed);
+  const local = parsed.browse ? browse : lookupIndex(scoreQuery);
+  // A person named exactly ("prabas", "jr ntr"): their credits start now,
+  // beside the TMDB search, in case they turn out to be the clear match.
+  const named = parsed.browse || !parsed.text ? [] : lookupPeople(pq);
+  const exactPerson = named.find(p => p.__aliasTier >= TIER.SKEL_EXACT);
+  const creditsEarly = exactPerson ? searchCredits(exactPerson.id) : null;
+  // Title + person ("leo vijay", "vikram kamal"), from the local cast index.
+  const credits = parsed.browse ? [] : creditMatches(scoreQuery);
+  // Title + a person named exactly, film not in the index ("kushi pawan
+  // kalyan": Khushi, 2001): that person's TMDB credits, fetched alongside.
+  const splitCredits = credits.length || parsed.browse ? [] : personSplits(scoreQuery)
+    .map(sp => searchCredits(sp.id).then(d => ({ ...sp, d })));
   // A prefix (or romanisation-prefix) hit in the index means the slow
   // spelling variants and Cinemeta would only add latency.
-  const strong = local.some(x => x.tier > TIER.TYPO);
+  // A consonant-only hit is not enough: "jerseey" matched the Hindi Jersey
+  // (2022) that way, and the Telugu Jersey (2019) comes only from repair.
+  // Same for a doubled letter moved: "jerseey" is the Hindi Jersey's spelling too.
+  const consOnly = (t) => t === TIER.CONS_EXACT || t === TIER.CONS_PREFIX || t === TIER.LOOSE_EXACT;
+  const strong = credits.length > 0 || Boolean(exactPerson)
+    || local.some(x => x.tier > TIER.TYPO && !consOnly(x.tier));
+  // Cinemeta's catalog (350-980 ms, measured 2026-12-25) starts now rather
+  // than after the TMDB round; it is used only if repair is needed.
+  const metasEarly = strong || parsed.browse ? null : cinemetaMetas(query);
+  metasEarly?.catch(() => {});
 
   // Interactive path: a slow speculative lookup must never hold the response.
   // The exact query gets a normal budget; variants and typo repair get a short
@@ -562,7 +607,8 @@ export async function searchRanked(q, { limit = 24, langs = DEFAULT_PREFS.langs 
       .catch(() => []);
   // TMDB matches "Rāmāyaṇa" poorly; send the folded Latin form. Only
   // combining marks are removed, so Telugu and other scripts are unchanged.
-  const tmdbQuery = query.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+  const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+  const tmdbQuery = fold(query);
 
   // `__rank` keeps the position TMDB returned each result in. It breaks ties
   // and lifts TMDB's top few, which can match on an alternative title that
@@ -571,54 +617,101 @@ export async function searchRanked(q, { limit = 24, langs = DEFAULT_PREFS.langs 
 
   // The exact query ALWAYS runs, so English and other titles stay findable.
   // Spelling variants run alongside it only when the index found nothing.
-  const [exact, ...alts] = await Promise.all([
-    ask(tmdbQuery, strong ? 2500 : 6000).then(rows => withRank(rows)),
+  // The whole typed text runs too when words were taken out, so a title
+  // that contains one ("hindi medium") is still found. A filter-only query
+  // answered by the index needs no TMDB call.
+  const skipTmdb = parsed.browse && browse.length > 0;
+  const [exact, whole, ...alts] = await Promise.all([
+    skipTmdb ? [] : ask(tmdbQuery, strong ? 2500 : 6000).then(rows => withRank(rows)),
+    skipTmdb || !pqRaw ? [] : ask(fold(parsed.raw), 2500).then(rows => withRank(rows, 50)),
     ...(strong ? [] : variants(query).map((v, i) =>
       ask(v, 2500).then(rows => withRank(rows, 100 + i * 100)))),
   ]);
-  let raw = [...exact, ...alts.flat()];
+  let found = [...exact, ...whole, ...alts.flat()];
 
   // Typo repair (Cinemeta is fuzzy where TMDB is literal) only when neither
   // the index nor TMDB produced a near-exact title. The bar is high on
   // purpose: TMDB answered "salaar" with "Salar", which a lower gate accepted.
-  const best = [...raw, ...local.map(x => x.m)]
+  const best = [...found, ...local.map(x => x.m)]
     .reduce((n, m) => Math.max(n, similarity(query, m.title || m.name)), 0);
   if (!strong && best < 0.95) {
+    const known = new Set([...found, ...local.map(x => x.m)].map(m =>
+      `${norm(m.title || m.name)}|${String(m.release_date || m.first_air_date || '').slice(0, 4)}`));
     const [viaCinemeta, ...fixed] = await Promise.all([
-      cinemetaSearch(query),
+      cinemetaSearch(query, 4, { metas: metasEarly, known, wide: local.length === 0 }),
       ...typoFixes(query).map((v, i) => ask(v, 2500).then(rows => withRank(rows, 500 + i * 100))),
     ]);
-    raw = [...raw, ...viaCinemeta, ...fixed.flat()];
+    found = [...found, ...viaCinemeta, ...fixed.flat()];
   }
 
   // Merge by (type,id). A live TMDB record wins over the index copy because
   // it carries the overview and backdrop; the best tier from either is kept.
   const byKey = new Map();
-  for (const { m, tier } of local) byKey.set(`${m.media_type}-${m.id}`, { m, tier });
-  for (const m of raw) {
+  // whole: the full typed text names this title ("show time", "hindi medium").
+  const wholeTier = (m) => (pqRaw ? tierOf(pqRaw, m) : 0);
+  for (const { m, tier } of local) {
+    const w = wholeTier(m);
+    byKey.set(`${m.media_type}-${m.id}`, { m, tier: Math.max(tier, w), whole: w >= TIER.SKEL_EXACT });
+  }
+  for (const m of found) {
     const k = `${m.media_type}-${m.id}`;
     // Our own tiers first. Then the older similarity score, scaled below any
     // prefix tier, for romanisations the tiers miss ("gita govindam").
     // Then TMDB's own top five, which may match on an alias.
     const sim = searchScore(scoreQuery, m);
+    const w = wholeTier(m);
     const tier = Math.max(
-      tierOf(pq, m),
+      tierOf(pq, m), w,
       sim >= 0.5 ? 0.7 * Math.min(1, sim) : 0,
       m.__rank != null && m.__rank < 5 ? 0.4 : 0);
     const prev = byKey.get(k);
     const rank = Math.min(m.__rank ?? 999, prev?.m.__rank ?? 999);
-    byKey.set(k, { m: { ...m, __rank: rank }, tier: Math.max(tier, prev?.tier || 0) });
+    byKey.set(k, { m: { ...m, __rank: rank }, tier: Math.max(tier, prev?.tier || 0),
+      whole: Boolean(prev?.whole) || w >= TIER.SKEL_EXACT });
   }
 
-  for (const e of personEntries(people, pq)) {
+  for (const { titleText, d } of await Promise.all(splitCredits)) {
+    const tq = prepQuery(titleText);
+    for (const c of [...(d?.cast || []), ...(d?.crew || []).filter(x => x.job === 'Director')]) {
+      if (!isTitle(c)) continue;
+      const tier = Math.max(0, ...[c.title, c.name, c.original_title, c.original_name].filter(Boolean)
+        .map(n => matchTier(tq, prepName(n))));
+      if (tier < TIER.TYPO) continue;
+      const k = `${c.media_type}-${c.id}`;
+      const prev = byKey.get(k);
+      byKey.set(k, { ...prev, m: prev?.m || c, tier: Math.max(prev?.tier || 0, tier), credit: true });
+    }
+  }
+
+  for (const m of credits) {
+    const k = `${m.media_type}-${m.id}`;
+    const prev = byKey.get(k);
+    byKey.set(k, { m: prev?.m || m, tier: Math.max(prev?.tier || 0, m.__creditTier), credit: true });
+  }
+
+  // People TMDB did not return but the cast index knows ("prabas" = Prabhas).
+  people.push(...named);
+  let entries = personEntries(people, pq, { lang: parsed.lang });
+  // A clear person search ("mahesh babu", "nani", "dhanush telugu") lists
+  // their filmography. Not when a real film has that exact name ("vikram").
+  const lead = entries.find(e => e.lead);
+  const titleNamed = [...byKey.values()].some(x => !x.credit && x.tier >= TIER.SKEL_EXACT
+    && (x.m.vote_count || 0) >= PERSON.exactTitleVotes);
+  if (lead && !titleNamed) {
+    const data = await (exactPerson?.id === lead.m.id ? creditsEarly : searchCredits(lead.m.id));
+    const films = filmography(data, { dept: lead.m.known_for_department, lang: parsed.lang, max: limit });
+    if (films.length) entries = personEntries(people, pq, { films, lang: parsed.lang });
+  }
+  for (const e of entries) {
     const k = `${e.m.media_type}-${e.m.id}`;
     const prev = byKey.get(k);
     // A lead person's film keeps its title tier but takes the film slot.
-    byKey.set(k, prev ? { ...prev, leadFilm: e.leadFilm } : e);
+    // A TMDB hit that matched nothing (tier 0) must not hide the film.
+    byKey.set(k, prev ? { ...prev, tier: Math.max(prev.tier, e.tier), leadFilm: e.leadFilm } : e);
   }
 
   let nTitles = 0, nPeople = 0;
-  const merged = rankCandidates([...byKey.values()], { langs }).filter(({ m }) =>
+  const merged = rankCandidates([...byKey.values()], { langs, year: parsed.year, type: parsed.type }).filter(({ m }) =>
     m.media_type === 'person' ? nPeople++ < PERSON.max : nTitles++ < limit);
   const titles = [], out = [];
   merged.forEach(({ m }, rank) => {
@@ -648,25 +741,102 @@ export function fromPerson(p) {
  * Baahubali, Baahubali 2, Salaar). A partial match never leads: "kalki"
  * must not put Kalki Koechlin or her films above Kalki 2898-AD.
  */
-export function personEntries(people, pq) {
-  const seen = new Set();
-  const found = [];
+export function personEntries(people, pq, { films = null, lang = '' } = {}) {
+  // TMDB and the local cast index can both return a person: keep TMDB's
+  // record, the local index facts and the best match tier of either.
+  const byId = new Map();
   for (const p of people) {
-    if (!p?.id || seen.has(p.id)) continue;
-    seen.add(p.id);
-    const tier = Math.max(0, ...[p.name, p.original_name].filter(Boolean).map(n => matchTier(pq, prepName(n))));
-    if (tier < PERSON.minTier) continue;
-    if (!p.profile_path && !isWellKnown(p)) continue;
-    found.push({ m: { ...p, media_type: 'person' }, tier });
+    if (!p?.id) continue;
+    const tier = Math.max(p.__aliasTier || 0,
+      ...[p.name, p.original_name].filter(Boolean).map(n => matchTier(pq, prepName(n))));
+    const e = byId.get(p.id) || { tier: 0 };
+    e.tier = Math.max(e.tier, tier);
+    if (p.__local) e.local = p; else e.tmdb ||= p;
+    byId.set(p.id, e);
   }
-  const lead = found.filter(e => e.tier >= TIER.COMPACT_EXACT && isWellKnown(e.m))
-    .sort((a, b) => (b.m.popularity || 0) - (a.m.popularity || 0))[0];
+  const found = [];
+  for (const { tier, local, tmdb } of byId.values()) {
+    const m = { ...(local || {}), ...(tmdb || {}), media_type: 'person',
+      __indexed: local?.__indexed || 0, __nick: Boolean(local?.__nick), __firstWord: Boolean(local?.__firstWord) };
+    if (!tmdb) m.known_for = local.known_for;
+    if (tier < PERSON.minTier) continue;
+    if (!m.profile_path && !isWellKnown(m)) continue;
+    found.push({ m, tier });
+  }
+  // Telugu stars get low TMDB popularity (Chiranjeevi 0.83), so a person
+  // with 8+ indexed films counts as well known too.
+  const known = (m) => isWellKnown(m) || (m.__indexed >= 8 && !!m.profile_path);
+  // "jackie": Jackie Chan (TMDB) is far more popular than Jackie Shroff, so
+  // the index bonus and a first-name lead yield to him.
+  const pop = (m) => m.popularity || 0;
+  for (const e of found) {
+    e.m.__bonus = !found.some(o => o !== e && !o.m.__indexed && o.tier >= Math.min(e.tier, TIER.PREFIX)
+      && pop(o.m) >= 3 * pop(e.m));
+  }
+  const outranked = (e) => e.m.__firstWord && found.some(o => o !== e && o.tier >= TIER.PREFIX && pop(o.m) > pop(e.m));
+  const lead = found.filter(e => e.tier >= TIER.SKEL_EXACT && known(e.m) && !outranked(e))
+    .sort((a, b) => (b.m.__nick - a.m.__nick) || ((b.m.popularity || 0) - (a.m.popularity || 0)))[0];
   if (!lead) return found;
   lead.lead = true;
-  const films = [...(lead.m.known_for || [])].filter(isTitle)
-    .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0))
-    .map((t, i) => ({ m: { ...t, __rank: 900 }, tier: TIER.PERSON, leadFilm: i }));
-  return [...found, ...films];
+  let list = films?.length ? films : [...(lead.m.known_for || [])].filter(isTitle)
+    .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0));
+  if (lang) list = [...list.filter(t => t.original_language === lang), ...list.filter(t => t.original_language !== lang)];
+  return [...found, ...list.map((t, i) => ({ m: { ...t, __rank: 900 }, tier: TIER.PERSON, leadFilm: i }))];
+}
+
+/**
+ * A person's films from TMDB combined_credits, for a clear person search:
+ * main roles first, then the rest, each by audience; a language word puts
+ * that language first. Talk shows, news, reality, documentaries, "Self"
+ * appearances and TV guest spots are left out. Directors: films directed.
+ */
+const NOT_FILMS = new Set([10767, 10763, 10764, 99]);
+export function filmography(credits, { dept = '', lang = '', max = 30, now = Date.now() } = {}) {
+  if (!credits) return [];
+  const directing = dept === 'Directing';
+  const rows = directing ? (credits.crew || []).filter(c => c.job === 'Director') : (credits.cast || []);
+  const seen = new Set();
+  const out = [];
+  for (const c of rows) {
+    if (!isTitle(c) || seen.has(`${c.media_type}-${c.id}`)) continue;
+    const role = String(c.character || '');
+    if ((c.genre_ids || []).some(g => NOT_FILMS.has(g))) continue;
+    if (/\b(self|himself|herself|themselves|host|guest)\b/i.test(role)) continue;
+    if (c.media_type === 'tv' && (c.episode_count || 0) < 5) continue;
+    seen.add(`${c.media_type}-${c.id}`);
+    const minor = /cameo|special appearance|uncredited|voice|narrat/i.test(role);
+    const main = directing || (c.media_type === 'tv' ? !minor : !minor && (c.order ?? 99) <= 3);
+    out.push({ c, main, lang: lang && c.original_language === lang,
+      h: heat({ votes: c.vote_count, popularity: c.popularity, year: yearOf(c) }, now) });
+  }
+  return out.sort((a, b) => (b.lang - a.lang) || (b.main - a.main) || (b.h - a.h))
+    .slice(0, max).map(x => x.c);
+}
+
+// combined_credits per person, kept 24 h: one call per star per day.
+const creditCache = new Map();
+function searchCredits(id) {
+  const hit = creditCache.get(id);
+  if (hit && Date.now() - hit.at < 24 * 3600e3) return hit.value;
+  const value = j(tmdbUrl(`/person/${id}/combined_credits`), 2500).catch(() => null);
+  value.then(d => { if (!d) creditCache.delete(id); });
+  creditCache.set(id, { at: Date.now(), value });
+  if (creditCache.size > 300) creditCache.delete(creditCache.keys().next().value);
+  return value;
+}
+
+// TV genre ids where they differ from the movie ones; others fall back to movies.
+const TV_GENRE = { 35: 35, 80: 80, 18: 18, 9648: 9648, 10751: 10751, 16: 16, 28: 10759, 12: 10759, 14: 10765, 878: 10765, 10752: 10768 };
+
+/** "telugu horror": that genre and language from TMDB discover, two pages. */
+async function discoverGenre({ lang, genre, year, type }, langs) {
+  const kind = type === 'tv' && TV_GENRE[genre] ? 'tv' : 'movie';
+  const params = { with_original_language: lang || langs[0] || 'te', with_genres: String(kind === 'tv' ? TV_GENRE[genre] : genre),
+    sort_by: 'popularity.desc', 'vote_count.gte': '2', include_adult: 'false' };
+  if (year) params[kind === 'tv' ? 'first_air_date_year' : 'primary_release_year'] = String(year);
+  const pages = await Promise.all([1, 2].map(page =>
+    j(tmdbUrl(`/discover/${kind}`, { ...params, page: String(page) }), 2500).catch(() => null)));
+  return pages.flatMap(d => (d?.results || []).map(m => ({ ...m, media_type: kind })));
 }
 
 /** known_for titles of the lead person (exact name, well known), best known first. */

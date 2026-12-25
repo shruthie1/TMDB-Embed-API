@@ -760,7 +760,7 @@ html[data-tv="true"] .detail-back{display:none}
 [data-tv="true"] .chip{font-size:15px;padding:var(--space-2-5) var(--space-4-5)}
 
 /* ---------------------------------------------------------------
-   BROWSE & FILTERS
+   PAGE HEAD, CHIPS AND GRIDS (My list, person, search)
    --------------------------------------------------------------- */
 .browse{padding-top:var(--space-1)}
 .browse-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);margin:0 0 var(--space-4-5)}
@@ -768,9 +768,6 @@ html[data-tv="true"] .detail-back{display:none}
   font-family:var(--display);font-weight:200;font-size:clamp(26px,4vw,38px);
   letter-spacing:-.03em;margin:0;
 }
-.filterbar{margin:0 0 var(--space-4-5)}
-.browse-skel-filters{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3-5);flex-wrap:wrap}
-.browse-skel-filters .skel{border-radius:var(--radius-pill)}
 .chips{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center}
 .clear-all{
   font-size:12px;color:var(--dim);padding:var(--space-1-5) var(--space-1);background:none;border:0;
@@ -797,53 +794,11 @@ html[data-tv="true"] .detail-back{display:none}
    TV rather than jumping back to eight. */
 [data-tv="true"] .grid-titles{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
 
-.load-more{display:flex;justify-content:center;padding:var(--space-8) 0 var(--space-2)}
-
-/* Panel: sidebar ≥900px, bottom sheet below, full overlay on TV */
-.sheet-scrim{
-  position:fixed;inset:0;background:var(--color-overlay-4);z-index:var(--z-scrim);
-  opacity:0;pointer-events:none;transition:opacity .24s var(--ease);
-  backdrop-filter:blur(2px);
-}
-.sheet-scrim.on{opacity:1;pointer-events:auto}
-
-.fpanel{
-  position:fixed;z-index:var(--z-panel);background:var(--surface);border:1px solid var(--color-border);
-  display:flex;flex-direction:column;gap:0;overflow-y:auto;
-  transition:transform .28s var(--ease);
-}
-/* mobile: bottom sheet */
-@media (max-width:899px){
-  .fpanel{
-    left:0;right:0;bottom:0;max-height:82vh;
-    border-radius:var(--radius-lg) var(--radius-lg) 0 0;padding:var(--space-3) var(--space-4-5) calc(var(--space-4-5) + var(--safe-b));
-    transform:translateY(102%);
-  }
-  .fpanel.open{transform:translateY(0)}
-  .fpanel-grab{width:36px;height:3px;background:var(--line);border-radius:var(--radius-sm);margin:var(--space-0-5) auto var(--space-3-5)}
-}
-/* desktop: right sidebar */
-@media (min-width:900px){
-  .fpanel{
-    top:0;right:0;bottom:0;width:330px;padding:var(--space-5-5) var(--space-6);transform:translateX(102%);
-    border-top:0;border-right:0;border-bottom:0;
-  }
-  .fpanel.open{transform:translateX(0)}
-  .fpanel-grab{display:none}
-}
-.fpanel-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 var(--space-5)}
-.fgroup{margin:0 0 var(--space-5-5)}
 .flabel{
   font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--dim);
   margin:0 0 var(--space-2-5);font-weight:500;
 }
-.fpanel-foot{margin-top:auto;padding-top:var(--space-3-5)}
 .btn.wide{width:100%;justify-content:center}
-
-/* TV: filters as a full overlay, larger hit targets */
-[data-tv="true"] .fpanel{width:100%;padding:var(--space-10) var(--space-14);transform:translateX(0);
-  display:none;}
-[data-tv="true"] .fpanel.open{display:flex}
 
 /* ---------------------------------------------------------------
    NAVIGATION
@@ -977,6 +932,8 @@ kbd{
 .search-page .search-field{width:100%;min-width:0;max-width:none;box-sizing:border-box}
 .search-page .search-field .search-input{min-width:0}
 .search-page .search-field .icon-btn{flex:none}
+/* Plain at rest: a filled disc in the field read as a second control. */
+.search-page .search-field .icon-btn:not(:focus-visible):not(:hover){background:transparent}
 .search-idle{margin-top:var(--space-7);display:flex;flex-direction:column;gap:var(--space-6)}
 .search-summary{margin:var(--space-3-5) 0 0;color:var(--dim);font-size:12px;letter-spacing:.02em}
 /* Skeleton and results share one gap under the box, so the 2px focus ring
@@ -1309,7 +1266,7 @@ kbd{
 .player[data-switching="true"] [aria-label^="Server:"]{opacity:.45;pointer-events:none}
 .player[data-switching="true"] .tvbar > .tvbar-row:first-child .tvbar-btn:not(.on){opacity:.45}
 
-/* ── Rails: edge fade, see-all, empty hint ──────────────────────────────────
+/* ── Rails: edge fade, empty hint ──────────────────────────────────
    TV uses the D-pad and touch uses native scroll; no rail arrow controls are
    needed in either interaction model. */
 .row-empty{
@@ -1344,31 +1301,10 @@ kbd{
   text-transform:uppercase;
 }
 
-/* ── Filter bar: type switch + always-visible sort ─────────────────────────
-   Sort used to live only inside the panel, so a view could be ordered in a
-   way nothing on screen explained. */
+/* Screen-reader-only text. */
 .sr-only{
   position:absolute;width:1px;height:1px;padding:0;margin:-1px;
   overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;
-}
-.filterbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3-5);flex-wrap:wrap}
-.fbar-right{display:flex;align-items:center;gap:var(--space-3-5);margin-left:auto}
-.fbar-sep{width:1px;height:18px;background:var(--line);margin:0 var(--space-0-5)}
-
-.sort-field{position:relative;display:inline-flex;align-items:center}
-.sort-select{
-  appearance:none;background:transparent;border:1px solid var(--color-border);
-  color:var(--paper-2);font:inherit;font-size:12px;letter-spacing:.02em;
-  padding:var(--space-1-5) var(--space-6) var(--space-1-5) var(--space-2-5);cursor:pointer;
-  transition:border-color .18s var(--ease),color .18s var(--ease);
-}
-.sort-select:hover{border-color:var(--color-border-hover);color:var(--paper)}
-
-.sort-select option{background:var(--surface);color:var(--paper)}
-.sort-caret{position:absolute;right:8px;transform:rotate(90deg);pointer-events:none;color:var(--dim)}
-
-@media (max-width:559px){
-  .fbar-right{width:100%;justify-content:space-between;margin-left:0}
 }
 
 /* ── Hero: synopsis line ───────────────────────────────────────────────────
@@ -1715,7 +1651,7 @@ kbd{
 }
 
 /* ── Mobile chrome: search top-right, everything else in the bottom tabs ────
-   The bottom bar already carries Home / Browse / My list within thumb reach,
+   The bottom bar already carries Home / My list / Settings within thumb reach,
    so repeating them up top wasted the width the wordmark needs. Search stays,
    as an icon, where people reach for it. */
 @media (max-width:559px){
@@ -2665,20 +2601,17 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .btn:focus-visible,.btn.focusable:focus{border-color:transparent}
 .btn[disabled]{opacity:.4;box-shadow:none;cursor:not-allowed;transform:none}
 
-/* ── Chips, the sort select and Filters: one height, one radius ────────── */
-.chip,.sort-select,.filterbar .btn,.filter-trigger{
+/* ── Chips: one height, one radius ─────────────────────────────────────── */
+.chip{
   height:var(--control-h);min-height:0;border-radius:var(--radius-pill);
   border:1px solid var(--color-border-hover);background:transparent;color:var(--color-text-muted);
   font-size:var(--text-sm);box-shadow:none;
 }
 .chip{padding:0 var(--space-3-5)}
-.chip:hover,.sort-select:hover{border-color:var(--color-border-hover);color:var(--color-text-primary)}
+.chip:hover{border-color:var(--color-border-hover);color:var(--color-text-primary)}
 .chip.on{background:var(--chip-on-bg);border-color:var(--chip-on-border);color:var(--chip-on-fg);font-weight:var(--weight-medium)}
 .chip.on .chip-x{color:var(--chip-on-fg)}
-.chip:focus-visible,.sort-select:focus-visible{border-color:transparent}
-.sort-select{padding:0 var(--space-7) 0 var(--space-3-5)}
-.filterbar .btn,.filter-trigger{padding:0 var(--space-3-5);gap:var(--space-1-5);color:var(--color-text-primary)}
-.filterbar .btn .ico,.filter-trigger .ico{width:var(--space-3-5);height:var(--space-3-5)}
+.chip:focus-visible{border-color:transparent}
 .icon-btn{border-radius:var(--radius-pill)}
 .icon-btn:focus-visible{border-color:transparent}
 .pill{border-radius:var(--radius-pill)}
@@ -2699,8 +2632,6 @@ body:not(:has(.page-backdrop)) .topbar::after{opacity:1}
 .prov-add input,.prov-add select,.prov-tmdb input{border-radius:var(--radius-sm);padding-inline:var(--space-3)}
 
 /* ── Panels and sheets ──────────────────────────────────────────────────── */
-.sheet-scrim{background:var(--color-scrim);-webkit-backdrop-filter:var(--blur-scrim);backdrop-filter:var(--blur-scrim)}
-.fpanel{background:var(--color-surface-solid);border-color:var(--color-border);border-radius:var(--radius-lg)}
 .lab-search-wrap,.lab-result-card,.prov-preview-panel,.prov-preview{border-radius:var(--radius-lg)}
 
 /* ── Player loading and error screens ─────────────────────────────────────
@@ -2845,13 +2776,14 @@ html[data-tv="true"] .ov-resolving .ov-card{overflow:visible;max-height:none}
    - List rows: white fill plus an accent bar on the leading edge.
    - Navigation: white icon plus an underline bar; TV open rail: a row pill
      with an inner ring (buttons.css / nav.css). The player keeps its own.
-   - Text fields: a brighter box and a white underline.
+   - Text fields: one white frame, the focus ring width (no fill, no underline;
+     2026-12-25 user: the doubled underline plus grey fill read as two styles).
    Shown on :focus-visible only off TV, never on a mouse click or tap.
    ═══════════════════════════════════════════════════════════════════════════ */
 :focus:not(:focus-visible){outline:none}
 html :focus-visible,html[data-tv="true"] .focusable:focus{outline:none}
 html .card .poster,html .ep .ep-still,html .person .person-ph{outline:none}
-html .search-field:has(.search-input:focus-visible){background-color:var(--btn-bg-hover);box-shadow:inset 0 calc(-1 * var(--sel-mark-h)) 0 var(--color-white)}
+html .search-field:has(.search-input:focus-visible){border-color:transparent;box-shadow:inset 0 0 0 var(--focus-ring-w) var(--focus-ring-color)}
 /* TV: plain :focus, because a remote's focus is not always "focus-visible". */
 html[data-tv="true"] [data-focus]:focus{outline:none;box-shadow:none}
 html[data-tv="true"] .card.focusable:focus,html[data-tv="true"] .ep.focusable:focus,

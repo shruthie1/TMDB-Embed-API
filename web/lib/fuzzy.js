@@ -32,10 +32,15 @@ export function skeleton(s) {
     .replace(/[aeiou]{2,}/g, m => m[0]);                // vowel runs -> first
 }
 
-/** Levenshtein, bounded — we only care about small edit distances. */
+/**
+ * Edit distance with adjacent swaps counted as one edit (optimal string
+ * alignment), bounded: we only care about small distances. "pushap" is one
+ * edit from "pushpa".
+ */
 export function editDistance(a, b, max = 4) {
   if (a === b) return 0;
   if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
@@ -43,9 +48,13 @@ export function editDistance(a, b, max = 4) {
     for (let jj = 1; jj <= b.length; jj++) {
       const cost = a[i - 1] === b[jj - 1] ? 0 : 1;
       cur[jj] = Math.min(prev[jj] + 1, cur[jj - 1] + 1, prev[jj - 1] + cost);
+      if (prev2 && i > 1 && jj > 1 && a[i - 1] === b[jj - 2] && a[i - 2] === b[jj - 1]) {
+        cur[jj] = Math.min(cur[jj], prev2[jj - 2] + 1);
+      }
       if (cur[jj] < best) best = cur[jj];
     }
     if (best > max) return max + 1;   // whole row exceeded the budget
+    prev2 = prev;
     prev = cur;
   }
   return prev[b.length];

@@ -72,13 +72,11 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -89,7 +87,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -139,6 +136,8 @@ import com.chitram.app.ui.common.SettingsModel
 import com.chitram.app.ui.common.UpdateTap
 import com.chitram.app.ui.common.tap
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.filled.Settings
@@ -154,15 +153,12 @@ import com.chitram.app.ui.common.prefetchArt
 import com.chitram.app.ui.common.HeroTitle
 import com.chitram.app.ui.common.rememberHeroLogo
 import com.chitram.app.data.Api
-import com.chitram.app.data.BrowseFilters
-import com.chitram.app.data.BrowseOptions
 import com.chitram.app.data.Credit
 import com.chitram.app.data.Episode
 import com.chitram.app.data.LanguagePrefs
 import com.chitram.app.data.Progress
 import com.chitram.app.data.Title
 import com.chitram.app.ui.common.Art
-import com.chitram.app.ui.common.BrowseVm
 import com.chitram.app.ui.common.DetailVm
 import com.chitram.app.ui.common.HomeVm
 import com.chitram.app.ui.common.Nav
@@ -174,10 +170,11 @@ import com.chitram.app.ui.common.SearchVm
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRequester
-import com.chitram.app.ui.common.SearchGroup
 import com.chitram.app.ui.common.SearchBack
 import com.chitram.app.ui.common.SearchPhase
 import com.chitram.app.ui.common.SearchModel
+import com.chitram.app.ui.common.OneLineChips
+import com.chitram.app.ui.common.fieldFrame
 import com.chitram.app.ui.common.Tok
 import com.chitram.app.ui.common.Attribution
 import com.chitram.app.ui.common.Focus
@@ -226,7 +223,7 @@ fun PhoneApp(nav: Nav) {
             PlayerScreen(top.req, isTv = false, onBack = { nav.pop() })
             return@MaterialTheme
         }
-        // Tabs and their inner screens (Browse under Search, Languages under Settings).
+        // Tabs and their inner screens (Languages under Settings).
         val showBar = AppTabs.of(top) != null
         // In-app update bar (update/UpdateBar.kt): at the top of every screen, never over the player (returned above).
         val barShown = updater.promptVisible(playerOpen = false)
@@ -248,7 +245,7 @@ fun PhoneApp(nav: Nav) {
                         val (onIcon, offIcon) = TAB_ICONS.getValue(tab)
                         val dot = updateDot && tab == AppTab.Settings
                         NavigationBarItem(
-                            // From an inner screen (Browse, Languages) the lit tab still goes to its own screen.
+                            // From an inner screen (Languages) the lit tab still goes to its own screen.
                             selected = on, onClick = { if (AppTabs.navigates(tab, top)) nav.tab(tab.screen) },
                             icon = {
                                 Box {
@@ -278,7 +275,6 @@ fun PhoneApp(nav: Nav) {
                     Screen.Home -> PhoneHome(nav, homeList)
                     Screen.Search -> PhoneSearch(nav)
                     Screen.MyList -> PhoneMyList(nav)
-                    is Screen.Browse -> PhoneBrowse(nav, top.initial)
                     Screen.Settings -> PhoneSettings(nav)
                     is Screen.Langs -> PhoneLangs { nav.pop() }
                     is Screen.Detail -> PhoneDetail(nav, top.type, top.id, top.poster, top.title, top.backdrop)
@@ -511,7 +507,7 @@ private fun Badge(text: String) {
 }
 
 @Composable
-private fun RowHeader(label: String, onSeeAll: (() -> Unit)? = null, action: String = "See all", onRetry: (() -> Unit)? = null) {
+private fun RowHeader(label: String, onMore: (() -> Unit)? = null, action: String = "See all", onRetry: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = GUTTER, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Tok.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         // A refresh failed but the shown titles are still good: a Retry in the
@@ -519,7 +515,7 @@ private fun RowHeader(label: String, onSeeAll: (() -> Unit)? = null, action: Str
         if (onRetry != null) TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(Icons.Filled.Replay, null, Modifier.size(16.dp), tint = Tok.textMuted)
             Spacer(Modifier.width(4.dp)); Text("Retry", color = Tok.textMuted, fontSize = 13.sp)
-        } else if (onSeeAll != null) TextButton(onClick = onSeeAll, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        } else if (onMore != null) TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Text(action, color = Tok.textMuted, fontSize = 13.sp)
             Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = Tok.textMuted)
         }
@@ -529,15 +525,12 @@ private fun RowHeader(label: String, onSeeAll: (() -> Unit)? = null, action: Str
 @Composable
 private fun PhoneRow(row: HomeRow, nav: Nav, cardW: Dp, onRetry: () -> Unit) {
     Column {
-        val seeAll: (() -> Unit)? = when {
-            row.kind == "list" -> ({ nav.tab(Screen.MyList) })
-            row.seeAll != null && !row.loading && !row.error -> ({ nav.push(Screen.Browse(row.seeAll)) })
-            else -> null
-        }
+        // Only My list has "See all": it opens the My list tab.
+        val more: (() -> Unit)? = if (row.kind == "list") ({ nav.tab(Screen.MyList) }) else null
         // A failed refresh with last-good titles stays usable: the titles show
         // and Retry moves into the header, so nothing below the header shifts.
         val staleWithTitles = row.error && row.titles.isNotEmpty()
-        RowHeader(row.label, seeAll, onRetry = if (staleWithTitles) onRetry else null)
+        RowHeader(row.label, more, onRetry = if (staleWithTitles) onRetry else null)
         // Every state is one card tall (an invisible skeleton reserves it), so a row
         // never changes height as it loads, fails or loses titles, and Home stays put.
         if (row.error && row.titles.isEmpty()) {
@@ -589,7 +582,7 @@ private fun PosterCard(t: Title, modifier: Modifier = Modifier, progress: Progre
             }
         }
         Text(t.title, color = Tok.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-        // Mixed grids (search, browse, My list) state the title's ORIGINAL
+        // Mixed grids (search, My list) state the title's ORIGINAL
         // language and year: a metadata fact, not a claim the stream has that
         // audio. Home rows keep year, or S/E for Continue watching.
         val meta = when {
@@ -984,7 +977,7 @@ private fun CastCard(p: Credit, onClick: () -> Unit) {
     }
 }
 
-// ---- Grids: Person, Browse, Search, My list ---------------------------------
+// ---- Grids: Person, Search, My list ---------------------------------
 
 private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
     item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
@@ -1061,17 +1054,17 @@ private fun PhonePerson(nav: Nav, id: Long, name: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chip(text: String, on: Boolean = false, onRemove: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun Chip(text: String, on: Boolean = false, onClick: () -> Unit) {
     Row(
         // The one button style: translucent at rest; selected is the accent tint
         // plus the underline bar (web .chip[aria-pressed=true]).
         Modifier.clip(Tok.pill).background(Btn.container(focused = false, selected = on)).selectedMark(on, focused = false, isTv = false)
             .semantics { selected = on }
-            .clickable(onClick = onClick).padding(start = 14.dp, end = if (onRemove != null) 6.dp else 14.dp, top = 7.dp, bottom = 7.dp),
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = Btn.content(focused = false, selected = on), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        if (onRemove != null) Icon(Icons.Filled.Close, "Remove $text", Modifier.padding(start = 4.dp).size(16.dp).clickable(onClick = onRemove), tint = Tok.textMuted)
+        Text(text, color = Btn.content(focused = false, selected = on), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -1081,102 +1074,10 @@ private fun Chips(content: @Composable () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PhoneBrowse(nav: Nav, initial: BrowseFilters) {
-    val vm: BrowseVm = viewModel(key = "browse-$initial")
-    LaunchedEffect(initial) { vm.start(initial) }
-    var panel by remember { mutableStateOf(false) }
-    val f = vm.filters
-    TitleGrid(header = {
-        full("head") {
-            Column {
-                PageTitle("Browse") {
-                    OutlinedButton(onClick = { panel = true }, border = androidx.compose.foundation.BorderStroke(1.dp, Tok.border)) {
-                        Icon(Icons.Filled.Tune, null, Modifier.size(18.dp), tint = Tok.text); Spacer(Modifier.width(6.dp)); Text("Filters", color = Tok.text)
-                    }
-                }
-                Chips {
-                    Chip("Movies", on = f.type == "movie") { vm.set(f.copy(type = "movie")) }
-                    Chip("Series", on = f.type == "tv") { vm.set(f.copy(type = "tv")) }
-                    f.active().forEach { (label, without) -> Chip(label, on = true, onRemove = { vm.set(without) }) { vm.set(without) } }
-                }
-                Text(
-                    listOfNotNull(vm.total?.let { "%,d titles".format(it) }, BrowseOptions.SORTS.firstOrNull { it.id == f.sort }?.name).joinToString(" · "),
-                    color = Tok.textMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
-                )
-            }
-        }
-        if (vm.error != null) full("err") {
-            if (vm.titles.isEmpty()) EmptyState("Couldn't load titles", vm.error!!, "Try again") { vm.retry() }
-            else Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(vm.error!!, color = Tok.textMuted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { vm.retry() }) {
-                    Icon(Icons.Filled.Replay, null, Modifier.size(16.dp), tint = Tok.text)
-                    Spacer(Modifier.width(4.dp)); Text("Retry", color = Tok.text)
-                }
-            }
-        }
-        else if (!vm.loading && vm.titles.isEmpty() && vm.total != null) full("empty") {
-            EmptyState("No titles match those filters", "Try removing a filter, or widen the decade.", "Clear filters") { vm.set(f.cleared()) }
-        }
-    }, titles = vm.titles, nav = nav, footer = {
-        if (vm.loading && vm.titles.isEmpty()) items(12, key = { "sk$it" }) { CardSkeleton(104.dp) }
-        if (vm.error == null && vm.titles.isNotEmpty() && (vm.hasMore || vm.loading)) full("more") {
-            // Reaching the end loads the next page (web "Load more").
-            LaunchedEffect(vm.titles.size) { vm.loadMore() }
-            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Tok.accent, strokeWidth = 3.dp, modifier = Modifier.size(28.dp)) }
-        }
-    })
-    if (panel) {
-        ModalBottomSheet(onDismissRequest = { panel = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Tok.surface) {
-            FilterPanel(f, onSet = { vm.set(it) }, total = vm.total, onDone = { panel = false })
-        }
-    }
-}
-
-@Composable
-private fun FilterPanel(f: BrowseFilters, onSet: (BrowseFilters) -> Unit, total: Int?, onDone: () -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Filters", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Tok.text)
-        Group("Type") {
-            Chip("Movies", f.type == "movie") { onSet(f.copy(type = "movie")) }
-            Chip("Series", f.type == "tv") { onSet(f.copy(type = "tv")) }
-        }
-        Group("Language") {
-            LanguagePrefs.LANGS.forEach { l -> val on = l.code in f.langs; Chip(l.label, on) { onSet(f.copy(langs = if (on) f.langs - l.code else f.langs + l.code)) } }
-        }
-        Group("Genre") {
-            BrowseOptions.GENRES.forEach { g -> val on = g.id in f.genres; Chip(g.name, on) { onSet(f.copy(genres = if (on) f.genres - g.id else f.genres + g.id)) } }
-        }
-        Group("Decade") { BrowseOptions.DECADES.forEach { d -> Chip(d.name, f.decade == d.id) { onSet(f.copy(decade = if (f.decade == d.id) null else d.id)) } } }
-        Group("Minimum rating") { BrowseOptions.RATINGS.forEach { r -> Chip("★ $r+", f.minRating == r) { onSet(f.copy(minRating = if (f.minRating == r) null else r)) } } }
-        Group("Sort by") { BrowseOptions.SORTS.forEach { s -> Chip(s.name, f.sort == s.id) { onSet(f.copy(sort = s.id)) } } }
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Tok.bg)) {
-            Text(total?.let { "Show %,d titles".format(it) } ?: "Done", fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun Group(label: String, content: @Composable () -> Unit) {
-    Column {
-        Text(label, color = Tok.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 8.dp))
-        Chips(content)
-    }
-}
-
-/** Web search page "Browse instead" chips: shown when trending is unavailable. */
-private val SUGGEST = listOf(
-    "Telugu" to BrowseFilters(langs = listOf("te")), "Tamil" to BrowseFilters(langs = listOf("ta")),
-    "Kannada" to BrowseFilters(langs = listOf("kn")), "Action" to BrowseFilters(genres = listOf(28)),
-    "Top rated" to BrowseFilters(sort = "vote_average.desc"),
-)
-
 /**
- * Search (2026-12-20 redesign, web app/search/page.jsx). Before typing: recent
- * searches and trending. While typing: skeleton, then the top result as a wide
- * card and Movies / Shows grids. Rules: ui/common/SearchModel.kt.
+ * Search (2026-12-25 spec, "keep it simple"). Idle: the field, one line of recent
+ * chips, the Trending now grid. Results: one line of people, then one poster grid
+ * in the API's order. Rules: ui/common/SearchModel.kt.
  */
 @Composable
 private fun PhoneSearch(nav: Nav) {
@@ -1194,89 +1095,78 @@ private fun PhoneSearch(nav: Nav) {
         vm.onQuery(""); runCatching { field.requestFocus() }
     }
     val phase = vm.phase
-    val sections = vm.sections
-    val terms = SearchModel.trendingTerms(vm.trending)
-    val langs = vm.languages
-    val q = vm.query.trim()
-    // A person result opens the person page; titles open the details page.
-    val open: (Title) -> Unit = {
-        vm.remember()
-        if (it.mediaType == "person") nav.push(Screen.Person(it.tmdbId, it.title)) else nav.open(it)
-    }
+    val recent = if (phase == SearchPhase.IDLE) SearchModel.recentChips(vm.recent) else emptyList()
+    val people = if (phase == SearchPhase.RESULTS || phase == SearchPhase.ERROR) vm.people else emptyList()
+    val cards = SearchModel.grid(phase, vm.results, vm.trending)
+    val label = SearchModel.gridLabel(phase)?.takeIf { cards.isNotEmpty() }
+    val searched = phase == SearchPhase.RESULTS || phase == SearchPhase.ERROR
     TitleGrid(header = {
         full("field") { PhoneSearchField(vm.query, vm::onQuery, field) { kb?.hide(); vm.submit() } }
-        when (phase) {
-            SearchPhase.IDLE -> {
-                full("browse-all") {
-                    Box(Modifier.padding(top = 12.dp)) {
-                        SettingsRow(SearchModel.BROWSE_ALL, sub = SearchModel.BROWSE_ALL_SUB, icon = Icons.Filled.Tune) { nav.push(Screen.Browse()) }
-                    }
-                }
-                if (vm.recent.isNotEmpty()) full("recent") {
-                    Column(Modifier.padding(top = 12.dp)) {
-                        SearchLabel("Recent searches") { Chip("Clear all") { vm.clearRecent() } }
-                        Chips { vm.recent.forEach { r -> Chip(r, onRemove = { vm.forget(r) }) { vm.onQuery(r) } } }
-                    }
-                }
-                full("trending-terms") {
-                    Column(Modifier.padding(top = 12.dp)) {
-                        SearchLabel(if (terms.isNotEmpty()) "Trending searches" else "Browse instead")
-                        Chips {
-                            when {
-                                terms.isNotEmpty() -> terms.forEach { term -> Chip(term) { vm.onQuery(term) } }
-                                vm.trendingLoading -> repeat(5) { Box(Modifier.size(88.dp, 32.dp).background(Tok.surfaceSolid, Tok.pill)) }
-                                else -> SUGGEST.forEach { (label, f) -> Chip(label) { nav.push(Screen.Browse(f)) } }
-                            }
-                        }
-                    }
-                }
-                if (vm.trendingLoading || vm.trending.isNotEmpty()) {
-                    full("trending-head") { Box(Modifier.padding(top = 12.dp)) { SearchLabel(SearchModel.trendingLabel(langs)) } }
-                    if (vm.trending.isEmpty()) items(6, key = { "tsk$it" }) { CardSkeleton(104.dp) }
-                    else items(vm.trending.take(12), key = { "t-${it.key}" }) { t -> PosterCard(t, showType = true) { nav.open(t) } }
-                }
-            }
-            SearchPhase.LOADING -> {
-                full("sum") { SearchSummary("Searching for “$q”") }
-                full("top-sk") { PhoneTopSkeleton() }
-                full("g-sk") { Box(Modifier.padding(top = 12.dp).size(96.dp, 16.dp).background(Tok.surfaceSolid, Tok.pill)) }
-                items(6, key = { "sk$it" }) { CardSkeleton(104.dp) }
-            }
-            SearchPhase.ERROR -> full("err") {
-                SearchMessage(if (vm.results.isEmpty()) "Search unavailable" else "Partial search results", vm.error.orEmpty(), "Try again") { vm.retry() }
-            }
-            SearchPhase.EMPTY -> full("none") {
-                val lang = SearchModel.firstLanguage(langs)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    SearchMessage("No results for “$q”", "Check the spelling, try fewer words, or browse ${lang.label} titles.", "Browse") {
-                        nav.push(Screen.Browse(BrowseFilters(langs = listOf(lang.code))))
-                    }
-                    val tries = SearchModel.trendingTerms(vm.trending, 6)
-                    if (tries.isNotEmpty()) {
-                        Text("Try one of these", color = Tok.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 8.dp))
-                        Chips { tries.forEach { term -> Chip(term) { vm.onQuery(term) } } }
+        if (recent.isNotEmpty()) full("recent") {
+            Column(Modifier.padding(top = 12.dp)) {
+                SearchLabel(SearchModel.RECENT)
+                OneLineChips(8.dp, Modifier.fillMaxWidth()) {
+                    recent.forEach { r -> Chip(r) { vm.onQuery(r) } }
+                    TextButton(onClick = { vm.clearRecent() }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Text(SearchModel.CLEAR, color = Tok.textMuted, fontSize = 13.sp)
                     }
                 }
             }
-            SearchPhase.RESULTS -> full("sum") { SearchSummary("${vm.results.size} result${if (vm.results.size == 1) "" else "s"} for “${vm.resultsFor}”") }
         }
-        val top = sections.top
-        if (top != null && (phase == SearchPhase.RESULTS || phase == SearchPhase.ERROR)) {
-            full("top") { if (top.mediaType == "person") PhonePersonTop(top) { open(top) } else PhoneTopResult(top) { open(top) } }
-            sections.groups.forEach { g ->
-                full("g-${g.key}") { GroupLabel(g) }
-                items(g.items, key = { "${g.key}-${it.key}" }) { t ->
-                    if (g.key == "person") Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        CastCard(Credit(t.tmdbId, t.title, SearchModel.personRole(t), t.poster)) { open(t) }
-                    }
-                    else PosterCard(t, showType = true) { open(t) }
+        if (phase == SearchPhase.ERROR) full("err") {
+            SearchMessage(if (vm.results.isEmpty() && vm.people.isEmpty()) "Search unavailable" else "Partial search results", vm.error.orEmpty(), "Try again") { vm.retry() }
+        }
+        if (phase == SearchPhase.EMPTY) full("none") {
+            Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(SearchModel.noResults(vm.resultsFor), color = Tok.text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                Text(SearchModel.NO_RESULTS_HINT, color = Tok.textMuted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        if (people.isNotEmpty()) full("people") {
+            // Full names, never cut: the line scrolls sideways (web .search-people). The
+            // padding inside the scroll box is the ring's room; the negative margin keeps it aligned.
+            Row(Modifier.padding(top = 6.dp).layout { m, c ->
+                    val pad = 6.dp.roundToPx()
+                    val pl = m.measure(c.copy(minWidth = c.minWidth + 2 * pad, maxWidth = if (c.hasBoundedWidth) c.maxWidth + 2 * pad else c.maxWidth))
+                    layout(pl.width - 2 * pad, pl.height) { pl.place(-pad, 0) }
+                }.horizontalScroll(rememberScrollState()).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                people.forEach { p ->
+                    PhonePersonChip(p.name, p.profile) { vm.remember(); nav.push(Screen.Person(p.tmdbId, p.name)) }
                 }
             }
+        }
+        if (label != null) full("label") { Box(Modifier.padding(top = 12.dp)) { SearchLabel(label) } }
+        // Loading: a skeleton of the same grid, so nothing jumps when the cards land.
+        if (phase == SearchPhase.LOADING) items(SearchModel.MAX_TRENDING, key = { "sk$it" }) { CardSkeleton(104.dp) }
+        else items(cards, key = { "c-${it.key}" }) { t ->
+            PosterCard(t, showType = true) { if (searched) vm.remember(); nav.open(t) }
         }
     }, titles = emptyList(), nav = nav)
 }
 
-/** The field: a pill with no outline. Focus brightens it and draws the white underline (web .search-field). */
+/** A person in the people line: small round photo and name in one pill. */
+@Composable
+private fun PhonePersonChip(name: String, photo: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Row(
+        modifier.focusRing(focused, FocusTarget.Chip, isTv = false).clip(Tok.pill).background(Btn.bg)
+            .clickable(interactionSource = src, indication = null, onClick = onClick)
+            .semantics { contentDescription = name }
+            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(SearchModel.PERSON_PHOTO_PHONE.dp).clip(CircleShape).background(Tok.surfaceSolid), contentAlignment = Alignment.Center) {
+            if (photo != null) Art(photo, "w185", Modifier.fillMaxSize(), name)
+            else Text(name.take(1), color = Tok.textSecondary, fontSize = 11.sp)
+        }
+        Text(name, color = Btn.fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** The field (web .search-field): rounded rect with a hairline; focus is one white inset frame (fieldFrame). */
 @Composable
 private fun PhoneSearchField(value: String, onValue: (String) -> Unit, focus: androidx.compose.ui.focus.FocusRequester, onSubmit: () -> Unit) {
     val src = remember { MutableInteractionSource() }
@@ -1291,50 +1181,38 @@ private fun PhoneSearchField(value: String, onValue: (String) -> Unit, focus: an
             .focusRequester(focus).semantics { contentDescription = "Search films and series" },
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().clip(Tok.pill).background(if (focused) Btn.bgHover else Tok.surfaceSolid)
-                    .drawWithContent {
-                        drawContent()
-                        if (focused) {
-                            val h = Btn.selMarkHeight(false).toPx()
-                            drawRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(size.height / 2f, size.height - h),
-                                size = androidx.compose.ui.geometry.Size(size.width - size.height, h))
-                        }
-                    }
+                Modifier.fillMaxWidth().fieldFrame(focused, isTv = false)
                     .padding(start = 14.dp, end = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Filled.Search, null, tint = Tok.textMuted, modifier = Modifier.size(20.dp))
                 Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    if (value.isEmpty()) Text("Search movies, shows and people", color = Tok.textDim, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (value.isEmpty()) Text(SearchModel.PLACEHOLDER, color = Tok.textDim, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
-                if (value.isNotEmpty()) IconButton(onClick = { onValue(""); runCatching { focus.requestFocus() } }) {
-                    Icon(Icons.Filled.Close, "Clear search", tint = Tok.textMuted)
-                }
+                if (value.isNotEmpty()) FieldClear { onValue(""); runCatching { focus.requestFocus() } }
             }
         },
     )
 }
 
+/** The field's Clear: only the X at rest (no disc); the icon-button focus (white fill, round ring) when focused. */
 @Composable
-private fun SearchLabel(text: String, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.text, modifier = Modifier.weight(1f))
-        trailing()
-    }
+private fun FieldClear(onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    Box(
+        Modifier.size(40.dp).focusRing(focused, FocusTarget.IconButton, isTv = false).clip(CircleShape)
+            .background(if (focused) Btn.bgFocus else Color.Transparent)
+            .clickable(interactionSource = src, indication = androidx.compose.material3.ripple(bounded = false), role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Clear search" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.Close, null, tint = if (focused) Btn.fgFocus else Tok.textMuted, modifier = Modifier.size(20.dp)) }
 }
 
 @Composable
-private fun SearchSummary(text: String) {
-    Text(text, color = Tok.textMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
-}
-
-@Composable
-private fun GroupLabel(g: SearchGroup) {
-    Row(Modifier.padding(top = 18.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
-        Text(g.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.text)
-        Text("${g.items.size}", fontSize = 13.sp, color = Tok.textDim, modifier = Modifier.padding(start = 8.dp))
-    }
+private fun SearchLabel(text: String) {
+    Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Tok.text, modifier = Modifier.padding(bottom = 10.dp))
 }
 
 /** Message with one action in the one button style (Chip), no outline. */
@@ -1348,97 +1226,13 @@ private fun SearchMessage(title: String, hint: String, action: String, onAction:
     }
 }
 
-/** Language chip: a label, never hidden (web .lang-chip). */
-@Composable
-private fun LangChip(label: String) {
-    Text(label, color = Tok.text, fontSize = 11.sp, modifier = Modifier.background(Tok.fill2, Tok.pill).padding(horizontal = 10.dp, vertical = 2.dp))
-}
-
-/** The best match as a wide card (web components/search/TopResult.jsx). */
-@Composable
-private fun PhoneTopResult(t: Title, onClick: () -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val focused by src.collectIsFocusedAsState()
-    val scale = SearchModel.wideCardScale(Focus.Phone)
-    Column(
-        Modifier.fillMaxWidth().padding(top = 4.dp)
-            .graphicsLayer { if (focused) { scaleX = scale; scaleY = scale } }
-            .focusRing(focused, FocusTarget.TopResult, isTv = false, corner = 16.dp)
-            .clip(Tok.radiusLg).background(if (focused) Tok.fill3 else Tok.fill1)
-            .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .semantics { contentDescription = listOfNotNull(t.title, t.year?.toString()).joinToString(", ") }
-            .padding(8.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Tok.radiusMd).background(Tok.surfaceSolid)) {
-            Art(t.backdrop ?: t.poster, if (t.backdrop != null) Api.BACKDROP_PHONE else Api.POSTER_PHONE, Modifier.fillMaxSize())
-        }
-        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("TOP RESULT", color = Tok.textMuted, fontSize = 11.sp, letterSpacing = 0.9.sp)
-            Text(t.title, color = Tok.text, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                langName(t.originalLang)?.let { LangChip(it) }
-                t.year?.let { Text("$it", color = Tok.textMuted, fontSize = 13.sp) }
-                Text(if (t.mediaType == "tv") "Series" else "Movie", color = Tok.textMuted, fontSize = 13.sp)
-                t.rating?.takeIf { it > 0 }?.let { Text(String.format(java.util.Locale.US, "%.1f rating", it), color = Tok.textMuted, fontSize = 13.sp) }
-            }
-            t.overview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = Tok.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-/** A well-known person searched by exact name: round photo, name, what they are known for. */
-@Composable
-private fun PhonePersonTop(t: Title, onClick: () -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val focused by src.collectIsFocusedAsState()
-    val scale = SearchModel.wideCardScale(Focus.Phone)
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp)
-            .graphicsLayer { if (focused) { scaleX = scale; scaleY = scale } }
-            .focusRing(focused, FocusTarget.TopResult, isTv = false, corner = 16.dp)
-            .clip(Tok.radiusLg).background(if (focused) Tok.fill3 else Tok.fill1)
-            .clickable(interactionSource = src, indication = null, onClick = onClick)
-            .semantics { contentDescription = t.title }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(104.dp).clip(CircleShape).background(Tok.surfaceSolid), contentAlignment = Alignment.Center) {
-            if (t.poster != null) Art(t.poster, "w185", Modifier.fillMaxSize(), t.title)
-            else Text(t.title.take(1), color = Tok.textSecondary, fontSize = 30.sp)
-        }
-        Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("TOP RESULT", color = Tok.textMuted, fontSize = 11.sp, letterSpacing = 0.9.sp)
-            Text(t.title, color = Tok.text, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("Person", color = Tok.textMuted, fontSize = 13.sp)
-            t.overview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = Tok.textSecondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PhoneTopSkeleton() {
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(Tok.radiusLg).background(Tok.fill1).padding(8.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tok.surfaceSolid, Tok.radiusMd))
-        Column(Modifier.padding(4.dp, 12.dp, 4.dp, 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth(0.22f).height(11.dp).background(Tok.surfaceSolid, Tok.pill))
-            Box(Modifier.fillMaxWidth(0.6f).height(20.dp).background(Tok.surfaceSolid, Tok.pill))
-            Box(Modifier.fillMaxWidth(0.4f).height(13.dp).background(Tok.surfaceSolid, Tok.pill))
-            Box(Modifier.fillMaxWidth(0.9f).height(13.dp).background(Tok.surfaceSolid, Tok.pill))
-        }
-    }
-}
-
 @Composable
 private fun PhoneMyList(nav: Nav) {
     val titles = remember { App.instance.myList.all() }
     TitleGrid(header = {
         full("head") { PageTitle("My list") }
         if (titles.isEmpty()) full("empty") {
-            EmptyState("Nothing saved yet", "Add a film or series with + My List and it will appear here.", "Browse titles") { nav.push(Screen.Browse()) }
+            EmptyState("Nothing saved yet", "Add a film or series with + My List and it will appear here.", "Go to Home") { nav.tab(Screen.Home) }
         }
     }, titles = titles, nav = nav)
 }
@@ -1502,7 +1296,7 @@ private fun PhoneSettings(nav: Nav) {
 
 /**
  * One Settings-style row, at least 56 dp: label (one line), optional sub line,
- * value (ellipsized), chevron. Also the Search "Browse all" row. Keyboard focus
+ * value (ellipsized), chevron. Keyboard focus
  * draws the rounded-rect ring; the screen reader reads label and value as one.
  */
 @Composable
@@ -1513,7 +1307,7 @@ private fun SettingsRow(label: String, value: String? = null, sub: String? = nul
         else Modifier.semantics(mergeDescendants = true) {}
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .focusRing(focused, FocusTarget.TopResult, isTv = false, corner = 16.dp)
+            .focusRing(focused, FocusTarget.SettingsRow, isTv = false, corner = 16.dp)
             .clip(Tok.radiusLg).then(tap)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,6 +1,6 @@
-// Navigation and Settings (2026-12-24 spec, shared with the APK). Four tabs:
-// Browse is reached from Search's first row, and Languages lives inside
-// Settings. Pure data, so the guard tests and both navs read one list.
+// Navigation and Settings (2026-12-24 spec, shared with the APK). Four tabs;
+// Languages lives inside Settings. There is no Browse (2026-12-25).
+// Pure data, so the guard tests and both navs read one list.
 import { PREF_LANGS, effectiveLangs } from './prefs';
 import { APK_LATEST_PATH, APK_LINK_TEXT } from '../components/PrefsPicker';
 
@@ -14,14 +14,11 @@ export const NAV_TABS = [HOME, SEARCH, LIST, SETTINGS];
 /** TV rail: Search first, as in Netflix and Hotstar. */
 export const TV_TAB_ORDER = [SEARCH, HOME, LIST, SETTINGS];
 
-// Screens that belong to a tab without being one. Browse opens from Search.
-const ALSO = { '/search': ['/browse'] };
-
 /** Is `href`'s tab the current one for `path`? */
 export function navActive(path, href) {
   const p = String(path || '/').split('?')[0];
   if (href === '/') return p === '/';
-  return [href, ...(ALSO[href] || [])].some(h => p === h || p.startsWith(`${h}/`));
+  return p === href || p.startsWith(`${href}/`);
 }
 
 /**

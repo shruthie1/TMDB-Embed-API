@@ -80,41 +80,6 @@ class HomeRefreshReliabilityTest {
             assertTrue(cache.fresh("recent|te"))
         } finally { scope.cancel(); server.shutdown() }
     }
-    @Test fun degradedSeeAllRetriesSamePageThenCanLoadFollowingPage() = runBlocking {
-        val server = MockWebServer()
-        val requests = mutableListOf<Int>()
-        var attempt = 0
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val page = request.requestUrl!!.queryParameter("page")!!.toInt()
-                synchronized(requests) { requests += page }
-                attempt++
-                val status = if (attempt == 1) "degraded" else "success"
-                val id = attempt
-                return MockResponse().setBody("""{"page":$page,"totalPages":2,"totalResults":2,"status":"$status","titles":[{"tmdbId":$id}]}""")
-            }
-        }
-        server.start()
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
-        val vm = com.chitram.app.ui.common.BrowseVm(Api(Api.buildClient(), server.url("").toString().trimEnd('/'), catalogHedgeMs = 0), scope)
-        try {
-            vm.start(BrowseFilters(row = "series", type = "tv", langs = listOf("te")))
-            until { !vm.loading }
-            assertNotNull(vm.error); assertEquals(1L, vm.titles.single().tmdbId)
-            vm.loadMore(); yield()
-            assertEquals(listOf(1), requests) // Automatic pagination cannot silently hammer a failed page.
-            vm.retry(); until { !vm.loading }
-            assertNull(vm.error); assertEquals(2L, vm.titles.single().tmdbId)
-            vm.loadMore(); until { !vm.loading }
-            assertEquals(listOf(2L, 3L), vm.titles.map { it.tmdbId })
-            assertEquals(listOf(1, 1, 2), requests)
-            vm.set(vm.filters.copy(langs = listOf("hi")))
-            assertNull(vm.filters.row) // Explicit filters replace the original rail scope.
-            until { !vm.loading }
-            assertEquals(4L, vm.titles.single().tmdbId)
-        } finally { scope.cancel(); server.shutdown() }
-    }
-
     @Test fun savedTitleIsColdStartSeedAndMeaningfulWatchReplacesIt() = runBlocking {
         val server = MockWebServer()
         val seeds = mutableListOf<Long>()

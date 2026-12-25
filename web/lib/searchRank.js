@@ -17,8 +17,12 @@ import { skeleton, editDistance } from './fuzzy';
 
 const pos = (x) => Math.max(0, Number(x) || 0);
 
+export const yearOf = (m) =>
+  Number(String(m.release_date || m.first_air_date || '').slice(0, 4)) || 0;
+
 export const TIER = {
   EXACT: 1, COMPACT_EXACT: 0.97, SKEL_EXACT: 0.95, PREFIX: 0.9, SKEL_PREFIX: 0.88,
+  LOOSE_EXACT: 0.94, CONS_EXACT: 0.86, CONS_PREFIX: 0.84,
   WORD_PREFIX: 0.8, SKEL_WORD_PREFIX: 0.78, TYPO: 0.6, PERSON: 0.62,
 };
 
@@ -32,7 +36,7 @@ export const TIER = {
  */
 export const UNDATED_MAX_POP = 0.3;
 export const WEIGHTS = {
-  heat: 35, lang: 8, fresh: 4, cap: 22, unrated: 8, undated: 12, adult: 100,
+  heat: 35, lang: 8, fresh: 4, cap: 22, unrated: 8, undated: 12, adult: 100, year: 12, type: 12, whole: 12,
 };
 
 /**
@@ -42,7 +46,7 @@ export const WEIGHTS = {
  * Nenokkadine 110; Telugu films get few TMDB votes). Namesakes stay below:
  * Prabhas Sreenu 0.86, Mahesh Babu P 0.36, the director Mahesh Babu 0.12.
  */
-export const PERSON = { minPopularity: 1, minFameVotes: 50, minTier: TIER.WORD_PREFIX, max: 8 };
+export const PERSON = { minPopularity: 1, minFameVotes: 50, minTier: TIER.WORD_PREFIX, max: 8, exactTitleVotes: 20 };
 
 /** Vote count of a TMDB person's best-known title. */
 export const fameVotes = (p) => Math.max(0, ...(p?.known_for || []).map(k => pos(k.vote_count)));
@@ -65,15 +69,26 @@ export function norm(s) {
 // Only on longer words, so short words keep their exact spelling.
 const unschwa = (w) => (w.length >= 5 && w.endsWith('a') ? w.slice(0, -1) : w);
 
+// Consonant key of a skeleton word: the first letter, then consonants only.
+// Romanisation drops and adds inner vowels: "devra" for Devara,
+// "vaikuntapuramlo" for Vaikunthapurramuloo.
+const cons = (w) => (w[0] || '') + w.slice(1).replace(/[aeiou]/g, '').replace(/(.)\1+/g, '$1');
+
 /** Everything matchTier needs about one name, computed once. */
 export function prepName(name) {
   const n = norm(name);
   const words = n ? n.split(' ') : [];
-  const swords = words.map(w => unschwa(skeleton(w))).filter(Boolean);
+  // A word with no Latin letters keeps itself as its skeleton: dropping it
+  // made "捏造トラップ―NTR―" the skeleton "ntr", an exact match for "ntr".
+  const swords = words.map(w => unschwa(skeleton(w)) || w);
   // nc: the name with spaces and punctuation removed, in any script.
   // sl: skeleton length before the schwa fold, the typo-length guard.
   const sl = words.reduce((len, w) => len + skeleton(w).length, 0);
-  return { n, words, nc: words.join(''), sn: swords.join(' '), swords, cn: swords.join(''), sl };
+  const cw = words.map(w => cons(skeleton(w)) || w);
+  // lk: letters with doubles collapsed and no vowel mapping, so "sahoo" and
+  // "saaho" meet at "saho" (the skeleton maps oo to u first and missed it).
+  const lk = words.join(' ').replace(/(.)\1+/g, '$1');
+  return { n, words, nc: words.join(''), sn: swords.join(' '), swords, cn: swords.join(''), sl, cw, lk };
 }
 
 export function prepQuery(q) {
@@ -89,6 +104,25 @@ function typoNear(cq, target) {
   return false;
 }
 
+// A sequel number in the query matches the title's number or ordinal:
+// "hit 2" is HIT: The 2nd Case, "ponniyin selvan 1" is Part I.
+const ORDINALS = { 1: ['1st', 'first', 'i'], 2: ['2nd', 'second', 'ii'], 3: ['3rd', 'third', 'iii'],
+  4: ['4th', 'fourth', 'iv'], 5: ['5th', 'fifth', 'v'] };
+function sequelMatch(pq, pn) {
+  const last = pq.words[pq.words.length - 1];
+  if (pq.words.length < 2 || !/^\d{1,2}$/.test(last)) return false;
+  const base = pq.words.slice(0, -1).join('');
+  if (base.length < 2) return false;
+  const forms = [last, ...(ORDINALS[Number(last)] || [])];
+  let acc = '';
+  for (let k = 0; k < pn.words.length; k++) {
+    acc += pn.words[k];
+    if (acc === base) return pn.words.slice(k + 1).some(w => forms.includes(w));
+    if (acc.length >= base.length) return false;
+  }
+  return false;
+}
+
 /** How well a query matches one prepared name, as a TIER value or 0. */
 export function matchTier(pq, pn) {
   if (!pq.n || !pn.n) return 0;
@@ -98,8 +132,17 @@ export function matchTier(pq, pn) {
   // "rrr" is the skeleton "r" and matched every title starting with R.
   const skel = pq.cn.length >= 3;
   if (skel && pn.sn === pq.sn) return TIER.SKEL_EXACT;
+  // A doubled letter in another place: 5+ typed letters only.
+  if (pq.nc.length >= 5 && pn.lk === pq.lk) return TIER.LOOSE_EXACT;
   if (pn.n.startsWith(pq.n) || pn.nc.startsWith(pq.nc)) return TIER.PREFIX;
   if (skel && pn.sn.startsWith(pq.sn)) return TIER.SKEL_PREFIX;
+  if (sequelMatch(pq, pn)) return TIER.SKEL_PREFIX;
+  // Same consonants, whole words, in order. Only for 5+ letter queries with
+  // 3+ consonants: shorter keys ("lo" for Leo) match too much.
+  if (pq.sl >= 5 && pq.cw.join('').length >= 3 && pn.cw.length >= pq.cw.length
+      && pq.cw.every((w, i) => w === pn.cw[i])) {
+    return pn.cw.length === pq.cw.length ? TIER.CONS_EXACT : TIER.CONS_PREFIX;
+  }
   if (pn.n.includes(` ${pq.n}`)) return TIER.WORD_PREFIX;
   if (skel && pn.sn.includes(` ${pq.sn}`)) return TIER.SKEL_WORD_PREFIX;
   // One typo, only for queries long enough that one edit is not most of it.
@@ -158,11 +201,19 @@ export function rankScore({ tier, lang, votes, popularity, year, adult }, langs 
  * Any other person sits at the PERSON tier, below title matches, so the
  * People group follows Movies and Shows.
  */
+// A title matched as title + person ("leo vijay") sits just under the lead.
+const CREDIT = LEAD - 0.3;
+// An exact title with an audience sits between the lead and their films.
+const EXACT_OVER_FILMS = LEAD - 0.5;
+
 function personScore(x) {
   if (x.lead) return LEAD;
   if (x.leadFilm != null) return LEAD - 1 - x.leadFilm * 0.1;
   const fame = Math.min(1, Math.log10(1 + fameVotes(x.m)) / 3.5);
-  return 100 * Math.min(x.tier, TIER.PERSON) + 10 * fame;
+  // "samantha": an Indian-index star with an audience leads Western namesakes.
+  // personEntries clears __bonus when a far more popular namesake matched ("jackie").
+  const indexed = x.m.__bonus !== false && (x.m.__indexed || 0) >= 3 && pos(x.m.popularity) >= 1 ? 5 : 0;
+  return 100 * Math.min(x.tier, TIER.PERSON) + 5 * fame + indexed;
 }
 
 /**
@@ -171,13 +222,29 @@ function personScore(x) {
  * Ties keep TMDB's own order (m.__rank). Shared by web and, through
  * /api/search, by the APK, which shows this order unchanged.
  */
-export function rankCandidates(entries, { langs = [], now = Date.now() } = {}) {
+export function rankCandidates(entries, { langs = [], now = Date.now(), year = 0, type = '' } = {}) {
+  const hasLead = entries.some(x => x.lead);
+  // "show time": a film named by the whole typed text outranks a reading of
+  // "show" as a type word, so the type and year boosts give way to it.
+  if (entries.some(x => x.whole)) { year = 0; type = ''; }
+  const titleScore = (x) => {
+    const s = rankScore({ tier: x.tier, lang: x.m.original_language, votes: x.m.vote_count,
+      popularity: x.m.popularity, year: yearOf(x.m), adult: x.m.adult === true }, langs, now)
+      + (year && yearOf(x.m) === year ? WEIGHTS.year : 0)
+      + (type && x.m.media_type === type ? WEIGHTS.type : 0)
+      + (x.whole ? WEIGHTS.whole : 0);
+    // Among title + person matches the closer title wins ("jailar rajini":
+    // Jailer before Jailer 2), then the audience.
+    if (x.credit) return CREDIT + x.tier / 10 + s / 1e5;
+    // "vikram": the 2022 film Vikram leads the actor Vikram's films.
+    if (hasLead && x.tier >= TIER.SKEL_EXACT && pos(x.m.vote_count) >= PERSON.exactTitleVotes) return EXACT_OVER_FILMS + s / 1000;
+    return s;
+  };
   return entries
     .filter(x => x.tier > 0)
     .map(x => ({
       ...x,
-      score: x.lead || x.leadFilm != null || x.m.media_type === 'person' ? personScore(x) : rankScore({ tier: x.tier, lang: x.m.original_language, votes: x.m.vote_count,
-        popularity: x.m.popularity, year: yearOf(x.m), adult: x.m.adult === true }, langs, now),
+      score: !x.credit && (x.lead || x.leadFilm != null || x.m.media_type === 'person') ? personScore(x) : titleScore(x),
     }))
     .sort((a, b) => (b.score - a.score) || ((a.m.__rank ?? 999) - (b.m.__rank ?? 999)));
 }
@@ -189,6 +256,3 @@ export function tierOf(pq, m) {
   for (const name of names) best = Math.max(best, matchTier(pq, prepName(name)));
   return best;
 }
-
-export const yearOf = (m) =>
-  Number(String(m.release_date || m.first_air_date || '').slice(0, 4)) || 0;

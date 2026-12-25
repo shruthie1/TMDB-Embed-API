@@ -141,8 +141,8 @@ enum class FocusTarget(val ring: RingShape) {
     Poster(RingShape.RoundedRect),
     Top10(RingShape.RoundedRect),
     Still(RingShape.RoundedRect),
-    TopResult(RingShape.RoundedRect),
     LangTile(RingShape.RoundedRect),
+    SettingsRow(RingShape.RoundedRect),
     Avatar(RingShape.Circle),
     IconButton(RingShape.Circle),
     Button(RingShape.Pill),
@@ -465,8 +465,6 @@ sealed interface Screen {
      */
     data class Detail(val type: String, val id: Long, val poster: String? = null, val title: String? = null, val backdrop: String? = null) : Screen
     data class Person(val id: Long, val name: String = "") : Screen
-    /** Browse with filters; `initial` comes from a row's "See all". */
-    data class Browse(val initial: com.chitram.app.data.BrowseFilters = com.chitram.app.data.BrowseFilters()) : Screen
     data class Player(val req: PlayRequest) : Screen
 }
 
@@ -644,4 +642,64 @@ fun androidx.compose.foundation.layout.BoxScope.RankBadge(rank: Int) {
                     letterSpacing = androidx.compose.ui.unit.TextUnit(Rank.TRACKING_EM, androidx.compose.ui.unit.TextUnitType.Em)))
         }
     }
+}
+
+/**
+ * Search's recent chips on ONE line, never two (2026-12-25 spec). The last
+ * child (Clear) always shows; the chips before it are placed while they fit
+ * (SearchModel.chipsThatFit) and the rest are not placed, so they are neither
+ * drawn nor reachable with the D-pad. Phone and TV share it.
+ */
+@Composable
+fun OneLineChips(gap: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, c ->
+        if (measurables.isEmpty()) return@Layout layout(0, 0) {}
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val clear = measurables.last().measure(loose)
+        val chipMs = measurables.dropLast(1)
+        val gapPx = gap.roundToPx()
+        // Widths from intrinsics, so each chip is measured once, with its final room.
+        val n = SearchModel.chipsThatFit(chipMs.map { it.maxIntrinsicWidth(c.maxHeight) }, clear.width, gapPx, c.maxWidth)
+        val room = SearchModel.firstChipRoom(clear.width, gapPx, c.maxWidth)
+        val chips = chipMs.take(n).map { it.measure(if (n == 1) loose.copy(maxWidth = room) else loose) }
+        val shown = chips + clear
+        val h = shown.maxOf { it.height }
+        val w = shown.sumOf { it.width } + gapPx * (shown.size - 1)
+        layout(w.coerceAtMost(c.maxWidth), h) {
+            var x = 0
+            for (p in shown) { p.placeRelative(x, (h - p.height) / 2); x += p.width + gapPx }
+        }
+    }
+}
+
+/**
+ * The search field's box, phone and TV (web globals.css .search-field and its
+ * focus rule). Rest: a rounded rect of --radius-md, a 1px --color-border-hover
+ * hairline, a transparent fill over the page ink. Focus: the hairline goes and
+ * one white frame of --focus-ring-w is drawn inside the edge, with no gap.
+ * SearchModelTest guards these against web tokens and CSS.
+ */
+object Field {
+    /** --radius-md, css px. */
+    const val RADIUS = 10f
+    /** The hairline, css px. */
+    const val BORDER = 1f
+    /** --color-border-hover: white at .24. */
+    const val BORDER_ALPHA = 0.24f
+    val border = Color.White.copy(alpha = BORDER_ALPHA)
+    val fill = Color.Transparent
+
+    /** css px to dp: 1 on phone, TvWeb.CSS_PX_DP on TV. */
+    fun dp(css: Float, isTv: Boolean) = (css * if (isTv) TvWeb.CSS_PX_DP else 1f).dp
+
+    fun shape(isTv: Boolean) = RoundedCornerShape(dp(RADIUS, isTv))
+}
+
+/** The search field box (Field): hairline at rest, one white inset frame of --focus-ring-w on focus. */
+fun Modifier.fieldFrame(focused: Boolean, isTv: Boolean): Modifier {
+    val shape = Field.shape(isTv)
+    return background(Field.fill, shape).border(
+        if (focused) Focus.Ring.spec(isTv).width else Field.dp(Field.BORDER, isTv),
+        if (focused) Focus.Ring.color else Field.border, shape,
+    )
 }

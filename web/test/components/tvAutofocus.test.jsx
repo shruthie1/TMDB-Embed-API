@@ -39,3 +39,21 @@ describe('TV: the page opens with focus on its main button', () => {
     unmount();
   });
 });
+
+describe('Every route starts at the top, unless the page restores its own offset', () => {
+  afterEach(() => { vi.useRealTimers(); Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 }); });
+
+  it('stops holding the top once a page says it restored its scroll (search, Back to a card)', async () => {
+    vi.useFakeTimers();
+    const { SCROLL_RESTORED_EVENT } = await import('../../components/Dpad');
+    const calls = [];
+    window.scrollTo = (...a) => { calls.push(a); };
+    const { unmount } = render(<Dpad />);
+    expect(calls).toHaveLength(1);
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 297 });
+    window.dispatchEvent(new Event(SCROLL_RESTORED_EVENT));
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(calls).toHaveLength(1);
+    unmount();
+  });
+});

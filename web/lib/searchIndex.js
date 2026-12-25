@@ -49,3 +49,23 @@ export function lookupIndex(q) {
   }
   return out;
 }
+
+let movieById = null;
+
+/** The index's movie record (TMDB shape) for a TMDB movie id, or null. */
+export function indexRecord(id) {
+  if (!movieById) movieById = new Map(load().filter(r => r.m.media_type === 'movie').map(r => [r.m.id, r.m]));
+  return movieById.get(id) || null;
+}
+
+/**
+ * Index titles for a query of filters only ("telugu movies 2022"): every
+ * title of that language, year and type, as [{ m, tier }]. Ranking orders
+ * them by audience.
+ */
+export function browseIndex({ lang = '', year = 0, type = '' } = {}, tier = 0.9) {
+  return load().filter(({ m }) => (!lang || m.original_language === lang)
+    && (!type || m.media_type === type)
+    && (!year || Number(String(m.release_date || m.first_air_date || '').slice(0, 4)) === year))
+    .map(({ m }) => ({ m, tier }));
+}

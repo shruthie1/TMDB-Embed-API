@@ -23,7 +23,7 @@ export default function ListPage() {
           icon="bookmark"
           title="Nothing saved yet"
           hint="Add a film or series with + My List and it will appear here, on every device."
-          action={<Button icon="filters" onClick={() => { window.location.href = '/browse'; }}>Browse titles</Button>}
+          action={<Button icon="home" onClick={() => { window.location.href = '/'; }}>Go to Home</Button>}
         />
       ) : (
         <div className="grid-titles">

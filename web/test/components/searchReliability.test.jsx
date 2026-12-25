@@ -2,7 +2,7 @@ import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { render, fireEvent, screen, act, cleanup } from '@testing-library/react';
 const mocks = vi.hoisted(() => ({ search: vi.fn(), row: vi.fn() }));
 vi.mock('../../lib/api', () => ({ searchTitles: mocks.search, fetchRow: mocks.row, poster: () => null }));
-vi.mock('../../components/Card', () => ({ Card: ({title}) => <a className="card" href={`/title/movie/${title.tmdbId}`}>{title.title}</a>, CardSkeleton: () => <span>Skeleton</span> }));
+vi.mock('../../components/Card', () => ({ Card: ({title}) => <a className="card" data-focus="" href={`/title/movie/${title.tmdbId}`}>{title.title}</a>, CardSkeleton: () => <span>Skeleton</span> }));
 vi.mock('../../components/Icon', () => ({ default: () => null }));
 import Search from '../../app/search/page';
 const ok = title => ({ ok: true, body: { titles: [{ tmdbId: 1, mediaType: 'movie', title }] } });
@@ -10,7 +10,7 @@ const tick = async () => act(async () => { vi.advanceTimersByTime(270); await Pr
 let view;
 beforeEach(async () => {
  vi.useFakeTimers(); localStorage.clear(); mocks.search.mockReset();
- mocks.row.mockReset(); mocks.row.mockResolvedValue({ ok: true, body: { titles: [] } });
+ mocks.row.mockReset(); mocks.row.mockResolvedValue({ ok: true, body: { titles: [{ tmdbId: 7, mediaType: 'movie', title: 'Trending one' }] } });
  mocks.search.mockResolvedValue(ok('Initial'));
  view = render(<Search />);
  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
@@ -63,10 +63,12 @@ it('Enter focuses existing retry/empty actions and consumes the activation event
  fireEvent.keyDown(screen.getByRole('searchbox'),{key:'Enter'});
  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Try again'}));
  expect(propagated).not.toHaveBeenCalled();document.removeEventListener('keydown',propagated);
+ // No results: Enter lands on the first Trending now poster (no Browse button any more).
  mocks.search.mockResolvedValueOnce({ok:true,body:{titles:[],status:'empty'}});
  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'empty'}});await tick();
+ expect(screen.queryByRole('button',{name:'Browse'})).toBeNull();
  screen.getByRole('searchbox').focus();fireEvent.keyDown(screen.getByRole('searchbox'),{key:'Enter'});
- expect(document.activeElement).toBe(screen.getByRole('button',{name:'Browse'}));
+ expect(document.activeElement.textContent).toBe('Trending one');
 });
 it('Enter while loading moves to the next current-query result without opening it', async () => {
  let resolve;mocks.search.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));

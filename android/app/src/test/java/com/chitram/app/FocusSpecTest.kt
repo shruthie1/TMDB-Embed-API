@@ -151,7 +151,7 @@ class FocusSpecTest {
 
     /** One shape per component, the shape the web gets from that component's border-radius. */
     @Test fun ringShapePerComponent() {
-        for (t in listOf(FocusTarget.Poster, FocusTarget.Top10, FocusTarget.Still, FocusTarget.TopResult, FocusTarget.LangTile)) assertEquals(t.name, RingShape.RoundedRect, t.ring)
+        for (t in listOf(FocusTarget.Poster, FocusTarget.Top10, FocusTarget.Still, FocusTarget.LangTile, FocusTarget.SettingsRow)) assertEquals(t.name, RingShape.RoundedRect, t.ring)
         for (t in listOf(FocusTarget.Avatar, FocusTarget.IconButton)) assertEquals(t.name, RingShape.Circle, t.ring)
         for (t in listOf(FocusTarget.Button, FocusTarget.Play, FocusTarget.Chip)) assertEquals(t.name, RingShape.Pill, t.ring)
         assertEquals(RingShape.InsetPill, FocusTarget.NavRow.ring)
@@ -180,16 +180,15 @@ class FocusSpecTest {
     /** Each focusable draws its ring, only while focused; the player keeps its own focus style. */
     @Test fun ringIsWiredPerComponentAndOnlyOnFocus() {
         assertTrue(common.contains("if (!focused) this else this.drawWithContent"))
-        for (t in listOf("FocusTarget.Poster", "FocusTarget.Top10", "FocusTarget.Still", "FocusTarget.Avatar", "FocusTarget.TopResult",
+        for (t in listOf("FocusTarget.Poster", "FocusTarget.Top10", "FocusTarget.Still", "FocusTarget.Avatar",
                 "FocusTarget.Chip", "FocusTarget.Button", "FocusTarget.IconButton", "FocusTarget.NavRow")) assertTrue(t, tvApp.contains(t))
         // Primary Play: the ring comes with primaryPlay (TV and phone).
         assertTrue(Regex("fun Modifier\\.primaryPlay[\\s\\S]*?focusRing\\(focused, FocusTarget\\.Play").containsMatchIn(common))
         val phone = read("src/main/java/com/chitram/app/ui/phone/PhoneApp.kt", "app/src/main/java/com/chitram/app/ui/phone/PhoneApp.kt")
-        assertTrue(phone.contains("FocusTarget.TopResult"))
+        // Search field and its chips: the pill ring on both surfaces (2026-12-25 search spec).
+        assertTrue(phone.contains("FocusTarget.Chip"))
         assertFalse(player.contains("focusRing("))
-        // The lift wraps the ring, so a scaled top result keeps its gap (no tv-material scale under the ring).
-        val top = Regex("fun TvTopResult\\([\\s\\S]*?\\n}\\n").find(tvApp)!!.value
-        assertTrue(top.contains("focusedScale = 1f") && top.indexOf(".lift(") < top.indexOf(".focusRing("))
+        assertFalse("search top result is gone", (tvApp + phone).contains("FocusTarget.TopResult"))
     }
 
     /** Grids and chip rows leave room at the sides for the lift and the ring (their scroll box clips). */

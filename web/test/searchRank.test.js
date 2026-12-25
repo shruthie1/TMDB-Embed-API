@@ -20,8 +20,9 @@ describe('matchTier', () => {
 
   it('allows one typo against a whole word', () => {
     expect(tier('kalky', 'Kalki 2898-AD')).toBe(TIER.TYPO);
-    expect(tier('devra', 'Devara: Part 1')).toBe(TIER.TYPO);
-    expect(tier('manjumal', 'Manjummel Boys')).toBe(TIER.TYPO);
+    // Same consonants beat a typo: "devra" must lead with Devara (spec 2026-12-25).
+    expect(tier('devra', 'Devara: Part 1')).toBe(TIER.CONS_PREFIX);
+    expect(tier('manjumal', 'Manjummel Boys')).toBe(TIER.CONS_PREFIX);
   });
 
   it('does not treat a one-edit prefix of a longer word as a typo', () => {

@@ -351,7 +351,6 @@
   /* ── Glass ── */
   --blur-sm:blur(8px);
   --blur-glass:blur(18px) saturate(140%);
-  --blur-scrim:blur(4px);
   --art-blur:24px;            /* player loading backdrop */
 
   /* ── Motion ── */
@@ -369,8 +368,6 @@
   --z-focus:2;
   --z-header:20;
   --z-bottom-nav:30;
-  --z-scrim:40;
-  --z-panel:41;
   --z-player:60;
   --z-modal:80;
   --z-toast:90;

@@ -9,6 +9,10 @@
  * Run by hand (it is never built on a request), then commit the output:
  *   node web/scripts/build-search-index.mjs
  * Measured 2026-12-21: 250 requests, 12.8 s, 2,876 titles (2026-11-15: ~2,850).
+ * It then writes search-people.json, the cast and directors of those films
+ * plus their also_known_as: 3,263 requests, 95 s, 2,003 people
+ * (2026-12-25). A full run is ~3,500 requests, ~110 s. ONLY=people rebuilds
+ * just that file from the committed title index.
  *
  * The key comes from TMDB_V3_KEY in the environment or web/.env.local. It is
  * never printed.
@@ -20,6 +24,9 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, '..');
 const OUT = path.join(webDir, 'lib', 'data', 'search-index.json');
+const PEOPLE_OUT = path.join(webDir, 'lib', 'data', 'search-people.json');
+// ONLY=people rebuilds the cast file from the committed title index.
+const ONLY = process.env.ONLY || '';
 
 function readKey() {
   if (process.env.TMDB_V3_KEY) return process.env.TMDB_V3_KEY.trim();
@@ -38,6 +45,15 @@ const LANGS = ['te', 'ta', 'hi', 'ml', 'kn'];
 const TYPES = ['movie', 'tv'];
 const PAGES = Number(process.env.PAGES || 25);
 
+let rows;
+if (ONLY === 'people') {
+  rows = JSON.parse(fs.readFileSync(OUT, 'utf8')).rows;
+} else {
+  rows = await buildTitles();
+}
+await buildPeople(rows);
+
+async function buildTitles() {
 const jobs = [];
 for (const lang of LANGS) for (const type of TYPES) for (let p = 1; p <= PAGES; p++) jobs.push({ lang, type, p });
 
@@ -88,3 +104,71 @@ fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(doc));
 console.log(`reqs=${reqs} fail=${fail} titles=${rows.length} bytes=${fs.statSync(OUT).size} ms=${Date.now() - t0}`);
 if (fail > reqs * 0.1) process.exit(2);
+return rows;
+}
+
+/**
+ * Cast and directors of the index's films with 5+ votes, so search can read
+ * "leo vijay" as a title plus a person, list a person's films, and match a
+ * person by romanisation ("prabas"). TV is left out: serial casts are not
+ * what people type. Measured 2026-12-25: ~1,850 requests.
+ * Row: [id, name, popularity, profile_path, department, [film ids]].
+ */
+async function buildPeople(titleRows) {
+  const films = titleRows.filter(r => r[1] === 0 && r[7] >= 5).map(r => r[0]);
+  const people = new Map();
+  let reqs = 0, fail = 0;
+  const t0 = Date.now();
+  const add = (p, dept, film) => {
+    const cur = people.get(p.id) || [p.id, p.name, 0, p.profile_path || '', dept, []];
+    cur[2] = Math.max(cur[2], Math.round((p.popularity || 0) * 100) / 100);
+    if (!cur[3] && p.profile_path) cur[3] = p.profile_path;
+    if (!cur[5].includes(film)) cur[5].push(film);
+    people.set(p.id, cur);
+  };
+  const queue = [...films];
+  async function worker() {
+    while (queue.length) {
+      const id = queue.shift();
+      reqs++;
+      try {
+        const r = await fetch(`${BASE}/movie/${id}/credits?${new URLSearchParams({ api_key: KEY })}`);
+        if (!r.ok) { fail++; continue; }
+        const d = await r.json();
+        for (const c of (d.cast || []).filter(c => c.order < 6)) add(c, 'Acting', id);
+        for (const c of (d.crew || []).filter(c => c.job === 'Director')) add(c, 'Directing', id);
+      } catch { fail++; }
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker));
+  // One-film unknowns add size and namesakes, not answers.
+  const rows = [...people.values()].filter(p => p[5].length >= 2 || p[2] >= 1)
+    .sort((a, b) => b[2] - a[2]);
+  // Latin and Indian-script also_known_as of the better-known people
+  // ("Rajnikanth", "Thalapathy Vijay", "చిరంజీవి"). Nicknames TMDB lacks live in lib/searchAliases.js.
+  const latinName = (s) => /^[\p{Script=Latin}\s.'-]+$/u.test(s) && /[a-z]/i.test(s);
+  const indicName = (s) => /^[\p{Script=Telugu}\p{Script=Devanagari}\p{Script=Tamil}\p{Script=Kannada}\p{Script=Malayalam}\s.'-]+$/u.test(s);
+  const akaQueue = rows.filter(p => p[5].length >= 3 || p[2] >= 1);
+  async function akaWorker() {
+    while (akaQueue.length) {
+      const p = akaQueue.shift();
+      reqs++;
+      try {
+        const r = await fetch(`${BASE}/person/${p[0]}?${new URLSearchParams({ api_key: KEY })}`);
+        if (!r.ok) { fail++; continue; }
+        const d = await r.json();
+        const names = [...new Set((d.also_known_as || []).map(s => s.trim()))]
+          .filter(s => s.toLowerCase() !== p[1].toLowerCase());
+        // Plus names in Indian scripts ("ప్రభాస్", "रजनीकांत"), typed on Indian keyboards.
+        const aka = [...names.filter(latinName).slice(0, 5), ...names.filter(indicName).slice(0, 5)];
+        if (aka.length) p[6] = aka;
+      } catch { fail++; }
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, akaWorker));
+  const doc = { builtAt: new Date().toISOString().slice(0, 10),
+    fields: ['id', 'name', 'popularity', 'profile_path', 'department', 'films', 'aka'], rows };
+  fs.writeFileSync(PEOPLE_OUT, JSON.stringify(doc));
+  console.log(`people reqs=${reqs} fail=${fail} people=${rows.length} bytes=${fs.statSync(PEOPLE_OUT).size} ms=${Date.now() - t0}`);
+  if (fail > reqs * 0.1) process.exit(2);
+}

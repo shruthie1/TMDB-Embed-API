@@ -13,7 +13,7 @@ import java.io.File
 
 /**
  * 2026-11-22 UX pass follow-ups: details-page on-device prewarm, Languages save
- * order, TV Search/Browse Try again, phone Person skeleton. No Compose test
+ * order, TV Search Try again, phone Person skeleton. No Compose test
  * harness here, so the UI parts check the source.
  */
 class UxFollowupsTest {
@@ -77,16 +77,12 @@ class UxFollowupsTest {
         }
     }
 
-    @Test fun tvSearchAndBrowseErrorsHaveAFocusableTryAgain() {
+    @Test fun tvSearchErrorHasAFocusableTryAgain() {
         val tv = src("ui/tv/TvApp.kt")
-        val browse = tv.substringAfter("private fun TvBrowse(").substringBefore("\n}\n")
-        assertTrue(browse.contains("TvChip(\"Try again\", modifier = Modifier.focusRequester(retry)) { vm.retry() }"))
-        assertTrue(browse.contains("if (vm.titles.isEmpty()) LaunchedEffect(err) { retry.focusWhenAttached() }"))
         val search = tv.substringAfter("private fun TvSearch(").substringBefore("\n}\n")
         assertTrue(search.contains("TvChip(\"Try again\", modifier = Modifier.focusRequester(retry).onFocusChanged"))
         assertTrue("focused when the error shows", search.contains("if (vm.results.isEmpty() && windowFocused && (toResults || !fieldFocused)) retry.focusWhenAttached()"))
-        // 2026-12-20 search redesign: the decision moved to SearchModel.downFromField
-        // (SearchModelTest covers ERROR with no results -> RETRY); the screen acts on it.
+        // SearchModel.downFromField decides (SearchModelTest: ERROR -> RETRY); the screen acts on it.
         assertTrue("D-pad Down from the field reaches it", search.contains("SearchStop.RETRY -> { kb?.hide(); runCatching { retry.requestFocus() } }"))
     }
 

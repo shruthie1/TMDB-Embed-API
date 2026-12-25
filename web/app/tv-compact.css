@@ -7,7 +7,7 @@
 [data-tv="true"] .rail{gap:var(--space-4)}
 [data-tv="true"]{--tv-card-w:clamp(150px,11.4vw,230px)}
 [data-tv="true"] .rail > *{flex-basis:var(--tv-card-w)}
-/* Browse and search grids use the home-row poster width. The 280px minimum
+/* Search and person grids use the home-row poster width. The 280px minimum
    in globals.css gave four huge posters on a narrow TV window. */
 html[data-tv="true"] .grid-titles{grid-template-columns:repeat(auto-fill,minmax(var(--tv-card-w),1fr))}
 [data-tv="true"] .card-title{font-size:15px}
@@ -72,7 +72,7 @@ html[data-tv="true"] ::-webkit-scrollbar{display:none;width:0;height:0}
    was cut at the sides. The fill and ring mark it. */
 html[data-tv="true"] .pctl-knob{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
-/* ── Browse type at ten feet. 2026-12-20 user feedback: "less bolded, not
+/* ── Type at ten feet. 2026-12-20 user feedback: "less bolded, not
    large text, like regular desktop". Desktop sizes scaled for distance, not
    bigger: body about 1.15x desktop and headings about 1.1x, with a 20px floor
    at 1920 wide so it still reads from 3 m. Weights are the desktop weights:
@@ -117,13 +117,8 @@ html[data-tv="true"] .search-field{max-width:min(880px,100%);padding-inline:var(
 html[data-tv="true"] .search-page .search-field{max-width:none;width:100%;min-width:0}
 html[data-tv="true"] .search-field .search-input{padding-block:var(--space-3)}
 html[data-tv="true"] .search-field [data-focus].search-input:focus{outline:none;box-shadow:none}
-/* A field, not a button: no ring on TV. Focus brightens the box and draws a white underline. */
-html[data-tv="true"] .search-field:has(.search-input:focus){outline:none;background-color:var(--btn-bg-hover);box-shadow:inset 0 calc(-1 * var(--sel-mark-h)) 0 var(--color-white)}
+/* A field, not a button: one white frame at the TV ring width (3px), no fill, no underline. */
+html[data-tv="true"] .search-field:has(.search-input:focus){outline:none;border-color:transparent;box-shadow:inset 0 0 0 var(--focus-ring-w) var(--focus-ring-color)}
 html[data-tv="true"] .search-field .icon-btn svg{width:28px;height:28px}
 html[data-tv="true"] .search-summary,html[data-tv="true"] .result-count{font-size:20px}
-html[data-tv="true"] .sort-select{font-size:21px;min-height:56px;padding-inline:var(--space-4) var(--space-8)}
-html[data-tv="true"] .sort-caret{width:18px;height:18px}
-/* The focused sort control grows 9% and gains a ring; 14px was not enough
-   room, so its ring ran into the title count. */
-html[data-tv="true"] .fbar-right{gap:var(--space-8)}
 html[data-tv="true"] .clear-all{font-size:20px;min-height:56px}

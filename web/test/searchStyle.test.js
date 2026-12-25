@@ -4,12 +4,14 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * search.css follows the same user rules as buttons.css (buttonStyle.test.js):
- * no outlines, rings only from the focus tokens (2026-12-21), TV type at
- * desktop weight, tokens only, no raw colour.
- * APK mirror: SearchModel.wideCardScale (android SearchModelTest.kt).
+ * no outlines, no rings of its own (chips take the pill ring from buttons.css,
+ * posters the card ring from cards.css), TV type at desktop weight, tokens
+ * only, no raw colour. 2026-12-25 spec: no top result panel, no groups.
  */
 const read = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
-const css = read('../app/search.css').replace(/\/\*[\s\S]*?\*\//g, '');
+const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '');
+const css = strip(read('../app/search.css'));
+const tv = strip(read('../app/tv-compact.css'));
 const rules = (text) => {
   const out = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
@@ -23,24 +25,30 @@ describe('search.css', () => {
     expect(read('../app/layout.jsx')).toMatch(/import '\.\/buttons\.css';\nimport '\.\/search\.css';/);
   });
 
-  it('no outline, raw ring or border colour on any rule', () => {
+  it('no outline, ring or border colour on any rule', () => {
     const bad = [];
     for (const { sel, body } of rules(css)) {
       const ol = body.match(/(?:^|;)\s*outline\s*:\s*([^;]+)/);
       if (ol && !/^(none|0)\b/.test(ol[1].trim())) bad.push(`${sel} outline`);
-      if (/(?:^|;)\s*border(?:-[a-z]+)*\s*:/.test(body) && !/border-radius/.test(body.match(/(?:^|;)\s*(border(?:-[a-z]+)*)\s*:/)[1])) bad.push(`${sel} border`);
-      if (/box-shadow:[^;]*\b0(px)?\s+0(px)?\s+0(px)?\s+[1-9]/.test(body)) bad.push(`${sel} ring`);
+      if (/(?:^|;)\s*border(?:-(?:top|bottom|left|right))?(?:-color)?\s*:/.test(body)) bad.push(`${sel} border`);
+      if (/box-shadow/.test(body)) bad.push(`${sel} box-shadow`);
     }
     expect(bad).toEqual([]);
   });
 
-  it('focus is fill, lift and the card ring (ring, halo, card shadow) from tokens', () => {
-    const focus = rules(css).find((r) => r.sel.includes('.search-top:focus-visible'));
-    expect(focus.sel).toContain('html[data-tv="true"] .search-top:focus');
-    expect(focus.body).toMatch(/background-color:var\(--color-fill-3\)/);
-    expect(focus.body).toMatch(/box-shadow:var\(--card-ring-focus\)/);
-    // Half the control lift: 1.02 desktop, 1.04 TV. The APK uses the same formula.
-    expect(focus.body).toMatch(/transform:scale\(calc\(1 \+ \(var\(--focus-scale\) - 1\) \/ 2\)\)/);
+  it('the old layout is gone: no top result, groups, per-chip remove or Browse row', () => {
+    expect(css).not.toMatch(/search-top|search-group|search-recent-item|search-browse|search-eyebrow|lang-chip/);
+    // .see-all stays: My list keeps its See all to /list.
+    expect(tv).not.toMatch(/search-top|search-recent-item|sort-select|fbar-right/);
+  });
+
+  it('recent is one line: the list wraps only so useOneLine can hide the overflow; Clear never shrinks', () => {
+    const line = rules(css).find((r) => r.sel === '.search-recent-line');
+    expect(line.body).toMatch(/display:flex/);
+    const clear = rules(css).find((r) => r.sel === '.search-recent-line .clear-all');
+    expect(clear.body).toMatch(/flex:none/);
+    const people = rules(css).find((r) => r.sel === '.search-people');
+    expect(people.body).toMatch(/flex-wrap:nowrap/);
   });
 
   it('TV rules set no font weight, and no raw colour is used', () => {
@@ -48,7 +56,5 @@ describe('search.css', () => {
       if (/data-tv="true"/.test(sel)) expect(body, sel).not.toMatch(/font-weight/);
       expect(body, sel).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(\d/i);
     }
-    const title = rules(css).find((r) => r.sel === '.search-top-title');
-    expect(title.body).toMatch(/font-weight:500/);
   });
 });

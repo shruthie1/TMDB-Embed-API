@@ -1,20 +1,45 @@
-// Search page state model. Pure functions, no React, so the page, the tests
-// and the APK twin (android ui/common/SearchModel.kt) share one set of rules.
+// Search page state model (2026-12-25 spec, "keep it simple"). Pure
+// functions, no React, so the page, the tests and the APK twin
+// (android ui/common/SearchModel.kt) share one set of rules and strings.
 //
-// The ranking itself belongs to /api/search (lib/searchRank.js). This file
-// only arranges the ranked list: the first title becomes the top result, the
-// rest are grouped by kind in the order the ranking first reached each kind.
+// Idle: the field, one line of recent chips, the Trending now grid.
+// Results: one line of people, then one poster grid in the API's order.
+// Ranking belongs to /api/search (lib/searchRank.js); nothing here reorders titles.
 
-import { PREF_LANGS } from '../../lib/prefs';
-
-export const GROUPS = [
-  { key: 'movie', label: 'Movies' },
-  { key: 'tv', label: 'Shows' },
-  { key: 'person', label: 'People' },
-];
+export const MAX_RECENT = 6;
+export const MAX_PEOPLE = 3;
+/** Trending posters on the idle and no-results screens. */
+export const MAX_TRENDING = 12;
 
 /**
- * One ranked list from the /api/search body. `titles` holds titles in rank
+ * The Search tab or "/" pressed while already on /search: the page empties
+ * the field and focuses it, with no new history entry (Nav.jsx, Shortcuts.jsx).
+ */
+export const SEARCH_HOME_EVENT = 'chitram:search-home';
+
+export const COPY = {
+  placeholder: 'Search movies, shows and people',
+  recent: 'Recent',
+  clear: 'Clear',
+  trending: 'Trending now',
+  noResults: (q) => `No results for “${q}”`,
+  noResultsHint: 'Check the spelling or try fewer words.',
+};
+
+/** The people line: ranked people by server rank, then unranked ones in server order, at most three. */
+export function peopleLine(people = []) {
+  const ps = Array.isArray(people) ? people.filter(Boolean) : [];
+  const ranked = ps.filter(p => Number.isInteger(p.rank)).sort((a, b) => a.rank - b.rank);
+  return [...ranked, ...ps.filter(p => !Number.isInteger(p.rank))].slice(0, MAX_PEOPLE)
+    .map(p => ({ ...p, title: p.title || p.name || '' }));
+}
+
+/** Recent chips, newest first (lib/recent.js stores newest first). */
+export const recentChips = (recent = []) => (Array.isArray(recent) ? recent.slice(0, MAX_RECENT) : []);
+
+/**
+ * One ranked list from the /api/search body. The page no longer shows a
+ * merged list; test/searchFixture.test.js uses this to check the server order. `titles` holds titles in rank
  * order; each person in `people` carries `rank`, its place in the merged
  * order. A person without a rank goes after the titles.
  */
@@ -32,12 +57,6 @@ export function mergeRanked(titles = [], people = []) {
   return [...out, ...ps.filter(p => !Number.isInteger(p.rank))];
 }
 
-/** "Acting. Known for Baahubali, Salaar": the line under a person's name. */
-export function personLine(p) {
-  const known = (p?.knownForTitles || []).map(t => t.title).filter(Boolean).slice(0, 2);
-  return [p?.knownFor, known.length ? `Known for ${known.join(', ')}` : null].filter(Boolean).join('. ');
-}
-
 /**
  * What the results area shows.
  * - idle: nothing typed (recent and trending show instead)
@@ -52,47 +71,6 @@ export function searchPhase({ query, resultsFor, loading, done, count, error }) 
   if (resultsFor !== q || loading || !done) return 'loading';
   if (error) return 'error';
   return count > 0 ? 'results' : 'empty';
-}
-
-/**
- * Top result plus groups. The top result is removed from its group so no
- * title shows twice. Groups follow the rank of their best member: when the
- * best match is a series, Shows comes before Movies.
- */
-export function groupResults(titles = []) {
-  const list = Array.isArray(titles) ? titles.filter(Boolean) : [];
-  if (!list.length) return { top: null, groups: [] };
-  const [top, ...rest] = list;
-  const order = [];
-  const byKey = new Map();
-  for (const t of rest) {
-    const key = GROUPS.some(g => g.key === t.mediaType) ? t.mediaType : 'movie';
-    if (!byKey.has(key)) { byKey.set(key, []); order.push(key); }
-    byKey.get(key).push(t);
-  }
-  const groups = order.map(key => ({ ...GROUPS.find(g => g.key === key), items: byKey.get(key) }));
-  return { top, groups };
-}
-
-/** Plain names for the trending chips: unique, short enough for a chip. */
-export function trendingTerms(titles = [], max = 8) {
-  const seen = new Set();
-  const out = [];
-  for (const t of titles || []) {
-    const name = (t?.title || '').trim();
-    const k = name.toLowerCase();
-    if (!name || name.length > 32 || seen.has(k)) continue;
-    seen.add(k);
-    out.push(name);
-    if (out.length >= max) break;
-  }
-  return out;
-}
-
-/** Label of the language search ranks first. Telugu when none is chosen. */
-export function firstLanguage(langs) {
-  const code = langs?.[0] || 'te';
-  return PREF_LANGS.find(l => l.code === code) || PREF_LANGS[0];
 }
 
 /**
