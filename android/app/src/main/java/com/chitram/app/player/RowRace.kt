@@ -328,7 +328,7 @@ object RowRace {
 
     /**
      * F6 (2026-12-24 review): a proven row playing direct met two limits at 10 s, the
-     * proven no-frame limit (next row) and the direct timer (same row via the proxy),
+     * proven no-frame limit (next row) and the direct timer (then: same row via the proxy),
      * and the first to run won. The order is now fixed: with the proven limit in force
      * ([provenNoFrameMs] non-null), "no frame by 10 s" yields to it, so the row is left
      * for the next one and never repeated via its proxy (RACE-SPEC "No repeats").

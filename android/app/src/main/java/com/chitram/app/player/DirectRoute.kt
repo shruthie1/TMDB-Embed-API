@@ -43,8 +43,8 @@ object DirectRoute {
      */
     fun stallReason(elapsedMs: Long, framed: Boolean, segmentLoaded: Boolean, idleMs: Long = elapsedMs, progressive: Boolean = false): String? = when {
         framed -> null
-        // 1.2.54: a progressive file still downloading its moov is not stalled; the proxy
-        // would restart the same download. Bytes stopped, or 45 s: fall back as before.
+        // 1.2.54: a progressive file still downloading its moov is not stalled.
+        // Bytes stopped, or 45 s: stalled, as before.
         progressive && elapsedMs >= PlayPolicy.SWITCH_FLOWING_MAX_MS -> "no-first-frame-45s"
         progressive && elapsedMs >= FIRST_FRAME_MS && idleMs < PlayPolicy.SWITCH_FLOW_GAP_MS -> null
         elapsedMs >= FIRST_FRAME_MS -> "no-first-frame-10s"
@@ -92,8 +92,8 @@ object DirectRoute {
 
     /**
      * On-device merge (re-review m-B): the failed request went to the donor's
-     * host, not the picture's, so the donor is at fault and pairFailed should run
-     * before any proxy retry of the picture. Unknown or shared host: false.
+     * host, not the picture's, so the donor is at fault and pairFailed runs.
+     * Unknown or shared host: false.
      */
     fun donorAtFault(failedUri: String?, playing: Source?, donor: Source?): Boolean {
         if (failedUri == null || playing == null || donor == null) return false

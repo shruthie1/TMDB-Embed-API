@@ -30,7 +30,7 @@ android {
         buildConfigField("String", "DISCOVERY_CONTRACT", "\"$discoveryContract\"")
         // Per-provider proxy/direct table, generated from lib/routing/providerRoutes.js
         // (node scripts/gen-provider-routes.js; test/routesTable.test.js guards drift).
-        // DirectRoute's fallback when the fetched resolve config has no `routes`.
+        // RouteTable.BAKED reads it when the fetched resolve config has no `routes`.
         val providerRoutes = rootProject.file("../lib/routing/provider-routes.generated.json").readText()
             .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
         buildConfigField("String", "PROVIDER_ROUTES", "\"$providerRoutes\"")
