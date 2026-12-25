@@ -936,11 +936,8 @@ class OnDeviceResolver(
         const val HUBCLOUD = "hubcloud"
         const val NOTE_NOT_ON_NETMIRROR = "Not on NetMirror"
         const val NOTE_UNAVAILABLE = "NetMirror unavailable"
-        /** The provider's name on the Check row. */
-        fun displayName(name: String): String = when (name) {
-            MAPPLE -> "Mapple"; VAPLAYER -> "VaPlayer"; CASTLE -> "CastleTV"; MULTIMOVIES -> "MultiMovies"; NETMIRROR -> "NetMirror"
-            SHOWSST -> "ShowsSt"; ONETOUCH -> "OneTouchTV"; VIDRIFT -> "Vidrift"; INSERTUNIT -> "Insertunit"; VIDOUT -> "VIDOUT"; HUBCLOUD -> "HubCloud"; else -> name
-        }
+        /** The provider's name on the Check row: its record label, else the name itself. */
+        fun displayName(name: String): String = com.chitram.app.data.ProviderRecords.label(name) ?: name
         /** Server insertunit/vidout budgetMs: page or catalogue + master together. */
         const val TAGGED_BUDGET_MS = 12_000L
         const val SHOWSST_BUDGET_MS = 15_000L

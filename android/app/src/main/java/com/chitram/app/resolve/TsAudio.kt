@@ -242,14 +242,11 @@ class TsAudioSwap(preferred: String, private val onPick: (String) -> Unit = {}) 
          */
         fun wanted(s: Source): Boolean =
             !s.selectableAudio && !s.hybrid && !s.progressive && !s.dash && s.languages.size > 1 &&
-                (s.languageSource == "ts-pmt" || PMT_TAGGED.any { it.equals(s.provider, true) })
+                (s.languageSource == "ts-pmt" || com.chitram.app.data.ProviderRecords.get(s.provider)?.muxedTs == true)
 
-        /**
-         * Providers whose muxed rows take [Source.languages] from the PMT (server
-         * vidrock withSegmentLanguages, CastleTV). Any other non-selectable row keeps
-         * its first language: its list may be catalog metadata, and unknown beats wrong.
-         */
-        private val PMT_TAGGED = listOf("CastleTV", "vidrock")
+        // Providers whose muxed rows take [Source.languages] from the PMT: the record's
+        // client.muxedTs (server vidrock withSegmentLanguages, CastleTV). Any other
+        // non-selectable row keeps its first language: unknown beats wrong.
 
         /** PMT tags as labels ("tel" -> Telugu); untagged and und tracks are unknown, so left out. */
         fun fileLanguages(tracks: List<TsAudio.Track>): List<String> =

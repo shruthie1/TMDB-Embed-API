@@ -196,6 +196,8 @@ data class ResolveConfig(
     val prewarmExplicit: Boolean = false,
     /** TMDB key for the direct IMDb-id fallback; kept apart from the saved body so the static copy cannot erase it. */
     val tmdb: TmdbAuth = TmdbAuth(),
+    /** Provider records: shipped, overlaid with the served `providers` list (data/ProviderRecords.kt). */
+    val providers: Map<String, com.chitram.app.data.ProviderRecord> = com.chitram.app.data.ProviderRecords.SHIPPED,
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -217,7 +219,7 @@ data class ResolveConfig(
         return urls.mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.distinct()
     }
 
-    fun enabled(provider: String): Boolean = provider !in disabled && routes[provider] != "off" &&
+    fun enabled(provider: String): Boolean = provider !in disabled && routes[provider] != "off" && providers[provider]?.on != false &&
         (provider != "insertunit" || insertunit.enabled) && (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
 
     fun fingerprint(provider: String): String {
@@ -289,6 +291,7 @@ data class ResolveConfig(
                 prewarm = PREWARM_SECTIONS.filter { n -> prewarmFlag(root, n) ?: (n in DEFAULT_PREWARM) }.toSet(),
                 prewarmExplicit = PREWARM_SECTIONS.any { prewarmFlag(root, it) != null },
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
+                providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
             )
         }
 
@@ -535,6 +538,7 @@ class ResolveConfigStore(
         val previous = synchronized(this) {
             val old = current()
             mem = Copy(cfg, at, from)
+            com.chitram.app.data.ProviderRecords.use(cfg.providers)
             kv.put(KEY, r.body)
             kv.put(KEY_AT, at.toString())
             kv.put(KEY_FROM, from)
@@ -558,7 +562,7 @@ class ResolveConfigStore(
         val at = kv.get(KEY_AT)?.toLongOrNull() ?: 0L
         // No source recorded: written by a build that only fetched from the VM.
         val from = kv.get(KEY_FROM) ?: FROM_VM
-        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p } }
+        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers) } }
     }
 
     /**

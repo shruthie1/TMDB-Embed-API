@@ -906,7 +906,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** One loading-screen check row per on-device provider, closed when its resolve ends. */
     private fun watchCheck(job: Deferred<List<Source>>, name: String, t0: Long, out: com.chitram.app.resolve.OnDeviceResolver.Outcome? = null) {
         val id = "check:$name"
-        checks = checks + LoadingModel.Check(id, "${CHECK_LABELS[name] ?: name} (on phone)", t0)
+        checks = checks + LoadingModel.Check(id, "${com.chitram.app.data.ProviderRecords.label(name) ?: name} (on phone)", t0)
         viewModelScope.launch {
             val res = runCatching { job.await() }
             endCheck(id, res.getOrNull()?.size ?: 0)
@@ -2712,7 +2712,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val name = com.chitram.app.data.ProviderFamilies.group(rows.first())
             val langs = summary(MenuPresentation.summaryLanguages(rows))
             MenuItem("group:$name", name, listOf(streamCount(rows.size), langs.displayText).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim, a11y = langs.label)
-        } + if (sources.none { it.provider.equals("netmirror", true) }) listOf(MenuItem("group:NetMirror", "NetMirror", "Check streams on demand")) else emptyList()
+        } + if (com.chitram.app.data.ProviderRecords.on("netmirror") && sources.none { it.provider.equals("netmirror", true) }) listOf(MenuItem("group:NetMirror", com.chitram.app.data.ProviderRecords.label("netmirror") ?: "NetMirror", "Check streams on demand")) else emptyList()
         val rows = Ranking.menuOrder(sources.filter { com.chitram.app.data.ProviderFamilies.group(it).equals(provider, true) })
         // Owner: nested rows of one provider are told apart by a short host tag (ServerTag).
         val tags = ServerTag.tags(rows)
@@ -3089,7 +3089,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
         /** VM-down-only names ([down] minus [up]) not yet started ([running]), in [down] order. */
 
-        private val CHECK_LABELS = mapOf("mapple" to "Mapple", "vaplayer" to "VaPlayer", "castletv" to "CastleTV", "multimovies" to "MultiMovies", "netmirror" to "NetMirror", "showsst" to "showsst", "onetouchtv" to "OneTouchTV", "vidrift" to "Vidrift", "insertunit" to "Insertunit", "vidout" to "VIDOUT", "hubcloud" to "HubCloud")
         const val DEVICE_GRACE_MS = 3_000L
         /** When the backend gave nothing: wait for on-device rows up to their own budgets. */
         const val DEVICE_WAIT_MS = 30_000L

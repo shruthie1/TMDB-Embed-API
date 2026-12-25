@@ -328,6 +328,8 @@ object Ranking {
         val url = s.url
         if (url.isNullOrEmpty()) return null
         val provider = s.provider ?: s.name ?: "Unknown"
+        // A provider whose record is off shows no server rows (a saved or late answer included).
+        if (!ProviderRecords.on(provider)) return null
         // Direct first for every provider (owner rule 2026-12-19, DirectRoute.directOf).
         val direct = com.chitram.app.player.DirectRoute.directOf(provider, url, s.directUrl,
             s.directHeaders.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { k to it } }.toMap(),

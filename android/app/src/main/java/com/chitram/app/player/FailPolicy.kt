@@ -20,8 +20,14 @@ import com.chitram.app.data.Source
 object FailPolicy {
     enum class Action { REFRESH, RERESOLVE, FAILOVER, WAIT_ONLINE, DEVICE }
 
-    /** Providers with an on-device resolver for VM rows (OnDeviceResolver.CASTLE, MULTIMOVIES, SHOWSST, ONETOUCH, VIDRIFT, INSERTUNIT, VIDOUT). */
-    private val DEVICE_TWINS = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "insertunit", "vidout", "hubcloud")
+    /**
+     * A VM row of a provider whose record says `resolveOn: both` and that the device can
+     * resolve has a device twin. NetMirror is `both` but never a twin: its VM row is not
+     * re-resolved on the device (unchangedNetmirrorRetry, StartRace).
+     */
+    private fun deviceTwin(provider: String): Boolean = provider != "netmirror" &&
+        com.chitram.app.data.ProviderRecords.get(provider)?.resolveOn == "both" &&
+        com.chitram.app.resolve.OnDeviceResolver.nameFor(provider) != null
 
     /** A CDN timeout cannot be repaired by attaching the identical NetMirror URL again. */
     fun unchangedNetmirrorRetry(previous: Source, fresh: Source): Boolean {
@@ -40,7 +46,7 @@ object FailPolicy {
         previous.provider.equals("mapple", true) && fresh.provider.equals("mapple", true) &&
             previous.url == fresh.url && previous.headers == fresh.headers && previous.segmentToken == fresh.segmentToken
 
-    fun hasDeviceTwin(provider: String?): Boolean = provider?.lowercase() in DEVICE_TWINS
+    fun hasDeviceTwin(provider: String?): Boolean = provider?.lowercase()?.let(::deviceTwin) == true
 
     /**
      * The player error as it goes into the failure reason: the error code name,
