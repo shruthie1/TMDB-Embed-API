@@ -86,4 +86,20 @@ describe('hls.js never selects the master subtitle rendition', () => {
     expect(r.seen).not.toContain('https://x/subs.m3u8');
     expect(r.subtitleTrack).toBe(-1);
   });
+
+  it('a viewer pick loads that rendition, and the guard keeps it', async () => {
+    const seen = [];
+    let wanted = -1;
+    const hls = new Hls({ ...withoutHlsSubtitles({}), loader: makeLoader(seen), enableWorker: false });
+    muteHlsSubtitles(hls, Hls.Events, () => wanted);
+    hls.loadSource('https://x/master.m3u8');
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+    expect(seen).not.toContain('https://x/subs.m3u8');
+    wanted = 0;
+    hls.subtitleTrack = 0;
+    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+    expect(seen).toContain('https://x/subs.m3u8');
+    expect(hls.subtitleTrack).toBe(0);
+    hls.destroy();
+  });
 });

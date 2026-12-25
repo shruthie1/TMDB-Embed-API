@@ -189,7 +189,10 @@ export function cueBoxFromLayout(layout, inset = 0) {
   return { left: v.x, top: v.y + v.h * inset, width: v.w, height: v.h * (1 - inset * 2) };
 }
 
-export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true, layout }) {
+export function useCueOverlay({ videoRef, subUrl, videoTrack = null, fit = 'cover', enabled = true, layout }) {
+  // The video's own track the viewer picked (videoSubs.js), when no file of
+  // ours is on. Same overlay, same style: only the TextTrack differs.
+  const vTrack = subUrl ? null : videoTrack;
   const [text, setText] = useState('');
   // The picture's box inside the element, so the overlay can match it.
   const [box, setBox] = useState(null);
@@ -303,7 +306,7 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
       window.removeEventListener('resize', measure);
       document.removeEventListener('fullscreenchange', measure);
     };
-  }, [videoRef, subUrl, fit, cropped]);
+  }, [videoRef, subUrl, vTrack, fit, cropped]);
 
   /**
    * No text track but ours may show, with subtitles Off as well as On.
@@ -319,7 +322,7 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
     const video = videoRef.current;
     const tl = video?.textTracks;
     if (!tl) return undefined;
-    const run = () => disableStrayTracks(tl, subUrl ? ourTrack(video) : null);
+    const run = () => disableStrayTracks(tl, subUrl ? ourTrack(video) : vTrack);
     run();
     tl.addEventListener?.('addtrack', run);
     tl.addEventListener?.('change', run);
@@ -327,17 +330,22 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
       tl.removeEventListener?.('addtrack', run);
       tl.removeEventListener?.('change', run);
     };
-  }, [videoRef, subUrl]);
+  }, [videoRef, subUrl, vTrack]);
 
   // Mirror the active cues into our own state.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) { setText(''); return; }
-    if (!subUrl) { setText(''); return; }
+    if (!subUrl && !vTrack) { setText(''); return; }
     // Native controls paint their own captions and offer their own track menu.
     // Setting the track to 'hidden' here would silence both, so leave the UA
-    // to it and render nothing of our own.
-    if (!enabled) { setText(''); return; }
+    // to it and render nothing of our own. A picked video track is shown by
+    // the UA there too: our <track> has `default`, the video's has not.
+    if (!enabled) {
+      setText('');
+      if (vTrack && vTrack.mode !== 'showing') vTrack.mode = 'showing';
+      return;
+    }
 
     let track = null;
     let shown = '';
@@ -392,7 +400,7 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
       }
     };
     const attach = () => {
-      const t = ourTrack(video) || video.querySelector('track')?.track
+      const t = vTrack || ourTrack(video) || video.querySelector('track')?.track
         || [...(video.textTracks || [])].find(x => x.kind === 'subtitles');
       if (!t) return false;
       track = t;
@@ -433,7 +441,7 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
       video.removeEventListener('timeupdate', onChange);
       video.removeEventListener('seeked', onChange);
     };
-  }, [videoRef, subUrl, enabled]);
+  }, [videoRef, subUrl, vTrack, enabled]);
 
   // `lines` is what the player renders; `text` stays for anything that only
   // needs to know whether a caption is showing.

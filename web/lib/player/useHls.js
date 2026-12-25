@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { playableUrl, proxiedSegment, PREFERRED_LANGUAGE } from '../backend';
 import { getPrefs, PREF_LANGS } from '../prefs';
 import { languageName } from '../subtitles';
-import { withoutHlsSubtitles, muteHlsSubtitles } from './strayTracks';
+import { withoutHlsSubtitles, muteHlsSubtitles, ourTrack } from './strayTracks';
+import { videoKey } from './videoSubs';
 import { probeTsAudio, swapPids } from './tsAudio';
 import { repairFrameTimes } from './tsFrameTimes';
 import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
@@ -193,6 +194,14 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
   const [autoLevel, setAutoLevel] = useState(null);       // what ABR chose
   const [audioTracks, setAudioTracks] = useState([]);
   const [currentAudio, setCurrentAudio] = useState(null);
+  // The video's own subtitle tracks (videoSubs.js). Listed for the menu,
+  // loaded only once the viewer picks one. `videoSubsReady` says the list for
+  // THIS source is known, so a picked track missing from it can fall back.
+  const [videoSubs, setVideoSubs] = useState([]);
+  const [videoSubsReady, setVideoSubsReady] = useState(false);
+  const [videoSubTrack, setVideoSubTrack] = useState(null);   // TextTrack the overlay reads
+  const wantedSubRef = useRef(null);                          // key the viewer picked | null
+  const nativeSubsRef = useRef(null);                         // () => TextTrack[] on native HLS
   const muxedRef = useRef(null);
   // 'direct' | 'proxy' for the attempt running now (Player's switch checker).
   const routeRef = useRef(null);
@@ -209,6 +218,9 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
     // provider does not carry.
     setLevels([]); setCurrentLevel(-1); setAutoLevel(null);
     setAudioTracks([]); setCurrentAudio(null);
+    setVideoSubs([]); setVideoSubsReady(false); setVideoSubTrack(null);
+    nativeSubsRef.current = null;
+    let dropNativeSubs = () => {};
 
     // Direct vs proxy (directRoute.js): a row the server's provider config
     // marks web-direct is played from its upstream url first. A failure before
@@ -354,7 +366,28 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       // it, and the native path exposes no level API — which is why the menu
       // used to read "Single quality". Prefer hls.js; native only for Safari.
       if (!Hls.isSupported()) {
-        if (video.canPlayType('application/vnd.apple.mpegurl') !== '') { video.src = src; watchBuffered(); armDirect(mode, true); }
+        if (video.canPlayType('application/vnd.apple.mpegurl') !== '') {
+          video.src = src; watchBuffered(); armDirect(mode, true);
+          // Safari lists the master's renditions as text tracks: the same
+          // menu entries, and the same rule (strayTracks.js keeps them off).
+          const tl = video.textTracks;
+          const native = () => [...(tl || [])].filter((t) => (t.kind === 'subtitles' || t.kind === 'captions') && t !== ourTrack(video));
+          nativeSubsRef.current = native;
+          const sync = () => {
+            setVideoSubs(native().map((t) => ({ key: videoKey(t.language, t.label), name: t.label || languageName(t.language) || 'Subtitles', lang: t.language || '' })));
+            const want = wantedSubRef.current;
+            setVideoSubTrack(want ? native().find((t) => videoKey(t.language, t.label) === want) || null : null);
+          };
+          const ready = () => { sync(); setVideoSubsReady(true); };
+          tl?.addEventListener?.('addtrack', sync);
+          tl?.addEventListener?.('removetrack', sync);
+          video.addEventListener('loadedmetadata', ready);
+          dropNativeSubs = () => {
+            tl?.removeEventListener?.('addtrack', sync);
+            tl?.removeEventListener?.('removetrack', sync);
+            video.removeEventListener('loadedmetadata', ready);
+          };
+        }
         else cbRef.current.onFatal?.({ message: 'This browser cannot play HLS video.' });
         return;
       }
@@ -414,7 +447,31 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
         ? { ...hlsCfg, ...referrerCfg, fLoader: muxedAudioLoader(cachedSegmentLoader(base), muxed),
           ...(pBase ? { pLoader: cachedPlaylistLoader(pBase) } : {}) }
         : hlsCfg);
-      muteHlsSubtitles(hls, Hls.Events);
+      // Index of the track the viewer picked, in this source's list; -1 = none.
+      const wantedIndex = () => {
+        const want = wantedSubRef.current;
+        if (!want) return -1;
+        return (hls.subtitleTracks || []).findIndex((t) => videoKey(t.lang, t.name) === want);
+      };
+      muteHlsSubtitles(hls, Hls.Events, wantedIndex);
+      const subTrackNow = () => {
+        const i = hls.subtitleTrack;
+        const t = wantedSubRef.current && i >= 0 ? hls.subtitleTracks?.[i]?.trackNode?.track : null;
+        setVideoSubTrack(t || null);
+      };
+      const syncSubs = (ready) => {
+        setVideoSubs((hls.subtitleTracks || []).map((t) => ({
+          key: videoKey(t.lang, t.name), name: t.name || languageName(t.lang) || 'Subtitles', lang: t.lang || '' })));
+        if (ready) setVideoSubsReady(true);
+        const i = wantedIndex();
+        if (i >= 0 && hls.subtitleTrack !== i) hls.subtitleTrack = i;
+        subTrackNow();
+      };
+      if (Hls.Events.SUBTITLE_TRACKS_UPDATED) hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => syncSubs(false));
+      // The first level playlist is in: any SUBTITLES group is known by now.
+      if (Hls.Events.LEVEL_LOADED) hls.on(Hls.Events.LEVEL_LOADED, () => syncSubs(true));
+      if (Hls.Events.SUBTITLE_TRACK_SWITCH) hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, subTrackNow);
+      if (Hls.Events.SUBTITLE_TRACK_LOADED) hls.on(Hls.Events.SUBTITLE_TRACK_LOADED, subTrackNow);
       hlsRef.current = hls;
       cbRef.current.onHlsReady?.(hls);
 
@@ -652,6 +709,8 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       clearTimeout(frameTimer);
       stopByteWatch();
       dropNativeWatch();
+      dropNativeSubs();
+      nativeSubsRef.current = null;
       video.removeEventListener('loadeddata', onFirstFrame);
       clearTimeout(steadyTimer);
       video.removeEventListener('progress', onBuffered);
@@ -738,6 +797,24 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
     return true;
   }, [onLanguage]);
 
+  /**
+   * Show one of the video's own subtitle tracks (key from `videoSubs`), or
+   * none. Only this loads a rendition: hls.js selects nothing by itself.
+   */
+  const pickVideoSub = useCallback((key) => {
+    wantedSubRef.current = key || null;
+    const hls = hlsRef.current;
+    if (hls) {
+      const i = key ? (hls.subtitleTracks || []).findIndex((t) => videoKey(t.lang, t.name) === key) : -1;
+      if (hls.subtitleTrack !== i) hls.subtitleTrack = i;
+      const t = i >= 0 ? hls.subtitleTracks?.[i]?.trackNode?.track : null;
+      setVideoSubTrack(t || null);
+      return;
+    }
+    const native = nativeSubsRef.current;
+    setVideoSubTrack(key && native ? native().find((t) => videoKey(t.language, t.label) === key) || null : null);
+  }, []);
+
   return { hlsRef, routeRef, levels, currentLevel, autoLevel, audioTracks, currentAudio,
-           pickLevel, pickAudio };
+           pickLevel, pickAudio, videoSubs, videoSubsReady, videoSubTrack, pickVideoSub };
 }

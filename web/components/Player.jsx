@@ -1014,7 +1014,14 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // The playing row's own files (ShowsSt, Vidrift, Nexus, Insertunit,
     // VidRock), shown beside the catalogue's; they change with the source.
     rowSubtitles: currentRow?.subtitles,
+    // The video's own subtitle tracks, listed first as the APK lists them and
+    // loaded only when picked (lib/player/videoSubs.js).
+    videoSubs: hls.videoSubs,
+    videoSubsReady: hls.videoSubsReady,
   });
+  // Load and show the picked video track, or none. Only a viewer's pick sets it.
+  const pickVideoSub = hls.pickVideoSub;
+  useEffect(() => { pickVideoSub?.(subtitles.videoSub); }, [pickVideoSub, subtitles.videoSub, hls.videoSubs]);
 
   /**
    * Captions are painted by us, not the browser.
@@ -1185,7 +1192,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
        [autoFitRow?.name || stream.name, autoFitRow?.quality || stream.quality].filter(Boolean).join(' ')]
     : null;
   const autoFit = useAutoFit({ videoRef, stageRef: playerRef, fit, native: useNative, file: autoFitFile });
-  const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl, fit: autoFit.resolved || normalizeFit(fit),
+  const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl,
+                               videoTrack: subtitles.videoSub ? hls.videoSubTrack : null, fit: autoFit.resolved || normalizeFit(fit),
                                enabled: !useNative, layout: autoFit.layout });
   const revealControls = controls.reveal;
   // One TV scrub for every key that moves the film (bar, hidden bar, media

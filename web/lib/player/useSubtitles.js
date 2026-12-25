@@ -4,6 +4,7 @@ import { listSubtitles, loadTrack, getSubPrefs, setSubPrefs } from '../subtitles
 import { abortReason } from '../abortReason';
 import { getSubsOff, setSubsOff } from './subsOff';
 import { pickRowSubtitles, mergeSubtitleTracks } from '../rowSubtitles.js';
+import { videoEntries, isVideoId, fallbackFor } from './videoSubs';
 
 // 'te' | 'en' for a menu track, catalogue (`tel`/`eng`) or row (`te`/`en`).
 const langGroup = (t) => (/^te/i.test(String(t?.lang || '')) ? 'te' : 'en');
@@ -46,7 +47,8 @@ export function describeFailures(failures = [], tried = 0) {
                    : 'That subtitle could not be loaded.';
 }
 
-export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, onError, rowSubtitles }) {
+export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, onError, rowSubtitles,
+  videoSubs, videoSubsReady = false }) {
   // The catalogue's list (OpenSubtitles), per title.
   const [catalogue, setSubs] = useState([]);
   // The playing row's own files (row.subtitles), per source. Keyed by content:
@@ -57,6 +59,11 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
   const rowTracks = useMemo(() => pickRowSubtitles(rowSubtitles), [rowKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // One menu: Telugu first, then English (rowSubtitles.js).
   const subs = useMemo(() => mergeSubtitleTracks(catalogue, rowTracks), [catalogue, rowTracks]);
+  // The video's own tracks (videoSubs.js): listed first, as the APK does, but
+  // never auto-picked. Keyed by content: the list is rebuilt on every update.
+  const videoListKey = JSON.stringify((Array.isArray(videoSubs) ? videoSubs : []).map((t) => [t?.key, t?.name, t?.lang]));
+  const videoTracks = useMemo(() => videoEntries(videoSubs), [videoListKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const menu = useMemo(() => [...videoTracks, ...subs], [videoTracks, subs]);
   const [currentSub, setCurrentSub] = useState(null);   // variant id | null = off
   const [subUrl, setSubUrl] = useState(null);           // blob: url for <track>
   const [prefs, setPrefsState] = useState({ scale: 1, offsetMs: 0 });
@@ -165,7 +172,27 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
   // The language of the last track in use, so a source switch that drops the
   // row's track keeps the viewer on the same language.
   const lastLang = useRef(null);
+  // A picked video track the new source does not carry. Decided only once
+  // the new source's list is known (videoSubsReady), so a source switch does
+  // not drop the choice before its tracks arrive.
+  const lastVideoLang = useRef('');
   useEffect(() => {
+    if (!isVideoId(currentSub)) return;
+    const here = videoTracks.find((t) => t.id === currentSub);
+    if (here) { lastVideoLang.current = here.lang; return; }
+    if (!videoSubsReady) return;
+    if (listStatus === 'loading') return;
+    const next = fallbackFor(lastVideoLang.current, subs);
+    try { console.debug(`[subs] video track ${currentSub} gone on this source, ${next ? `now ${next}` : 'off'}`); } catch { /* no console */ }
+    // Still the viewer's choice: `touched` stays set, so Off stays Off.
+    touched.current = true;
+    autoPick.current = null;
+    setCurrentSub(next);
+  }, [currentSub, videoTracks, videoSubsReady, subs, listStatus]);
+
+  useEffect(() => {
+    // A video track has its own rule (above), never the catalogue's.
+    if (isVideoId(currentSub)) return;
     if (!subs.length) return;
     // A track list belongs to ONE title/episode. When the list is replaced -
     // next episode, or a new title in the same player - a currentSub held over
@@ -210,14 +237,16 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
 
   // Reload only when the FILE changes: a source switch rebuilds `subs`, and a
   // catalogue pick, or a row slot whose url is the same, must not flash.
-  const chosen = currentSub ? subs.find((t) => t.id === currentSub) : null;
+  const chosen = currentSub ? menu.find((t) => t.id === currentSub) : null;
   const chosenRef = useRef(chosen);
   chosenRef.current = chosen;
-  const chosenKey = chosen ? JSON.stringify([chosen.url, chosen.alternates || [], Boolean(chosen.fromRow)]) : '';
+  const chosenKey = chosen ? JSON.stringify([chosen.url, chosen.alternates || [], Boolean(chosen.fromRow), chosen.videoKey || '']) : '';
   if (chosen) lastLang.current = langGroup(chosen);
 
   useEffect(() => {
     if (!currentSub) { setSubUrl(null); setSubLoading(false); return; }
+    // A video track is shown from the stream itself: no file to load.
+    if (isVideoId(currentSub)) { setSubUrl(null); setSubLoading(false); return; }
     const track = chosenRef.current;
     if (!track) return;
     const id = currentSub;
@@ -286,5 +315,7 @@ export function useSubtitles({ imdbId, season = 0, episode = 0, runtimeMin = 0, 
     };
   }, [currentSub, chosenKey, prefs.offsetMs, onError]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { subs, listStatus, currentSub, setCurrentSub: chooseSub, subUrl, subLoading, prefs, updatePrefs };
+  // The key of the picked video track, while it is the choice.
+  const videoSub = isVideoId(currentSub) && chosen?.fromVideo ? chosen.videoKey : null;
+  return { subs: menu, listStatus, currentSub, setCurrentSub: chooseSub, subUrl, subLoading, prefs, updatePrefs, videoSub };
 }

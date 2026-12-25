@@ -35,10 +35,15 @@ export function withoutHlsSubtitles(config = {}) {
  * audio switch can re-select one. A selected track is switched straight back
  * off, and `subtitleDisplay` false means it never paints in the meantime.
  */
-export function muteHlsSubtitles(hls, Events) {
+export function muteHlsSubtitles(hls, Events, wanted = () => -1) {
   try { hls.subtitleDisplay = false; } catch { /* older hls.js */ }
+  // `wanted` is the index the viewer picked (videoSubs.js), -1 for none: the
+  // only rendition allowed to stay selected. It is still not displayed by the
+  // browser; our overlay paints it.
   const off = (_e, data) => {
-    if (data && data.id !== -1 && hls.subtitleTrack !== -1) hls.subtitleTrack = -1;
+    if (!data || data.id === -1) return;
+    const keep = wanted();
+    if (data.id !== keep && hls.subtitleTrack !== keep) hls.subtitleTrack = keep;
   };
   if (Events?.SUBTITLE_TRACK_SWITCH) hls.on(Events.SUBTITLE_TRACK_SWITCH, off);
 }
