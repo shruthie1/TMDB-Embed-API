@@ -58,26 +58,6 @@ export { SCRUB_SETTLE_MS };
  * taken. A tap moves 10s; holding the key speeds up to 2 minutes a step.
  */
 
-export function sourceMeta(source) {
-  const bits = [source.best];
-  // Languages FIRST: on a multi-language Indian release the provider often
-  // returns several streams and every row then reads just "CastleTV", with no
-  // way to tell the Telugu one from the Kannada one without picking blind
-  // (measured on 1511417: 4 identical CastleTV rows). `best`/`codecs` come
-  // from capability probing, which is opt-in and usually absent, so without
-  // this the meta line is empty for most rows.
-  const langs = Array.isArray(source.languages) ? source.languages.filter(Boolean) : [];
-  if (langs.length) bits.push(langs.length > 3 ? `${langs.slice(0, 3).join(', ')} +${langs.length - 3}` : langs.join(', '));
-  const video = source.codecs?.video;
-  if (video) bits.push(video);
-  const audio = source.audioTracks?.length || 0;
-  if (audio > 1) bits.push(`${audio} audio`);
-  // Quality disambiguates same-provider rows that differ only by rung
-  // (CastleTV returns 720p and 480p of the same file).
-  if (!source.best && source.quality && source.quality !== 'Auto') bits.push(source.quality);
-  return bits.filter(Boolean).join(' · ');
-}
-
 /**
  * Source and subtitle settings.
  *

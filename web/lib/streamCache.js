@@ -134,14 +134,6 @@ export function putSlot(key, slot, value, now = Date.now(), { maxTtlMs = STREAM_
   return true;
 }
 
-export function dropSlot(key, slot) {
-  const e = load(Date.now()).get(key);
-  if (!e?.slots?.[slot]) return;
-  delete e.slots[slot];
-  if (!Object.keys(e.slots).length) mem.delete(key);
-  persist();
-}
-
 /** Drop every slot of a title (a failed row, or Refresh sources). */
 export function dropTitle(key, why = '') {
   const had = load(Date.now()).delete(key);

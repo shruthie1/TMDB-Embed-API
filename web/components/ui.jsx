@@ -49,14 +49,6 @@ export const Button = forwardRef(function Button({ children, icon, variant = 'de
   );
 });
 
-export function IconButton({ icon, label, size = 18, className = '', ...rest }) {
-  return (
-    <button type="button" className={`icon-btn focusable ${className}`} aria-label={label} data-focus="" {...rest}>
-      <Icon name={icon} size={size} />
-    </button>
-  );
-}
-
 /** Nothing here — say why, and offer the way forward. */
 export function EmptyState({ icon = 'bookmark', title, hint, action }) {
   return (

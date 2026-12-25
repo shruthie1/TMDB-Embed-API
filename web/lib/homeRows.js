@@ -1,5 +1,4 @@
 import contract from './contracts/discovery.v1.json';
-export const DISCOVERY_CONTRACT_VERSION = contract.version;
 
 // Stable row kinds are shared with the native app and API. Labels describe
 // observed metadata: popularity is not a country chart and theatrical release

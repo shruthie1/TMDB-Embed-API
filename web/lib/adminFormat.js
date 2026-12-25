@@ -7,7 +7,6 @@
  */
 import { toMs } from './adminStatus';
 
-const TZ = 'Asia/Kolkata';
 const IST_OFFSET_MS = 330 * 60000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -122,8 +121,6 @@ export function fmtDuration(ms) {
   const s = Math.round(n / 1000);
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
-
-export { TZ as IST_ZONE };
 
 /**
  * The one stale note every admin page shows above its data, or null.

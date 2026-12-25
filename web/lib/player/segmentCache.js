@@ -19,7 +19,6 @@ export const SEGMENT_STEADY_MS = 30 * 1000;
 
 const store = new Map(); // url -> { data, ms, ttfbMs, until }
 let bytes = 0;
-let hits = 0;
 
 function log(line) { try { console.info(line); } catch { /* never breaks play */ } }
 function hostOf(u) { try { return new URL(u).hostname; } catch { return '?'; } }
@@ -57,8 +56,6 @@ export function takeSegment(url, now = Date.now()) {
 
 export function clearSegments() { store.clear(); bytes = 0; }
 export function segmentCacheBytes() { return bytes; }
-/** Loads answered from this cache since the page opened. */
-export function segmentCacheHits() { return hits; }
 
 /**
  * hls.js fragment loader that answers a kept first segment once. The stats
@@ -80,7 +77,6 @@ export function cachedSegmentLoader(Base) {
       const ranged = context && (Number(context.rangeStart) > 0 || Number(context.rangeEnd) > 0);
       const hit = url && !ranged ? takeSegment(url) : null;
       if (!hit) { super.load(context, config, callbacks); return; }
-      hits += 1;
       log(`[cache] hit segment ${hostOf(url)} bytes=${hit.data.byteLength} savedMs=${Math.round(hit.ms)}`);
       this.context = context;
       const s = this.stats;

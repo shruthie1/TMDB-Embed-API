@@ -4,49 +4,11 @@
 // Express backend on API_ORIGIN (see lib/backend.js). There is no VM resolver
 // any more - it was removed 2026-09-22 once useResolve was already importing
 // resolveLive from lib/backend.js and nothing called the VM relay's
-// resolveStreamLive. Anything still spelled `/api/vm` below is a leftover
-// endpoint with no local equivalent, and the caller treats a failure as
-// "no data", never as an error.
+// resolveStreamLive.
 
 import { abortReason, isAbort } from './abortReason';
 import { takeEarly } from './earlyRows';
 import { rememberLogo } from './logoBook';
-
-// Endpoints that only ever existed on the VM: /api/stats, /api/validate,
-// /api/sources and /api/embed. The local backend has none of them, so these
-// calls now fail fast and their callers fall back to empty - measured
-// 2026-09-22: /api/stats, /api/validate, /api/sources, /api/embed all 404 on
-// :8790, while /api/providers is present and is served locally instead.
-// REMOVED: `export const VM = '/api/vm'`.
-//
-// Nothing behind that prefix exists. Measured 2026-09-22 against :8790 - all of
-// /api/resolve, /api/sources, /api/stats, /api/validate, /api/embed,
-// /api/health/providers and /api/playback-report answer 404; only
-// /api/providers is served, and it is reached directly. Every remaining caller
-// has been repointed or retired, so the constant is gone to stop a new one
-// being written against a prefix that cannot work.
-
-/**
- * REMOVED: isResolverInsecure().
- *
- * It answered "would the browser's own mixed-content policy block this fetch?"
- * — true when an https page held an http resolver base. Both halves of that
- * question are now gone from the browser: resolve, progress and the stream go
- * to same-origin `/api/...`, so the scheme always matches the page by
- * construction and the browser never learns the resolver's address.
- *
- * It is NOT rewritten to check the server's configured origin instead, because
- * that is a different fact with a different answer. Node's fetch has no
- * mixed-content rule, so a server-side http:// hop to the VM is not an error at
- * all — it is the normal deployment (the tunnel is https, the bare VM is
- * `http://187.127.137.85:7801`). A guard reused under the new meaning would
- * refuse to play on a configuration that works, which is worse than the opaque
- * "failed to fetch" it was written to explain.
- *
- * A genuinely unreachable resolver still surfaces: the relay answers 502 with
- * `{error: 'resolver unreachable'}` and the stream's `!res.ok` path reports it
- * as "resolver responded 502" rather than a blank failure.
- */
 
 export const IMG = 'https://image.tmdb.org/t/p';
 
@@ -220,42 +182,6 @@ export const fetchRow = (kind, opts = {}) =>
 export const searchTitles = (q, opts = {}) =>
   getJson(`/api/search?q=${encodeURIComponent(q)}${
     opts.langs?.length ? `&langs=${opts.langs.join(',')}` : ''}`, opts);
-
-
-/**
- * Resolve with LIVE progress. Streams real resolver events over SSE so the UI
- * can report which provider is being tried and whether it worked — not a guess.
- * Falls back to the plain JSON endpoint if EventSource is unavailable.
- * @returns {() => void} cancel
- */
-export function playableUrl(masterUrl, referer) {
-  // Do not set direct=1 here. It is suitable for native clients, which can
-  // fetch CDN media without browser CORS/Referer restrictions, but not for the
-  // web player. The default rewrite sends init segments and media segments to
-  // /api/seg, where the resolver can add the provider Referer.
-  const q = new URLSearchParams({ u: masterUrl });
-  if (referer) q.set('r', referer);
-  // Same-origin, like every other call the browser makes. The relay adds the
-  // VM origin server-side, so the tunnel hostname never reaches the client.
-  return `/api/m3u8?${q}`;
-}
-
-/** Last-resort proxy for segments a CDN refuses to serve to a browser. */
-export function proxiedSegment(url, referer) {
-  const q = new URLSearchParams({ u: url });
-  if (referer) q.set('r', referer);
-  return `/api/seg?${q}`;
-}
-
-/**
- * Provider health, for explaining a failure honestly.
- * `healthy` is null until there is enough evidence (>=5 attempts) — render
- * "not enough data" rather than inventing a verdict from one lucky attempt.
- * It is true if ANY vantage works: a provider reachable from the device but
- * not the VM (or vice versa) is still usable.
- */
-export const fetchProviderHealth = (opts) =>
-  getJson('/api/providers', { timeoutMs: 8000, ...opts });
 
 
 /**

@@ -45,13 +45,6 @@ export function urlExpiresAt(url, now = Date.now()) {
   return best;
 }
 
-// True when the URL is past (or within skewMs of) its stated expiry. A URL
-// with no stated expiry is never called expired.
-export function isUrlExpired(url, skewMs = DEFAULT_SKEW_MS, now = Date.now()) {
-  const exp = urlExpiresAt(url, now);
-  return exp != null && exp - skewMs <= now;
-}
-
 function streamUrl(s) {
   return s && typeof s === 'object' && typeof s.url === 'string' ? s.url : null;
 }
@@ -65,15 +58,6 @@ export function earliestStreamExpiry(streams, now = Date.now()) {
     if (exp != null && (best == null || exp < best)) best = exp;
   }
   return best;
-}
-
-export function anyStreamExpired(streams, skewMs = DEFAULT_SKEW_MS, now = Date.now()) {
-  return Array.isArray(streams) && streams.some((s) => isUrlExpired(streamUrl(s), skewMs, now));
-}
-
-export function dropExpiredStreams(streams, skewMs = DEFAULT_SKEW_MS, now = Date.now()) {
-  if (!Array.isArray(streams)) return streams;
-  return streams.filter((s) => !isUrlExpired(streamUrl(s), skewMs, now));
 }
 
 // Cache lifetime for a set of rows: the base TTL, cut short so the entry

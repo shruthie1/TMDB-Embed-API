@@ -48,7 +48,6 @@ export const AUTOFIT = Object.freeze({
 export const RATIOS = Object.freeze([1.33, 1.37, 1.43, 1.5, 1.66, 1.85, 1.9, 2, 2.2, 2.35, 2.39, 2.4, 2.55, 2.76]);
 
 const MODES = ['width', 'contain', 'cover', 'fill'];
-export const FIT_MODES = MODES;
 /**
  * Default: Fit width on the REAL picture (baked bars removed), on every
  * screen. A 16:9 film on a 20:9 phone loses about 20% of its height to fill

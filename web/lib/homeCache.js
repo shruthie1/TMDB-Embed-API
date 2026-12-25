@@ -44,10 +44,6 @@ export function readHome(query) {
   }
   return { ...store, data, fresh };
 }
-export function writeHome(query, payload) {
-  store = { version: 2, query, data: {}, recs: [], rowErrors: {}, rowMeta: {} };
-  patchHome(query, payload);
-}
 export function patchHome(query, patch) {
   load();
   if (!store || store.query !== query) store = { version: 2, query, data: {}, recs: [], rowErrors: {}, rowMeta: {} };
