@@ -116,7 +116,8 @@ async function getJsonOnce(url, { timeoutMs, signal, force = false }) {
   try {
     const res = await fetch(url, { signal: ctrl.signal, ...(force ? { cache: 'reload' } : {}) });
     if (!res.ok) return { ok: false, status: res.status, body: await res.json().catch(() => null) };
-    return { ok: true, status: res.status, body: await res.json() };
+    // age: the HTTP Age of an edge copy, in seconds (lib/homeCache deviceTimes).
+    return { ok: true, status: res.status, body: await res.json(), age: Number(res.headers?.get?.('age')) || 0 };
   } catch (err) {
     if (timedOut) return { ok: false, status: 0, timedOut: true, error: `timeout after ${timeoutMs}ms` };
     // A caller cancel (unmount, a lost hedge) says so, so a navigation away

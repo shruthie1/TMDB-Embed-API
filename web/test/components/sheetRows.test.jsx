@@ -257,11 +257,11 @@ describe('picture fit in the settings sheet', () => {
     unmount(); isCompact = false;
   });
 
-  it('ticks Fit width when no fit is passed (the default)', () => {
+  it('ticks Fit whole when no fit is passed (the default)', () => {
     isCompact = true;
     const { container, unmount } = openSheet({ onSetFit: () => {} }, 'Picture');
     const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
-    expect(on).toContain('Fit width');
+    expect(on).toContain('Fit whole');
     unmount(); isCompact = false;
   });
 

@@ -83,6 +83,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.BiasAlignment
@@ -135,6 +136,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.chitram.app.ui.common.CatalogResume
+import com.chitram.app.ui.common.HeroRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
@@ -157,6 +159,8 @@ import com.chitram.app.data.LanguagePrefs
 import com.chitram.app.data.Progress
 import com.chitram.app.data.Title
 import com.chitram.app.ui.common.DetailFocus
+import com.chitram.app.ui.common.PageEnd
+import com.chitram.app.ui.common.PlayFocusLedger
 import com.chitram.app.ui.common.Art
 import com.chitram.app.data.Api
 import com.chitram.app.ui.common.HeroTitle
@@ -460,11 +464,13 @@ private fun Modifier.navSlot(geo: NavGeo, kind: String, key: String, target: Boo
 private fun TvHome(nav: Nav, restore: MutableState<String?>, listState: LazyListState) {
     val vm: HomeVm = viewModel()
     CatalogResume { vm.load() }
+    HeroRefresh({ vm.heroRefreshInMs() }) { vm.refreshHero() }
     val geo = remember { NavGeo() }
     val scope = rememberCoroutineScope()
     val pool = vm.heroTitles?.filter { it.backdrop != null }?.take(TvWeb.HERO_COUNT)
     val hasHero = !pool.isNullOrEmpty()
-    var heroAt by remember { mutableIntStateOf(0) }
+    // In the VM, so a refreshed hero list keeps the slide on screen (HomeRows.stableHero).
+    val heroAt = vm.heroAt
     val visible = vm.rows.filter { it.shown }
     val rowFocus = remember { HashMap<String, FocusRequester>() }
     val firstLoaded = visible.firstOrNull { !it.loading && it.titles.isNotEmpty() }
@@ -578,10 +584,10 @@ private fun TvHome(nav: Nav, restore: MutableState<String?>, listState: LazyList
         }
         val rowScroll = CenterScroll
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll()) {
-            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 72.dp), verticalArrangement = Arrangement.spacedBy(TvWeb.ROW_GAP.px)) {
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = PageEnd.TV_CSS_PX.px), verticalArrangement = Arrangement.spacedBy(TvWeb.ROW_GAP.px)) {
                 item(key = HERO) {
                     if (vm.heroTitles == null) HeroSkeleton()
-                    else if (hasHero) TvHero(pool!!, heroAt, onIndex = { heroAt = it }, nav, restore, geo, onDown = { move(HERO, 1) }, onFocusTop = { pinTop() })
+                    else if (hasHero) TvHero(pool!!, heroAt, onIndex = { vm.showHero(it) }, nav, restore, geo, onDown = { move(HERO, 1) }, onFocusTop = { pinTop() })
                     else Brand(Modifier.padding(start = GUTTER, top = TvWeb.SAFE_Y.px, bottom = 9.dp))
                 }
                 itemsIndexed(visible, key = { _, r -> r.kind }) { _, row ->
@@ -1037,7 +1043,12 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
     val railEntry = LocalRailEntry.current
     // P13: the page puts focus on Play itself when it opens; that first focus is not the
     // viewer's choice. A later focus on Play (the viewer moved back to it) starts the prewarm now.
-    val playFocusCount = remember { intArrayOf(0) }
+    // Per title and load attempt (PlayFocusLedger); Try again starts a new attempt.
+    var attempt by remember(type, id) { mutableStateOf(0) }
+    val focusLedger = remember { PlayFocusLedger() }
+    focusLedger.reset("$type:$id:$attempt")
+    // True while focus is on the page content (Play, seasons, rows): a viewer there stays.
+    var contentHasFocus by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         // Hero backdrop, matched to the web .hero-art (owner, 2026-11-21: rewrite,
         // stop patching; refined to match the HOME carousel fade, which the owner
@@ -1073,26 +1084,21 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
         // Play lives in a lazy item, composed during the first measure pass, after
         // this effect starts: a bare requestFocus() threw (swallowed), nothing held
         // focus and the next D-pad press fell to the rail's first item (Search).
-        // 2026-11-24 (owner: "focus on play and resume buttons on loading"): Play is
-        // composed in the skeleton too, so focus is asked on entry, not when the
-        // title lands (the skeleton held nothing and the root fallback took Back).
-        // The same node stays through loading -> loaded and Play -> Resume.
+        // 2026-12-25 (user): while loading, the action row is skeleton shapes
+        // (DetailFocus.skeleton), so a press plays nothing. Play takes focus when
+        // the title lands, from wherever a D-pad key put it during loading; a
+        // failed load focuses "Try again" in Play's place. Play -> Resume keeps the node.
         LaunchedEffect(type, id) { playFocus.focusWhenAttached(); detailList.scrollToItem(0) }
         if (t != null) LaunchedEffect(t.tmdbId) {
-            if (DetailFocus.focusOnLoad(playFocusCount[0])) playFocus.focusWhenAttached()
+            if (focusLedger.focusOnLoad(contentHasFocus)) playFocus.focusWhenAttached()
             detailList.scrollToItem(0)
         }
-        // OK on the skeleton's Play: open the player once the title lands.
-        var playQueued by remember(type, id) { mutableStateOf(false) }
-        if (t != null && playQueued) LaunchedEffect(t.tmdbId) {
-            playQueued = false
-            vm.playRequest()?.let { nav.push(Screen.Player(it)) }
-        }
+        if (t == null && vm.error != null) LaunchedEffect(vm.error) { playFocus.focusWhenAttached() }
         // Compose's TV default pivots the focused item to 30% of the height,
         // which pushed the title off the top. Scroll only as far as needed and
         // return to the very top when Play takes focus.
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll()) {
-            LazyColumn(state = detailList, contentPadding = PaddingValues(top = TvWeb.DETAIL_TOP.px, bottom = 72.dp)) {
+            LazyColumn(state = detailList, modifier = Modifier.onFocusChanged { contentHasFocus = it.hasFocus }, contentPadding = PaddingValues(top = TvWeb.DETAIL_TOP.px, bottom = PageEnd.TV_CSS_PX.px)) {
                 // The wordmark top-right. No on-screen Back on TV (2026-12-20,
                 // same as web TV): the remote's Back key pops. One item in both
                 // the loading and the loaded state, so nothing remounts when the
@@ -1126,9 +1132,9 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                                     HeroTitle(t.logo, t.title, maxW = LOGO_MAX_W.px, maxH = LOGO_MAX_H.px) {
                                         Text(t.title, style = TextStyle(color = Tok.text, fontSize = TvWeb.DETAIL_TITLE.pxSp, lineHeight = TvWeb.DETAIL_TITLE.pxSp, fontWeight = FontWeight.Light), maxLines = 2)
                                     }
-                                    // Always reserved, so the lines below do not jump when it lands.
-                                    Text(t.tagline.orEmpty(), color = Tok.textMuted, fontSize = TvWeb.TAGLINE.pxSp, fontStyle = FontStyle.Italic, lineHeight = (TvWeb.TAGLINE * 1.4f).pxSp,
-                                        maxLines = 1, modifier = Modifier.padding(top = TvWeb.HERO_TAGLINE_TOP.px))
+                                    // No tagline, no blank line. The copy is anchored to the bottom, so the lines below stay put.
+                                    t.tagline?.takeIf { it.isNotBlank() }?.let { Text(it, color = Tok.textMuted, fontSize = TvWeb.TAGLINE.pxSp, fontStyle = FontStyle.Italic, lineHeight = (TvWeb.TAGLINE * 1.4f).pxSp,
+                                        maxLines = 1, modifier = Modifier.padding(top = TvWeb.HERO_TAGLINE_TOP.px)) }
                                     val extra = listOfNotNull(
                                         runtimeText(t.runtimeMin),
                                         t.seasons?.takeIf { t.mediaType == "tv" && it > 0 }?.let { "$it season${if (it == 1) "" else "s"}" },
@@ -1151,7 +1157,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                 item(key = "actions") {
                     // Lined up with the text column, clear of the poster (web padding-left 198px).
                     // While loading the skeleton has a poster box, so the row keeps the same start.
-                    // Play is the same node in every state (DetailFocus): it holds focus from entry.
+                    // Loading: skeleton shapes in the buttons' places (DetailFocus.skeleton); then Play holds focus.
                     val failed = t == null && vm.error != null
                     Row(Modifier.padding(start = GUTTER + (if (t == null || t.poster != null) (TvWeb.DETAIL_POSTER_W + TvWeb.DETAIL_POSTER_GAP).px else 0.dp), top = TvWeb.HERO_ACTIONS_GAP.px, bottom = TvWeb.DETAIL_PAD_BOTTOM.px).onPreviewKeyEvent { e ->
                             val series = t != null && t.mediaType == "tv" && t.seasonList.isNotEmpty()
@@ -1161,6 +1167,15 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                             } else false
                         },
                         horizontalArrangement = Arrangement.spacedBy(TvWeb.ACTION_GAP.px)) {
+                        if (DetailFocus.skeleton(t != null, failed)) {
+                            // Play, My List and the round refresh as shapes at the web
+                            // TV sizes (133, 153 and 52 css px): not buttons, nothing
+                            // to focus or read out (web ActionsSkeleton).
+                            listOf(133f, 153f, TvWeb.BTN_H).forEach { w ->
+                                Box(Modifier.size(w.px, TvWeb.BTN_H.px).background(Tok.surfaceSolid, Tok.pill).clearAndSetSemantics { })
+                            }
+                            return@Row
+                        }
                         TvButton(DetailFocus.label(t != null, failed, vm.playLabel()), primary = true, accent = true, modifier = Modifier.focusRequester(playFocus)
                         .onPreviewKeyEvent { e ->
                             // Left of Play is the rail. Explicitly route
@@ -1171,13 +1186,12 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                         }.onFocusChanged {
                             if (it.isFocused) {
                                 scope.launch { detailList.animateScrollToItem(0) }
-                                if (++playFocusCount[0] > 1) vm.playFocused()
+                                if (focusLedger.focused() > 1) vm.playFocused()
                             }
                         }, icon = if (failed) Icons.Filled.Replay else Icons.Filled.PlayArrow) {
                             when (DetailFocus.press(t != null, failed)) {
                                 DetailFocus.Press.PLAY -> vm.playRequest()?.let { nav.push(Screen.Player(it)) }
-                                DetailFocus.Press.QUEUE -> playQueued = true
-                                DetailFocus.Press.RETRY -> vm.retry()
+                                DetailFocus.Press.RETRY -> { attempt++; vm.retry() }
                             }
                         }
                         if (t == null) return@Row
@@ -1290,7 +1304,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
                     } else false
                 }.focusable()
                         .fillMaxWidth()
-                        .padding(start = GUTTER, end = END_GUTTER, top = 40f.px, bottom = 48.dp)) {
+                        .padding(start = GUTTER, end = END_GUTTER, top = 40f.px)) {
                         Box(Modifier.fillMaxWidth().height(0.5.dp).background(Tok.border))
                         FlowRow(Modifier.fillMaxWidth().padding(top = 24f.px), maxItemsInEachRow = 4,
                             horizontalArrangement = Arrangement.spacedBy(32f.px), verticalArrangement = Arrangement.spacedBy(22f.px)) {
@@ -1357,7 +1371,7 @@ private fun TvPerson(nav: Nav, id: Long, name: String) {
     LaunchedEffect(d) { if (d?.titles?.isNotEmpty() == true) first.focusWhenAttached() }
     LazyVerticalGrid(
         GridCells.Adaptive(CARD_W), Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px, bottom = 32.dp),
+        contentPadding = PaddingValues(start = GUTTER, end = END_GUTTER, top = TvWeb.DETAIL_TOP.px, bottom = PageEnd.TV_CSS_PX.px),
         horizontalArrangement = Arrangement.spacedBy(CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP),
     ) {
         full("head") {

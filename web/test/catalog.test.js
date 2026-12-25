@@ -39,7 +39,7 @@ describe('trendingIndia', () => {
     const discover = calls.find(u => u.includes('/discover/movie'));
     expect(discover).toBeTruthy();
     const langs = new URL(discover).searchParams.get('with_original_language');
-    expect(langs.split('|').sort()).toEqual(LANGS.map(l => l.code).sort());
+    expect(langs.split('|').sort()).toEqual(LANGS.map(l => l.code).filter(c => c !== 'en').sort());
     expect(out.map(t => t.title)).toContain('Toxic');
     // /trending is global and its `region` param is ignored, so it must not be
     // the primary source any more.

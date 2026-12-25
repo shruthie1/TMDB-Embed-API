@@ -7,6 +7,7 @@ import { Badge, Skeleton } from './ui';
 import { languageName } from '../lib/subtitles';
 import { isTv } from '../lib/dpad';
 import { seedTitle } from '../lib/titleSeed';
+import { stableHero, HERO_COUNT } from '../lib/homeRows';
 
 /** Auto-advance interval. Must match --hero-rotate in app/tokens.css. */
 const ROTATE_MS = 8000;
@@ -24,12 +25,26 @@ function focusVisible(el) {
  * Rotating hero. Pauses on hover/focus and under reduced-motion, so it never
  * yanks the page out from under someone mid-read.
  */
-export default function Hero({ titles = [], loading }) {
+export default function Hero({ titles = [], loading, keep }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const swipeStart = useRef(null);
   // Six, like the spotlight carousels on Netflix, Prime Video and JioHotstar.
-  const pool = titles.filter(t => t.backdrop).slice(0, 6);
+  const incoming = titles.filter(t => t.backdrop).slice(0, HERO_COUNT);
+  const sig = incoming.map(t => `${t.mediaType}:${t.tmdbId}`).join(',');
+  // A refreshed list (the hero row expires every 10 min) is adopted during
+  // render, so no frame shows a swapped slide: the slide being viewed keeps
+  // its place, and the Watch now link (no key) keeps its focus.
+  const [held, setHeld] = useState({ sig: '', pool: [] });
+  let pool = held.pool;
+  if (held.sig !== sig) {
+    // Loading or a new language choice passes no titles: start over, so an
+    // old-language slide is never pinned into the next list.
+    const next = incoming.length ? stableHero(held.pool, incoming, i, keep) : { pool: [], at: 0 };
+    pool = next.pool;
+    setHeld({ sig, pool: next.pool });
+    if (next.at !== i) setI(next.at);
+  }
   const current = pool[i % pool.length];
   const move = (direction) => setI(v => (v + direction + pool.length) % pool.length);
 

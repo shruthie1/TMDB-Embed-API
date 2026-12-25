@@ -43,8 +43,8 @@ describe('languageSummary', () => {
   });
 
   it('nothing saved means every language, Telugu first', () => {
-    expect(languageSummary([])).toBe('Telugu, Tamil +3');
-    expect(languageSummary(null)).toBe('Telugu, Tamil +3');
+    expect(languageSummary([])).toBe('Telugu, Tamil +4');
+    expect(languageSummary(null)).toBe('Telugu, Tamil +4');
   });
 });
 

@@ -41,12 +41,30 @@ class HomeDedupeRaceTest {
     /** The pool holds 30; the row shows its first 10 (contract "limit": 10, 2026-12-20 home slim). */
     private val top10Raw = raw.getValue("top10").map { it.key }.take(10)
 
-    /** top10 is the first row and a chart (contract "ranked"): never deduped, so the rank badges are the real order. */
+    /**
+     * Continue watching leads and top10 follows it (user, 2026-12-25); top10 is a chart
+     * (contract "ranked"): never deduped, so the rank badges are the real order.
+     */
     @Test fun planOrderKeepsRamayanaInTop10() {
-        assertEquals("top10", plan.first().kind)
+        assertEquals(listOf("continue", "top10"), plan.take(2).map { it.kind })
         assertEquals(30, raw.getValue("top10").size)
         assertEquals(top10Raw, planned["top10"])
         assertEquals(listOf("top10"), planned.filterValues { ramayana in it }.keys.toList())
+    }
+
+    /**
+     * What the phone and TV Home draw (rows.filter { shown }): with no history the empty
+     * Continue watching row is hidden, so Top 10 is first with no gap; with history,
+     * Continue watching is first and Top 10 second, still its full 10 (user, 2026-12-25).
+     */
+    @Test fun continueLeadsAndTop10FollowsOrLeadsWithoutHistory() {
+        val empty = HomeRows.dedupe(plan, raw).filter { it.shown }
+        assertEquals("top10", empty.first().kind)
+        val first = raw.getValue("top10").first()
+        val withHistory = plan.map { if (it.kind == "continue") it.copy(titles = listOf(first)) else it }
+        val shown = HomeRows.dedupe(withHistory, raw).filter { it.shown }
+        assertEquals(listOf("continue", "top10"), shown.take(2).map { it.kind })
+        assertEquals(top10Raw, shown[1].titles.map { it.key })
     }
 
     /** Every row below the chart skips its 10 titles; its unshown 20 stay free for them. */

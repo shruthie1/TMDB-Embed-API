@@ -6,6 +6,27 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **The Home banner shows what is trending now** (web and APK): TMDB's trending-today list, in
+  the user's languages, Telugu first. Top 10 titles only fill empty slides. It refreshes about
+  every 10 minutes while Home is open, whatever the device clock says, and keeps the last good
+  list when TMDB fails. Continue watching titles no longer lead it.
+- **Continue watching is the first Home row**, Top 10 is second (web and APK).
+- **Player fit works from the real picture** (web and APK): black bars baked into a file are
+  found and left out, so each fit mode does what its name says. The default is the largest
+  picture with nothing cut, for the current screen, and follows resize and rotation. A fit
+  chosen by hand lasts for the film being watched only.
+- **Focused cards have a slimmer silver ring** (web and APK). Buttons and the player keep white.
+- **Details page**: Play, My List and refresh are skeleton shapes until the page is ready, no
+  blank tagline line under the logo, and phones reserve the logo's height while loading.
+- **Every page ends one row gap under its content** (web and APK).
+- Trending lists drop titles that TMDB marks adult.
+- **English is a sixth content language** (web and APK), last in Settings > Languages.
+  No choice, or a saved list of exactly the old five, now means all six. Home rows ask
+  English on its own and give it at most one slot in six, never a Telugu slot. A short row
+  gets English only in proportion to its real length, and a row under six titles gets none.
+  English counts in the audio order only when it is the only language chosen, so an Indian
+  film never starts in English. Search adds 599 popular English films and series. On an equal
+  or weaker match an Indian title comes first ("hit", "stree"); "heat" still gives Heat.
 - **Search is one simple page** (web and APK): the field, one line of recent searches and
   trending posters; results are one poster grid, best match first, with matching people on one
   line above it. `/search?q=` opens with results.

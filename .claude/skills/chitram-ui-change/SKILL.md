@@ -24,8 +24,11 @@ only is unfinished work. If a surface truly cannot get it, say why in the report
   user feedback on APK 1.2.91: scale alone did not read on TV). Rounded-rect ring
   for posters, Top 10, stills and the search top result; round ring for avatars
   and icon-only buttons; pill ring for buttons, chips and Play; an inner ring on
-  the TV open-rail row; an underline for desktop/phone nav links. White ring, a
-  page-ink gap, 2px / 2px offset, TV 3px / 3px (`--focus-ring-*`, `Focus.Ring`).
+  the TV open-rail row; an underline for desktop/phone nav links. Controls: white
+  ring, a page-ink gap, 2px / 2px offset, TV 3px / 3px (`--focus-ring-*`,
+  `Focus.Ring`). Cards (posters, Top 10, Continue watching, stills, cast,
+  similar): a slim silver ring (196 201 209), 1.5px / 2px, TV 2px / 2px
+  (`--card-focus-ring-*`, `Focus.CardRing`; 2026-12-25 user: thick white was too heavy).
   No rings at rest. Never the default browser outline or the CSS `outline`
   property: web draws it with box-shadow, APK with `Modifier.focusRing`.
   Rows and grids pad for the ring; never remove the ring to fix clipping.

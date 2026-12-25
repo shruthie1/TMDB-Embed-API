@@ -38,25 +38,45 @@ object DetailLayout {
 }
 
 /**
- * Play/Resume holds focus on the details page from the first frame (owner
- * 2026-11-24: "focus on play and resume buttons on loading"). TV composed Play
- * only after the title landed, so the skeleton held no focus and the root
- * fallback put it on Back. Play is now composed in every state, as the same
- * node, so loading -> loaded and Play -> Resume keep focus.
+ * Play/Resume takes focus on the details page as soon as it can play (owner
+ * 2026-11-24: "focus on play and resume buttons on loading"; user 2026-12-25:
+ * skeleton shapes, not a live Play, while the title loads). Play -> Resume
+ * keeps the same node, so focus stays.
  */
 object DetailFocus {
-    enum class Press { PLAY, QUEUE, RETRY }
+    enum class Press { PLAY, RETRY }
 
-    /** What OK on the Play slot does: play, wait for the title, or retry a failed load. */
-    fun press(loaded: Boolean, failed: Boolean): Press = when {
-        loaded -> Press.PLAY
-        failed -> Press.RETRY
-        else -> Press.QUEUE
-    }
+    /**
+     * The action row is skeleton shapes while the title loads (user 2026-12-25:
+     * Play was a live button over the skeleton). An error shows "Try again"
+     * instead, so the row never stays a skeleton for good.
+     */
+    fun skeleton(loaded: Boolean, failed: Boolean): Boolean = !loaded && !failed
+
+    /** What OK on the Play slot does: play, or retry a failed load. Loading has no button. */
+    fun press(loaded: Boolean, failed: Boolean): Press = if (!loaded && failed) Press.RETRY else Press.PLAY
 
     fun label(loaded: Boolean, failed: Boolean, playLabel: String): String =
         if (!loaded && failed) "Try again" else playLabel
 
-    /** Ask for focus when the title lands only if Play never had it (a viewer on Back stays). */
-    fun focusOnLoad(playFocusedBefore: Int): Boolean = playFocusedBefore == 0
+    /**
+     * Ask for focus when the title lands only if Play never had it and the viewer
+     * has not moved to content on the page (web claimPlay, review 2026-12-25).
+     */
+    fun focusOnLoad(playFocusedBefore: Int, contentHasFocus: Boolean): Boolean =
+        playFocusedBefore == 0 && !contentHasFocus
+}
+
+/**
+ * Times Play took focus, per title and load attempt (review 2026-12-25: a plain
+ * remembered count carried from title A to B and from a failed load to Try
+ * again, so B landed with nothing focused). [reset] with the same key keeps it.
+ */
+class PlayFocusLedger {
+    private var key: Any? = null
+    private var count = 0
+    fun reset(newKey: Any) { if (newKey != key) { key = newKey; count = 0 } }
+    /** Play took focus; returns how many times for this key. */
+    fun focused(): Int = ++count
+    fun focusOnLoad(contentHasFocus: Boolean): Boolean = DetailFocus.focusOnLoad(count, contentHasFocus)
 }

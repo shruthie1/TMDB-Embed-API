@@ -82,7 +82,7 @@ export default function TvBar({
   sourcesPending = false, onClose, onCheckSources, checkingSources = false,
   // "Refresh sources" (useRefreshSources): first in the Server row.
   refreshSources = null,
-  fit = 'width', onSetFit,
+  fit = 'contain', onSetFit,
   subs = [], currentSub, onPickSub, subLoading = false,
 }) {
   /**

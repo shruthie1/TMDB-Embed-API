@@ -1,4 +1,4 @@
-import { PREF_LANGS, prefsQuery, cleanLangs } from './prefs';
+import { PREF_LANGS, prefsQuery, cleanLangs, OLD_ALL_LANGS, PREFS_VERSION } from './prefs';
 import { HOME_TTL_MS } from './homeCache';
 
 /**
@@ -10,11 +10,11 @@ import { HOME_TTL_MS } from './homeCache';
  * later. Started from the HTML these answers are in hand by hydration.
  *
  * The script builds the SAME url fetchRow builds (prefsQuery of the stored,
- * cleaned languages) and leaves a promise per url; getJson (lib/api.js)
+ * cleaned languages, with prefs.js upgradeLangs' English step) and leaves a promise per url; getJson (lib/api.js)
  * takes it once. Any mismatch just means a normal fetch.
  *
- * When Top 10 lands, the script also starts the hero's first backdrop (the
- * home LCP) at high priority. On a phone the row posters (w500, ~80kB each)
+ * When the hero row lands (Top 10 if the hero row fails), the script also
+ * starts the hero's first backdrop (the home LCP) at high priority. On a phone the row posters (w500, ~80kB each)
  * otherwise share the link with it from the same moment, and its download
  * took 3.5-5s on Slow 4G. Starting it before hydration gives it a head start.
  * The url is heroBackdrop()'s, so the CSS background reuses the response.
@@ -27,22 +27,28 @@ import { HOME_TTL_MS } from './homeCache';
 // lib/api.js IMG; not imported, as api.js imports this file.
 const TMDB_IMG = 'https://image.tmdb.org/t/p';
 
-export const EARLY_ROW_KINDS = ['top10', 'recent', 'series'];
+// The hero row first: its first backdrop is the home LCP (2026-12-25: the
+// hero is TMDB trending today; Top 10 art only when the hero row fails).
+export const EARLY_ROW_KINDS = ['hero', 'top10', 'recent', 'series'];
 
 export const EARLY_ROWS_SCRIPT = `(function(){try{
 var codes=${JSON.stringify(PREF_LANGS.map(l => l.code))},l=[];
 try{var p=JSON.parse(localStorage.getItem('chitram:prefs:v1')||'null');
-(p&&p.langs||[]).forEach(function(c){c=String(c).trim().toLowerCase();if(codes.indexOf(c)>=0&&l.indexOf(c)<0)l.push(c);});}catch(e){}
+(p&&p.langs||[]).forEach(function(c){c=String(c).trim().toLowerCase();if(codes.indexOf(c)>=0&&l.indexOf(c)<0)l.push(c);});
+var o=${JSON.stringify(OLD_ALL_LANGS)};if(p&&!((p.v||0)>=${PREFS_VERSION})&&l.length===o.length&&o.every(function(c){return l.indexOf(c)>=0;}))l.push('en');}catch(e){}
 var q0=l.length?new URLSearchParams({langs:l.join(',')}).toString():'',q=q0?'?'+q0:'';
 var h=null;try{var r0=localStorage.getItem('chitram:home:v2');var s0=r0&&r0.length<=${2 * 1024 * 1024}&&JSON.parse(r0);if(s0&&s0.version===2&&s0.query===q0)h=s0;}catch(x){}
 function fresh(k){var m=h&&h.rowMeta&&h.rowMeta[k],n=Date.now();
 return!!(m&&isFinite(m.fetchedAt)&&isFinite(m.expiresAt)&&m.fetchedAt<=n&&n<Math.min(m.expiresAt,m.fetchedAt+${HOME_TTL_MS})&&h.data&&Array.isArray(h.data[k]));}
-var e=window.__chitramEarly=window.__chitramEarly||{};
+var e=window.__chitramEarly=window.__chitramEarly||{},hs=0,tb=null;
+function has(b){return!!(b&&(b.titles||[]).some(function(x){return x&&x.backdrop;}));}
+function settle(k,b,ok){if(k==='hero'){if(ok&&has(b)){hs=1;art(b);}else{hs=2;if(tb)art(tb);}}
+else if(k==='top10'&&ok){tb=b;if(hs===2)art(b);}}
 ${JSON.stringify(EARLY_ROW_KINDS)}.forEach(function(k){var u='/api/rows/'+k+q;
-if(fresh(k)){if(k==='top10')art({titles:h.data[k]});return;}
+if(fresh(k)){settle(k,{titles:h.data[k]},true);return;}
 var c=new AbortController(),t=setTimeout(function(){c.abort();},12000);
 e[u]=fetch(u,{signal:c.signal}).then(function(r){return r.json().then(function(b){
-if(k==='top10'&&r.ok)art(b);return{ok:r.ok,status:r.status,body:b};});}).catch(function(){return null;}).finally(function(){clearTimeout(t);});});
+settle(k,b,r.ok);return{ok:r.ok,status:r.status,body:b,age:+(r.headers&&r.headers.get('age'))||0};});}).catch(function(){settle(k,null,false);return null;}).finally(function(){clearTimeout(t);});});
 function art(b){try{var t=(b.titles||[]).filter(function(x){return x&&x.backdrop;})[0];if(!t)return;
 var n=window.matchMedia&&matchMedia('(max-width:719px)').matches,p=t.backdrop;
 var i=new Image();i.fetchPriority='high';i.src=p.indexOf('http')===0?p:'${TMDB_IMG}/'+(n?'w1280':'original')+p;}catch(x){}}

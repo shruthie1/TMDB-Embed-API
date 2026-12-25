@@ -3,7 +3,6 @@ package com.chitram.app
 import com.chitram.app.data.VideoFit
 import com.chitram.app.ui.common.MenuTap
 import com.chitram.app.ui.common.fitItems
-import com.chitram.app.ui.common.fitSize
 import com.chitram.app.ui.common.menuTap
 import com.chitram.app.ui.common.playerMenuLayout
 import org.junit.Assert.*
@@ -64,16 +63,20 @@ class PlayerMenuLayoutTest {
             (1000 to 420) to "420p", (0 to 820) to "820p", (720 to 1280) to "1280p", (1920 to 0) to "",
         )) assertEquals("$size", name, com.chitram.app.ui.common.qualityName(size.first, size.second))
     }
-    @Test fun fitSizeMatchesMedia3ResizeModes() {
-        val scope = 2.39f // CinemaScope on a 16:9 960x540 TV
-        assertEquals(960f to 960f / scope, fitSize(VideoFit.Fit, 960f, 540f, scope)) // letterbox, nothing cropped
-        assertEquals(540f * scope to 540f, fitSize(VideoFit.Fill, 960f, 540f, scope)) // crops the sides
-        assertEquals(960f to 960f / scope, fitSize(VideoFit.FitWidth, 960f, 540f, scope))
-        assertEquals(960f to 540f, fitSize(VideoFit.Stretch, 960f, 540f, scope))
-        val tall = 4f / 3f
-        assertEquals(540f * tall to 540f, fitSize(VideoFit.Fit, 960f, 540f, tall)) // pillarbox
-        assertEquals(960f to 720f, fitSize(VideoFit.FitWidth, 960f, 540f, tall)) // crops top and bottom
-        assertEquals(960f to 720f, fitSize(VideoFit.Fill, 960f, 540f, tall))
+    /** No baked bars: the four modes keep the media3 resize-mode results (AutoFit.fitBox). */
+    @Test fun fitBoxMatchesMedia3ResizeModesWithoutBars() {
+        fun size(f: VideoFit, ratio: Double) = com.chitram.app.player.AutoFit.fitBox(
+            com.chitram.app.player.AutoFit.modeOf(f), 960.0, 540.0, 1080.0 * ratio, 1080.0).raster.let { it.w to it.h }
+        fun eq(want: Pair<Double, Double>, got: Pair<Double, Double>) { assertEquals(want.first, got.first, 0.01); assertEquals(want.second, got.second, 0.01) }
+        val scope = 2.39 // CinemaScope on a 16:9 960x540 TV
+        eq(960.0 to 960.0 / scope, size(VideoFit.Fit, scope)) // letterbox, nothing cropped
+        eq(540.0 * scope to 540.0, size(VideoFit.Fill, scope)) // crops the sides
+        eq(960.0 to 960.0 / scope, size(VideoFit.FitWidth, scope))
+        eq(960.0 to 540.0, size(VideoFit.Stretch, scope))
+        val tall = 4.0 / 3.0
+        eq(540.0 * tall to 540.0, size(VideoFit.Fit, tall)) // pillarbox
+        eq(960.0 to 720.0, size(VideoFit.FitWidth, tall)) // crops top and bottom
+        eq(960.0 to 720.0, size(VideoFit.Fill, tall))
     }
     @Test fun priorityMenusStartAtTopAndTvSelectionFocusFollowsTheNextPick(){
         val rows=listOf(com.chitram.app.player.MenuItem("te","Telugu"),com.chitram.app.player.MenuItem("hi","Hindi",selected=true))

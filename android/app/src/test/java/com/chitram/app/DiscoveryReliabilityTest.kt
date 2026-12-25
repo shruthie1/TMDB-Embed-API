@@ -49,7 +49,7 @@ class DiscoveryReliabilityTest {
 
     @Test fun homeHasTruthfulLabelsAndSeries() {
         val rows = HomeRows.plan(listOf("te", "hi"))
-        assertEquals(listOf("top10", "continue", "recent", "series"), rows.take(4).map { it.kind })
+        assertEquals(listOf("continue", "top10", "recent", "series"), rows.take(4).map { it.kind })
         assertFalse(rows.any { it.label.contains("today") || it.label == "New on OTT" })
         // top10 is the one chart: ranked, so home dedupe never trims it (2026-12-20).
         assertEquals(listOf("top10"), rows.filter { it.ranked }.map { it.kind })

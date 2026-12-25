@@ -171,7 +171,24 @@ export function pictureBox({ videoW: w, videoH: h, rect: r, host, fit, inset = 0
   };
 }
 
-export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true }) {
+/**
+ * Caption box from a useAutoFit layout.
+ *
+ * Once autoFit crops baked bars, layout.visible IS the picture: use it as is.
+ * With no crop (bars all zero: shouldSample false, or not sure yet) the box is
+ * the raster, so a baked letterbox still needs the old detectBakedBars inset,
+ * applied exactly as pictureBox does. That keeps captions on a 16:9 screen
+ * where they were at HEAD 8cc6f46 (review 2, bug 1).
+ */
+export function cueBoxFromLayout(layout, inset = 0) {
+  const v = layout.visible;
+  const b = layout.bars;
+  const cropped = !!b && (b.top > 0 || b.bottom > 0 || b.left > 0 || b.right > 0);
+  if (cropped) return { left: v.x, top: v.y, width: v.w, height: v.h };
+  return { left: v.x, top: v.y + v.h * inset, width: v.w, height: v.h * (1 - inset * 2) };
+}
+
+export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true, layout }) {
   const [text, setText] = useState('');
   // The picture's box inside the element, so the overlay can match it.
   const [box, setBox] = useState(null);
@@ -180,9 +197,26 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true 
   // raster. See detectBakedBars below for why geometry cannot supply this.
   const bakedBarRef = useRef(0);
 
+  // When the player sizes the picture itself (useAutoFit), the picture box is
+  // known. If autoFit cropped baked bars, that box is final and the old pixel
+  // sampler below stays off. Otherwise the old sampler runs exactly as it did
+  // at HEAD 8cc6f46 (every web device), and its inset is applied to the box.
+  const lv = layout?.visible;
+  const lb = layout?.bars;
+  const layoutKey = lv
+    ? `${lv.x}|${lv.y}|${lv.w}|${lv.h}|${lb?.top || 0}|${lb?.bottom || 0}|${lb?.left || 0}|${lb?.right || 0}`
+    : null;
+  const cropped = !!lb && (lb.top > 0 || lb.bottom > 0 || lb.left > 0 || lb.right > 0);
+  const layoutRef = useRef(null);
+  layoutRef.current = lv ? layout : null;
+  useEffect(() => {
+    if (layoutKey === null) return;
+    setBox(cueBoxFromLayout(layoutRef.current, cropped ? 0 : bakedBarRef.current));
+  }, [layoutKey, cropped]);
+
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || cropped) return;
 
     // Recompute where the picture actually sits. object-fit:contain letterboxes
     // on whichever axis is over-long.
@@ -205,6 +239,10 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true 
       // window's, which is correct as soon as the film fills the width and
       // close enough otherwise - and it self-corrects the moment metadata
       // arrives, because `loadedmetadata` re-runs this.
+      if (layoutRef.current) {
+        setBox(cueBoxFromLayout(layoutRef.current, bakedBarRef.current));
+        return;
+      }
       if (!r.width || !r.height) { setBox(null); return; }
       // The overlay is a SIBLING of the <video>, positioned in .player, so its
       // left/top must be in .player's coordinates, not the element's. With
@@ -264,7 +302,7 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true 
       window.removeEventListener('resize', measure);
       document.removeEventListener('fullscreenchange', measure);
     };
-  }, [videoRef, subUrl, fit]);
+  }, [videoRef, subUrl, fit, cropped]);
 
   // Mirror the active cues into our own state.
   useEffect(() => {

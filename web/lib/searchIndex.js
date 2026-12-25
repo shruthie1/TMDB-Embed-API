@@ -1,10 +1,11 @@
 import data from './data/search-index.json';
-import { prepName, prepQuery, matchTier } from './searchRank';
+import { prepName, prepQuery, matchTier, TIER } from './searchRank';
 
 /**
- * In-memory index of popular Indian titles (te, ta, hi, ml, kn), built by
+ * In-memory index of popular Indian titles (te, ta, hi, ml, kn) plus about
+ * 600 well-known English films and series (2026-12-25), built by
  * scripts/build-search-index.mjs and committed. Loaded once per server
- * process; a lookup is a synchronous scan of ~2,900 prepared names.
+ * process; a lookup is a synchronous scan of ~3,500 prepared names.
  */
 let records = null;
 
@@ -45,7 +46,9 @@ export function lookupIndex(q) {
   for (const rec of load()) {
     let tier = 0;
     for (const pn of rec.names) tier = Math.max(tier, matchTier(pq, pn));
-    if (tier > 0) out.push({ m: rec.m, tier });
+    // An English row needs more than a typo match: "pushpa" read as a typo of
+    // "Pulp Fiction". English typos still reach TMDB's own search.
+    if (tier > 0 && !(rec.m.original_language === 'en' && tier <= TIER.TYPO)) out.push({ m: rec.m, tier });
   }
   return out;
 }

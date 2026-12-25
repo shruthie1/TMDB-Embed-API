@@ -12,6 +12,10 @@ data class CatalogTitles(
     val stale: Boolean = false,
     val fetchedAt: Long? = null,
     val expiresAt: Long? = null,
+    /** The server's clock when it sent this; moves fetchedAt/expiresAt onto the device clock. */
+    val servedAt: Long? = null,
+    /** How old the answer already was on arrival: HTTP Age plus time in OkHttp's cache (Api.answerAgeMs). Never sent by the server. */
+    val ageMs: Long = 0,
     /** /api/search only: matching people (SearchModel.people draws the line). Other catalogs omit it. */
     val people: List<SearchPerson> = emptyList(),
 ) {
@@ -56,9 +60,20 @@ class CatalogSnapshotStore(private val kv: KeyValue, private val now: () -> Long
         // An outage must never renew a last-good pool's age or replace its contents.
         if (result.degraded || result.status !in setOf("success", "empty")) return
         val time = now()
-        val fetched = (result.fetchedAt ?: time).coerceAtMost(time)
+        // This user's TV once ran 17 days behind: clamping server times to the
+        // device clock made the hero refresh every 6 h (behind) or dropped every
+        // pool as too old (ahead). Age and remaining life come from the server
+        // alone (against servedAt, its clock at send time), less the answer's
+        // HTTP Age, counted back from arrival: no device-to-server clock
+        // comparison (web lib/homeCache deviceTimes). Older servers send no
+        // servedAt and keep the clamp.
+        val served = result.servedAt
+        val sent = time - result.ageMs.coerceAtLeast(0)
+        val fetched = (if (served != null) sent - maxOf(served - (result.fetchedAt ?: served), 0L)
+            else result.fetchedAt ?: time).coerceAtMost(time)
         if (time - fetched > MAX_STALE_MS) return
-        val expires = minOf(result.expiresAt ?: (fetched + FRESH_MS), fetched + FRESH_MS)
+        val exp = result.expiresAt?.let { if (served != null) sent + (it - served) else it }
+        val expires = minOf(exp ?: (fetched + FRESH_MS), fetched + FRESH_MS)
         val next = (read() + (pool to Snapshot(result.titles.take(MAX_TITLES), fetched, expires)))
             .entries.sortedByDescending { it.value.fetchedAt }.take(MAX_POOLS).associate { it.toPair() }.toMutableMap()
         var encoded = Api.json.encodeToString(serializer, next)

@@ -3,8 +3,7 @@ import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { posterSources } from '../lib/posterSources';
 import { peekSeed } from '../lib/titleSeed';
-import { Button, Skeleton } from './ui';
-import { PLAY_ATTR, usePlayFocus } from '../lib/playFocus';
+import { Skeleton } from './ui';
 import { CastRowSkeleton } from './CastRow';
 import { EpisodeListSkeleton } from './EpisodeList';
 import { Row } from './Row';
@@ -19,15 +18,12 @@ import { backOrHome } from '../lib/backOrHome';
  * synopsis lines and the Read more line are reserved on desktop and TV
  * (globals.css), so the loaded hero does not grow or shrink on arrival.
  */
-export function HeroInnerSkeleton({ seed = null, onPlay }) {
-  // A real Play, focused from the first frame (lib/playFocus.js), so the
-  // remote's first OK plays: the page queues it until the record lands.
-  const playRef = usePlayFocus();
+export function HeroInnerSkeleton({ seed = null }) {
   return (
     <div className="hero-inner">
       {seed?.poster ? <SeedPoster seed={seed} /> : <Skeleton className="hero-poster" />}
       <div className="hero-text">
-        <h1 className="detail-title">
+        <h1 className="detail-title logo-slot">
           {seed?.title || <span className="skel skel-line" style={{ width: '56%' }} />}
         </h1>
         <p className="tagline"><span className="skel skel-line" style={{ width: '32%' }} /></p>
@@ -44,11 +40,25 @@ export function HeroInnerSkeleton({ seed = null, onPlay }) {
         {/* Same class as the real "Read more", so it takes its line. */}
         <span className="detail-overview-toggle"><span className="skel skel-line" style={{ width: '5em' }} /></span>
       </div>
-      <div className="hero-actions">
-        <div className="actions">
-          <Button ref={playRef} variant="primary" className="btn-play" icon="play" onClick={onPlay} {...{ [PLAY_ATTR]: '' }}>Play</Button>
-          <span className="btn skel skel-btn" style={{ width: '8em' }} />
-        </div>
+      <ActionsSkeleton />
+    </div>
+  );
+}
+
+/**
+ * The action row until the page can play (user 2026-12-25: Play was drawn as
+ * a live button over the skeleton). Play, My List and the round refresh as
+ * shapes with the real buttons' classes and hidden labels, so each takes the
+ * real button's box at every size and nothing moves when the row lands. Not
+ * buttons: nothing to click, focus or read out; the page carries aria-busy.
+ */
+export function ActionsSkeleton() {
+  return (
+    <div className="hero-actions" aria-hidden="true">
+      <div className="actions">
+        <span className="btn primary btn-play skel skel-btn"><span className="ico" />Play</span>
+        <span className="btn skel skel-btn"><span className="ico" />My List</span>
+        <span className="btn refresh-icon skel skel-btn" />
       </div>
     </div>
   );

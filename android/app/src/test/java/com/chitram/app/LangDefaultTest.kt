@@ -23,9 +23,9 @@ class LangDefaultTest {
         assertFalse(p.hasPrefs())
         p.seedDefault()
         assertTrue(p.hasPrefs())
-        assertEquals(listOf("te", "ta", "hi", "ml", "kn"), p.langs())
+        assertEquals(listOf("te", "ta", "hi", "ml", "kn", "en"), p.langs())
         assertEquals("Telugu", p.preferredAudio())
-        assertEquals("langs=te,ta,hi,ml,kn", p.query())
+        assertEquals("langs=te,ta,hi,ml,kn,en", p.query())
     }
 
     @Test fun savedPrefsAreKept() {

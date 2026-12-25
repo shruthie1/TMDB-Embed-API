@@ -97,7 +97,7 @@ describe('search page', () => {
   it('idle: one line of at most six recent chips and Clear, then Trending now; nothing else', async () => {
     localStorage.setItem(RECENT_KEY, JSON.stringify(['Devara', 'Salaar', 'Leo', 'Coolie', 'Kalki', 'Pushpa', 'RRR', 'Hit']));
     mount(); await tick();
-    expect(mocks.row).toHaveBeenCalledWith('trending', expect.objectContaining({ query: 'langs=te%2Cta%2Chi%2Cml%2Ckn' }));
+    expect(mocks.row).toHaveBeenCalledWith('trending', expect.objectContaining({ query: 'langs=te%2Cta%2Chi%2Cml%2Ckn%2Cen' }));
     expect(screen.getByRole('heading', { name: 'Recent' })).toBeTruthy();
     const line = document.querySelector('.search-recent-line');
     expect([...line.querySelectorAll('button')].map(b => b.textContent)).toEqual(['Devara', 'Salaar', 'Leo', 'Coolie', 'Kalki', 'Pushpa', 'Clear']);

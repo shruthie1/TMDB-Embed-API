@@ -25,14 +25,23 @@ export function mayAutoFocus() {
   try { return !window.matchMedia('(pointer: coarse)').matches; } catch { return true; }
 }
 
-/** Focus `el` when focus is free (body) or on another Play. */
+/**
+ * Focus `el` when focus is free (body) or on another Play. A viewer who moved
+ * anywhere real (Back, a card below, a field) keeps it (review 2026-12-25; APK
+ * DetailFocus.focusOnLoad). When Play does take focus it is brought into view:
+ * the viewer may have scrolled while the page loaded.
+ */
 export function claimPlay(el) {
   if (!el || !el.isConnected || !mayAutoFocus()) return false;
   const a = document.activeElement;
   if (a && a !== document.body && a !== el && !a.hasAttribute?.(PLAY_ATTR)) return false;
   // Only while the page is in front: the player dialog owns focus.
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return false;
-  if (a !== el) el.focus({ preventScroll: true });
+  if (a !== el) {
+    el.focus({ preventScroll: true });
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView?.({ block: 'nearest' });
+  }
   return document.activeElement === el;
 }
 

@@ -77,9 +77,9 @@ it('a retry fills a queued rail before its worker starts, without an obsolete se
  expect(screen.getByText('Repaired comedy 0')).toBeTruthy();
 });
 
-it('requests Top 10 first and no per-language rails (2026-12-20 home slim)', async () => {
+it('requests the hero, then Top 10, and no per-language rails (2026-12-20 home slim)', async () => {
  render(<Home/>); await flush();
  const kinds = mocks.row.mock.calls.map(([k]) => k);
- expect(kinds[0]).toBe('top10');
- expect([...new Set(kinds)].sort()).toEqual(['genre-28','genre-35','genre-53','recent','series','top10','upcoming']);
+ expect(kinds.slice(0, 2)).toEqual(['hero', 'top10']);
+ expect([...new Set(kinds)].sort()).toEqual(['genre-28','genre-35','genre-53','hero','recent','series','top10','upcoming']);
 });

@@ -319,6 +319,9 @@ class Api(
             val policy = when {
                 !cacheable -> "no-store"
                 res.cacheControl.maxAgeSeconds > 0 -> res.header("Cache-Control")!!
+                // The hero (TMDB trending today) lives 10 min: an answer sent at or past
+                // its expiry (max-age=0) must not become a 1 h copy on the device.
+                path.startsWith("/api/rows/hero") -> res.header("Cache-Control") ?: "no-cache"
                 else -> "public, max-age=$CATALOG_MAX_AGE_S"
             }
             res.newBuilder().removeHeader("Pragma").removeHeader("Expires")
@@ -376,7 +379,7 @@ class Api(
                         onHeaders?.invoke()
                         response.use {
                             if (!it.isSuccessful) cont.resumeWithException(HttpException(it.code))
-                            else try { cont.resume(it.body!!.string()) } catch (e: IOException) { cont.resumeWithException(e) }
+                            else try { cont.resume(withAnswerAge(req, it, it.body!!.string())) } catch (e: IOException) { cont.resumeWithException(e) }
                         }
                     }
                 })
@@ -385,6 +388,20 @@ class Api(
     }
 
     private suspend fun <T> getJson(path: String, de: DeserializationStrategy<T>): T = decode(de, get(path))
+
+    /**
+     * A row answer may be an edge copy minutes old: its age goes into the body
+     * as ageMs (CatalogTitles.ageMs), so CatalogSnapshotStore.put counts the
+     * server-stated life from when the server sent it, whatever the device clock.
+     */
+    private fun withAnswerAge(req: Request, res: Response, text: String): String {
+        if (!req.url.encodedPath.startsWith("/api/rows/")) return text
+        val age = answerAgeMs(res)
+        val body = text.trimStart()
+        if (age <= 0 || !body.startsWith("{")) return text
+        val rest = body.substring(1).trimStart()
+        return "{\"ageMs\":$age" + (if (rest.startsWith("}")) "" else ",") + rest
+    }
 
     /**
      * 2026-12-20 main-thread audit: the body comes back from IO to the caller, which is
@@ -727,4 +744,11 @@ internal class SlowCallLog : okhttp3.EventListener() {
         internal fun line(target: String, how: String, ms: Long, dnsMs: Long, connMs: Long, headersMs: Long, bodyMs: Long) =
             "slow http: $target $how in ${ms}ms (dns ${dnsMs}ms, connect ${connMs}ms, headers ${headersMs}ms, body ${bodyMs}ms)"
     }
+}
+
+/** HTTP Age (the edge copy's age) plus the time it then sat in OkHttp's own cache. */
+internal fun answerAgeMs(res: Response, now: Long = System.currentTimeMillis()): Long {
+    val edge = (res.header("Age")?.trim()?.toLongOrNull() ?: 0L).coerceAtLeast(0) * 1_000
+    val local = if (res.networkResponse == null && res.cacheResponse != null) (now - res.receivedResponseAtMillis).coerceAtLeast(0) else 0L
+    return edge + local
 }

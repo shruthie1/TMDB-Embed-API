@@ -7,10 +7,10 @@ import { homeRows, dedupeRows } from '../lib/homeRows';
 beforeEach(() => { localStorage.clear(); });
 
 describe('prefs', () => {
-  it('starts with nothing chosen, which means all five Indian languages', () => {
+  it('starts with nothing chosen, which means all six languages, English last', () => {
     expect(hasPrefs()).toBe(false);
     expect(getPrefs()).toEqual({ langs: [] });
-    expect(effectiveLangs(getPrefs())).toEqual(['te', 'ta', 'hi', 'ml', 'kn']);
+    expect(effectiveLangs(getPrefs())).toEqual(['te', 'ta', 'hi', 'ml', 'kn', 'en']);
   });
 
   it('saves in order, drops unknown codes, and ignores an old providers field', () => {
@@ -43,10 +43,12 @@ describe('prefs', () => {
 });
 
 describe('homeRows', () => {
-  it('leads with Top 10, has three genres and no per-language rows (2026-12-20 home slim)', () => {
+  // Continue watching leads, Top 10 right after it (user, 2026-12-25). With no
+  // history the empty Continue row is hidden, so Top 10 is the first row shown.
+  it('leads with Continue watching then Top 10, three genres, no per-language rows', () => {
     const kinds = homeRows(['hi', 'te']).map(r => r.kind);
     expect(kinds).toEqual([
-      'top10', 'continue', 'recent', 'series',
+      'continue', 'top10', 'recent', 'series',
       'genre-28', 'genre-53', 'genre-35',
       'upcoming', 'list',
     ]);

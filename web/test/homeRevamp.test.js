@@ -154,8 +154,8 @@ describe('the whole home page, deduped as both clients do', () => {
   const where = (shown, id) => Object.entries(shown)
     .filter(([, t]) => t && ids(t).includes(id)).map(([k, t]) => [k, ids(t).indexOf(id) + 1]);
 
-  // top10 is the first row and a chart (contract "ranked", "limit": 10;
-  // 2026-12-20 home slim): it shows exactly 10 titles in their real order,
+  // top10 is the first catalogue row (after Continue watching) and a chart
+  // (contract "ranked", "limit": 10): it shows exactly 10 titles in their real order,
   // and no row below it repeats one of them.
   it('Ramayana shows once, at its real chart place in top10, for te,ta,hi,ml,kn', async () => {
     stub(tmdbFixture);

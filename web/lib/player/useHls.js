@@ -48,11 +48,18 @@ function channelsOf(t) {
 /**
  * The audio languages to try, best first: a language the viewer picked in the
  * player, then their saved languages in their order. With none saved, the
- * build default (Telugu) first, then every supported language.
+ * build default (Telugu) first, then every supported Indian language.
  */
 export function audioLanguageOrder(pick = null, langs = []) {
   const label = (code) => PREF_LANGS.find(l => l.code === code)?.label || code;
-  const base = langs?.length ? langs.map(label) : [PREFERRED_LANGUAGE, ...PREF_LANGS.map(l => l.label)];
+  // English counts only when it is the one saved language. With any Indian
+  // language saved it is left out wherever it sits: the Languages screen saves
+  // tap order, so English can land before a re-added Tamil, and a Tamil film
+  // with Tamil and English tracks must still start in Tamil. English films keep
+  // today's start: a Telugu dub first, else the manifest default (2026-12-25).
+  const audible = (list) => (list.length > 1 ? list.filter(c => c !== 'en') : list);
+  const indian = PREF_LANGS.filter(l => l.code !== 'en').map(l => l.label);
+  const base = langs?.length ? audible(langs).map(label) : [PREFERRED_LANGUAGE, ...indian];
   const out = [];
   for (const l of [pick, ...base]) {
     if (l && !out.some(o => String(o).toLowerCase() === String(l).toLowerCase())) out.push(l);

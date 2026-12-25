@@ -6,6 +6,7 @@ import { lookupPeople, creditMatches, personSplits } from './searchPeople';
 import { prepQuery, prepName, matchTier, tierOf, rankCandidates, TIER, PERSON, isWellKnown, yearOf, heat, norm } from './searchRank';
 import { DEFAULT_PREFS, INDIA_PROVIDERS } from './prefs';
 import { catalogJson, catalogFetchOptions, mapCatalogDetails, noteCatalogRequest } from './catalogResult';
+import discovery from './contracts/discovery.v1.json';
 
 // Server-side catalog. Runs in Next.js route handlers — plain HTTP only,
 // no browser, so it deploys to Vercel. Cinemeta first (~0.02s), TMDB for
@@ -22,7 +23,11 @@ export const LANGS = [
   { code: 'kn', label: 'Kannada' },
   { code: 'ml', label: 'Malayalam' },
   { code: 'hi', label: 'Hindi' },
+  // 2026-12-25: English, last. Never part of a combined discover query: rows
+  // ask it on its own (lib/catalogRows.js buildHomeRow).
+  { code: 'en', label: 'English' },
 ];
+const INDIAN_CODES = LANGS.filter(l => l.code !== 'en').map(l => l.code);
 
 async function j(url, ms = 9000) {
   return catalogJson(url, async () => {
@@ -77,6 +82,9 @@ export function fromTmdb(m, mediaType) {
   };
 }
 
+// TMDB /trending takes no include_adult parameter, so drop flagged titles here.
+const notAdult = (m) => !m.adult;
+
 export async function discoverByLang(code, { type = 'movie', limit = 18 } = {}) {
   const d = await j(tmdbUrl(`/discover/${type}`, {
     with_original_language: code,
@@ -108,7 +116,7 @@ const isoDaysAgo = (days) => new Date(Date.now() + IST_OFFSET_MS - days * 864e5)
  * The full top10 candidate pool in today's order (popularity, then turns by
  * language). web/lib/catalogRows.js re-ranks it with the play signal.
  */
-export async function trendingIndiaPool({ langs = LANGS.map(l => l.code) } = {}) {
+export async function trendingIndiaPool({ langs = INDIAN_CODES } = {}) {
   // /trending is GLOBAL and its `region` parameter is ignored, so sorting its
   // results only reorders whatever Hollywood is trending that week. Measured
   // 2026-08-31: 0 of 20 results were Indian-language, and the hero banner led
@@ -144,15 +152,68 @@ export async function trendingIndiaPool({ langs = LANGS.map(l => l.code) } = {})
   // A quiet release window is possible; fall back to global trending with the
   // Indian titles pulled to the front rather than showing an empty banner.
   const g = await j(tmdbUrl('/trending/movie/week'));
-  const all = (g?.results || []).map(m => fromTmdb(m, 'movie'));
+  const all = (g?.results || []).filter(notAdult).map(m => fromTmdb(m, 'movie'));
   const codes = new Set(langs);
   return dedupe([...found,
                  ...all.filter(t => codes.has(t.originalLang)),
                  ...all.filter(t => !codes.has(t.originalLang))]);
 }
 
-export async function trendingIndia({ limit = 18, langs = LANGS.map(l => l.code) } = {}) {
+export async function trendingIndia({ limit = 18, langs = INDIAN_CODES } = {}) {
   return (await trendingIndiaPool({ langs })).slice(0, limit);
+}
+
+// The home hero: TMDB /trending/all/day, the only list TMDB ranks by the last
+// day's activity (popularity on /discover moves once a day). It is global, so
+// keep the viewer's languages. Measured 2026-12-25: the first 5 pages (top
+// 100) hold 10 te/ta/hi/ml titles (te 2), 20 pages 19. Cold server, first
+// hero request: 5 pages 0.57-0.62 s, the old Top 10 hero 0.53-0.59 s; 10 pages
+// 0.62-0.92 s, 20 pages 0.79-1.10 s (one TLS connection per parallel page).
+// The pool tops up a short list. King (hi, out 12-23) was #5 and missing from
+// the old Top 10 hero (vote floor).
+export const HERO_TRENDING_PAGES = 5;
+// A title dated after today (or undated) only when it ranks this high.
+export const HERO_UNRELEASED_MAX_RANK = 40;
+
+/**
+ * Pure: trending results in rank order (pages concatenated) and the top10
+ * popularity pool (already Title records) to the hero list. Viewer languages
+ * only, with a backdrop. Trending first, turns by language in the viewer
+ * order; the pool tops it up. The first language (Telugu by default) leads
+ * whenever either source has one of its titles.
+ */
+export function heroFromTrending(trending, pool, langs, { today = isoDaysAgo(0), limit = 12 } = {}) {
+  const codes = new Set(langs);
+  const picked = [];
+  trending.forEach((m, i) => {
+    if (!m || (m.media_type !== 'movie' && m.media_type !== 'tv')) return;
+    if (m.adult || !codes.has(m.original_language) || !m.backdrop_path) return;
+    const date = m.release_date || m.first_air_date || '';
+    if ((!date || date > today) && i + 1 > HERO_UNRELEASED_MAX_RANK) return;
+    picked.push(fromTmdb(m, m.media_type));
+  });
+  const fill = (pool || []).filter(t => t && codes.has(t.originalLang) && t.backdrop);
+  let out = dedupe([...interleaveByLang(dedupe(picked), langs), ...fill]);
+  const lead = out.findIndex(t => t.originalLang === langs[0]);
+  if (lead > 0) out = [out[lead], ...out.slice(0, lead), ...out.slice(lead + 1)];
+  return out.slice(0, limit);
+}
+
+/**
+ * The hero list for `langs`: trending today, topped up by the top10 pool.
+ * When trending alone fills the hero (contract hero.count) with the first
+ * language leading, it answers without waiting for the pool: waiting for both
+ * made the cold hero ~0.1 s slower than the old Top 10 hero (2026-12-25). The
+ * pool still loads and fills the shared cache for Top 10.
+ */
+export async function trendingHero({ langs = INDIAN_CODES, limit = 12 } = {}) {
+  const pool = trendingIndiaPool({ langs });
+  const pages = await Promise.all(Array.from({ length: HERO_TRENDING_PAGES }, (_, i) =>
+    j(tmdbUrl('/trending/all/day', { page: String(i + 1) }))));
+  const trending = pages.flatMap(d => d?.results || []);
+  const alone = heroFromTrending(trending, [], langs, { limit });
+  if (alone.length >= discovery.hero.count && alone[0].originalLang === langs[0]) return alone;
+  return heroFromTrending(trending, await pool, langs, { limit });
 }
 
 /** Round-robin across `langs` in order; other languages go last. */
@@ -174,13 +235,13 @@ export function interleaveByLang(titles, langs) {
  */
 export async function trendingGlobal({ limit = 18 } = {}) {
   const d = await j(tmdbUrl('/trending/movie/week'));
-  return dedupe((d?.results || []).map(m => fromTmdb(m, 'movie'))).slice(0, limit);
+  return dedupe((d?.results || []).filter(notAdult).map(m => fromTmdb(m, 'movie'))).slice(0, limit);
 }
 
 /** Popular series worldwide, so the TV rails are not Indian-only. */
 export async function trendingSeriesGlobal({ limit = 18 } = {}) {
   const d = await j(tmdbUrl('/trending/tv/week'));
-  return dedupe((d?.results || []).map(m => fromTmdb(m, 'tv'))).slice(0, limit);
+  return dedupe((d?.results || []).filter(notAdult).map(m => fromTmdb(m, 'tv'))).slice(0, limit);
 }
 
 /** Streaming in India on one of these apps, on a subscription (not rent/buy). */
@@ -248,7 +309,7 @@ export function notableFirst(raw, langs, floor = RECENT_NOTABLE_POPULARITY) {
  * A failed ask ends the row (the answer is degraded anyway, and TMDB down
  * would otherwise cost every tier in series), and so does the 8 s deadline.
  */
-export async function recentlyAdded({ limit = 18, langs = DEFAULT_PREFS.langs } = {}) {
+export async function recentlyAdded({ limit = 18, langs = INDIAN_CODES } = {}) {
   const deadline = Date.now() + RECENT_DEADLINE_MS;
   let failed = false;
   // Each ask gets only the time left; one that runs out counts as a failure.
@@ -327,7 +388,7 @@ const dedupeRaw = (rows) => rows.filter((m, i) => rows.findIndex(x => x.id === m
  * A genre rail across the viewer's languages: last ~5 years by popularity,
  * like the genre rows on Netflix and Prime Video home pages.
  */
-export async function genreRow(genreId, { limit = 30, langs = DEFAULT_PREFS.langs } = {}) {
+export async function genreRow(genreId, { limit = 30, langs = INDIAN_CODES } = {}) {
   // Two pages: the home page drops titles an earlier row already showed.
   const page = (p) => j(tmdbUrl('/discover/movie', {
     with_original_language: langs.join('|'),
@@ -345,7 +406,7 @@ export async function genreRow(genreId, { limit = 30, langs = DEFAULT_PREFS.lang
 }
 
 /** Upcoming films in the viewer's languages, soonest first ("Coming soon"). */
-export async function comingSoon({ limit = 18, langs = DEFAULT_PREFS.langs } = {}) {
+export async function comingSoon({ limit = 18, langs = INDIAN_CODES } = {}) {
   const d = await j(tmdbUrl('/discover/movie', {
     with_original_language: langs.join('|'),
     region: 'IN',
@@ -895,7 +956,7 @@ export async function similarTitles(type, id, { limit = 18 } = {}) {
   const inIndia = (detail?.origin_country || []).includes('IN')
     || (detail?.production_countries || []).some(c => c.iso_3166_1 === 'IN');
   const spoken = (detail?.spoken_languages || [])
-    .map(l => l.iso_639_1).filter(c => LANGS.some(x => x.code === c));
+    .map(l => l.iso_639_1).filter(c => INDIAN_CODES.includes(c));
   const lang = (claimed && claimed !== 'en') ? claimed : (spoken[0] || claimed);
   const isRegional = Boolean((lang && lang !== 'en') || inIndia);
 

@@ -2,16 +2,16 @@
   "version": 1,
   "leadingRows": [
     {
+      "kind": "continue",
+      "label": "Continue watching"
+    },
+    {
       "kind": "top10",
       "label": "Top 10 in your languages",
       "thin": 4,
       "ranked": true,
       "limit": 10,
       "seeAll": false
-    },
-    {
-      "kind": "continue",
-      "label": "Continue watching"
     },
     {
       "kind": "recent",
@@ -51,5 +51,10 @@
       "label": "My list"
     }
   ],
-  "personalizedAfter": "series"
+  "personalizedAfter": "series",
+  "hero": {
+    "kind": "hero",
+    "count": 6,
+    "minRefreshSec": 60
+  }
 }

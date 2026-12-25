@@ -105,7 +105,7 @@ class SettingsNavTest {
     /** Web lib/settings.js languageSummary: 3 or fewer in full, else the first 2 and "+N". */
     @Test fun languagesValueIsPreferredFirstThreeNamesThenCount() {
         val p = LanguagePrefs(MemoryKeyValue()).also { it.seedDefault() }
-        assertEquals("Telugu, Tamil +3", SettingsModel.languagesValue(p))
+        assertEquals("Telugu, Tamil +4", SettingsModel.languagesValue(p))
         p.saveChosen(listOf("hi", "te"))
         assertEquals("Telugu, Hindi", SettingsModel.languagesValue(p))
         p.saveChosen(listOf("kn", "ml", "hi", "ta"))
@@ -116,7 +116,7 @@ class SettingsNavTest {
         assertEquals("Malayalam", SettingsModel.languagesValue(p))
         // An old Skip (nothing saved) means every language, Telugu first.
         p.save(emptyList())
-        assertEquals("Telugu, Tamil +3", SettingsModel.languagesValue(p))
+        assertEquals("Telugu, Tamil +4", SettingsModel.languagesValue(p))
     }
 
     @Test fun languagesValuePure() {

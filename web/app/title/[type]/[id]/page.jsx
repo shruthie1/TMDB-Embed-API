@@ -20,7 +20,7 @@ import RefreshSources from '../../../../components/RefreshSources';
 import { languageName } from '../../../../lib/subtitles';
 import Icon from '../../../../components/Icon';
 import { backOrHome } from '../../../../lib/backOrHome';
-import { HeroInnerSkeleton, FactsSkeleton, useTitleSeed } from '../../../../components/TitleSkeleton';
+import { HeroInnerSkeleton, ActionsSkeleton, FactsSkeleton, useTitleSeed } from '../../../../components/TitleSkeleton';
 import HeroBackdrop from '../../../../components/HeroBackdrop';
 import ErrorScreen from '../../../../components/ErrorScreen';
 import { EARLY_TITLE_SCRIPT } from '../../../../lib/earlyRows';
@@ -119,6 +119,9 @@ export default function TitlePage() {
   // Set only when BOTH title requests failed: without it a failed or timed-out
   // API left the skeleton up forever, which read as a click that did nothing.
   const [loadError, setLoadError] = useState(null);
+  // The full record failed but the fast one is in: the page plays from the
+  // fast record instead of keeping the action row a skeleton for good.
+  const [fullFailed, setFullFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   // Opening a card from "More like this" swaps the route params but keeps this
@@ -136,6 +139,7 @@ export default function TitlePage() {
   useEffect(() => {
     let alive = true;
     setLoadError(null);
+    setFullFailed(false);
     // Fast record first for an early paint, but it is only worth the extra
     // request while it actually arrives sooner; the full one overwrites it.
     // Both records hedge (APK parity 2026-11-22): no answer in 2.5 s sends a
@@ -149,7 +153,7 @@ export default function TitlePage() {
         if (alive && !f.ok && !r.aborted) {
           console.warn('[title] load failed', type, id, r.status || r.error, f.status || f.error);
           setLoadError({ message: r.error || `title request failed (${r.status})` });
-        }
+        } else if (alive && f.ok) setFullFailed(true);
         return;
       }
       setT(r.body); setFull(true);
@@ -252,14 +256,10 @@ export default function TitlePage() {
     if (play) { wasPlaying.current = true; return; }
     if (wasPlaying.current) { wasPlaying.current = false; claimPlay(playNode.current); }
   }, [play, playNode]);
-  // OK on the skeleton's Play: start as soon as the full record (and with it
-  // the series' next-up episode) is in.
-  const [queued, setQueued] = useState(false);
-  useEffect(() => { setQueued(false); }, [type, id]);
-  useEffect(() => {
-    if (queued && t && full) { setQueued(false); setPlay(playTarget); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queued, t, full]);
+  // Play is usable once the full record (and with it the series' next-up
+  // episode) is in, or once it failed with the fast record kept. Until then
+  // the row is a skeleton: a key press during loading plays nothing.
+  const ready = full || fullFailed;
 
   if (!t && loadError) return <ErrorScreen error={loadError} onRetry={() => setAttempt(n => n + 1)} />;
 
@@ -294,7 +294,7 @@ export default function TitlePage() {
         {backButton}
         <div className="hero">
           <HeroBackdrop path={seed?.backdrop || null} />
-          <HeroInnerSkeleton seed={seed} onPlay={() => setQueued(true)} />
+          <HeroInnerSkeleton seed={seed} />
         </div>
         {isTv && <EpisodeListSkeleton />}
         <CastRowSkeleton />
@@ -321,7 +321,7 @@ export default function TitlePage() {
   ].filter(Boolean);
 
   return (
-    <article className="detail">
+    <article className="detail" aria-busy={ready ? undefined : 'true'}>
       {early}
       {backButton}
       <div className="hero">
@@ -331,12 +331,15 @@ export default function TitlePage() {
             <HeroPoster key={`${type}/${id}`} title={t} placeholder={seed?.posterSrc || null} />
           )}
           <div className="hero-text">
-            <h1 className={`detail-title${t.logo ? ' has-logo' : ''}`}><TitleLogo title={t.title} logo={t.logo} /></h1>
-            {/* Always rendered: the line is reserved on desktop/TV so the
-                tagline, which only the full record carries, lands in place. */}
-            <p className="tagline">
-              {t.tagline || (!full && <span className="skel skel-line" style={{ width: '32%' }} />)}
-            </p>
+            <h1 className={`detail-title${t.logo ? ' has-logo' : ''}${!ready && !t.logo ? ' logo-slot' : ''}`}><TitleLogo title={t.title} logo={t.logo} /></h1>
+            {/* Held open only while the full record loads. A title with no
+                tagline keeps no blank line under its logo. The copy is
+                anchored to the hero bottom, so meta and buttons stay put. */}
+            {(t.tagline || !ready) && (
+              <p className="tagline">
+                {t.tagline || <span className="skel skel-line" style={{ width: '32%' }} />}
+              </p>
+            )}
 
             <div className="detail-meta">
               {meta.map((m, i) => <span key={i}>{m}</span>)}
@@ -366,7 +369,7 @@ export default function TitlePage() {
           {/* A sibling of .hero-text, not a child: on a phone the actions take
               their own full-width row beneath the poster, which a nested
               element could not do. */}
-          <div className="hero-actions">
+          {!ready ? <ActionsSkeleton /> : <div className="hero-actions">
             <div className="actions" data-focus-group="">
               <Button ref={playRef} {...{ [PLAY_ATTR]: '' }} variant="primary" className="btn-play" icon="play" onClick={() => setPlay(playTarget)}
                       onPointerEnter={() => dwellRef.current?.now()}
@@ -384,7 +387,7 @@ export default function TitlePage() {
               </Button>
               <RefreshSources r={refreshSources} iconOnly />
             </div>
-          </div>
+          </div>}
         </div>
       </div>
 

@@ -17,35 +17,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StoreTest {
-    @Test fun playerFitCyclesAndPersists() {
+    @Test fun playerFitCyclesAndAStoredChoiceIsNotRestored() {
         val kv = MemoryKeyValue()
         val p = PlayerPrefs(kv)
         assertEquals(null, p.fit) // nothing chosen yet
-        assertEquals(VideoFit.FitWidth, p.fitFor(isTv = false)) // phone: fit width by default
-        assertEquals(VideoFit.FitWidth, p.fitFor(isTv = true)) // TV: fit width by default
+        assertEquals(VideoFit.Fit, p.fitFor(isTv = false)) // phone: whole real picture by default
+        assertEquals(VideoFit.Fit, p.fitFor(isTv = true)) // TV: whole real picture by default
         assertEquals(VideoFit.Fit, VideoFit.FitWidth.next())
         assertEquals(VideoFit.Fill, VideoFit.Fit.next())
         assertEquals(VideoFit.Stretch, VideoFit.Fill.next())
         assertEquals(VideoFit.FitWidth, VideoFit.Stretch.next())
         p.fit = VideoFit.Fill
-        assertEquals(VideoFit.Fill, PlayerPrefs(kv).fit) // survives a new session
-        p.fit = VideoFit.Fit
-        assertEquals(VideoFit.Fit, PlayerPrefs(kv).fitFor(isTv = false)) // a choice beats the phone default
-        kv.put(PlayerPrefs.FIT, "bogus")
-        assertEquals(VideoFit.FitWidth, PlayerPrefs(kv).fitFor(isTv = false))
-    }
-
-    @Test fun tvFitKeepsItsOwnChoiceAndDefaultsToFitWidth() {
-        val kv = MemoryKeyValue()
-        kv.put(PlayerPrefs.FIT, "Fill") // an old shared choice does not crop the TV
-        val p = PlayerPrefs(kv)
-        assertEquals(VideoFit.FitWidth, p.fitFor(isTv = true))
-        p.save(isTv = true, VideoFit.Fit)
+        assertEquals(VideoFit.Fit, PlayerPrefs(kv).fitFor(isTv = false)) // an old crop choice does not stick
+        kv.put(PlayerPrefs.TV_FIT, "Stretch")
         assertEquals(VideoFit.Fit, PlayerPrefs(kv).fitFor(isTv = true))
-        p.save(isTv = true, VideoFit.FitWidth)
-        assertEquals(VideoFit.FitWidth, PlayerPrefs(kv).fitFor(isTv = true))
-        assertEquals(VideoFit.Fill, PlayerPrefs(kv).fitFor(isTv = false)) // phone untouched
-        assertEquals(VideoFit.FitWidth, VideoFit.Stretch.next()) // phone cycle includes Fit width
         // media3 AspectRatioFrameLayout: FIT 0, FIXED_WIDTH 1, FILL 3, ZOOM 4
         assertEquals(listOf(0, 4, 1, 3), VideoFit.entries.map { it.resizeMode })
     }
@@ -54,10 +39,10 @@ class StoreTest {
         val p = LanguagePrefs(MemoryKeyValue())
         assertFalse(p.hasPrefs())
         assertEquals("Telugu", p.preferredAudio())
-        assertEquals(listOf("te", "ta", "hi", "ml", "kn"), p.effective())
+        assertEquals(listOf("te", "ta", "hi", "ml", "kn", "en"), p.effective())
         p.save(emptyList()) // Skip
         assertTrue(p.hasPrefs())
-        assertEquals(5, p.effective().size)
+        assertEquals(6, p.effective().size)
         p.save(listOf("HI", "xx", "hi", "ta"))
         assertEquals(listOf("hi", "ta"), p.langs())
         assertEquals("Hindi", p.preferredAudio())
@@ -67,9 +52,9 @@ class StoreTest {
     }
 
     @Test fun homeRowOrder() {
-        // Same order as web/lib/homeRows.js (2026-12-20 home slim): Top 10 first,
-        // three genres, no per-language rows. No choice means all five languages.
-        val order = listOf("top10", "continue", "recent", "series", "genre-28", "genre-53", "genre-35", "upcoming", "list")
+        // Same order as web/lib/homeRows.js: Continue watching first, Top 10 right
+        // after it (user, 2026-12-25), three genres, no per-language rows.
+        val order = listOf("continue", "top10", "recent", "series", "genre-28", "genre-53", "genre-35", "upcoming", "list")
         val all = HomeRows.plan(emptyList())
         assertEquals(order, all.map { it.kind })
         assertEquals(order, HomeRows.plan(listOf("hi")).map { it.kind })

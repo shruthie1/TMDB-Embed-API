@@ -1,0 +1,2256 @@
+{
+ "_doc": "Shared by web/test/autoFit.test.js and android AutoFitTest.kt. Frames are 64x64 luma grids: bg, then rects [x0, y0, x1, y1, luma] and checkers [x0, y0, x1, y1, cell, lumaA, lumaB] (lumaA where (x div cell + y div cell) is even), painted in order (rects first, then checkers, then 'over' rects). Tracks: steps [frame, media seconds]; 'at' checks [step index, expected top] after that step; aspect defaults to 16/9.",
+ "frames": {
+  "sceneA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "sceneB": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     8,
+     80,
+     220
+    ]
+   ]
+  },
+  "sceneC": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     16,
+     70,
+     230
+    ]
+   ]
+  },
+  "sceneD": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     4,
+     150,
+     250
+    ]
+   ]
+  },
+  "imaxA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     4,
+     64,
+     60,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "fullA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     0,
+     64,
+     64,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "fullB": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     0,
+     64,
+     64,
+     8,
+     80,
+     220
+    ]
+   ]
+  },
+  "nightA": {
+   "bg": 12,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     6,
+     64,
+     58,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "nightB": {
+   "bg": 12,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     6,
+     64,
+     58,
+     8,
+     80,
+     220
+    ]
+   ]
+  },
+  "nightC": {
+   "bg": 12,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     6,
+     64,
+     58,
+     16,
+     70,
+     230
+    ]
+   ]
+  },
+  "nightD": {
+   "bg": 12,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     6,
+     64,
+     58,
+     4,
+     150,
+     250
+    ]
+   ]
+  },
+  "black": {
+   "bg": 0,
+   "rects": [],
+   "checkers": []
+  },
+  "card": {
+   "bg": 0,
+   "rects": [
+    [
+     10,
+     19,
+     54,
+     45,
+     200
+    ]
+   ],
+   "checkers": []
+  },
+  "darkFilmA": {
+   "bg": 0,
+   "rects": [
+    [
+     0,
+     8,
+     64,
+     14,
+     10
+    ],
+    [
+     0,
+     50,
+     64,
+     56,
+     10
+    ]
+   ],
+   "checkers": [
+    [
+     0,
+     14,
+     64,
+     50,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "darkFilmB": {
+   "bg": 0,
+   "rects": [
+    [
+     0,
+     8,
+     64,
+     14,
+     10
+    ],
+    [
+     0,
+     50,
+     64,
+     56,
+     10
+    ]
+   ],
+   "checkers": [
+    [
+     0,
+     14,
+     64,
+     50,
+     8,
+     80,
+     220
+    ]
+   ]
+  },
+  "darkFilmC": {
+   "bg": 0,
+   "rects": [
+    [
+     0,
+     8,
+     64,
+     14,
+     10
+    ],
+    [
+     0,
+     50,
+     64,
+     56,
+     10
+    ]
+   ],
+   "checkers": [
+    [
+     0,
+     14,
+     64,
+     50,
+     16,
+     70,
+     230
+    ]
+   ]
+  },
+  "dimA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     2,
+     20,
+     30
+    ]
+   ]
+  },
+  "dimB": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     8,
+     22,
+     34
+    ]
+   ]
+  },
+  "fadeIn": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     2,
+     25,
+     45
+    ]
+   ]
+  },
+  "subsA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     2,
+     60,
+     200
+    ]
+   ],
+   "over": [
+    [
+     20,
+     59,
+     44,
+     62,
+     230
+    ]
+   ]
+  },
+  "subsB": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     8,
+     80,
+     220
+    ]
+   ],
+   "over": [
+    [
+     20,
+     59,
+     44,
+     62,
+     230
+    ]
+   ]
+  },
+  "subsC": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     16,
+     70,
+     230
+    ]
+   ],
+   "over": [
+    [
+     20,
+     59,
+     44,
+     62,
+     230
+    ]
+   ]
+  },
+  "subsD": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     4,
+     150,
+     250
+    ]
+   ],
+   "over": [
+    [
+     20,
+     59,
+     44,
+     62,
+     230
+    ]
+   ]
+  },
+  "credits": {
+   "bg": 0,
+   "rects": [
+    [
+     24,
+     2,
+     40,
+     5,
+     220
+    ],
+    [
+     24,
+     30,
+     40,
+     33,
+     220
+    ]
+   ],
+   "checkers": []
+  },
+  "logoCorner": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     56,
+     2,
+     60,
+     200
+    ]
+   ],
+   "over": [
+    [
+     54,
+     2,
+     62,
+     5,
+     200
+    ]
+   ]
+  },
+  "windowA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     8,
+     8,
+     56,
+     56,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "windowB": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     8,
+     8,
+     56,
+     56,
+     8,
+     80,
+     220
+    ]
+   ]
+  },
+  "windowC": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     8,
+     8,
+     56,
+     56,
+     16,
+     70,
+     230
+    ]
+   ]
+  },
+  "windowD": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     8,
+     8,
+     56,
+     56,
+     4,
+     150,
+     250
+    ]
+   ]
+  },
+  "odd7": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     13,
+     64,
+     51,
+     2,
+     60,
+     200
+    ]
+   ]
+  },
+  "oneEdgeA": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     48,
+     2,
+     60,
+     200
+    ],
+    [
+     0,
+     48,
+     64,
+     56,
+     1,
+     8,
+     30
+    ]
+   ]
+  },
+  "oneEdgeB": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     48,
+     8,
+     80,
+     220
+    ],
+    [
+     0,
+     48,
+     64,
+     56,
+     1,
+     8,
+     30
+    ]
+   ]
+  },
+  "oneEdgeC": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     48,
+     16,
+     70,
+     230
+    ],
+    [
+     0,
+     48,
+     64,
+     56,
+     1,
+     8,
+     30
+    ]
+   ]
+  },
+  "oneEdgeD": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     8,
+     64,
+     48,
+     4,
+     150,
+     250
+    ],
+    [
+     0,
+     48,
+     64,
+     56,
+     1,
+     8,
+     30
+    ]
+   ]
+  },
+  "softBoth": {
+   "bg": 0,
+   "rects": [],
+   "checkers": [
+    [
+     0,
+     16,
+     64,
+     48,
+     2,
+     60,
+     200
+    ],
+    [
+     0,
+     8,
+     64,
+     16,
+     1,
+     8,
+     30
+    ],
+    [
+     0,
+     48,
+     64,
+     56,
+     1,
+     8,
+     30
+    ]
+   ]
+  }
+ },
+ "scans": [
+  {
+   "name": "lit 2.39 scene in a 16:9 frame votes line 8",
+   "frame": "sceneA",
+   "v": [
+    8,
+    8
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    8,
+    -1
+   ]
+  },
+  {
+   "name": "fade to black tells nothing",
+   "frame": "black",
+   "null": true
+  },
+  {
+   "name": "night edge (luma 12) is not flat black: no vote",
+   "frame": "nightA",
+   "v": [
+    6,
+    6
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "title card is not a lit picture: no vote",
+   "frame": "card",
+   "v": [
+    19,
+    19
+   ],
+   "h": [
+    10,
+    10
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "dark picture edge next to a real bar: no vote",
+   "frame": "darkFilmA",
+   "v": [
+    14,
+    14
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "dim scene: no vote",
+   "frame": "dimA",
+   "v": [
+    8,
+    8
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "subtitles in the bar: sides do not match, no vote",
+   "frame": "subsA",
+   "v": [
+    8,
+    2
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "logo in the bar: no vote",
+   "frame": "logoCorner",
+   "v": [
+    2,
+    8
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "windowbox votes both axes (2.39 and 1.33)",
+   "frame": "windowA",
+   "v": [
+    8,
+    8
+   ],
+   "h": [
+    8,
+    8
+   ],
+   "vote": [
+    8,
+    8
+   ]
+  },
+  {
+   "name": "a bar of no known film ratio: no vote",
+   "frame": "odd7",
+   "v": [
+    13,
+    13
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  },
+  {
+   "name": "one sharp edge, other edge lit but dim: votes (O.M opening)",
+   "frame": "oneEdgeA",
+   "v": [
+    8,
+    8
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    8,
+    -1
+   ]
+  },
+  {
+   "name": "both edges soft: no vote",
+   "frame": "softBoth",
+   "v": [
+    8,
+    8
+   ],
+   "h": [
+    0,
+    0
+   ],
+   "vote": [
+    -1,
+    -1
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "name": "O.M: sure after 4 different lit scenes over 8 s",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     6
+    ],
+    [
+     "sceneC",
+     12
+    ],
+    [
+     "sceneD",
+     20
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "the same scene again never counts twice",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneA",
+     8
+    ],
+    [
+     "sceneA",
+     16
+    ],
+    [
+     "sceneA",
+     24
+    ],
+    [
+     "sceneA",
+     32
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "four lit scenes inside 8 s are not enough",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     2
+    ],
+    [
+     "sceneC",
+     4
+    ],
+    [
+     "sceneD",
+     6
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "true 16:9 film: no bars",
+   "steps": [
+    [
+     "fullA",
+     0
+    ],
+    [
+     "fullB",
+     6
+    ],
+    [
+     "fullA",
+     12
+    ],
+    [
+     "fullB",
+     20
+    ],
+    [
+     "fullA",
+     28
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "night opening with no bars: never a crop",
+   "steps": [
+    [
+     "nightA",
+     0
+    ],
+    [
+     "nightB",
+     6
+    ],
+    [
+     "nightC",
+     12
+    ],
+    [
+     "nightD",
+     20
+    ],
+    [
+     "nightA",
+     28
+    ],
+    [
+     "nightB",
+     36
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "title card then a dark film with bars: no early crop, sure only on lit scenes",
+   "steps": [
+    [
+     "card",
+     0
+    ],
+    [
+     "card",
+     1
+    ],
+    [
+     "card",
+     2
+    ],
+    [
+     "card",
+     3
+    ],
+    [
+     "card",
+     4
+    ],
+    [
+     "darkFilmA",
+     6
+    ],
+    [
+     "darkFilmB",
+     10
+    ],
+    [
+     "darkFilmC",
+     14
+    ],
+    [
+     "sceneA",
+     20
+    ],
+    [
+     "sceneB",
+     26
+    ],
+    [
+     "sceneC",
+     32
+    ],
+    [
+     "sceneD",
+     40
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     4,
+     0
+    ],
+    [
+     7,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "dark film with real bars: dark frames give no vote",
+   "steps": [
+    [
+     "darkFilmA",
+     0
+    ],
+    [
+     "darkFilmB",
+     5
+    ],
+    [
+     "darkFilmC",
+     10
+    ],
+    [
+     "dimA",
+     15
+    ],
+    [
+     "dimB",
+     20
+    ],
+    [
+     "darkFilmA",
+     25
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "dark frames first, then lit scenes make it sure",
+   "steps": [
+    [
+     "dimA",
+     0
+    ],
+    [
+     "dimB",
+     5
+    ],
+    [
+     "darkFilmA",
+     10
+    ],
+    [
+     "sceneA",
+     15
+    ],
+    [
+     "sceneB",
+     21
+    ],
+    [
+     "sceneC",
+     27
+    ],
+    [
+     "sceneD",
+     35
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "IMAX: a taller scene after sure removes the crop at once",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     6
+    ],
+    [
+     "sceneC",
+     12
+    ],
+    [
+     "sceneD",
+     20
+    ],
+    [
+     "imaxA",
+     22
+    ],
+    [
+     "sceneA",
+     30
+    ],
+    [
+     "sceneB",
+     36
+    ],
+    [
+     "sceneC",
+     42
+    ],
+    [
+     "sceneD",
+     50
+    ]
+   ],
+   "top": 0,
+   "left": 0,
+   "at": [
+    [
+     3,
+     0.125
+    ],
+    [
+     4,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "IMAX seen before sure: never cuts the taller part",
+   "steps": [
+    [
+     "imaxA",
+     0
+    ],
+    [
+     "sceneA",
+     2
+    ],
+    [
+     "sceneB",
+     8
+    ],
+    [
+     "sceneC",
+     14
+    ],
+    [
+     "sceneD",
+     22
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "burnt-in subtitles in the bar: never a crop",
+   "steps": [
+    [
+     "subsA",
+     0
+    ],
+    [
+     "subsB",
+     6
+    ],
+    [
+     "subsC",
+     12
+    ],
+    [
+     "subsD",
+     20
+    ],
+    [
+     "subsA",
+     28
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "subtitles appearing after sure remove the crop",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     6
+    ],
+    [
+     "sceneC",
+     12
+    ],
+    [
+     "sceneD",
+     20
+    ],
+    [
+     "subsA",
+     22
+    ]
+   ],
+   "top": 0,
+   "left": 0,
+   "at": [
+    [
+     3,
+     0.125
+    ]
+   ]
+  },
+  {
+   "name": "fade in, then lit scenes",
+   "steps": [
+    [
+     "black",
+     0
+    ],
+    [
+     "fadeIn",
+     1
+    ],
+    [
+     "fadeIn",
+     2
+    ],
+    [
+     "sceneA",
+     3
+    ],
+    [
+     "sceneB",
+     9
+    ],
+    [
+     "sceneC",
+     15
+    ],
+    [
+     "sceneD",
+     23
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "end credits in the bar remove the crop",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     6
+    ],
+    [
+     "sceneC",
+     12
+    ],
+    [
+     "sceneD",
+     20
+    ],
+    [
+     "credits",
+     30
+    ]
+   ],
+   "top": 0,
+   "left": 0,
+   "at": [
+    [
+     3,
+     0.125
+    ]
+   ]
+  },
+  {
+   "name": "fades after sure keep the crop",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     6
+    ],
+    [
+     "sceneC",
+     12
+    ],
+    [
+     "sceneD",
+     20
+    ],
+    [
+     "black",
+     22
+    ],
+    [
+     "dimA",
+     23
+    ]
+   ],
+   "top": 0.125,
+   "left": 0
+  },
+  {
+   "name": "windowbox: both axes",
+   "steps": [
+    [
+     "windowA",
+     0
+    ],
+    [
+     "windowB",
+     6
+    ],
+    [
+     "windowC",
+     12
+    ],
+    [
+     "windowD",
+     20
+    ]
+   ],
+   "top": 0.125,
+   "left": 0.125
+  },
+  {
+   "name": "scene changes count by content, not a time gap",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "sceneB",
+     1
+    ],
+    [
+     "sceneC",
+     2
+    ],
+    [
+     "sceneD",
+     8
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "O.M opening: one sharp edge per scene is enough",
+   "steps": [
+    [
+     "oneEdgeA",
+     0
+    ],
+    [
+     "oneEdgeB",
+     3
+    ],
+    [
+     "oneEdgeC",
+     6
+    ],
+    [
+     "oneEdgeD",
+     9
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "both edges soft never make it sure",
+   "steps": [
+    [
+     "softBoth",
+     0
+    ],
+    [
+     "sceneA",
+     3
+    ],
+    [
+     "softBoth",
+     6
+    ],
+    [
+     "sceneA",
+     9
+    ],
+    [
+     "softBoth",
+     12
+    ]
+   ],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "a seek counts as a new scene",
+   "steps": [
+    [
+     "sceneA",
+     0
+    ],
+    [
+     "@seek",
+     0
+    ],
+    [
+     "sceneA",
+     30
+    ],
+    [
+     "@seek",
+     0
+    ],
+    [
+     "sceneA",
+     60
+    ],
+    [
+     "@seek",
+     0
+    ],
+    [
+     "sceneA",
+     90
+    ]
+   ],
+   "top": 0.125,
+   "left": 0
+  },
+  {
+   "name": "saved crop waits for a frame: nothing applied before",
+   "prime": [
+    8,
+    0
+   ],
+   "steps": [],
+   "top": 0,
+   "left": 0
+  },
+  {
+   "name": "same file: saved crop applies at the first lit frame that agrees",
+   "prime": [
+    8,
+    0
+   ],
+   "steps": [
+    [
+     "sceneA",
+     0
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     0,
+     0.125
+    ]
+   ]
+  },
+  {
+   "name": "swapped file with no bars: saved crop dropped at the first lit frame",
+   "prime": [
+    8,
+    0
+   ],
+   "steps": [
+    [
+     "fullA",
+     0
+    ],
+    [
+     "fullB",
+     3
+    ]
+   ],
+   "top": 0,
+   "left": 0,
+   "at": [
+    [
+     0,
+     0
+    ]
+   ],
+   "forget": true
+  },
+  {
+   "name": "dark start then agree: held through dark frames, applied on agreement",
+   "prime": [
+    8,
+    0
+   ],
+   "steps": [
+    [
+     "black",
+     0
+    ],
+    [
+     "darkFilmA",
+     1
+    ],
+    [
+     "dimA",
+     2
+    ],
+    [
+     "sceneA",
+     3
+    ]
+   ],
+   "top": 0.125,
+   "left": 0,
+   "at": [
+    [
+     2,
+     0
+    ],
+    [
+     3,
+     0.125
+    ]
+   ]
+  },
+  {
+   "name": "dark start then disagree: dropped",
+   "prime": [
+    8,
+    0
+   ],
+   "steps": [
+    [
+     "black",
+     0
+    ],
+    [
+     "dimA",
+     1
+    ],
+    [
+     "fullA",
+     2
+    ]
+   ],
+   "top": 0,
+   "left": 0,
+   "at": [
+    [
+     1,
+     0
+    ]
+   ],
+   "forget": true
+  },
+  {
+   "name": "saved crop removed by subtitles in the bar stays off",
+   "prime": [
+    8,
+    0
+   ],
+   "steps": [
+    [
+     "subsA",
+     0
+    ],
+    [
+     "sceneA",
+     1
+    ],
+    [
+     "sceneB",
+     4
+    ],
+    [
+     "sceneC",
+     7
+    ],
+    [
+     "sceneD",
+     10
+    ]
+   ],
+   "top": 0,
+   "left": 0,
+   "forget": true
+  }
+ ],
+ "sampling": [
+  {
+   "name": "16:9 frame on a 16:9 screen in Fit whole: bars cannot change the size",
+   "mode": "contain",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "sample": false
+  },
+  {
+   "name": "Fire TV 960x540 dp, 16:9 frame, Fit whole",
+   "mode": "contain",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": false
+  },
+  {
+   "name": "shapes under 2% apart: no gain worth a sample",
+   "mode": "contain",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1920,
+    1070
+   ],
+   "sample": false
+  },
+  {
+   "name": "O.M at 1921x967 in Fit whole: side black, bars can grow it",
+   "mode": "contain",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": true
+  },
+  {
+   "name": "2.4 frame on a 16:9 screen in Fit whole: side bars could matter",
+   "mode": "contain",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1920,
+    800
+   ],
+   "sample": true
+  },
+  {
+   "name": "phone portrait, 16:9 frame, Fit whole",
+   "mode": "contain",
+   "stage": [
+    360,
+    800
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "sample": true
+  },
+  {
+   "name": "Fit width on a 16:9 TV: side bars would gain",
+   "mode": "width",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": true
+  },
+  {
+   "name": "Fill on a 16:9 TV gains",
+   "mode": "cover",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": true
+  },
+  {
+   "name": "Stretch on a 16:9 TV gains",
+   "mode": "fill",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1280,
+    720
+   ],
+   "sample": true
+  },
+  {
+   "name": "no frame size yet: no sample",
+   "mode": "cover",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    0,
+    0
+   ],
+   "sample": false
+  }
+ ],
+ "boxes": [
+  {
+   "name": "O.M Fit whole at 1921x967",
+   "mode": "contain",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0.125,
+    0.125,
+    0,
+    0
+   ],
+   "raster": [
+    0,
+    -56.78,
+    1921,
+    1080.56
+   ],
+   "visible": [
+    0,
+    78.29,
+    1921,
+    810.42
+   ],
+   "cut": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "16:9 film Fit whole at 1921x967",
+   "mode": "contain",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "raster": [
+    100.94,
+    0,
+    1719.11,
+    967
+   ],
+   "visible": [
+    100.94,
+    0,
+    1719.11,
+    967
+   ],
+   "cut": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "16:9 film Fit width at 1921x967 cuts top and bottom",
+   "mode": "width",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "raster": [
+    0,
+    -56.78,
+    1921,
+    1080.56
+   ],
+   "visible": [
+    0,
+    0,
+    1921,
+    967
+   ],
+   "cut": [
+    0,
+    56.78,
+    0,
+    56.78
+   ]
+  },
+  {
+   "name": "O.M Fill screen at 1921x967",
+   "mode": "cover",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0.125,
+    0.125,
+    0,
+    0
+   ],
+   "raster": [
+    -185.57,
+    -161.17,
+    2292.15,
+    1289.33
+   ],
+   "visible": [
+    0,
+    0,
+    1921,
+    967
+   ],
+   "cut": [
+    185.57,
+    0,
+    185.57,
+    0
+   ]
+  },
+  {
+   "name": "O.M Stretch at 1921x967",
+   "mode": "fill",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0.125,
+    0.125,
+    0,
+    0
+   ],
+   "raster": [
+    0,
+    -161.17,
+    1921,
+    1289.33
+   ],
+   "visible": [
+    0,
+    0,
+    1921,
+    967
+   ],
+   "cut": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "16:9 film Fit whole on a portrait phone",
+   "mode": "contain",
+   "stage": [
+    360,
+    800
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "raster": [
+    0,
+    298.75,
+    360,
+    202.5
+   ],
+   "visible": [
+    0,
+    298.75,
+    360,
+    202.5
+   ],
+   "cut": [
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "windowbox Fit whole on a 16:9 TV",
+   "mode": "contain",
+   "stage": [
+    960,
+    540
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0.125,
+    0.125,
+    0.125,
+    0.125
+   ],
+   "raster": [
+    -160,
+    -90,
+    1280,
+    720
+   ],
+   "visible": [
+    0,
+    0,
+    960,
+    540
+   ],
+   "cut": [
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "memory": [
+  {
+   "name": "least recently used goes first",
+   "max": 2,
+   "ops": [
+    [
+     "put",
+     "a",
+     [
+      8,
+      0
+     ]
+    ],
+    [
+     "put",
+     "b",
+     [
+      8,
+      0
+     ]
+    ],
+    [
+     "get",
+     "a"
+    ],
+    [
+     "put",
+     "c",
+     [
+      4,
+      0
+     ]
+    ]
+   ],
+   "want": {
+    "a": [
+     8,
+     0
+    ],
+    "b": null,
+    "c": [
+     4,
+     0
+    ]
+   }
+  },
+  {
+   "name": "a removed crop is forgotten",
+   "max": 3,
+   "ops": [
+    [
+     "put",
+     "a",
+     [
+      8,
+      0
+     ]
+    ],
+    [
+     "drop",
+     "a"
+    ]
+   ],
+   "want": {
+    "a": null
+   }
+  },
+  {
+   "name": "a new value replaces the old one",
+   "max": 3,
+   "ops": [
+    [
+     "put",
+     "a",
+     [
+      8,
+      0
+     ]
+    ],
+    [
+     "put",
+     "a",
+     [
+      6,
+      0
+     ]
+    ]
+   ],
+   "want": {
+    "a": [
+     6,
+     0
+    ]
+   }
+  }
+ ],
+ "memoryKeys": [
+  {
+   "name": "same file, same key",
+   "a": [
+    "movie/1384528",
+    "CastleTV",
+    "CastleTV | 720p",
+    1280,
+    720
+   ],
+   "b": [
+    "movie/1384528",
+    "CastleTV",
+    "CastleTV | 720p",
+    1280,
+    720
+   ],
+   "same": true
+  },
+  {
+   "name": "another frame size is another file",
+   "a": [
+    "movie/1384528",
+    "CastleTV",
+    "CastleTV | 720p",
+    1280,
+    720
+   ],
+   "b": [
+    "movie/1384528",
+    "CastleTV",
+    "CastleTV | 720p",
+    1920,
+    1080
+   ],
+   "same": false
+  },
+  {
+   "name": "another provider is another file",
+   "a": [
+    "movie/1384528",
+    "CastleTV",
+    "x",
+    1280,
+    720
+   ],
+   "b": [
+    "movie/1384528",
+    "HubCloud",
+    "x",
+    1280,
+    720
+   ],
+   "same": false
+  },
+  {
+   "name": "another title is another file",
+   "a": [
+    "movie/1",
+    "CastleTV",
+    "x",
+    1280,
+    720
+   ],
+   "b": [
+    "movie/2",
+    "CastleTV",
+    "x",
+    1280,
+    720
+   ],
+   "same": false
+  }
+ ],
+ "par": [
+  [
+   1,
+   1
+  ],
+  [
+   1.5,
+   1.5
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   -2,
+   1
+  ],
+  [
+   "Infinity",
+   1
+  ],
+  [
+   "NaN",
+   1
+  ]
+ ]
+}

@@ -12,7 +12,8 @@
  * It then writes search-people.json, the cast and directors of those films
  * plus their also_known_as: 3,263 requests, 95 s, 2,003 people
  * (2026-12-25). A full run is ~3,500 requests, ~110 s. ONLY=people rebuilds
- * just that file from the committed title index.
+ * just that file from the committed title index. English rows (about 600,
+ * 30 requests) are part of a full run; ONLY=english refreshes only them.
  *
  * The key comes from TMDB_V3_KEY in the environment or web/.env.local. It is
  * never printed.
@@ -44,18 +45,29 @@ const BASE = process.env.TMDB_API_BASE || 'https://api.tmdb.org/3';
 const LANGS = ['te', 'ta', 'hi', 'ml', 'kn'];
 const TYPES = ['movie', 'tv'];
 const PAGES = Number(process.env.PAGES || 25);
+// English (2026-12-25): the best-known films and series, 15 pages each of
+// popularity order with 300+ votes, about 600 rows. Fewer than the Indian
+// lists so a typed query still finds the Indian title first. Kept out of the
+// people file: Hollywood casts are not what this search is for.
+const ENGLISH_PAGES = Number(process.env.ENGLISH_PAGES || 15);
+const ENGLISH_VOTES = '300';
 
 let rows;
 if (ONLY === 'people') {
   rows = JSON.parse(fs.readFileSync(OUT, 'utf8')).rows;
+} else if (ONLY === 'english') {
+  // ONLY=english refreshes the English rows and keeps every other row and
+  // builtAt as they are (the Indian rows stay as old as they were).
+  rows = await buildTitles({ english: true });
 } else {
   rows = await buildTitles();
 }
-await buildPeople(rows);
+if (ONLY !== 'english') await buildPeople(rows);
 
-async function buildTitles() {
+async function buildTitles({ english = false } = {}) {
 const jobs = [];
-for (const lang of LANGS) for (const type of TYPES) for (let p = 1; p <= PAGES; p++) jobs.push({ lang, type, p });
+if (!english) for (const lang of LANGS) for (const type of TYPES) for (let p = 1; p <= PAGES; p++) jobs.push({ lang, type, p });
+for (const type of TYPES) for (let p = 1; p <= ENGLISH_PAGES; p++) jobs.push({ lang: 'en', type, p });
 
 const out = new Map();
 let reqs = 0, fail = 0;
@@ -70,7 +82,7 @@ async function worker() {
     reqs++;
     const qs = new URLSearchParams({
       api_key: KEY, with_original_language: lang, sort_by: 'popularity.desc',
-      'vote_count.gte': '3', include_adult: 'false', page: String(p),
+      'vote_count.gte': lang === 'en' ? ENGLISH_VOTES : '3', include_adult: 'false', page: String(p),
     });
     try {
       const r = await fetch(`${BASE}/discover/${type}?${qs}`);
@@ -93,9 +105,15 @@ async function worker() {
 }
 await Promise.all(Array.from({ length: 8 }, worker));
 
+const prev = english ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : null;
+// ONLY=english: every non-English row of the committed index, unchanged.
+for (const r of prev ? prev.rows.filter(x => x[4] !== 'en') : []) {
+  const k = `${r[1] ? 'tv' : 'movie'}-${r[0]}`;
+  if (!out.has(k)) out.set(k, r);
+}
 const rows = [...out.values()].sort((a, b) => b[6] - a[6]);
 const doc = {
-  builtAt: new Date().toISOString().slice(0, 10),
+  builtAt: prev ? prev.builtAt : new Date().toISOString().slice(0, 10),
   fields: ['id', 'tv', 'title', 'original_title', 'original_language', 'year',
            'popularity', 'vote_count', 'vote_average', 'poster_path'],
   rows,
@@ -115,7 +133,7 @@ return rows;
  * Row: [id, name, popularity, profile_path, department, [film ids]].
  */
 async function buildPeople(titleRows) {
-  const films = titleRows.filter(r => r[1] === 0 && r[7] >= 5).map(r => r[0]);
+  const films = titleRows.filter(r => r[1] === 0 && r[7] >= 5 && r[4] !== 'en').map(r => r[0]);
   const people = new Map();
   let reqs = 0, fail = 0;
   const t0 = Date.now();

@@ -45,6 +45,18 @@ import androidx.compose.ui.semantics.contentDescription
  * TMDB_NOTICE; web test/tmdbAttribution.test.js keeps the two equal). Text only:
  * no official TMDB logo file could be fetched (2026-12-21).
  */
+/**
+ * Page end (user 2026-12-25: 96-132px of blank page under the last row on web,
+ * 48-120 dp in the APK). Every page list ends one gap under its last content.
+ * Web: --page-end / --page-end-phone in web/app/tokens.css (test/pageEnd.test.js).
+ * Phone 16 dp, the gutter (the tab bar sits outside the list). TV 40 css px
+ * (20 dp at TvWeb.CSS_PX_DP), room for the focused card's ring and lift.
+ */
+object PageEnd {
+    const val PHONE_DP = 16f
+    const val TV_CSS_PX = 40f
+}
+
 object Attribution {
     const val TMDB = "This product uses the TMDB API but is not endorsed or certified by TMDB."
 }
@@ -119,6 +131,25 @@ object Focus {
         val Tv = RingSpec(width = (TvWeb.RING * TvWeb.CSS_PX_DP).dp, offset = (TvWeb.RING_OFFSET * TvWeb.CSS_PX_DP).dp)
         fun spec(isTv: Boolean) = if (isTv) Tv else Phone
     }
+
+    /**
+     * The card ring (web --card-focus-ring-*, 2026-12-25 user: the card outline
+     * was thick white; slimmer and silver). Posters, Top 10, Continue watching,
+     * stills and cast ([FocusTarget.card]). Silver 196 201 209 (web --rgb-silver),
+     * 12.1:1 on the page ink. Phone 1.5dp / 2dp; TV 2 CSS px / 2 CSS px = 1dp / 1dp
+     * (TvWeb.CARD_RING). Buttons, chips, nav and settings keep [Ring].
+     */
+    object CardRing {
+        val color = Color(196, 201, 209)
+        val gap get() = Tok.bg
+        val Phone = RingSpec(width = 1.5.dp, offset = 2.dp)
+        val Tv = RingSpec(width = (TvWeb.CARD_RING * TvWeb.CSS_PX_DP).dp, offset = (TvWeb.CARD_RING_OFFSET * TvWeb.CSS_PX_DP).dp)
+        fun spec(isTv: Boolean) = if (isTv) Tv else Phone
+    }
+
+    /** The ring a target takes: the silver card ring for pictures, the white ring for controls. */
+    fun ringFor(target: FocusTarget, isTv: Boolean) = if (target.card) CardRing.spec(isTv) else Ring.spec(isTv)
+    fun ringColor(target: FocusTarget) = if (target.card) CardRing.color else Ring.color
 }
 
 /** Ring width and its gap from the component (web --focus-ring-w, --focus-ring-offset). */
@@ -137,13 +168,13 @@ enum class RingShape {
 }
 
 /** Every focusable kind and its ring shape (web: cards.css, buttons.css, search.css, nav.css). */
-enum class FocusTarget(val ring: RingShape) {
-    Poster(RingShape.RoundedRect),
-    Top10(RingShape.RoundedRect),
-    Still(RingShape.RoundedRect),
+enum class FocusTarget(val ring: RingShape, val card: Boolean = false) {
+    Poster(RingShape.RoundedRect, card = true),
+    Top10(RingShape.RoundedRect, card = true),
+    Still(RingShape.RoundedRect, card = true),
     LangTile(RingShape.RoundedRect),
     SettingsRow(RingShape.RoundedRect),
-    Avatar(RingShape.Circle),
+    Avatar(RingShape.Circle, card = true),
     IconButton(RingShape.Circle),
     Button(RingShape.Pill),
     Play(RingShape.Pill),
@@ -175,7 +206,7 @@ fun ringGeometry(shape: RingShape, w: Float, h: Float, corner: Float, width: Flo
 fun Modifier.focusRing(focused: Boolean, target: FocusTarget, isTv: Boolean, corner: Dp = 0.dp): Modifier =
     if (!focused) this else this.drawWithContent {
         drawContent()
-        val spec = Focus.Ring.spec(isTv)
+        val spec = Focus.ringFor(target, isTv)
         val (gap, ring) = ringGeometry(target.ring, size.width, size.height, corner.toPx(), spec.width.toPx(), spec.offset.toPx())
         fun stroke(r: RingStroke, color: Color) = drawRoundRect(
             color,
@@ -185,7 +216,7 @@ fun Modifier.focusRing(focused: Boolean, target: FocusTarget, isTv: Boolean, cor
             style = androidx.compose.ui.graphics.drawscope.Stroke(r.stroke),
         )
         gap?.let { stroke(it, Focus.Ring.gap) }
-        stroke(ring, Focus.Ring.color)
+        stroke(ring, Focus.ringColor(target))
     }
 
 /**

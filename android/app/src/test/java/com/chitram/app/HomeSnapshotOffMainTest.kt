@@ -82,7 +82,9 @@ class HomeSnapshotOffMainTest {
         val spy = SpyKeyValue(gate)
         val seed = CatalogSnapshotStore(spy.inner)
         val kinds = HomeRows.plan(listOf("te")).filter { !it.personal }.map { it.kind }
-        for ((i, kind) in kinds.withIndex()) seed.put("$kind|te", CatalogTitles((0 until 8).map { Title(1000L * (i + 1) + it, title = "C$i", backdrop = "/c.jpg") }))
+        // The hero row (TMDB trending today) is a saved pool too since 2026-12-25; a Home saved
+        // by this build holds it. Without it the VM rightly asks for the missing hero.
+        for ((i, kind) in (kinds + HomeRows.HERO_KIND).withIndex()) seed.put("$kind|te", CatalogTitles((0 until 8).map { Title(1000L * (i + 1) + it, title = "C$i", backdrop = "/c.jpg") }))
         val main = mainThread()
         val scope = CoroutineScope(main + SupervisorJob())
         val vm = HomeVm(Api(Api.buildClient(), srv.url("").toString().trimEnd('/'), catalogHedgeMs = 0), prefs,

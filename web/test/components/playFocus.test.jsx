@@ -2,9 +2,12 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
 
 // Owner 2026-11-24: "focus on play and resume buttons on loading". Play/Resume
-// holds focus from the first frame of the title page, through the skeleton,
-// when the record lands, when Play turns into Resume, and when the player
-// closes. Never on a touch phone (coarse pointer).
+// takes focus as soon as it is usable, when Play turns into Resume, and when
+// the player closes. Never on a touch phone (coarse pointer).
+// User 2026-12-25: while the page loads, the whole action row is a skeleton
+// (not a live Play): no button, not focusable, hidden from screen readers.
+// A key press during loading starts nothing; the real row replaces the
+// skeleton once the full record is in, or once it fails (fast record kept).
 
 const progress = vi.hoisted(() => ({ value: null, nextUp: null }));
 const params = vi.hoisted(() => ({ value: { type: 'movie', id: '42' } }));
@@ -55,7 +58,7 @@ beforeEach(() => {
   coarse(false);
   globalThis.fetch = vi.fn(() => new Promise(() => {}));
 });
-afterEach(() => { cleanup(); document.body.focus?.(); });
+afterEach(() => { cleanup(); document.querySelectorAll('body > .card').forEach((n) => n.remove()); document.body.focus?.(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
 const release = async () => { await act(async () => { gates.list.splice(0).forEach((go) => go()); }); await settle(); };
@@ -63,21 +66,90 @@ const play = (c) => c.querySelector('.hero-actions .btn.primary');
 const active = () => document.activeElement;
 
 describe('Play holds focus on the title page', () => {
-  it('skeleton: a real Play button holds focus before the record lands', async () => {
+  const skeletonRow = (c) => {
+    const row = c.querySelector('.hero-actions');
+    expect(row).not.toBeNull();
+    expect(row.getAttribute('aria-hidden')).toBe('true');
+    expect(row.querySelectorAll('button, a, [tabindex]').length).toBe(0);
+    // Play, My List and the round refresh, as shapes in the real buttons' places.
+    expect(row.querySelector('.btn-play.skel')).not.toBeNull();
+    expect(row.querySelectorAll('.skel-btn').length).toBe(3);
+    return row;
+  };
+
+  it('skeleton: the action row is skeleton shapes, nothing focusable, aria-busy page', async () => {
     const { container } = render(<TitlePage />);
     await settle();
-    expect(container.querySelector('.title-skeleton')).not.toBeNull();
-    const btn = play(container);
-    expect(btn?.tagName).toBe('BUTTON');
-    expect(btn.textContent.trim()).toBe('Play');
-    expect(active()).toBe(btn);
+    expect(container.querySelector('.title-skeleton')?.getAttribute('aria-busy')).toBe('true');
+    skeletonRow(container);
+    expect(active()).toBe(document.body);
   });
 
-  it('the route loading boundary focuses Play too', async () => {
+  it('the route loading boundary draws the same skeleton row', async () => {
     const { container } = render(<TitleSkeleton />);
-    const btn = play(container);
-    expect(btn?.tagName).toBe('BUTTON');
-    expect(active()).toBe(btn);
+    skeletonRow(container);
+    expect(active()).toBe(document.body);
+  });
+
+  it('fast record in, full record still loading: the row stays a skeleton', async () => {
+    const { container } = render(<TitlePage />);
+    await settle();
+    await act(async () => { gates.list[0](); });
+    await settle();
+    expect(container.querySelector('.title-skeleton')).toBeNull();
+    expect(container.querySelector('.detail-title').textContent).toContain('Kubera');
+    expect(container.querySelector('article.detail').getAttribute('aria-busy')).toBe('true');
+    skeletonRow(container);
+    await act(async () => { gates.list[1](); });
+    await settle();
+    expect(container.querySelector('article.detail').getAttribute('aria-busy')).toBeNull();
+    expect(active()).toBe(play(container));
+  });
+
+  it('a D-pad key during loading starts nothing; a viewer who moved to content stays there', async () => {
+    const { container } = render(<TitlePage />);
+    await settle();
+    // A key moved focus to real content below (Dpad.jsx picks a card).
+    const stray = document.createElement('button');
+    stray.className = 'card';
+    document.body.appendChild(stray);
+    stray.focus();
+    fireEvent.keyDown(stray, { key: 'Enter' });
+    fireEvent.keyDown(stray, { key: 'ArrowDown' });
+    await release();
+    expect(container.querySelector('.player')).toBeNull();
+    expect(active()).toBe(stray);
+  });
+
+  it('focus free while the page is scrolled down: Play takes focus and is brought into view', async () => {
+    const seen = [];
+    const proto = window.HTMLElement.prototype;
+    const rect = proto.getBoundingClientRect;
+    const into = proto.scrollIntoView;
+    proto.scrollIntoView = function (o) { seen.push([this.className, o]); };
+    // Play sits above the viewport (review: top -229px after 8 Downs).
+    proto.getBoundingClientRect = function () {
+      return this.hasAttribute?.('data-play-focus') ? { top: -229, bottom: -183, left: 0, right: 100, width: 100, height: 46 } : rect.call(this);
+    };
+    try {
+      const { container } = render(<TitlePage />);
+      await settle();
+      await release();
+      expect(active()).toBe(play(container));
+      expect(seen.some(([c, o]) => c.includes('btn-play') && o?.block === 'nearest')).toBe(true);
+    } finally { proto.getBoundingClientRect = rect; proto.scrollIntoView = into; }
+  });
+
+  it('full record fails, fast record in: the real row replaces the skeleton', async () => {
+    const api = await import('../../lib/api');
+    api.fetchTitleFull.mockImplementationOnce(async () => ({ ok: false, status: 502 }));
+    const { container } = render(<TitlePage />);
+    await settle();
+    await act(async () => { gates.list.splice(0).forEach((go) => go()); });
+    await settle();
+    expect(container.querySelector('.hero-actions').getAttribute('aria-hidden')).toBeNull();
+    expect(play(container)?.tagName).toBe('BUTTON');
+    expect(active()).toBe(play(container));
   });
 
   it('keeps focus on Play when the record lands (no jump to Back or body)', async () => {
@@ -133,15 +205,6 @@ describe('Play holds focus on the title page', () => {
     await settle();
     expect(container.querySelector('.player')).toBeNull();
     expect(active()).toBe(play(container));
-  });
-
-  it('OK on the skeleton Play starts playback once the record lands', async () => {
-    const { container } = render(<TitlePage />);
-    await settle();
-    fireEvent.click(play(container));
-    expect(container.querySelector('.player')).toBeNull();
-    await release();
-    expect(container.querySelector('.player')).not.toBeNull();
   });
 
   it('touch phone (coarse pointer): no programmatic focus', async () => {

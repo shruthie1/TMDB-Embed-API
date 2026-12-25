@@ -67,6 +67,10 @@ internal object TvWeb {
     const val RING = 3f
     const val RING_OFFSET = 3f
     const val RING_ROOM = RING + RING_OFFSET
+    /** TV --card-focus-ring-w 2px silver, --card-focus-ring-offset 2px (Focus.CardRing.Tv; 2026-12-25).
+     *  Rows keep RING_ROOM, the larger control ring, as their padding. */
+    const val CARD_RING = 2f
+    const val CARD_RING_OFFSET = 2f
     /**
      * --rail-focus-pad: --space-6 24px plus the ring (offset 3px + width 3px) = 30px above/below a
      * row for the 1.08 lift and the focus ring. FOCUS_PAD_X: .rail padding-inline --space-4 16px plus

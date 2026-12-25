@@ -77,8 +77,9 @@ class HomeV110Test {
         assertEquals(kinds.indexOf("series") + 1, kinds.indexOf("rec-a"))
         assertFalse(kinds.contains("rec-b"))
         assertFalse(kinds.contains("rec-c"))
-        // 2026-12-20 home slim: the whole page, in order, with the one personalized row.
-        assertEquals(listOf("top10", "continue", "recent", "series", "rec-a", "genre-28", "genre-53", "genre-35", "upcoming", "list"), kinds)
+        // The whole page, in order, with the one personalized row: Continue watching
+        // first, Top 10 right after it (user, 2026-12-25).
+        assertEquals(listOf("continue", "top10", "recent", "series", "rec-a", "genre-28", "genre-53", "genre-35", "upcoming", "list"), kinds)
 
         fun t(id: Long) = Title(id, "movie", "T$id")
         val raw = mapOf("top10" to listOf(t(1), t(2)), "recent" to listOf(t(2), t(3)), "trending" to listOf(t(3), t(4)))
@@ -103,7 +104,7 @@ class HomeV110Test {
 
     @Test fun heroPoolAndSeeds() {
         fun t(id: Long, bd: String?) = Title(id, "movie", "T$id", backdrop = bd)
-        val pool = HomeRows.heroPool(listOf(t(1, null), t(2, "/a")), listOf(t(2, "/a"), t(3, "/b")), (4L..9L).map { t(it, "/x") })
+        val pool = HomeRows.heroPool(listOf(t(1, null), t(2, "/a"), t(3, "/b")), (4L..9L).map { t(it, "/x") })
         assertEquals(listOf(2L, 3L, 4L, 5L, 6L, 7L), pool.map { it.tmdbId })
 
         var now = 1L

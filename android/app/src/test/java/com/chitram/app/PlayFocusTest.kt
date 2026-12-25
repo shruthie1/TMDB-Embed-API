@@ -1,6 +1,7 @@
 package com.chitram.app
 
 import com.chitram.app.ui.common.DetailFocus
+import com.chitram.app.ui.common.PlayFocusLedger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +13,11 @@ import java.io.File
  * details page held no focus during the skeleton: Play was composed only once
  * the title landed, so the root fallback put focus on Back after 500 ms and
  * then Play took it when the record arrived (a visible jump).
+ *
+ * User 2026-12-25: while the page loads, the action row is a skeleton (Play,
+ * My List and the round refresh as shapes), not a live Play. Nothing to press
+ * or focus; Play takes focus when the title lands, wherever a D-pad key put it.
+ * Web twin: web/test/components/playFocus.test.jsx.
  */
 class PlayFocusTest {
     private fun src(rel: String) =
@@ -25,10 +31,16 @@ class PlayFocusTest {
 
     @Test fun playPressDependsOnTheLoadState() {
         assertEquals(DetailFocus.Press.PLAY, DetailFocus.press(loaded = true, failed = false))
-        // OK on the skeleton's Play is not a dead press: it starts once the title lands.
-        assertEquals(DetailFocus.Press.QUEUE, DetailFocus.press(loaded = false, failed = false))
-        // A failed load keeps the same focused button as "Try again".
+        // A failed load shows one focusable "Try again" in Play's place.
         assertEquals(DetailFocus.Press.RETRY, DetailFocus.press(loaded = false, failed = true))
+        // No queued play: loading has no button to press.
+        assertEquals(listOf("PLAY", "RETRY"), DetailFocus.Press.values().map { it.name })
+    }
+
+    @Test fun actionRowIsASkeletonOnlyWhileLoading() {
+        assertTrue(DetailFocus.skeleton(loaded = false, failed = false))
+        assertFalse(DetailFocus.skeleton(loaded = true, failed = false))
+        assertFalse("an error never leaves the row a skeleton", DetailFocus.skeleton(loaded = false, failed = true))
     }
 
     @Test fun labelDuringLoadingAndError() {
@@ -38,36 +50,81 @@ class PlayFocusTest {
     }
 
     @Test fun focusOnLoadOnlyWhenPlayNeverHadIt() {
-        // Play held focus through the skeleton: do not re-request (a viewer on Back stays there).
-        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 1))
-        assertTrue(DetailFocus.focusOnLoad(playFocusedBefore = 0))
+        // Play held focus already: do not re-request.
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 1, contentHasFocus = false))
+        assertTrue(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = false))
+        // The viewer already moved to content below (web rule, review 2026-12-25): leave it.
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = true))
     }
 
-    @Test fun tvPlayIsComposedBeforeTheTitleLands() {
-        val d = tvDetail()
-        val actions = d.indexOf("item(key = \"actions\")")
-        val loadedOnly = d.indexOf("if (t == null) return@LazyColumn")
-        assertTrue("actions item must exist", actions > 0)
-        // The list stops at the loaded-only rows AFTER the actions row (Play), never before it.
-        assertTrue("Play must be composed while loading", loadedOnly < 0 || actions < loadedOnly)
-        assertEquals("one loaded-only cut in the list", 1, Regex("""return@LazyColumn""").findAll(d).count())
+    // Review 2026-12-25: the count lived in a plain remember, so it carried from
+    // title A to title B ("More like this") and from a failed load to Try again;
+    // B then landed with nothing focused. The ledger is keyed per title and attempt.
+    @Test fun ledgerAtoBUncached() {
+        val l = PlayFocusLedger()
+        l.reset("movie:1:0"); assertEquals(1, l.focused())
+        l.reset("movie:2:0")
+        assertTrue("B lands: Play takes focus", l.focusOnLoad(contentHasFocus = false))
     }
 
-    @Test fun tvPlayFocusIsRequestedOnEntryNotOnTitleArrival() {
-        val d = tvDetail()
-        assertFalse("focus must not wait for the title", Regex("""if \(t != null\) LaunchedEffect\(t\.tmdbId\) \{ playFocus\.focusWhenAttached""").containsMatchIn(d))
-        assertTrue(Regex("""LaunchedEffect\(type, id\) \{[^}]*playFocus\.focusWhenAttached""").containsMatchIn(d))
+    @Test fun ledgerBBackToACached() {
+        val l = PlayFocusLedger()
+        l.reset("movie:1:0"); l.focused()
+        l.reset("movie:2:0"); l.focused()
+        l.reset("movie:1:0")
+        assertTrue("A again (cached record): Play takes focus", l.focusOnLoad(contentHasFocus = false))
+        // A cached record composes Play at once and entry focus lands: no second request.
+        assertEquals(1, l.focused())
+        assertFalse(l.focusOnLoad(contentHasFocus = false))
     }
+
+    @Test fun ledgerTryAgainThenSuccess() {
+        val l = PlayFocusLedger()
+        l.reset("movie:1:0"); l.focused()           // "Try again" took focus on the failed load
+        l.reset("movie:1:1")                        // pressed: a new attempt
+        assertTrue(l.focusOnLoad(contentHasFocus = false))
+        l.reset("movie:1:1")                        // recomposition with the same key keeps the count
+        l.focused(); l.reset("movie:1:1")
+        assertFalse(l.focusOnLoad(contentHasFocus = false))
+    }
+
+    @Test fun tvDetailKeysTheLedgerPerTitleAndAttempt() {
+        val d = tvDetail()
+        assertFalse("no plain remembered count", d.contains("playFocusCount"))
+        assertTrue(d.contains("focusLedger.reset(\"\$type:\$id:\$attempt\")"))
+        assertTrue("Try again starts a new attempt", Regex("""DetailFocus\.Press\.RETRY -> \{ attempt\+\+; vm\.retry\(\) \}""").containsMatchIn(d))
+        assertTrue("content focus is tracked", d.contains("contentHasFocus = it.hasFocus"))
+        assertTrue(d.contains("focusLedger.focusOnLoad(contentHasFocus)"))
+    }
+
+    @Test fun tvActionRowIsSkeletonShapesWhileLoading() {
+        val d = tvDetail()
+        val row = d.substringAfter("item(key = \"actions\")").substringBefore("if (t == null) return@LazyColumn")
+        val gate = row.indexOf("DetailFocus.skeleton(")
+        assertTrue("skeleton gate in the actions row", gate > 0)
+        assertTrue("skeleton before the real Play", gate < row.indexOf("TvButton(DetailFocus.label("))
+        val shapes = row.substring(gate, row.indexOf("TvButton(DetailFocus.label("))
+        assertTrue("shapes are hidden from TalkBack", shapes.contains("clearAndSetSemantics"))
+        assertFalse("shapes are not buttons", shapes.contains("TvButton("))
+        assertFalse("no queued play", d.contains("playQueued"))
+    }
+
+    @Test fun tvPlayTakesFocusWhenTheTitleLandsOrFails() {
+        val d = tvDetail()
+        assertTrue(Regex("""if \(t != null\) LaunchedEffect\(t\.tmdbId\) \{[^}]*playFocus\.focusWhenAttached""").containsMatchIn(d))
+        assertTrue("Try again takes focus on a failed load", Regex("""LaunchedEffect\(vm\.error\) \{[^}]*playFocus\.focusWhenAttached""").containsMatchIn(d))
+    }
+
     @Test fun primaryActionRoutesLeftToRailWithoutChangingItsPressAction() {
         val d = tvDetail()
         val primary = d.substringAfter("modifier = Modifier.focusRequester(playFocus)").substringBefore("if (t == null) return@Row")
         assertTrue(primary.contains("e.key == Key.DirectionLeft"))
         assertTrue(primary.contains("railEntry.value?.let { it.requestFocus(); true } ?: false"))
-        // Right/Up and missing-rail cases continue normal traversal; Centre still plays/retries/queues.
+        // Right/Up and missing-rail cases continue normal traversal; Centre plays or retries.
         assertTrue(primary.contains("else false"))
         assertTrue(primary.contains("DetailFocus.Press.PLAY"))
         assertTrue(primary.contains("DetailFocus.Press.RETRY"))
-        assertTrue(primary.contains("DetailFocus.Press.QUEUE"))
+        assertFalse(primary.contains("DetailFocus.Press.QUEUE"))
     }
 
 }

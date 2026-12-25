@@ -48,9 +48,32 @@ describe('focus tokens', () => {
     // A box-shadow spread follows each component's border-radius: the gap, then the ring.
     expect(rootTokens).toMatch(/--focus-ring:0 0 0 var\(--focus-ring-offset\) var\(--focus-ring-gap\),0 0 0 calc\(var\(--focus-ring-offset\) \+ var\(--focus-ring-w\)\) var\(--focus-ring-color\)/);
     for (const t of ['--card-ring-focus', '--avatar-ring-focus', '--btn-ring-focus', '--btn-primary-ring-focus']) {
-      expect(rootTokens).toMatch(new RegExp(`${t}:var\\(--(focus-ring|card-ring-focus)\\)`));
+      expect(rootTokens).toMatch(new RegExp(`${t}:var\\(--(focus-ring|card-focus-ring|card-ring-focus)\\)`));
     }
     expect(rootTokens).toMatch(/--nav-ring-focus:inset 0 0 0 var\(--focus-ring-w\) var\(--focus-ring-color\)/);
+  });
+
+  // 2026-12-25 user: the card outline was thick white; make it slimmer and
+  // silver. Cards only (posters, Top 10, Continue watching, stills, cast,
+  // similar). Buttons, chips, nav and the player keep --focus-ring.
+  it('card ring: slim silver, 1.5px at 2px, TV 2px at 2px; buttons keep the white ring', () => {
+    expect(rootTokens).toMatch(/--rgb-silver:196 201 209/);
+    expect(rootTokens).toMatch(/--card-focus-ring-color:rgb\(var\(--rgb-silver\)\)/);
+    expect(rootTokens).toMatch(/--card-focus-ring-w:1\.5px/);
+    expect(rootTokens).toMatch(/--card-focus-ring-offset:2px/);
+    expect(tvTokens).toMatch(/--card-focus-ring-w:2px/);
+    expect(tvTokens).toMatch(/--card-focus-ring-offset:2px/);
+    expect(rootTokens).toMatch(/--card-focus-ring:0 0 0 var\(--card-focus-ring-offset\) var\(--focus-ring-gap\),0 0 0 calc\(var\(--card-focus-ring-offset\) \+ var\(--card-focus-ring-w\)\) var\(--card-focus-ring-color\)/);
+    expect(rootTokens).toMatch(/--card-ring-focus:var\(--card-focus-ring\),/);
+    expect(rootTokens).toMatch(/--avatar-ring-focus:var\(--card-ring-focus\)/);
+    expect(rootTokens).toMatch(/--focus-ring-halo:0 0 20px rgb\(var\(--rgb-silver\) \/ \.18\)/);
+    expect(tvTokens).toMatch(/--focus-ring-halo:0 0 28px rgb\(var\(--rgb-silver\) \/ \.22\)/);
+    // Slimmer than the control ring on every surface.
+    expect(parseFloat(/--card-focus-ring-w:([\d.]+)px/.exec(rootTokens)[1])).toBeLessThan(parseFloat(/--focus-ring-w:([\d.]+)px/.exec(rootTokens)[1]));
+    expect(parseFloat(/--card-focus-ring-w:([\d.]+)px/.exec(tvTokens)[1])).toBeLessThan(parseFloat(/--focus-ring-w:([\d.]+)px/.exec(tvTokens)[1]));
+    // Controls stay white.
+    expect(rootTokens).toMatch(/--btn-ring-focus:var\(--focus-ring\),/);
+    expect(rootTokens).toMatch(/--btn-primary-ring-focus:var\(--focus-ring\),/);
   });
 
   it('each component takes its ring on focus only', () => {

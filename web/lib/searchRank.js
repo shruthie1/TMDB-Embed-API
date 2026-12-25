@@ -240,13 +240,50 @@ export function rankCandidates(entries, { langs = [], now = Date.now(), year = 0
     if (hasLead && x.tier >= TIER.SKEL_EXACT && pos(x.m.vote_count) >= PERSON.exactTitleVotes) return EXACT_OVER_FILMS + s / 1000;
     return s;
   };
-  return entries
+  const sorted = entries
     .filter(x => x.tier > 0)
     .map(x => ({
       ...x,
       score: !x.credit && (x.lead || x.leadFilm != null || x.m.media_type === 'person') ? personScore(x) : titleScore(x),
     }))
     .sort((a, b) => (b.score - a.score) || ((a.m.__rank ?? 999) - (b.m.__rank ?? 999)));
+  return langs[0] === 'en' ? sorted : englishYields(sorted);
+}
+
+// Spelling-free tiers: a sound-alike, not the typed letters.
+const FUZZY = new Set([TIER.SKEL_EXACT, TIER.SKEL_PREFIX, TIER.SKEL_WORD_PREFIX, TIER.LOOSE_EXACT,
+  TIER.CONS_EXACT, TIER.CONS_PREFIX, TIER.TYPO]);
+const INDIAN = new Set(['te', 'ta', 'hi', 'ml', 'kn', 'mr', 'bn', 'pa', 'gu', 'or', 'as']);
+/** How literally a title matched: typed-letter tiers above every sound-alike. */
+// Spacing and punctuation do not count: "#Love" (ta) is as exact as "Love".
+const strength = (tier) => (FUZZY.has(tier) ? tier - 1 : tier === TIER.COMPACT_EXACT ? TIER.EXACT : tier);
+const plainTitle = (x) => !x.lead && x.leadFilm == null && !x.credit && x.m.media_type !== 'person';
+
+// An Indian title needs this many votes (the search index's own floor) to go
+// ahead of an English one: an unreleased 0-vote "Jackie" (ta, 2027) must not
+// bury Jackie (2016).
+const YIELD_VOTES = 3;
+
+/**
+ * English titles (2026-12-25) give way to Indian titles with an audience
+ * that matched at least as literally: such an Indian title moves up to just
+ * before the English one. "hit" puts the Telugu HIT films above Heat (a
+ * sound-alike), "lucifer" the Malayalam film above the English series (both
+ * exact). A clear English search ("heat", "street fighter") has no Indian
+ * title that strong, so the English title stays first. Other titles keep
+ * their places. Skipped when the viewer ranks English first.
+ */
+function englishYields(list) {
+  const isEn = (x) => plainTitle(x) && x.m.original_language === 'en';
+  const english = list.map((x, i) => (isEn(x) ? i : -1)).filter(i => i >= 0);
+  if (!english.length) return list;
+  const key = list.map((x, j) => {
+    if (!plainTitle(x) || !INDIAN.has(x.m.original_language) || pos(x.m.vote_count) < YIELD_VOTES) return j;
+    const s = strength(x.tier);
+    const before = english.find(i => i < j && strength(list[i].tier) <= s);
+    return before === undefined ? j : before - 0.5;
+  });
+  return list.map((x, i) => ({ x, k: key[i], i })).sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.x);
 }
 
 /** Best tier over a TMDB-shaped record's display and original titles. */

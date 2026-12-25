@@ -120,6 +120,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.selected
 import com.chitram.app.ui.common.Btn
+import com.chitram.app.ui.common.PageEnd
 import com.chitram.app.ui.common.Rank
 import com.chitram.app.ui.common.RankBadge
 import com.chitram.app.ui.common.BtnPrimary
@@ -144,6 +145,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Settings
 import com.chitram.app.ui.common.FocusTarget
 import com.chitram.app.ui.common.CatalogResume
+import com.chitram.app.ui.common.HeroRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chitram.app.App
 import com.chitram.app.update.run
@@ -360,6 +362,7 @@ private fun Nav.open(t: Title) {
 private fun PhoneHome(nav: Nav, listState: LazyListState) {
     val vm: HomeVm = viewModel()
     CatalogResume { vm.load() }
+    HeroRefresh({ vm.heroRefreshInMs() }) { vm.refreshHero() }
     val shown = vm.rows.filter { it.shown }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Sizes follow the space above the tab bar (PhoneSizing): the hero leaves room for the
@@ -370,8 +373,8 @@ private fun PhoneHome(nav: Nav, listState: LazyListState) {
         val (logoW, logoH) = PhoneSizing.heroLogo(w, h)
         val cardW = PhoneSizing.cardWidth(w, h).dp
         val markSp = PhoneSizing.wordmarkSp(w, h).sp
-        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            item(key = "hero") { Box { HeroCarousel(vm.heroTitles, nav, heroH, wide, logoW.dp, logoH.dp); HomeHeader(nav, markSp) } }
+        LazyColumn(state = listState, contentPadding = PaddingValues(bottom = PageEnd.PHONE_DP.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            item(key = "hero") { Box { HeroCarousel(vm.heroTitles, vm.heroAt, vm::showHero, nav, heroH, wide, logoW.dp, logoH.dp); HomeHeader(nav, markSp) } }
             items(shown, key = { it.kind }) { row -> PhoneRow(row, nav, cardW, onRetry = { vm.retry(row.kind) }) }
 
         }
@@ -433,7 +436,7 @@ private fun PrimaryPlayButton(onClick: () -> Unit, modifier: Modifier = Modifier
 /** Web Hero: up to 6 titles, swipe, auto-advance every 8 s, dots. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HeroCarousel(titles: List<Title>?, nav: Nav, height: Dp, wide: Boolean, logoW: Dp, logoH: Dp) {
+private fun HeroCarousel(titles: List<Title>?, at: Int, onAt: (Int) -> Unit, nav: Nav, height: Dp, wide: Boolean, logoW: Dp, logoH: Dp) {
     // PhoneSizing.heroHeight: 4:5 of the width at most in portrait, at most 72% of the
     // height in landscape, and short enough that the first row shows below it.
     val mod = Modifier.fillMaxWidth().height(height)
@@ -442,7 +445,10 @@ private fun HeroCarousel(titles: List<Title>?, nav: Nav, height: Dp, wide: Boole
         return
     }
     if (titles.isEmpty()) { Spacer(Modifier.statusBarsPadding().height(56.dp)); return }
-    val pager = rememberPagerState { titles.size }
+    val pager = rememberPagerState(initialPage = at.coerceIn(0, titles.size - 1)) { titles.size }
+    // The VM holds the slide on screen, so a refreshed list keeps it (HomeRows.stableHero).
+    LaunchedEffect(pager.currentPage) { onAt(pager.currentPage) }
+    LaunchedEffect(at, titles.size) { if (at in titles.indices && at != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(at) }
     // Reduced motion (system animations off): do not auto-advance. Mirrors the
     // web hero's prefers-reduced-motion pause; swipe still changes slides.
     val reduce = reducedMotion()
@@ -649,7 +655,7 @@ private fun PhoneDetail(nav: Nav, type: String, id: Long, rowPoster: String? = n
         if (t == null) {
             // Never blank: the loaded layout's shape, with the tapped card's art and title.
             DetailSkeleton(cardTitle, cardBackdrop, rowPoster, vm.error, wide, heroH, padS, padE) { vm.retry() }
-        } else LazyColumn(state = detailList, modifier = Modifier.fillMaxSize().padding(bottom = navBottom), contentPadding = PaddingValues(bottom = 40.dp)) {
+        } else LazyColumn(state = detailList, modifier = Modifier.fillMaxSize().padding(bottom = navBottom), contentPadding = PaddingValues(bottom = PageEnd.PHONE_DP.dp)) {
             item(key = "art") {
                 val posterArt: @Composable () -> Unit = {
                     // The title API sends the metahub small poster here; it is a cache
@@ -986,7 +992,7 @@ private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
 private fun TitleGrid(header: LazyGridScope.() -> Unit, titles: List<Title>, nav: Nav, onOpen: (Title) -> Unit = { nav.open(it) }, footer: LazyGridScope.() -> Unit = {}) {
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = GUTTER, end = GUTTER, bottom = 24.dp),
+        contentPadding = PaddingValues(start = GUTTER, end = GUTTER, bottom = PageEnd.PHONE_DP.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         header()

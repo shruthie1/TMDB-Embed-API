@@ -11,7 +11,11 @@ data class DiscoveryContract(
     val genreRows: List<Genre>,
     val tailRows: List<Descriptor>,
     val personalizedAfter: String,
+    /** The home hero row: TMDB trending today in the viewer's languages (web /api/rows/hero). */
+    val hero: Hero = Hero(),
 ) {
+    /** [count] slides; an open Home asks again at expiry, never sooner than [minRefreshSec]. */
+    @Serializable data class Hero(val kind: String = "hero", val count: Int = 6, val minRefreshSec: Int = 60)
     @Serializable data class Descriptor(val kind: String, val label: String, val thin: Int = 1,
         val type: String = "movie", val sort: String = "popularity.desc",
         /** A chart (top10): never deduped, so its rank badges are the real order. Its titles still claim later rows. */

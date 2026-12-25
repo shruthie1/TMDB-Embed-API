@@ -24,14 +24,15 @@ describe('home dedupe follows plan order, not load order', () => {
   const planned = dedupeRows(rows, all);
   const kinds = rows.map(r => r.kind).filter(k => all[k] && k !== 'continue' && k !== 'list');
 
-  // top10 is the first row and a chart (contract "ranked", "limit": 10;
-  // 2026-12-20 home slim): it shows its first 10 titles in their real order,
-  // claims only those, and every row below skips them.
+  // top10 is the first catalogue row, right after Continue watching (user,
+  // 2026-12-25), and a chart (contract "ranked", "limit": 10): it shows its
+  // first 10 titles in their real order, claims only those, and every row
+  // below skips them.
   const top10Keys = fixture.rows.top10.slice(0, 10);
   const below = rows.slice(rows.findIndex(r => r.kind === 'top10') + 1).map(r => r.kind);
 
-  it('top10 is the first row and shows exactly its first 10 titles', () => {
-    expect(rows[0].kind).toBe('top10');
+  it('Continue watching leads, top10 follows and shows exactly its first 10 titles', () => {
+    expect(rows.slice(0, 2).map(r => r.kind)).toEqual(['continue', 'top10']);
     expect(fixture.rows.top10.length).toBe(30);
     expect(keys(planned).top10).toEqual(top10Keys);
     expect(holders(planned, RAMAYANA)).toEqual(['top10']);

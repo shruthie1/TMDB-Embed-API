@@ -54,7 +54,14 @@ class LanguagePrefs(private val kv: KeyValue) {
         val LANGS = listOf(
             Lang("te", "Telugu"), Lang("ta", "Tamil"), Lang("hi", "Hindi"),
             Lang("ml", "Malayalam"), Lang("kn", "Kannada"),
+            // 2026-12-25: English, last (web PREF_LANGS). The server gives it at most
+            // one row slot in six, never a Telugu slot.
+            Lang("en", "English"),
         )
+        /** The list before English: a saved list of exactly these meant "all". */
+        val OLD_ALL = listOf("te", "ta", "hi", "ml", "kn")
+        /** Set once the stored list is past the English step (web prefs `v: 2`). */
+        const val VERSION_KEY = "prefs:v2"
         private val CODES = LANGS.map { it.code }.toSet()
         fun label(code: String) = LANGS.firstOrNull { it.code == code }?.label ?: code
 
@@ -79,14 +86,27 @@ class LanguagePrefs(private val kv: KeyValue) {
      */
     fun seedDefault() { if (!hasPrefs()) save(LANGS.map { it.code }) }
 
-    /** The chosen codes. Empty = skipped. */
-    fun langs(): List<String> = kv.get(KEY)?.split(',')?.let { clean(it) } ?: emptyList()
+    /**
+     * The chosen codes. Empty = skipped. A list saved before English that holds
+     * exactly the old five means "all": it gains English, written back once, so a
+     * later choice without English stays (web upgradeLangs).
+     */
+    fun langs(): List<String> {
+        val stored = kv.get(KEY)?.split(',')?.let { clean(it) } ?: return emptyList()
+        if (kv.get(VERSION_KEY) != null) return stored
+        val upgraded = if (stored.size == OLD_ALL.size && stored.containsAll(OLD_ALL)) stored + "en" else stored
+        save(upgraded)
+        return upgraded
+    }
 
-    fun save(langs: List<String>) { kv.put(KEY, clean(langs).joinToString(",")) }
+    fun save(langs: List<String>) {
+        kv.put(KEY, clean(langs).joinToString(","))
+        kv.put(VERSION_KEY, "1")
+    }
 
     /**
      * Languages screen save: the chosen set in the supported order (te, ta, hi,
-     * ml, kn), not tap order. Re-adding Telugu keeps it first in Home rows.
+     * ml, kn, en), not tap order. Re-adding Telugu keeps it first in Home rows.
      */
     fun saveChosen(langs: Collection<String>) {
         val picked = clean(langs.toList()).toSet()
@@ -104,7 +124,8 @@ class LanguagePrefs(private val kv: KeyValue) {
     fun preferredAudio(): String {
         val l = langs()
         if (l.isEmpty() || "te" in l) return "Telugu"
-        return label(l.first())
+        // English leads only when it is the one choice (web audioLanguageOrder).
+        return label(l.firstOrNull { it != "en" } ?: l.first())
     }
 
     fun query(): String = "langs=" + effective().joinToString(",")
@@ -343,13 +364,16 @@ class PlayerPrefs(private val kv: KeyValue) {
         set(v) = kv.put(TV_FIT, v?.name)
 
     /**
-     * Default everywhere is Fit width: the picture fills the screen width and
-     * nothing in the frame is cut, bars only where the film is wider than the
-     * screen (owner, 2026-11-21). A stored choice wins.
+     * Every film starts in Fit (whole picture) on the REAL picture: the largest
+     * picture the current screen shows with nothing cut, baked bars removed
+     * (player/AutoFit.kt, same as web). A stored choice is NOT read: a crop
+     * picked for one film or one screen stuck to every later film (a phone Fill
+     * choice cut every 16:9 film). A hand choice holds for the film being
+     * watched only (PlayerScreen state). [fit]/[tvFit] stay readable so an old
+     * value does no harm, but nothing writes them any more.
      */
-    fun fitFor(isTv: Boolean): VideoFit = if (isTv) tvFit ?: VideoFit.FitWidth else fit ?: VideoFit.FitWidth
-
-    fun save(isTv: Boolean, v: VideoFit) { if (isTv) tvFit = v else fit = v }
+    @Suppress("UNUSED_PARAMETER")
+    fun fitFor(isTv: Boolean): VideoFit = VideoFit.Fit
 
     /** Subtitles on/off, client-wide, from the last explicit pick; null = never chosen (SubsPolicy). */
     var subsOn: Boolean?

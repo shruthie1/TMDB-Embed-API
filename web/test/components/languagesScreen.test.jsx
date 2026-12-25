@@ -15,7 +15,7 @@ import LanguagesPage from '../../app/settings/languages/page';
  * Save needs one language, Cancel keeps the saved choice.
  */
 const chip = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
-const ALL = ['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada'];
+const ALL = ['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada', 'English'];
 
 beforeEach(() => {
   localStorage.clear();
@@ -29,10 +29,10 @@ describe('Languages screen', () => {
     render(<LanguagesPage />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Languages');
     for (const l of ALL) expect(chip(l).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('5 selected')).toBeTruthy();
+    expect(screen.getByText('6 selected')).toBeTruthy();
     expect([...document.querySelectorAll('.lang-opt')][0].textContent).toMatch(/^Telugu/);
     expect(localStorage.getItem('chitram:prefs:v1')).toBeNull();
-    expect(effectiveLangs(getPrefs())).toEqual(['te', 'ta', 'hi', 'ml', 'kn']);
+    expect(effectiveLangs(getPrefs())).toEqual(['te', 'ta', 'hi', 'ml', 'kn', 'en']);
     // Not a dialog any more: a screen in the page.
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -55,7 +55,7 @@ describe('Languages screen', () => {
     fireEvent.click(chip('Telugu'));
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     window.removeEventListener(PREFS_EVENT, onSave);
-    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: ['hi', 'te'] });
+    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: ['hi', 'te'], v: 2 });
     expect(seen.at(-1).langs).toEqual(['hi', 'te']);
     expect(router.back).toHaveBeenCalledTimes(1);
   });

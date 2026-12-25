@@ -42,10 +42,14 @@ object AudioChoice {
     /**
      * The audio languages to try, best first: [lead] (the player pick, else
      * prefs.preferredAudio), then the saved [langs] codes in the viewer order.
-     * With none saved, every supported language, Telugu first (web audioLanguageOrder).
+     * With none saved, every supported Indian language, Telugu first (web audioLanguageOrder).
      */
     fun order(lead: String?, langs: List<String>): List<String> {
-        val base = langs.ifEmpty { com.chitram.app.data.LanguagePrefs.LANGS.map { it.code } }
+        // English counts only when it is the one saved language; with any Indian
+        // language saved it is left out, so an Indian title starts as before and an
+        // English film keeps its Telugu dub first (2026-12-25, web audioLanguageOrder).
+        val saved = if (langs.size > 1) langs.filter { it != "en" } else langs
+        val base = saved.ifEmpty { com.chitram.app.data.LanguagePrefs.LANGS.map { it.code }.filter { it != "en" } }
             .map { com.chitram.app.data.LanguagePrefs.label(it) }
         return (listOfNotNull(lead) + base).distinctBy { it.lowercase() }
     }

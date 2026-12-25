@@ -46,6 +46,8 @@ import { pairDecodable } from '../lib/player/codecSupport';
 import { pairDonors } from '../lib/player/addAudio';
 import { makeNotice } from '../lib/player/notice';
 import { createFailoverBudget, createReportOnce, NO_STREAM_WORKS, realPlay } from '../lib/player/failoverBudget';
+import { DEFAULT_FIT } from '../lib/player/autoFit';
+import { useAutoFit } from '../lib/player/useAutoFit';
 import { capCueLines, cueBottomPx, cueFontPx, cueLiftPx, isPhoneCaptionsNow } from '../lib/player/cueStyle';
 import { createAddAudioJourney, makeCheckPair, pairedStream, resumePoint, streamKey } from './player/addAudioJourney';
 import {
@@ -1033,12 +1035,14 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
    * TV player offers this because the right answer depends on the film and on
    * how much the viewer minds either bars or a crop.
    */
-  const [fit, setFit] = useState('width');
-  // 'Fit width' is the default on EVERY device and every film starts there
-  // (owner call, 2026-11-21: the picture uses the full screen width, nothing in
-  // the frame cut). A crop or a stretch is a per-film judgement - choosing one
-  // for a wide film should not silently carry to the next - so the previous
-  // choice is deliberately not restored. The picker is one press away.
+  const [fit, setFit] = useState(DEFAULT_FIT);
+  // Every film starts in 'Fit whole' (contain) on the REAL picture: the
+  // largest picture the current screen can show with nothing cut, baked bars
+  // removed (autoFit.js). The owner's 2026-11-21 'full width, nothing cut'
+  // used to be 'width', but on a screen wider than the film that cut nothing
+  // only because it secretly fell back to contain; now 'width' really spans
+  // the width. A hand choice holds for this film only: the previous choice is
+  // deliberately not restored. The picker is one press away.
   //
   // The value is still WRITTEN on change, so nothing else that reads
   // chitram.fit breaks; it is simply not read back at startup.
@@ -1068,9 +1072,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // Silent, like cycleFit: the reframe is its own feedback, and the settings
     // sheet already shows which mode is selected.
   }, []);
-
-  const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl, fit,
-                               enabled: !useNative });
 
   const ep = useEpisodeProgress({
     videoRef, title, season, episode, epTitle, enabled: Boolean(onNext),
@@ -1175,6 +1176,17 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   };
   // aria-modal: Tab stays in the player instead of walking to the page behind.
   useFocusTrap(playerRef);
+  // Picture placement from the real picture for the chosen fit, recomputed on
+  // resize, rotation, fullscreen and source or quality change (autoFit.js).
+  // One file = title (and episode), provider and row; useAutoFit adds the frame size.
+  const autoFitRow = sources.find((s) => s.id === currentSourceId);
+  const autoFitFile = stream?.provider
+    ? [`${title.mediaType}/${title.tmdbId}${season || episode ? `/${season}x${episode}` : ''}`, stream.provider,
+       [autoFitRow?.name || stream.name, autoFitRow?.quality || stream.quality].filter(Boolean).join(' ')]
+    : null;
+  const autoFit = useAutoFit({ videoRef, stageRef: playerRef, fit, native: useNative, file: autoFitFile });
+  const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl, fit,
+                               enabled: !useNative, layout: autoFit.layout });
   const revealControls = controls.reveal;
   // The bar control a remote last stood on: revealing the bar returns there.
   const lastBarFocus = useRef(null);
@@ -2556,7 +2568,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       <video ref={videoRef} className="video" playsInline referrerPolicy="no-referrer"
              controls={useNative || undefined}
              data-fit={fit}
-             style={{ objectFit: fit === 'width' ? undefined : fit }}>
+             style={autoFit.style}>
         {/* Keyed on the url so React replaces the element on a language
             change - reusing it leaves the previous cues showing. */}
         {subtitles.subUrl && (

@@ -23,6 +23,14 @@ export function noteCatalogRequest(ok, timing) {
 const upstream = new Map();
 const pending = new Map();
 const UPSTREAM_TTL = 6 * 3600e3;
+// TMDB trending/day (the home hero) moves through the day, so it lives 10 min,
+// the hero row's own life. Search 1 h; everything else 6 h.
+const HERO_TRENDING_TTL = 600e3;
+export function upstreamTtlMs(url) {
+  const path = new URL(url).pathname;
+  if (path.endsWith('/trending/all/day')) return HERO_TRENDING_TTL;
+  return path.startsWith('/3/search/') ? 3600e3 : UPSTREAM_TTL;
+}
 export async function catalogJson(url, load) {
   if (!requests.getStore()) return load();
   const hit = upstream.get(url);
@@ -36,7 +44,7 @@ export async function catalogJson(url, load) {
     task = Promise.resolve().then(load).then(data => {
       if (data !== null) {
         const fetchedAt = Date.now();
-        const ttl = new URL(url).pathname.startsWith('/3/search/') ? 3600e3 : UPSTREAM_TTL;
+        const ttl = upstreamTtlMs(url);
         upstream.set(url, { data, fetchedAt, expiresAt: fetchedAt + ttl });
         while (upstream.size > 600) upstream.delete(upstream.keys().next().value);
       }
@@ -98,8 +106,10 @@ export function createCatalogCache({ freshMs, staleMs = 48 * 3600e3, max = 200 }
 }
 
 // max-age: Vercel strips s-maxage, so the browser needs its own (edgeCache.js BROWSER_MAX_AGE_S).
-export const catalogHeaders = (status, maxAge, expiresAt) => {
+// `swr`: how long the edge may serve an expired answer while it refetches.
+// One hour for the rows; the hero passes 60 s so it is never an hour behind.
+export const catalogHeaders = (status, maxAge, expiresAt, swr = 3600) => {
   if (status !== 'success' && status !== 'empty') return { 'Cache-Control': 'no-store' };
   const sMaxAge = Number.isFinite(expiresAt) ? Math.max(0, Math.min(maxAge, Math.floor((expiresAt - Date.now()) / 1000))) : maxAge;
-  return { 'Cache-Control': `public, max-age=${Math.min(sMaxAge, BROWSER_MAX_AGE_S)}, s-maxage=${sMaxAge}, stale-while-revalidate=3600` };
+  return { 'Cache-Control': `public, max-age=${Math.min(sMaxAge, BROWSER_MAX_AGE_S)}, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}` };
 };

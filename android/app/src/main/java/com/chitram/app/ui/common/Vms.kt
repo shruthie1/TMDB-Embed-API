@@ -1,6 +1,7 @@
 package com.chitram.app.ui.common
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -115,9 +116,35 @@ object HomeRows {
         if (r.kind in kept && !r.shown && !(r.personal && r.titles.isEmpty())) r.copy(keep = true) else r
     }.onEach { r -> if (r.shown && !r.loading) kept += r.kind }
 
-    /** Hero pool (web Home): Continue watching, Top 10, Trending; with a backdrop; 6. */
-    fun heroPool(cont: List<Title>, top10: List<Title>, trending: List<Title>): List<Title> =
-        (cont + top10 + trending).filter { !it.backdrop.isNullOrEmpty() }.distinctBy { it.key }.take(6)
+    /** Hero slides and the hero row kind (contract hero). */
+    val HERO_COUNT get() = DiscoveryContract.bundled.hero.count
+    val HERO_KIND get() = DiscoveryContract.bundled.hero.kind
+
+    /**
+     * Hero pool (web lib/homeRows heroPool): trending only (user 2026-12-25), the
+     * hero row (TMDB trending today); Continue watching is the first row, never a
+     * slide. [fallback] (Top 10, New, Series) fills it only when that row failed
+     * or came back short. With a backdrop; [HERO_COUNT].
+     */
+    fun heroPool(hero: List<Title>, fallback: List<Title>): List<Title> =
+        (hero + fallback).filter { !it.backdrop.isNullOrEmpty() }.distinctBy { it.key }.take(HERO_COUNT)
+
+    /**
+     * A refreshed hero list must not swap the slide under the viewer (web
+     * stableHero): the title at [at] keeps that place (or the nearest one), the
+     * new list fills the rest. An empty refresh keeps what is shown. A title
+     * [keep] rejects (the viewer finished it) is not held. Returns the list and
+     * the viewed slide's index.
+     */
+    fun stableHero(shown: List<Title>, incoming: List<Title>, at: Int, keep: (Title) -> Boolean = { true }): Pair<List<Title>, Int> {
+        if (incoming.isEmpty()) return shown to at
+        val current = if (shown.isEmpty()) null else shown[at.mod(shown.size)]
+        if (current == null || !keep(current)) return incoming.take(HERO_COUNT) to 0
+        val fresh = incoming.firstOrNull { it.key == current.key } ?: current
+        val rest = incoming.filter { it.key != current.key }
+        val pos = minOf(at.mod(shown.size), rest.size)
+        return (rest.take(pos) + fresh + rest.drop(pos)).take(HERO_COUNT) to pos
+    }
 
     /**
      * Continue watching cards. The overview comes from the saved progress, else
@@ -143,11 +170,21 @@ class HomeVm(
      * order rows answered and a newer pool is never overwritten by an older one.
      */
     private val snapshotIo: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    /** Monotonic milliseconds (never jumps with the wall clock); the hero refresh counts on it. */
+    private val monoNow: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ViewModel() {
     /** Every planned row, deduplicated; render `rows.filter { it.shown }`. */
     var rows by mutableStateOf<List<Row>>(emptyList()); private set
     /** null until the popular candidate pool has answered (web shows a skeleton). */
     var heroTitles by mutableStateOf<List<Title>?>(null); private set
+    /** The hero slide on screen. Kept here so a refreshed list can hold it in place. */
+    var heroAt by mutableIntStateOf(0); private set
+    fun showHero(i: Int) { heroAt = i }
+    /** When the hero row is due again on [monoNow]'s clock; null = unknown. */
+    @Volatile private var heroDue: Long? = null
+    /** Device-clock expiry to a monotonic due time: a clock corrected while Home is open does not move it. */
+    private fun dueFrom(expiresAt: Long?): Long? = expiresAt?.let { monoNow() + (it - System.currentTimeMillis()) }
+    private val heroKind = HomeRows.HERO_KIND
     private var loadedFor: List<String>? = null
     private var base: List<Row> = emptyList()
     private var recs: List<Row> = emptyList()
@@ -163,6 +200,9 @@ class HomeVm(
     private val generation = CatalogGeneration()
     private var currentGeneration = 0L
     private val jobs = HashMap<String, Job>()
+    private var loadJob: Job? = null
+    /** Test hook: a load, row or recs request is still running. */
+    internal val busy: Boolean get() = loadJob?.isActive == true || recJob?.isActive == true || jobs.values.any { it.isActive }
     private val rowGenerations = HashMap<String, CatalogGeneration>()
     private var recJob: Job? = null
     private var seedsFor: String? = null
@@ -186,13 +226,15 @@ class HomeVm(
             base = HomeRows.plan(chosen)
         }
         val id = currentGeneration
-        val pools = base.filter { !it.personal }.associate { it.kind to pool(it.kind) }
-        (scope ?: viewModelScope).launch {
+        // The hero row first: it is the top of the page.
+        val pools = (listOf(heroKind) + base.filter { !it.personal }.map { it.kind }).associateWith { pool(it) }
+        loadJob = (scope ?: viewModelScope).launch {
             val saved = withContext(snapshotIo) { pools.mapValues { (_, p) -> snapshots.get(p)?.let { it to snapshots.fresh(p) } } }
             if (!generation.current(id)) return@launch
             if (changed) {
-                heroTitles = null
+                heroTitles = null; heroAt = 0
                 for ((kind, s) in saved) s?.let { (snap, fresh) -> raw[kind] = snap.titles; if (!fresh) stale += kind }
+                heroDue = dueFrom(saved[heroKind]?.first?.expiresAt)
             }
             refreshLocal()
             for (kind in pools.keys) if (force || kind in failed || kind in stale || saved[kind]?.second != true) fetch(kind, force)
@@ -225,8 +267,9 @@ class HomeVm(
                     stale += kind
                     failed += kind
                 } else {
-                    withContext(snapshotIo) { snapshots.put(poolKey, result) }
+                    val expires = withContext(snapshotIo) { snapshots.put(poolKey, result); snapshots.get(poolKey)?.expiresAt }
                     if (!current()) return@launch
+                    if (kind == heroKind && expires != null) heroDue = dueFrom(expires)
                     raw[kind] = result.titles
                     failed.remove(kind); stale.remove(kind)
                 }
@@ -293,9 +336,15 @@ class HomeVm(
         val visibleRaw = raw.mapValues { (_, titles) -> titles.filterNot { it.key in finished } }
         rows = HomeRows.keepShown(HomeRows.dedupe(planned, visibleRaw), kept)
         // Use the same filtered pools for the hero; raw pools stay available after history changes.
-        if ("top10" in raw || "top10" in failed) {
-            val pool = HomeRows.heroPool(local["continue"]?.titles.orEmpty(), visibleRaw["top10"].orEmpty(), (visibleRaw["recent"].orEmpty() + visibleRaw["series"].orEmpty()))
+        // The hero row (TMDB trending today) leads; it waits for Top 10 only when it has nothing.
+        val heroHas = visibleRaw[heroKind].orEmpty().isNotEmpty()
+        val heroSettled = heroKind in raw || heroKind in failed
+        if (heroHas || heroSettled && ("top10" in raw || "top10" in failed)) {
+            val incoming = HomeRows.heroPool(visibleRaw[heroKind].orEmpty(),
+                visibleRaw["top10"].orEmpty() + visibleRaw["recent"].orEmpty() + visibleRaw["series"].orEmpty())
+            val (pool, at) = HomeRows.stableHero(heroTitles.orEmpty(), incoming, heroAt) { it.key !in finished }
             if (pool != heroTitles) heroTitles = pool
+            if (at != heroAt) heroAt = at
         }
     }
 
@@ -321,6 +370,28 @@ class HomeVm(
         local["list"] = Row("list", "My list", listed, loading = false)
         if (refreshRecommendations) loadRecs()
         rebuild()
+    }
+
+    /**
+     * How long an open Home waits before asking for the hero again: until it
+     * expires, never sooner than the contract floor (web heroRefreshDelay).
+     */
+    suspend fun heroRefreshInMs(): Long {
+        // Right after a resume the saved hero is still being read, and a hero
+        // request may be running: wait for both, or the delay drops to the floor
+        // on an old or unknown due time and Home asks twice.
+        loadJob?.join()
+        jobs[heroKind]?.join()
+        return maxOf(heroDue?.let { it - monoNow() } ?: 0L, DiscoveryContract.bundled.hero.minRefreshSec * 1000L)
+    }
+
+    /** The open-Home hero refresh: network only; a failure keeps the last good list. */
+    suspend fun refreshHero() {
+        if (loadedFor == null) return
+        fetch(heroKind, force = true)
+        // Returns when the answer (or failure) has landed, so the next delay
+        // counts from the new due time (web re-arms after its fetch too).
+        jobs[heroKind]?.join()
     }
 
     /** First catalogue title: the TV hero before anything is focused. */

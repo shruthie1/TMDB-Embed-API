@@ -1,0 +1,104 @@
+{
+ "_about": "Shared by web test/heroTrending.test.js and android HeroTrendingTest.kt. skewMin: device clock minus true time. The origin sent the row ageSec before the device got it (HTTP Age). Body, on the server clock: servedAt = sent, fetchedAt = sent - 5000, expiresAt = sent + 595000. Expected on the device clock: fetchedAt = now - fetchedAgoMs, expiresAt = now + leftMs.",
+ "deviceNow": 1798200000000,
+ "cases": [
+  {
+   "name": "17 d behind, fresh",
+   "skewMin": -24480,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "17 d behind, 8 min edge copy",
+   "skewMin": -24480,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  },
+  {
+   "name": "60 min behind, fresh",
+   "skewMin": -60,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "60 min behind, 8 min edge copy",
+   "skewMin": -60,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  },
+  {
+   "name": "30 min behind, fresh",
+   "skewMin": -30,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "30 min behind, 8 min edge copy",
+   "skewMin": -30,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  },
+  {
+   "name": "in step, fresh",
+   "skewMin": 0,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "in step, 8 min edge copy",
+   "skewMin": 0,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  },
+  {
+   "name": "15 min ahead, fresh",
+   "skewMin": 15,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "15 min ahead, 8 min edge copy",
+   "skewMin": 15,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  },
+  {
+   "name": "60 min ahead, fresh",
+   "skewMin": 60,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "60 min ahead, 8 min edge copy",
+   "skewMin": 60,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  },
+  {
+   "name": "17 d ahead, fresh",
+   "skewMin": 24480,
+   "ageSec": 0,
+   "fetchedAgoMs": 5000,
+   "leftMs": 595000
+  },
+  {
+   "name": "17 d ahead, 8 min edge copy",
+   "skewMin": 24480,
+   "ageSec": 480,
+   "fetchedAgoMs": 485000,
+   "leftMs": 115000
+  }
+ ]
+}

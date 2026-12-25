@@ -1,3 +1,4 @@
+import contract from './contracts/discovery.v1.json';
 // Per-rail last-good snapshots. Local rows never renew remote freshness.
 export const HOME_TTL_MS = 6 * 60 * 60 * 1000;
 export const HOME_MAX_STALE_MS = 48 * 60 * 60 * 1000;
@@ -57,12 +58,60 @@ export function patchHome(query, patch) {
   if (patch.recs) store.recs = patch.recs;
   persist();
 }
-export function cacheHomeRow(query, kind, titles, body = {}) {
-  const fetchedAt = Number.isFinite(body.fetchedAt) ? Math.min(body.fetchedAt, Date.now()) : Date.now();
-  const expiresAt = Math.min(Number.isFinite(body.expiresAt) ? body.expiresAt : fetchedAt + HOME_TTL_MS, fetchedAt + HOME_TTL_MS);
+const monoNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+// When each row is due again on this page's monotonic clock. Memory only:
+// performance.now() restarts with every page.
+const dueAt = new Map();
+/**
+ * Server times moved onto this device's clock. This user's TV once ran 17
+ * days behind: clamping server times to the device clock made the hero
+ * refresh every 6 h (behind), or dropped every row as 48 h old (ahead).
+ * The row's age and remaining life come from the server alone (fetchedAt and
+ * expiresAt against servedAt, its clock at send time), less the HTTP Age of
+ * an edge copy, counted back from arrival. No device-to-server clock
+ * comparison, so a wrong clock and an edge copy are never confused (Android
+ * CatalogSnapshotStore.put). Bodies without servedAt (older servers) keep
+ * the old clamp.
+ */
+export function deviceTimes(body = {}, now = Date.now(), ageMs = 0) {
+  let fetchedAt, expiresAt;
+  if (Number.isFinite(body.servedAt)) {
+    const sent = now - Math.max(ageMs || 0, 0);
+    fetchedAt = Math.min(sent - Math.max(Number.isFinite(body.fetchedAt) ? body.servedAt - body.fetchedAt : 0, 0), now);
+    expiresAt = Number.isFinite(body.expiresAt) ? sent + (body.expiresAt - body.servedAt) : fetchedAt + HOME_TTL_MS;
+  } else {
+    fetchedAt = Number.isFinite(body.fetchedAt) ? Math.min(body.fetchedAt, now) : now;
+    expiresAt = Number.isFinite(body.expiresAt) ? body.expiresAt : fetchedAt + HOME_TTL_MS;
+  }
+  return { fetchedAt, expiresAt: Math.min(expiresAt, fetchedAt + HOME_TTL_MS) };
+}
+/** ageMs: the answer's HTTP Age (fetchRow `age`, seconds, times 1000). */
+export function cacheHomeRow(query, kind, titles, body = {}, { ageMs = 0, mono = monoNow() } = {}) {
+  const now = Date.now();
+  const { fetchedAt, expiresAt } = deviceTimes(body, now, ageMs);
+  dueAt.set(`${query}|${kind}`, mono + (expiresAt - now));
   patchHome(query, { data: { [kind]: titles.slice(0, 60) }, rowMeta: { [kind]: { fetchedAt, expiresAt } } });
 }
+/** Monotonic due time of a row this page fetched, else undefined. */
+export function homeRowDue(query, kind) { return dueAt.get(`${query}|${kind}`); }
 export function clearHome() {
   store = null;
+  dueAt.clear();
   try { localStorage.removeItem(KEY); } catch { /* unavailable storage */ }
+}
+
+/** The hero row's refresh floor (contract hero.minRefreshSec). */
+export const HERO_MIN_REFRESH_MS = contract.hero.minRefreshSec * 1000;
+
+/**
+ * How long an open Home waits before it asks for the hero again: until the
+ * stored hero expires, never sooner than the floor (an edge copy can arrive
+ * already expired; asking again at once would loop), the floor when unknown.
+ * A hero this page fetched counts from the fetch on the monotonic clock
+ * (due), so a clock corrected while the page is open does not move it.
+ */
+export function heroRefreshDelay(meta, now = Date.now(), due = undefined, mono = monoNow()) {
+  const left = Number.isFinite(due) ? due - mono
+    : meta && Number.isFinite(meta.expiresAt) ? meta.expiresAt - now : 0;
+  return Math.max(left, HERO_MIN_REFRESH_MS);
 }

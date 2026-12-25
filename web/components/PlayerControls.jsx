@@ -298,7 +298,7 @@ export default function PlayerControls({
   refreshSources = null,
   audioSync = null,
   subs = [], subStatus = 'loading', currentSub = null, onPickSub, subLoading = false,
-  fit = 'width', onCycleFit, onSetFit,
+  fit = 'contain', onCycleFit, onSetFit,
   subPrefs = { scale: 1, offsetMs: 0 }, onSubPrefs,
   levels = [], currentLevel = -1, autoLevel, onPickLevel,
   audioTracks = [], currentAudio, onPickAudio, onPickPair,

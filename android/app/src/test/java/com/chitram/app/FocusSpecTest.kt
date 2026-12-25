@@ -149,6 +149,39 @@ class FocusSpecTest {
         assertTrue(root.contains("--focus-ring:0 0 0 var(--focus-ring-offset) var(--focus-ring-gap),0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-w)) var(--focus-ring-color);"))
     }
 
+    /**
+     * Card ring (2026-12-25 user: the card outline was thick white; slimmer and
+     * silver). Posters, Top 10, Continue watching, stills and cast take
+     * Focus.CardRing (web --card-focus-ring-*): 1.5px / 2px, TV 2px / 2px,
+     * silver 196 201 209. Buttons, chips, nav and settings keep Focus.Ring.
+     */
+    @Test fun cardRingTokensMatchWeb() {
+        val root = block(":root"); val tv = block("[data-tv=\"true\"]")
+        assertEquals(px(root, "--card-focus-ring-w"), Focus.CardRing.Phone.width.value, 0.001f)
+        assertEquals(px(root, "--card-focus-ring-offset"), Focus.CardRing.Phone.offset.value, 0.001f)
+        assertEquals(px(tv, "--card-focus-ring-w"), TvWeb.CARD_RING, 0.001f)
+        assertEquals(px(tv, "--card-focus-ring-offset"), TvWeb.CARD_RING_OFFSET, 0.001f)
+        assertEquals(TvWeb.CARD_RING * TvWeb.CSS_PX_DP, Focus.CardRing.Tv.width.value, 0.001f)
+        assertEquals(TvWeb.CARD_RING_OFFSET * TvWeb.CSS_PX_DP, Focus.CardRing.Tv.offset.value, 0.001f)
+        // Slimmer than the control ring.
+        assertTrue(Focus.CardRing.Phone.width < Focus.Ring.Phone.width)
+        assertTrue(Focus.CardRing.Tv.width < Focus.Ring.Tv.width)
+        // Silver, from web --rgb-silver.
+        val rgb = Regex("--rgb-silver:(\\d+) (\\d+) (\\d+);").find(root)!!.groupValues.drop(1).map { it.toInt() }
+        assertEquals(Color(rgb[0], rgb[1], rgb[2]), Focus.CardRing.color)
+        assertTrue(root.contains("--card-focus-ring-color:rgb(var(--rgb-silver));"))
+        assertEquals(Tok.bg, Focus.CardRing.gap)
+        // Which targets take the card ring.
+        val cards = setOf(FocusTarget.Poster, FocusTarget.Top10, FocusTarget.Still, FocusTarget.Avatar)
+        for (t in FocusTarget.values()) assertEquals(t.name, t in cards, t.card)
+        assertEquals(Focus.CardRing.Tv, Focus.ringFor(FocusTarget.Poster, isTv = true))
+        assertEquals(Focus.Ring.Tv, Focus.ringFor(FocusTarget.Button, isTv = true))
+        assertEquals(Focus.CardRing.color, Focus.ringColor(FocusTarget.Still))
+        assertEquals(Color.White, Focus.ringColor(FocusTarget.Chip))
+        assertTrue(common.contains("val spec = Focus.ringFor(target, isTv)"))
+        assertTrue(common.contains("stroke(ring, Focus.ringColor(target))"))
+    }
+
     /** One shape per component, the shape the web gets from that component's border-radius. */
     @Test fun ringShapePerComponent() {
         for (t in listOf(FocusTarget.Poster, FocusTarget.Top10, FocusTarget.Still, FocusTarget.LangTile, FocusTarget.SettingsRow)) assertEquals(t.name, RingShape.RoundedRect, t.ring)

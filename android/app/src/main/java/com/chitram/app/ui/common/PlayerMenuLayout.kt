@@ -78,17 +78,6 @@ private fun fitDetail(f: com.chitram.app.data.VideoFit) = when (f) {
     com.chitram.app.data.VideoFit.Stretch -> "Fill screen, ignore shape"
 }
 
-/**
- * Surface size for [fit] in a [w] x [h] box, video aspect [ratio] (width / height).
- * Same rules as media3 AspectRatioFrameLayout; the box clips any overflow.
- */
-internal fun fitSize(fit: com.chitram.app.data.VideoFit, w: Float, h: Float, ratio: Float): Pair<Float, Float> = when (fit) {
-    com.chitram.app.data.VideoFit.Fit -> if (w / h > ratio) h * ratio to h else w to w / ratio
-    com.chitram.app.data.VideoFit.Fill -> if (w / h > ratio) w to w / ratio else h * ratio to h
-    com.chitram.app.data.VideoFit.FitWidth -> w to w / ratio
-    com.chitram.app.data.VideoFit.Stretch -> w to h
-}
-
 /** First open exposes prioritized rows; subsequent TV picks keep focus on the selection. */
 internal fun menuStartIndex(items: List<com.chitram.app.player.MenuItem>, prioritizeFirst: Boolean, picks: Int): Int =
     if (prioritizeFirst && picks == 0) 0 else items.indexOfFirst { it.selected }.coerceAtLeast(0)

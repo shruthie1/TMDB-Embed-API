@@ -42,7 +42,7 @@ describe('Settings screen', () => {
 
   it('nothing saved shows every language, Telugu first', () => {
     render(<SettingsPage />);
-    expect(langRow().querySelector('.settings-row-value').textContent).toBe('Telugu, Tamil +3');
+    expect(langRow().querySelector('.settings-row-value').textContent).toBe('Telugu, Tamil +4');
   });
 
   it('the value follows a save made elsewhere', () => {

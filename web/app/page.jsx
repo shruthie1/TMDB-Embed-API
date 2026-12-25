@@ -7,8 +7,8 @@ import { getContinueWatching, getSeeds, getFinishedMovieKeys, PROGRESS_EVENT } f
 import { getList, LIST_EVENT } from '../lib/list';
 import { warmContinueWatching } from '../lib/prefetch';
 import { getPrefs, prefsQuery, effectiveLangs, PREFS_EVENT } from '../lib/prefs';
-import { homeRows, dedupeRows, PERSONALIZED_AFTER } from '../lib/homeRows';
-import { readHome, patchHome, clearHome, cacheHomeRow } from '../lib/homeCache';
+import { homeRows, dedupeRows, PERSONALIZED_AFTER, heroPool, HERO_KIND } from '../lib/homeRows';
+import { readHome, patchHome, clearHome, cacheHomeRow, heroRefreshDelay, homeRowDue } from '../lib/homeCache';
 import { rankRecommendations } from '../lib/recommendations';
 import { abortReason } from '../lib/abortReason';
 import { EARLY_ROWS_SCRIPT } from '../lib/earlyRows';
@@ -45,6 +45,8 @@ export default function Home() {
   // separate from the discovery rows because their labels and count depend on history.
   const [recs, setRecs] = useState(() => cached?.recs ?? []);
   const [refresh, setRefresh] = useState(0);
+  // Bumped after each timed hero refresh, to arm the next one.
+  const [heroTick, setHeroTick] = useState(0);
   const generation = useRef(0);
   const rowRequests = useRef(new Map());
   const retryControllers = useRef(new Map());
@@ -132,7 +134,8 @@ export default function Home() {
         });
     } else patchHome(query, { recs: [] });
 
-    const remote = rows.map(r => r.kind).filter(kind => kind !== 'continue' && kind !== 'list' && (!fresh?.fresh?.[kind] || fresh?.rowErrors?.[kind]));
+    // The hero row (TMDB trending today) first: it is the top of the page.
+    const remote = [HERO_KIND, ...rows.map(r => r.kind)].filter(kind => kind !== 'continue' && kind !== 'list' && (!fresh?.fresh?.[kind] || fresh?.rowErrors?.[kind]));
     const load = async kind => {
       // Explicit retry may have filled this still-queued rail already.
       const latest = readHome(query);
@@ -151,7 +154,7 @@ export default function Home() {
         // A partial empty response must not erase the last successful rail.
         if (!degraded || titles.length || !readHome(query)?.data?.[kind]) {
           setData(d => ({ ...d, [kind]: titles }));
-          if (!degraded) cacheHomeRow(query, kind, res.body.titles, res.body);
+          if (!degraded) cacheHomeRow(query, kind, res.body.titles, res.body, { ageMs: (res.age || 0) * 1000 });
         }
       } else if (!readHome(query)?.data?.[kind]) setData(d => ({ ...d, [kind]: [] }));
     };
@@ -184,28 +187,47 @@ export default function Home() {
       if (usable && (!degraded || res.body.titles.length || !readHome(query)?.data?.[kind])) {
         const finished = getFinishedMovieKeys();
         setData(d => ({ ...d, [kind]: res.body.titles.filter(t => !finished.has(`${t.mediaType}:${t.tmdbId}`)) }));
-        if (!degraded) cacheHomeRow(query, kind, res.body.titles, res.body);
+        if (!degraded) cacheHomeRow(query, kind, res.body.titles, res.body, { ageMs: (res.age || 0) * 1000 });
       }
     } finally {
       if (retryControllers.current.get(kind) === ctrl) retryControllers.current.delete(kind);
     }
   };
 
-  // Returning viewers lead the carousel with unfinished titles. Trending fills
-  // the remaining slots so one Continue Watching item never collapses the
-  // hero into a static banner.
-  const heroTitles = data.continue === undefined || data.top10 === undefined
-    ? undefined
-    : [...(data.continue || []), ...(data.top10 || []), ...(data.recent || []), ...(data.series || [])]
-      // Continue-watching entries are intentionally lightweight local records
-      // and usually have no backdrop. Filter before limiting the pool, or
-      // three such records would consume all hero slots and leave no trending
-      // title available to render.
-      .filter(title => title.backdrop)
-      .filter((title, index, all) => all.findIndex(other =>
-        other.mediaType === title.mediaType && other.tmdbId === title.tmdbId
-      ) === index)
-      .slice(0, 6);
+  // An open Home (a TV left on, a tab in front) asks for the hero again when
+  // it expires (10 min, server HERO_TTL_SEC), never sooner than the contract
+  // floor. Only the hero: rows under a focused card must not move. A hidden
+  // page waits; becoming visible runs the reload above, which re-arms this.
+  // A failed or empty answer keeps the last good list.
+  useEffect(() => {
+    if (!prefs) return undefined;
+    const ctrl = new AbortController();
+    const id = setTimeout(async () => {
+      if (document.visibilityState === 'hidden') return;
+      const res = await fetchRow(HERO_KIND, { query, signal: ctrl.signal, force: true });
+      if (ctrl.signal.aborted) return;
+      const titles = res.ok && res.body?.status !== 'error' && Array.isArray(res.body?.titles) ? res.body.titles : [];
+      if (titles.length) {
+        const finished = getFinishedMovieKeys();
+        setData(d => ({ ...d, [HERO_KIND]: titles.filter(t => !finished.has(`${t.mediaType}:${t.tmdbId}`)) }));
+        if (!(res.body.status === 'degraded' || res.body.stale)) cacheHomeRow(query, HERO_KIND, titles, res.body, { ageMs: (res.age || 0) * 1000 });
+      }
+      setHeroTick(n => n + 1);
+    }, heroRefreshDelay(readHome(query)?.rowMeta?.[HERO_KIND], Date.now(), homeRowDue(query, HERO_KIND)));
+    return () => { clearTimeout(id); ctrl.abort(abortReason('hero refresh superseded')); };
+  }, [prefs, query, refresh, heroTick, data[HERO_KIND]]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The hero is trending only (lib/homeRows heroPool): TMDB trending today in
+  // the viewer's languages. Continue watching is the first row, not a slide.
+  // Top 10, New and Series fill it only when that row failed or came back
+  // short, so the hero is never empty while any row has a title. It waits for
+  // Top 10 only when the hero row has nothing, so it never shows Top 10 first.
+  const heroReady = data[HERO_KIND] !== undefined
+    && (data[HERO_KIND].length > 0 || data.top10 !== undefined);
+  const heroTitles = heroReady
+    ? heroPool({ hero: data[HERO_KIND] || [],
+      fallback: [...(data.top10 || []), ...(data.recent || []), ...(data.series || [])] })
+    : undefined;
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production') {
@@ -240,7 +262,8 @@ export default function Home() {
       {/* Starts the first rows' requests while the HTML parses, not after
           hydration (lib/earlyRows.js). Inert on a client re-mount. */}
       <script dangerouslySetInnerHTML={{ __html: EARLY_ROWS_SCRIPT }} suppressHydrationWarning />
-      <Hero titles={heroTitles || []} loading={heroTitles === undefined} />
+      <Hero titles={heroTitles || []} loading={heroTitles === undefined}
+        keep={t => !getFinishedMovieKeys().has(`${t.mediaType}:${t.tmdbId}`)} />
 
       {/* Before mount (server render, and the seconds a TV spends loading
           JS) prefs is null and `display` is empty, so the hero skeleton stood

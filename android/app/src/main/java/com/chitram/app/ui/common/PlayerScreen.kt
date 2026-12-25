@@ -3,7 +3,6 @@ package com.chitram.app.ui.common
 import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +47,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.widthIn
@@ -79,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -139,6 +139,17 @@ import com.chitram.app.player.PlayRequest
 import com.chitram.app.player.PlayerRemote
 import com.chitram.app.player.PlayerVm
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.PixelCopy
+import androidx.compose.ui.unit.Constraints
+import com.chitram.app.player.AutoFit
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
@@ -220,6 +231,8 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     // Seek-bar thumbnails of the playing row: fetched after the first frame, kept while the bar hides.
     val thumbTrack = com.chitram.app.player.rememberThumbnailTrack(vm.current?.thumbnails, vm.framed)
     val playerPrefs = App.instance.playerPrefs
+    // Every film starts in Fit (largest real picture, nothing cut); a hand choice
+    // holds for this film only and is not saved (PlayerPrefs.fitFor).
     var fit by remember { mutableStateOf(playerPrefs.fitFor(isTv)) }
     val playFocus = remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
@@ -334,7 +347,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
                             if (ev.changes.count { it.pressed } >= 2) zoom *= ev.calculateZoom()
                         } while (ev.changes.any { it.pressed })
                         val pick = when { zoom > 1.15f -> VideoFit.Fill; zoom < 0.87f -> VideoFit.Fit; else -> null }
-                        if (pick != null && pick != fit) { fit = pick; playerPrefs.save(isTv, pick); poke() }
+                        if (pick != null && pick != fit) { fit = pick; poke() }
                     }
                 }.pointerInput(Unit) {
                     detectTapGestures(
@@ -349,23 +362,31 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
                 },
             ),
     ) {
-        // Video surface. Fit: the whole picture, inside the screen both ways (a
-        // fixed width overflowed 16:9 video on a 20:9 phone). Fill: cover the
-        // screen and crop. Fit width (TV sheet): full width, crop top and bottom.
-        // Stretch: the full screen, distorted. Bare SurfaceView, so media3
-        // resize modes do not apply; the surface is sized here (fitSize rules).
+        // Video surface, placed from the REAL picture (player/AutoFit.kt, same
+        // maths as web autoFit.js): baked bars found by sampling the surface are
+        // taken off before the fit, so Fit shows the largest picture with nothing
+        // cut, Fit width spans the width, Fill covers the screen, Stretch fills
+        // it. The frame rect may overhang the screen; the box clips it. Every
+        // input (screen size, rotation, frame size, bars, fit) recomposes this.
         val vs = vm.videoSize
-        val ratio = if (vs.width > 0 && vs.height > 0) vs.width * vs.pixelWidthHeightRatio / vs.height else 16f / 9f
-        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-            val surface = when (fit) {
-                VideoFit.Fit -> Modifier.aspectRatio(ratio)
-                VideoFit.Stretch -> Modifier.fillMaxSize()
-                VideoFit.Fill, VideoFit.FitWidth -> fitSize(fit, maxWidth.value, maxHeight.value, ratio).let { (w, h) -> Modifier.requiredSize(w.dp, h.dp) }
-            }
+        val frameW = if (vs.width > 0 && vs.height > 0) vs.width * AutoFit.safePar(vs.pixelWidthHeightRatio).toDouble() else 1920.0
+        val frameH = if (vs.width > 0 && vs.height > 0) vs.height.toDouble() else 1080.0
+        var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+            val sw = maxWidth.value.toDouble(); val sh = maxHeight.value.toDouble()
+            // Sample only when removing bars can change the size here (re-checked on
+            // resize, rotation, fit and frame change).
+            val sample = vs.width > 0 && AutoFit.shouldSample(AutoFit.modeOf(fit), sw, sh, frameW, frameH)
+            val bars = smoothBars(rememberBakedBars(vm, surfaceView, sample))
+            val lay = AutoFit.fitBox(AutoFit.modeOf(fit), sw, sh, frameW, frameH, bars)
             AndroidView(
-                factory = { ctx -> SurfaceView(ctx).also { vm.player.setVideoSurfaceView(it) } },
-                onRelease = { vm.player.clearVideoSurfaceView(it) },
-                modifier = surface,
+                factory = { ctx -> SurfaceView(ctx).also { vm.player.setVideoSurfaceView(it); surfaceView = it } },
+                onRelease = { vm.player.clearVideoSurfaceView(it); surfaceView = null },
+                modifier = Modifier.layout { m, c ->
+                    val r = lay.raster
+                    val p = m.measure(Constraints.fixed(r.w.dp.roundToPx().coerceAtLeast(1), r.h.dp.roundToPx().coerceAtLeast(1)))
+                    layout(c.maxWidth, c.maxHeight) { p.place(r.x.dp.roundToPx(), r.y.dp.roundToPx()) }
+                },
             )
         }
 
@@ -418,7 +439,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
         // The control row cannot fit that width, so wait for landscape before drawing it.
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (controls && (isTv || landscape) && vm.phase is PlayerVm.Phase.Playing && vm.framed && vm.nextUp == null) {
-            Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); playerPrefs.save(isTv, fit); poke() }, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
+            Controls(vm, now, isTv, playFocus, seekFocus, menuFocus, fit, onFit = { fit = fit.next(); poke() }, onMenu = { menu = it; returnTo = it; serverProvider = null; poke() }, onBack = onBack, poke = ::poke,
                 onAnchor = { k, r -> if (menuAnchors[k] != r) menuAnchors[k] = r }, thumbs = thumbTrack)
         }
 
@@ -453,7 +474,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
                         MenuTap.Refresh -> { vm.refreshSources(); refreshTick = System.currentTimeMillis() }
                         // TV picture fit: apply and stay in the sheet. Row keys do not change,
                         // so focus stays on the picked row (never falls to Play/Pause).
-                        MenuTap.Fit -> VideoFit.parse(key.removePrefix(FIT_KEY))?.let { fit = it; playerPrefs.save(isTv, it) }
+                        MenuTap.Fit -> VideoFit.parse(key.removePrefix(FIT_KEY))?.let { fit = it }
                         // A2: the selected row is already playing; just close.
                         MenuTap.Close -> menu = null
                         // TV, sheet opened from the bar: apply and stay in the sheet; focus
@@ -1238,4 +1259,130 @@ private fun MenuPanel(menu: Menu, items: List<MenuItem>, isTv: Boolean, anchor: 
             }
         }
     }
+}
+
+
+/**
+ * Growing to a crop takes [AutoFit.GROW_MS]; releasing one is instant. With
+ * system animations off (the Android reduced-motion setting) it snaps.
+ */
+@Composable
+internal fun smoothBars(target: AutoFit.Bars): AutoFit.Bars {
+    val ctx = LocalContext.current
+    val motion = remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
+    fun spec(grow: Boolean): androidx.compose.animation.core.AnimationSpec<Float> =
+        if (grow && motion) tween(AutoFit.GROW_MS) else androidx.compose.animation.core.snap()
+    var last by remember { mutableStateOf(target) }
+    val grow = target.top + target.left > last.top + last.left
+    SideEffect { last = target }
+    val v by androidx.compose.animation.core.animateFloatAsState(target.top.toFloat(), spec(grow), label = "barV")
+    val h by androidx.compose.animation.core.animateFloatAsState(target.left.toFloat(), spec(grow), label = "barH")
+    return AutoFit.Bars(v.toDouble(), v.toDouble(), h.toDouble(), h.toDouble())
+}
+
+/** Sure results per file, kept across plays (bounded, least recently used dropped). */
+internal object BarStore {
+    private const val PREFS = "chitram_autofit"
+    private var memory: AutoFit.BarMemory? = null
+    @Synchronized fun get(ctx: android.content.Context): AutoFit.BarMemory =
+        memory ?: AutoFit.BarMemory.decode(ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString("bars", null)).also { memory = it }
+    fun save(ctx: android.content.Context) {
+        val m = memory ?: return
+        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("bars", m.encode()).apply()
+    }
+}
+
+/** One file: title (and episode), provider, row; the frame size is added by memoryKey. */
+internal fun barFile(vm: PlayerVm): Triple<String, String, String>? {
+    val r = vm.request ?: return null
+    val s = vm.current ?: return null
+    val title = "${r.type}/${r.id}" + if (r.season != 0 || r.episode != 0) "/${r.season}x${r.episode}" else ""
+    return Triple(title, s.provider, s.label)
+}
+
+/**
+ * Baked bars of the playing film, from small PixelCopy samples of the surface
+ * (64x64, scaled by the copy itself). The copy calls back on its own thread and
+ * the pixels are read on Dispatchers.Default, so the main thread only waits in
+ * suspension. CopyGuard makes it fail safe: an error, a throw, a secure surface
+ * or a copy over COPY_LIMIT_MS means plain fit and no more copies for this row.
+ * Runs only while [sample] (AutoFit.shouldSample) and the film plays.
+ */
+@Composable
+internal fun rememberBakedBars(vm: PlayerVm, surface: SurfaceView?, sample: Boolean): AutoFit.Bars {
+    val ctx = LocalContext.current.applicationContext
+    var bars by remember { mutableStateOf(AutoFit.NO_BARS) }
+    val row = vm.current
+    val tracker = remember(row) { AutoFit.BarTracker() }
+    // One failure ends sampling for the row (plain fit), even if sampling is re-armed.
+    var deadForRow by remember(row) { mutableStateOf(false) }
+    LaunchedEffect(row) { bars = AutoFit.NO_BARS }
+    LaunchedEffect(surface, row, sample) {
+        val sv = surface ?: return@LaunchedEffect
+        if (!sample || deadForRow) return@LaunchedEffect
+        val guard = AutoFit.CopyGuard()
+        val g = AutoFit.GRID
+        val thread = HandlerThread("chitram-autofit").apply { start() }
+        val handler = Handler(thread.looper)
+        val bmp = Bitmap.createBitmap(g, g, Bitmap.Config.ARGB_8888)
+        val px = IntArray(g * g)
+        var remembered = false; var forgotten = false
+        var lastT = -1.0; var lastWall = 0L
+        fun key(): String? {
+            val f = barFile(vm) ?: return null
+            val vz = vm.videoSize
+            return if (vz.width > 0) AutoFit.memoryKey(f.first, f.second, f.third, vz.width, vz.height) else null
+        }
+        // Same file seen before: start from its sure result, checked from the first frame.
+        if (tracker.samples == 0 && !tracker.sure && !tracker.vetoed) {
+            key()?.let { k -> BarStore.get(ctx).get(k)?.let { (pv, ph) -> tracker.prime(pv, ph); bars = tracker.bars } }
+        }
+        try {
+            while (!guard.dead) {
+                delay(if (!tracker.sure && tracker.samples < AutoFit.FAST_SAMPLES) AutoFit.FAST_MS else AutoFit.SLOW_MS)
+                if (!vm.player.isPlaying || !vm.framed || vm.videoSize.width <= 0) continue
+                if (!guard.start()) break
+                val t = vm.player.currentPosition / 1000.0
+                val t0 = android.os.SystemClock.uptimeMillis()
+                // A jump the clock does not explain is a seek: the next vote is a new scene.
+                if (lastT >= 0 && abs((t - lastT) - (t0 - lastWall) / 1000.0) > 3.0) tracker.seek()
+                lastT = t; lastWall = t0
+                val code = withTimeoutOrNull(AutoFit.COPY_LIMIT_MS) {
+                    suspendCancellableCoroutine { cont ->
+                        try {
+                            PixelCopy.request(sv, bmp, { r ->
+                                if (guard.callback() === AutoFit.CopyGuard.Free) { bmp.recycle(); thread.quitSafely() }
+                                else if (cont.isActive) cont.resume(r)
+                            }, handler)
+                        } catch (e: Exception) {
+                            guard.fail() // unsupported or invalid surface
+                            if (cont.isActive) cont.resume(-1)
+                        }
+                    }
+                }
+                if (code == null) { guard.timeout(); break }
+                if (!guard.dead && !guard.result(code == PixelCopy.SUCCESS, android.os.SystemClock.uptimeMillis() - t0)) break
+                if (guard.dead) break
+                val scan = withContext(Dispatchers.Default) {
+                    bmp.getPixels(px, 0, g, 0, 0, g, g)
+                    AutoFit.scanFrame(AutoFit.lumaFromArgb(px))
+                }
+                val vz = vm.videoSize
+                tracker.push(scan, t, if (vz.height > 0) vz.width * AutoFit.safePar(vz.pixelWidthHeightRatio).toDouble() / vz.height else 16.0 / 9.0)
+                val b = tracker.bars
+                if (b != bars) bars = b
+                key()?.let { k ->
+                    if (tracker.vetoed && !forgotten) { forgotten = true; BarStore.get(ctx).drop(k); BarStore.save(ctx) }
+                    val (pv, ph) = tracker.proven
+                    if (!remembered && (pv > 0 || ph > 0)) { remembered = true; BarStore.get(ctx).put(k, pv to ph); BarStore.save(ctx) }
+                }
+            }
+            if (guard.dead) { deadForRow = true; bars = AutoFit.NO_BARS }
+        } finally {
+            // A copy still in flight frees the bitmap and the thread from its callback;
+            // the delayed quit covers a callback that never comes.
+            if (guard.close()) { bmp.recycle(); thread.quitSafely() } else handler.postDelayed({ thread.quitSafely() }, 5_000)
+        }
+    }
+    return bars
 }

@@ -13,7 +13,17 @@ export const PREF_LANGS = [
   { code: 'hi', label: 'Hindi' },
   { code: 'ml', label: 'Malayalam' },
   { code: 'kn', label: 'Kannada' },
+  // 2026-12-25: English, last. Rows give it at most one slot in six and never
+  // a Telugu slot (lib/catalogRows.js mixEnglish); in its default last place
+  // it stays out of the audio order (lib/player/useHls.js audioLanguageOrder).
+  { code: 'en', label: 'English' },
 ];
+
+// The list before English. A saved list of exactly these (any order) meant
+// "all languages", so it gains English once (upgradeLangs). Lists saved by this
+// build carry PREFS_VERSION and are taken as they are.
+export const OLD_ALL_LANGS = ['te', 'ta', 'hi', 'ml', 'kn'];
+export const PREFS_VERSION = 2;
 
 // Every major streaming app in India (TMDB watch-provider ids, watch_region=IN,
 // checked against /watch/providers on 2026-11-15). Fixed for everyone: the
@@ -53,6 +63,19 @@ export function parseLangs(str) {
   return out.length ? out : [...DEFAULT_PREFS.langs];
 }
 
+/**
+ * A stored record from before English: exactly the old five means all, so
+ * English joins last. Anything else, or a record saved by this build, stays.
+ * Mirrored in lib/earlyRows.js EARLY_ROWS_SCRIPT; the APK twin is
+ * LanguagePrefs.langs().
+ */
+export function upgradeLangs(stored) {
+  const langs = cleanLangs(stored?.langs);
+  if ((stored?.v || 0) >= PREFS_VERSION) return langs;
+  const old = langs.length === OLD_ALL_LANGS.length && OLD_ALL_LANGS.every(c => langs.includes(c));
+  return old ? [...langs, 'en'] : langs;
+}
+
 export function hasPrefs() {
   try { return Boolean(localStorage.getItem(KEY)); } catch { return false; }
 }
@@ -64,7 +87,13 @@ export function hasPrefs() {
  */
 export function getPrefs() {
   try {
-    return { langs: cleanLangs(JSON.parse(localStorage.getItem(KEY) || 'null')?.langs) };
+    const stored = JSON.parse(localStorage.getItem(KEY) || 'null');
+    const langs = upgradeLangs(stored);
+    // Written back once, so a later choice without English stays without it.
+    if (stored && (stored.v || 0) < PREFS_VERSION && langs.length !== cleanLangs(stored.langs).length) {
+      try { localStorage.setItem(KEY, JSON.stringify({ langs, v: PREFS_VERSION })); } catch { /* private mode */ }
+    }
+    return { langs };
   } catch {
     return { langs: [] };
   }
@@ -77,7 +106,7 @@ export function effectiveLangs(prefs) {
 
 export function savePrefs({ langs }) {
   const next = { langs: cleanLangs(langs) };
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...next, v: PREFS_VERSION })); } catch { /* private mode */ }
   try { window.dispatchEvent(new CustomEvent(PREFS_EVENT, { detail: next })); } catch { /* server */ }
   return next;
 }

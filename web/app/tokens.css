@@ -14,6 +14,7 @@
   --rgb-surface:20 22 35;
   --rgb-text:238 240 250;
   --rgb-white:255 255 255;
+  --rgb-silver:196 201 209;   /* card focus ring (2026-12-25) */
   --rgb-black:0 0 0;
   --rgb-accent-from:124 92 255;
   --rgb-accent-to:34 211 238;
@@ -334,10 +335,19 @@
   --focus-ring-offset:2px;
   --focus-ring:0 0 0 var(--focus-ring-offset) var(--focus-ring-gap),0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-w)) var(--focus-ring-color);
   --focus-glow:0 0 #0000;                            /* TV: a soft drop shadow */
-  --focus-ring-halo:0 0 20px rgb(var(--rgb-white) / .18);  /* soft glow round a ringed picture */
+  --focus-ring-halo:0 0 20px rgb(var(--rgb-silver) / .18);  /* soft glow round a ringed picture */
+  /* Card ring (2026-12-25 user: the card outline was thick white; slimmer
+     and silver). Posters, Top 10, Continue watching, stills, cast and
+     similar cards only. Silver on the page ink is 12.1:1. Buttons, chips,
+     nav and the player keep the white --focus-ring. 1.5px / 2px, TV 2px / 2px.
+     APK mirror: Focus.CardRing in ui/common/Common.kt (FocusSpecTest). */
+  --card-focus-ring-color:rgb(var(--rgb-silver));
+  --card-focus-ring-w:1.5px;
+  --card-focus-ring-offset:2px;
+  --card-focus-ring:0 0 0 var(--card-focus-ring-offset) var(--focus-ring-gap),0 0 0 calc(var(--card-focus-ring-offset) + var(--card-focus-ring-w)) var(--card-focus-ring-color);
   /* Per component. Posters and Top 10 (rounded rect), avatars (circle) and
      the search top result (rounded panel): ring, halo, the card shadow. */
-  --card-ring-focus:var(--focus-ring),var(--focus-ring-halo),var(--card-shadow-focus);
+  --card-ring-focus:var(--card-focus-ring),var(--focus-ring-halo),var(--card-shadow-focus);
   --avatar-ring-focus:var(--card-ring-focus);
   /* Buttons, chips (pill), icon buttons (circle) and language tiles (rounded
      rect, their modal pads 20px round the grid): the white fill plus the
@@ -403,6 +413,11 @@
   --hero-scrim-phone:linear-gradient(to bottom,transparent 50%,var(--color-overlay-3) 70%,var(--color-overlay-5) 88%,var(--color-bg) 100%);
   --rail-focus-pad:var(--space-3);
   --hero-dots-bottom:var(--space-3);  /* carousel bars, centred on the hero */ /* room in a rail for the focus ring and scale */               /* phone bottom tab bar, plus the safe area */
+  /* Page end: one row gap under the last content (user 2026-12-25, was
+     96-132px). Phones add the tab bar and safe area to the 16px gutter. TV
+     40px: the focused card's 40px scroll margin still fits. APK: PageEnd. */
+  --page-end:var(--space-8);
+  --page-end-phone:var(--space-4);
   --header-height:48px;         /* compact header: phone 48, desktop 56, TV 64 */
   --header-pad-y:var(--space-1);
   --header-h:var(--header-height); /* measured and overwritten by HeaderScroll.jsx */
@@ -442,7 +457,9 @@
      halo and a drop shadow. */
   --focus-ring-w:3px;
   --focus-ring-offset:3px;
-  --focus-ring-halo:0 0 28px rgb(var(--rgb-white) / .22);
+  --card-focus-ring-w:2px;
+  --card-focus-ring-offset:2px;
+  --focus-ring-halo:0 0 28px rgb(var(--rgb-silver) / .22);
   --focus-glow:0 12px 32px rgb(var(--rgb-black) / .55);
   --focus-scale:1.08;
   --focus-scale-picture:1.08;
@@ -457,6 +474,7 @@
   --tv-safe-end:clamp(48px,5vw,96px);
   --header-pad-y:var(--space-2);
   --hero-height:70vh;
+  --page-end:var(--space-10);
   --hero-title-size:clamp(36px,3vw,52px);
   --btn-h:52px;   /* about 1.15x the desktop 44px */
   --btn-font:20px;

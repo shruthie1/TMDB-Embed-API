@@ -33,17 +33,6 @@
      "overview": null
     },
     {
-     "tmdbId": 84092,
-     "mediaType": "movie",
-     "title": "Ramayana: The Legend of Prince Rama",
-     "poster": "/yqcdzIgsYdaIY2CNtDyWshuLdq0.jpg",
-     "backdrop": null,
-     "year": 1997,
-     "rating": 8.3,
-     "originalLang": "en",
-     "overview": null
-    },
-    {
      "tmdbId": 54892,
      "mediaType": "movie",
      "title": "Ramayana: The Epic",
@@ -52,6 +41,17 @@
      "year": 2010,
      "rating": 5.958,
      "originalLang": "hi",
+     "overview": null
+    },
+    {
+     "tmdbId": 84092,
+     "mediaType": "movie",
+     "title": "Ramayana: The Legend of Prince Rama",
+     "poster": "/yqcdzIgsYdaIY2CNtDyWshuLdq0.jpg",
+     "backdrop": null,
+     "year": 1997,
+     "rating": 8.3,
+     "originalLang": "en",
      "overview": null
     },
     {
@@ -1027,7 +1027,7 @@
      "poster": "/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg",
      "backdrop": null,
      "year": 2010,
-     "rating": 8.373,
+     "rating": 8.4,
      "originalLang": "en",
      "overview": null
     }
