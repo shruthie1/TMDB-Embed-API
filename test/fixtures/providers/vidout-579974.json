@@ -1,0 +1,160 @@
+{
+ "provider": "vidout",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 1,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "*.smartcheckout.shop",
+    "urlExt": "txt",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "VIDOUT | 1080p",
+    "title": "VIDOUT · Unknown",
+    "provider": "vidout",
+    "quality": "1080p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "selectableAudio": false,
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc"
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 1,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "*.smartcheckout.shop",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "txt",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "vidout",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VIDOUT",
+    "title": "VIDOUT · Unknown",
+    "quality": "1080p",
+    "audioTagsOnly": true,
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "name": "VIDOUT | 1080p",
+    "durationSec": 11112.2,
+    "route": {
+     "fields": [
+      "apk",
+      "web",
+      "webReferrer"
+     ],
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

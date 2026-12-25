@@ -1,0 +1,32 @@
+{
+ "provider": "cineverse",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": "Cineverse: no supported playable sources in published embed",
+  "isArray": false,
+  "count": null,
+  "props": {},
+  "rows": [],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 0,
+  "error": null,
+  "providerError": "Cineverse: no supported playable sources in published embed",
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerError",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": []
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "provider": "vaplayer",
+ "title": "movie:1003598",
+ "expect": "notListed",
+ "source": "apk-jvm",
+ "providerResult": {
+  "threw": "StepException: vaplayer player: player page HTTP 404",
+  "isArray": true,
+  "count": 0,
+  "props": {},
+  "rows": [],
+  "direct": true
+ },
+ "api": {
+  "status": null,
+  "success": null,
+  "count": null,
+  "error": null,
+  "providerError": null,
+  "fields": [],
+  "rows": []
+ }
+}

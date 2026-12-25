@@ -1,0 +1,28 @@
+{
+ "provider": "showsst",
+ "title": "movie:1003598",
+ "expect": "notListed",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 0,
+  "props": {
+   "notListed": true
+  },
+  "rows": [],
+  "direct": true
+ },
+ "api": {
+  "status": 503,
+  "success": false,
+  "count": null,
+  "error": "PROVIDER_DISABLED",
+  "providerError": null,
+  "fields": [
+   "error",
+   "success"
+  ],
+  "rows": []
+ }
+}

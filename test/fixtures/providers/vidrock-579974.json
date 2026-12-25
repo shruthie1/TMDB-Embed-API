@@ -1,0 +1,415 @@
+{
+ "provider": "vidrock",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 2,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "statedLanguage",
+     "subtitles",
+     "title",
+     "url"
+    ],
+    "hostPattern": "cdn#.ngcloud.app",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 96,
+     "byLanguage": {
+      "Arabic": 3,
+      "Bengali": 3,
+      "Chinese (simplified)": 1,
+      "Croatian": 3,
+      "Czech": 2,
+      "Danish": 2,
+      "Dutch": 2,
+      "English": 14,
+      "Finnish": 2,
+      "French": 4,
+      "German": 3,
+      "Greek": 3,
+      "Hebrew": 5,
+      "Indonesian": 5,
+      "Italian": 2,
+      "Japanese": 2,
+      "Khmer": 1,
+      "Korean": 1,
+      "Malay": 7,
+      "Persian": 5,
+      "Polish": 1,
+      "Portuguese (BR)": 4,
+      "Romanian": 7,
+      "Russian": 1,
+      "Sinhalese": 1,
+      "Spanish (LA)": 1,
+      "Spanish": 4,
+      "Telugu": 1,
+      "Thai": 1,
+      "Turkish": 4,
+      "Vietnamese": 1
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "VidRock | Auto | Atlas",
+    "title": "VidRock · Atlas",
+    "provider": "vidrock",
+    "quality": "Auto",
+    "container": "hls",
+    "statedLanguage": "English",
+    "selectableAudio": false,
+    "codecs": null
+   },
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "statedLanguage",
+     "subtitles",
+     "title",
+     "url"
+    ],
+    "hostPattern": "planetaryodyssey.xyz",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 96,
+     "byLanguage": {
+      "Arabic": 3,
+      "Bengali": 3,
+      "Chinese (simplified)": 1,
+      "Croatian": 3,
+      "Czech": 2,
+      "Danish": 2,
+      "Dutch": 2,
+      "English": 14,
+      "Finnish": 2,
+      "French": 4,
+      "German": 3,
+      "Greek": 3,
+      "Hebrew": 5,
+      "Indonesian": 5,
+      "Italian": 2,
+      "Japanese": 2,
+      "Khmer": 1,
+      "Korean": 1,
+      "Malay": 7,
+      "Persian": 5,
+      "Polish": 1,
+      "Portuguese (BR)": 4,
+      "Romanian": 7,
+      "Russian": 1,
+      "Sinhalese": 1,
+      "Spanish (LA)": 1,
+      "Spanish": 4,
+      "Telugu": 1,
+      "Thai": 1,
+      "Turkish": 4,
+      "Vietnamese": 1
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "VidRock | 1080p | Nova",
+    "title": "VidRock · Nova",
+    "provider": "vidrock",
+    "quality": "1080p",
+    "container": "hls",
+    "statedLanguage": "English",
+    "selectableAudio": false,
+    "codecs": null
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 2,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "planetaryodyssey.xyz",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 96,
+     "byLanguage": {
+      "Arabic": 3,
+      "Bengali": 3,
+      "Chinese (simplified)": 1,
+      "Croatian": 3,
+      "Czech": 2,
+      "Danish": 2,
+      "Dutch": 2,
+      "English": 14,
+      "Finnish": 2,
+      "French": 4,
+      "German": 3,
+      "Greek": 3,
+      "Hebrew": 5,
+      "Indonesian": 5,
+      "Italian": 2,
+      "Japanese": 2,
+      "Khmer": 1,
+      "Korean": 1,
+      "Malay": 7,
+      "Persian": 5,
+      "Polish": 1,
+      "Portuguese (br)": 4,
+      "Romanian": 7,
+      "Russian": 1,
+      "Sinhalese": 1,
+      "Spanish (la)": 1,
+      "Spanish": 4,
+      "Telugu": 1,
+      "Thai": 1,
+      "Turkish": 4,
+      "Vietnamese": 1
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "vidrock",
+    "title": "VidRock · Nova",
+    "quality": "1080p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "VidRock | 1080p | Nova",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "cdn#.ngcloud.app",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 96,
+     "byLanguage": {
+      "Arabic": 3,
+      "Bengali": 3,
+      "Chinese (simplified)": 1,
+      "Croatian": 3,
+      "Czech": 2,
+      "Danish": 2,
+      "Dutch": 2,
+      "English": 14,
+      "Finnish": 2,
+      "French": 4,
+      "German": 3,
+      "Greek": 3,
+      "Hebrew": 5,
+      "Indonesian": 5,
+      "Italian": 2,
+      "Japanese": 2,
+      "Khmer": 1,
+      "Korean": 1,
+      "Malay": 7,
+      "Persian": 5,
+      "Polish": 1,
+      "Portuguese (br)": 4,
+      "Romanian": 7,
+      "Russian": 1,
+      "Sinhalese": 1,
+      "Spanish (la)": 1,
+      "Spanish": 4,
+      "Telugu": 1,
+      "Thai": 1,
+      "Turkish": 4,
+      "Vietnamese": 1
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "vidrock",
+    "title": "VidRock · Atlas",
+    "quality": "Auto",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "VidRock | Auto | Atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

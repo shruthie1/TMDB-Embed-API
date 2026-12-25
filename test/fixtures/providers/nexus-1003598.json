@@ -1,0 +1,32 @@
+{
+ "provider": "nexus",
+ "title": "movie:1003598",
+ "expect": "notListed",
+ "source": "live",
+ "providerResult": {
+  "threw": "Nexus upstream quota reached",
+  "isArray": false,
+  "count": null,
+  "props": {},
+  "rows": [],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 0,
+  "error": null,
+  "providerError": "Nexus upstream quota reached",
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerError",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": []
+ }
+}

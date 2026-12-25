@@ -1,0 +1,384 @@
+{
+ "recorded": "2026-12-25 from VM1 (server providers) and the laptop JVM (APK mapple, vaplayer)",
+ "code": "git 76e6026 (HEAD export), VM data snapshot: learning.sqlite, provider-heals.json, resolve-config.remote.json",
+ "server_fixtures_are": "the replay of the recording on the same code (deterministic). The live recording differs by one byteCheck flag on one multimovies row, a timing race.",
+ "raw_and_cassettes": "~/.chitram-fixtures/vm-20261225 (outside git)",
+ "cases": {
+  "castletv-1003598": {
+   "provider": "castletv",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "castletv-1433117": {
+   "provider": "castletv",
+   "title": "movie:1433117",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 2,
+   "providerRows": 2,
+   "props": {},
+   "error": null
+  },
+  "castletv-579974": {
+   "provider": "castletv",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "cineverse-1003598": {
+   "provider": "cineverse",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "cineverse-1433117": {
+   "provider": "cineverse",
+   "title": "movie:1433117",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "cineverse-579974": {
+   "provider": "cineverse",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "Cineverse: no supported playable sources in published embed"
+  },
+  "gdmirror-1003598": {
+   "provider": "gdmirror",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "gdmirror-579974": {
+   "provider": "gdmirror",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 19,
+   "providerRows": 19,
+   "props": {
+    "upstreamError": "Some linked services failed: insertunit: insertunit: page HTTP 422 for tt8178634"
+   },
+   "error": "Some linked services failed: insertunit: insertunit: page HTTP 422 for tt8178634"
+  },
+  "hubcloud-1003598": {
+   "provider": "hubcloud",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "hubcloud-579974": {
+   "provider": "hubcloud",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 1,
+   "providerRows": 1,
+   "props": {},
+   "error": null
+  },
+  "insertunit-1003598": {
+   "provider": "insertunit",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "insertunit: page HTTP 422 for tt21361444"
+  },
+  "insertunit-27205": {
+   "provider": "insertunit",
+   "title": "movie:27205",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "insertunit: page HTTP 422 for tt1375666"
+  },
+  "insertunit-579974": {
+   "provider": "insertunit",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "insertunit: page HTTP 422 for tt8178634"
+  },
+  "mapple-1003598": {
+   "provider": "mapple",
+   "title": "movie:1003598",
+   "source": "apk-jvm",
+   "apiStatus": null,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {},
+   "error": "StepException: mapple session: no requestToken (watch 200, session 404: <!DOCTYPE html><html data-dpl-id=\"<token>\" lang=\"en\" class=\"dark\" style=\"background:#080..."
+  },
+  "mapple-579974": {
+   "provider": "mapple",
+   "title": "movie:579974",
+   "source": "apk-jvm",
+   "apiStatus": null,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {},
+   "error": "StepException: mapple session: no requestToken (watch 200, session 404: <!DOCTYPE html><html data-dpl-id=\"<token>\" lang=\"en\" class=\"dark\" style=\"background:#080..."
+  },
+  "multimovies-1003598": {
+   "provider": "multimovies",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {},
+   "error": null
+  },
+  "multimovies-579974": {
+   "provider": "multimovies",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 17,
+   "providerRows": 17,
+   "props": {},
+   "error": null
+  },
+  "netmirror-1433117": {
+   "provider": "netmirror",
+   "title": "movie:1433117",
+   "source": "test-data",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {},
+   "error": null
+  },
+  "netmirror-801688-all": {
+   "provider": "netmirror",
+   "title": "movie:801688",
+   "source": "test-data",
+   "apiStatus": 200,
+   "rows": 3,
+   "providerRows": 3,
+   "props": {},
+   "error": null
+  },
+  "netmirror-801688": {
+   "provider": "netmirror",
+   "title": "movie:801688",
+   "source": "test-data",
+   "apiStatus": 200,
+   "rows": 2,
+   "providerRows": 2,
+   "props": {
+    "upstreamError": "netmirror-budget"
+   },
+   "error": "netmirror-budget"
+  },
+  "nexus-1003598": {
+   "provider": "nexus",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "Nexus upstream quota reached"
+  },
+  "nexus-579974": {
+   "provider": "nexus",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "Nexus upstream quota reached"
+  },
+  "onetouchtv-1003598": {
+   "provider": "onetouchtv",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "onetouchtv-1396": {
+   "provider": "onetouchtv",
+   "title": "series:1396:S1E1",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "onetouchtv-579974": {
+   "provider": "onetouchtv",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": null,
+   "props": {},
+   "error": "HTTP 404 from <api#.devcorp.me>"
+  },
+  "showsst-1003598": {
+   "provider": "showsst",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 503,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "showsst-579974": {
+   "provider": "showsst",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 503,
+   "rows": 1,
+   "providerRows": 1,
+   "props": {},
+   "error": null
+  },
+  "vaplayer-1003598": {
+   "provider": "vaplayer",
+   "title": "movie:1003598",
+   "source": "apk-jvm",
+   "apiStatus": null,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {},
+   "error": "StepException: vaplayer player: player page HTTP 404"
+  },
+  "vaplayer-579974": {
+   "provider": "vaplayer",
+   "title": "movie:579974",
+   "source": "apk-jvm",
+   "apiStatus": null,
+   "rows": 1,
+   "providerRows": 1,
+   "props": {},
+   "error": null
+  },
+  "vidout-1003598": {
+   "provider": "vidout",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "vidout-579974": {
+   "provider": "vidout",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 1,
+   "providerRows": 1,
+   "props": {},
+   "error": null
+  },
+  "vidrift-1003598": {
+   "provider": "vidrift",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
+  },
+  "vidrift-579974": {
+   "provider": "vidrift",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 1,
+   "providerRows": 1,
+   "props": {},
+   "error": null
+  },
+  "vidrock-1003598": {
+   "provider": "vidrock",
+   "title": "movie:1003598",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 0,
+   "providerRows": 0,
+   "props": {},
+   "error": null
+  },
+  "vidrock-579974": {
+   "provider": "vidrock",
+   "title": "movie:579974",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 2,
+   "providerRows": 2,
+   "props": {},
+   "error": null
+  }
+ }
+}

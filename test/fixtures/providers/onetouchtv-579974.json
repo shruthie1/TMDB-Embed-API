@@ -1,0 +1,32 @@
+{
+ "provider": "onetouchtv",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": "HTTP 404 from <api#.devcorp.me>",
+  "isArray": false,
+  "count": null,
+  "props": {},
+  "rows": [],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 0,
+  "error": null,
+  "providerError": "HTTP 404 from <api#.devcorp.me>",
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerError",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": []
+ }
+}

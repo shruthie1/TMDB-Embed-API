@@ -1,0 +1,8 @@
+{
+ "insertunit": "No rows on 2026-12-25: its page answered HTTP 422 for RRR (tt8178634), Secret Wars and Inception (tt1375666), 3 of 3 calls from the VM. The fixtures pin that error. gdmirror's linked insertunit failed the same way.",
+ "nexus": "No rows on 2026-12-25: 'Nexus upstream quota reached' (throttled) for both calls from the VM. Fixtures pin the throttled answer; a rows fixture needs a later recording after the quota resets.",
+ "onetouchtv": "No rows on 2026-12-25: RRR gave HTTP 404 on its episode page; Secret Wars and Breaking Bad S1E1 were not listed. 3 of 3 calls used.",
+ "cineverse": "No rows on 2026-12-25: RRR gave 'no supported playable sources in published embed'; Kara and Secret Wars were not listed. 3 of 3 calls used.",
+ "mapple": "Resolves only on the device. The APK resolver, run in a JVM unit test from the laptop, failed both calls: 'mapple session: no requestToken (watch 200, session 404)'. Fixture pins the error; a rows fixture needs a working session.",
+ "netmirror": "No live request (server path fails 202 of 202; owner rule). Fixtures are built from test/netmirrorAllLanguages.test.js data and marked source test-data."
+}

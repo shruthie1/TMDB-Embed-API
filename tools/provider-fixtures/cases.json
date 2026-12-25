@@ -1,0 +1,224 @@
+{
+ "titles": {
+  "579974": "RRR (2022)",
+  "1003598": "Avengers: Secret Wars (2027, unreleased: no provider can list it)",
+  "801688": "Kalki 2898 AD (NetMirror test data)",
+  "1433117": "Kara (2025)",
+  "27205": "Inception (2010)",
+  "1396": "Breaking Bad S1E1"
+ },
+ "cases": [
+  {
+   "name": "castletv-579974",
+   "provider": "castletv",
+   "case": "castletv:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "castletv-1003598",
+   "provider": "castletv",
+   "case": "castletv:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "hubcloud-579974",
+   "provider": "hubcloud",
+   "case": "hubcloud:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "hubcloud-1003598",
+   "provider": "hubcloud",
+   "case": "hubcloud:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "vidrift-579974",
+   "provider": "vidrift",
+   "case": "vidrift:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "vidrift-1003598",
+   "provider": "vidrift",
+   "case": "vidrift:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "multimovies-579974",
+   "provider": "multimovies",
+   "case": "multimovies:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "multimovies-1003598",
+   "provider": "multimovies",
+   "case": "multimovies:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "vidout-579974",
+   "provider": "vidout",
+   "case": "vidout:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "vidout-1003598",
+   "provider": "vidout",
+   "case": "vidout:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "vidrock-579974",
+   "provider": "vidrock",
+   "case": "vidrock:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "vidrock-1003598",
+   "provider": "vidrock",
+   "case": "vidrock:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "gdmirror-579974",
+   "provider": "gdmirror",
+   "case": "gdmirror:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "gdmirror-1003598",
+   "provider": "gdmirror",
+   "case": "gdmirror:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "cineverse-579974",
+   "provider": "cineverse",
+   "case": "cineverse:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "cineverse-1003598",
+   "provider": "cineverse",
+   "case": "cineverse:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "insertunit-579974",
+   "provider": "insertunit",
+   "case": "insertunit:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "insertunit-1003598",
+   "provider": "insertunit",
+   "case": "insertunit:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "showsst-579974",
+   "provider": "showsst",
+   "case": "showsst:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "showsst-1003598",
+   "provider": "showsst",
+   "case": "showsst:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "onetouchtv-579974",
+   "provider": "onetouchtv",
+   "case": "onetouchtv:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "onetouchtv-1003598",
+   "provider": "onetouchtv",
+   "case": "onetouchtv:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "nexus-579974",
+   "provider": "nexus",
+   "case": "nexus:movie:579974",
+   "expect": "rows"
+  },
+  {
+   "name": "nexus-1003598",
+   "provider": "nexus",
+   "case": "nexus:movie:1003598",
+   "expect": "notListed"
+  },
+  {
+   "name": "netmirror-801688",
+   "provider": "netmirror",
+   "case": "netmirror:movie:801688",
+   "expect": "rows",
+   "synthetic": "synthetic/netmirror.js",
+   "note": "test data, default call budget: Netflix only, Prime and Hotstar cut by netmirror-budget"
+  },
+  {
+   "name": "netmirror-801688-all",
+   "provider": "netmirror",
+   "case": "netmirror:movie:801688",
+   "expect": "rows",
+   "synthetic": "synthetic/netmirror.js",
+   "env": "NETMIRROR_BUDGET_CALLS=1000,NETMIRROR_PLATFORM_GAP_MS=1",
+   "note": "test data, budget lifted: Netflix, Prime Video and Hotstar each asked"
+  },
+  {
+   "name": "netmirror-1433117",
+   "provider": "netmirror",
+   "case": "netmirror:movie:1433117",
+   "expect": "notListed",
+   "synthetic": "synthetic/netmirror.js",
+   "env": "NETMIRROR_BUDGET_CALLS=1000,NETMIRROR_PLATFORM_GAP_MS=1",
+   "note": "test data: no catalogue lists it"
+  },
+  {
+   "name": "mapple-579974",
+   "provider": "mapple",
+   "case": "mapple:movie:579974",
+   "expect": "rows",
+   "deviceOnly": true
+  },
+  {
+   "name": "vaplayer-579974",
+   "provider": "vaplayer",
+   "case": "vaplayer:movie:579974",
+   "expect": "rows",
+   "deviceOnly": true
+  },
+  {
+   "name": "castletv-1433117",
+   "provider": "castletv",
+   "case": "castletv:movie:1433117",
+   "expect": "rows",
+   "note": "RRR answers preview-only (isPreview) on 2026-12-25"
+  },
+  {
+   "name": "cineverse-1433117",
+   "provider": "cineverse",
+   "case": "cineverse:movie:1433117",
+   "expect": "rows",
+   "note": "RRR: no supported playable source"
+  },
+  {
+   "name": "onetouchtv-1396",
+   "provider": "onetouchtv",
+   "case": "onetouchtv:series:1396:1:1",
+   "expect": "rows",
+   "note": "RRR: HTTP 404 on its episode page"
+  },
+  {
+   "name": "insertunit-27205",
+   "provider": "insertunit",
+   "case": "insertunit:movie:27205",
+   "expect": "rows",
+   "note": "RRR and Secret Wars: page HTTP 422"
+  }
+ ]
+}

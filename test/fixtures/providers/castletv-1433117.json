@@ -1,0 +1,291 @@
+{
+ "provider": "castletv",
+ "title": "movie:1433117",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 2,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "headers",
+     "language",
+     "name",
+     "provider",
+     "quality",
+     "subtitles",
+     "title",
+     "url"
+    ],
+    "hostPattern": "img#.fcxmb.com",
+    "urlExt": "m3u8",
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "en": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "headersNames": [
+     "Accept",
+     "Accept-Encoding",
+     "Accept-Language",
+     "Connection",
+     "DNT",
+     "Sec-Fetch-Dest",
+     "Sec-Fetch-Mode",
+     "Sec-Fetch-Site",
+     "User-Agent"
+    ],
+    "name": "CastleTV [Tamil/Hindi/Telugu/Malayalam/Kannada] | 720p",
+    "title": "Kara (2026)\n720p | Unknown | Castle",
+    "quality": "720p",
+    "provider": "CastleTV",
+    "language": "Tamil/Hindi/Telugu/Malayalam/Kannada"
+   },
+   {
+    "fields": [
+     "headers",
+     "language",
+     "name",
+     "provider",
+     "quality",
+     "subtitles",
+     "title",
+     "url"
+    ],
+    "hostPattern": "img#.fcxmb.com",
+    "urlExt": "m3u8",
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "en": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "headersNames": [
+     "Accept",
+     "Accept-Encoding",
+     "Accept-Language",
+     "Connection",
+     "DNT",
+     "Sec-Fetch-Dest",
+     "Sec-Fetch-Mode",
+     "Sec-Fetch-Site",
+     "User-Agent"
+    ],
+    "name": "CastleTV [Tamil/Hindi/Telugu/Malayalam/Kannada] | 480p",
+    "title": "Kara (2026)\n480p | Unknown | Castle",
+    "quality": "480p",
+    "provider": "CastleTV",
+    "language": "Tamil/Hindi/Telugu/Malayalam/Kannada"
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 2,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "img#.fcxmb.com",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Accept",
+     "Accept-Encoding",
+     "Accept-Language",
+     "Connection",
+     "DNT",
+     "Sec-Fetch-Dest",
+     "Sec-Fetch-Mode",
+     "Sec-Fetch-Site",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [
+     "Tamil",
+     "Hindi",
+     "Telugu",
+     "Malayalam",
+     "Kannada"
+    ],
+    "audio": [],
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "English": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "Accept",
+     "Accept-Encoding",
+     "Accept-Language",
+     "Connection",
+     "DNT",
+     "Sec-Fetch-Dest",
+     "Sec-Fetch-Mode",
+     "Sec-Fetch-Site",
+     "User-Agent"
+    ],
+    "provider": "CastleTV",
+    "title": "Kara (2026)\n720p | Unknown | Castle",
+    "quality": "720p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "CastleTV | 720p [Tamil/Hindi/Telugu/Malayalam/Kannada]",
+    "language": "Tamil/Hindi/Telugu/Malayalam/Kannada",
+    "durationSec": 9520.5,
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "img#.fcxmb.com",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Accept",
+     "Accept-Encoding",
+     "Accept-Language",
+     "Connection",
+     "DNT",
+     "Sec-Fetch-Dest",
+     "Sec-Fetch-Mode",
+     "Sec-Fetch-Site",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [
+     "Tamil",
+     "Hindi",
+     "Telugu",
+     "Malayalam",
+     "Kannada"
+    ],
+    "audio": [],
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "English": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "Accept",
+     "Accept-Encoding",
+     "Accept-Language",
+     "Connection",
+     "DNT",
+     "Sec-Fetch-Dest",
+     "Sec-Fetch-Mode",
+     "Sec-Fetch-Site",
+     "User-Agent"
+    ],
+    "provider": "CastleTV",
+    "title": "Kara (2026)\n480p | Unknown | Castle",
+    "quality": "480p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "CastleTV | 480p [Tamil/Hindi/Telugu/Malayalam/Kannada]",
+    "language": "Tamil/Hindi/Telugu/Malayalam/Kannada",
+    "durationSec": 9520.5,
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

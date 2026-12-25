@@ -1,0 +1,96 @@
+{
+ "provider": "vaplayer",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "apk-jvm",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 1,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "catalogLanguages",
+     "codecs",
+     "dash",
+     "headers",
+     "incomplete",
+     "label",
+     "languages",
+     "levels",
+     "muxed",
+     "provider",
+     "segmentRefused",
+     "segmentToken",
+     "subtitles",
+     "url",
+     "variantCodecs",
+     "videoCodec"
+    ],
+    "hostPattern": "architecturalsketchbook.space",
+    "urlExt": null,
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1008,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "mp4a.40.2,avc1.640028"
+     },
+     {
+      "height": 672,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "mp4a.40.2,avc1.64001f"
+     },
+     {
+      "height": 336,
+      "width": 640,
+      "quality": "360p",
+      "codecs": "mp4a.40.2,avc1.42c016"
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "VaPlayer",
+    "label": "VaPlayer",
+    "segmentToken": "<set>",
+    "codecs": "mp4a.40.2,avc1.42c016",
+    "muxed": false,
+    "audioTagsOnly": false,
+    "catalogLanguages": [],
+    "incomplete": false,
+    "dash": false,
+    "videoCodec": null,
+    "variantCodecs": [
+     "mp4a.40.2,avc1.42c016",
+     "mp4a.40.2,avc1.64001f",
+     "mp4a.40.2,avc1.640028"
+    ],
+    "segmentRefused": false
+   }
+  ],
+  "direct": true
+ },
+ "api": {
+  "status": null,
+  "success": null,
+  "count": null,
+  "error": null,
+  "providerError": null,
+  "fields": [],
+  "rows": []
+ }
+}

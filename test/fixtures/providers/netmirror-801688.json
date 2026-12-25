@@ -1,0 +1,331 @@
+{
+ "provider": "netmirror",
+ "title": "movie:801688",
+ "expect": "rows",
+ "source": "test-data",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 2,
+  "props": {
+   "upstreamError": "netmirror-budget"
+  },
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "headers",
+     "languages",
+     "name",
+     "netmirrorCatalog",
+     "provider",
+     "quality",
+     "title",
+     "url"
+    ],
+    "hostPattern": "cdn.example",
+    "urlExt": "mp4",
+    "languages": [
+     "tel"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language"
+      ],
+      "language": "tel",
+      "codec": "aac",
+      "channels": 2
+     }
+    ],
+    "headersNames": [
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "NetMirror | Netflix",
+    "netmirrorCatalog": "Netflix",
+    "title": "Kalki 2898 AD\n1080p",
+    "quality": "1080p",
+    "provider": "NetMirror"
+   },
+   {
+    "fields": [
+     "audio",
+     "catalogLanguages",
+     "codecs",
+     "container",
+     "headers",
+     "language",
+     "levels",
+     "name",
+     "netmirrorCatalog",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "title",
+     "url"
+    ],
+    "hostPattern": "cdn.example",
+    "urlExt": "m3u8",
+    "audio": [
+     {
+      "fields": [
+       "language"
+      ],
+      "language": "Telugu"
+     },
+     {
+      "fields": [
+       "language"
+      ],
+      "language": "Hindi"
+     }
+    ],
+    "levels": [
+     {
+      "height": 1080,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Referer",
+     "User-Agent",
+     "X-Requested-With"
+    ],
+    "name": "NetMirror [Telugu/Hindi] | Netflix",
+    "netmirrorCatalog": "Netflix",
+    "title": "Kalki 2898 AD\nAuto",
+    "quality": "Auto",
+    "codecs": null,
+    "container": "hls",
+    "provider": "NetMirror",
+    "catalogLanguages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "language": "Telugu/Hindi",
+    "selectableAudio": true
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 2,
+  "error": null,
+  "providerError": "netmirror-budget",
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerError",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "netmirrorCatalog",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "cdn.example",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": null,
+      "codec": "aac",
+      "channels": 2,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "NetMirror",
+    "title": "Kalki 2898 AD\n1080p",
+    "quality": "1080p",
+    "netmirrorCatalog": "Netflix",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "NetMirror | Netflix [Telugu]",
+    "language": "Telugu",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "catalogLanguages",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "netmirrorCatalog",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "cdn.example",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Referer",
+     "User-Agent",
+     "X-Requested-With"
+    ],
+    "urlExt": "m3u8",
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "Telugu",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Referer",
+     "User-Agent",
+     "X-Requested-With"
+    ],
+    "provider": "NetMirror",
+    "title": "Kalki 2898 AD\nAuto",
+    "quality": "1080p",
+    "netmirrorCatalog": "Netflix",
+    "catalogLanguages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "size": null,
+    "container": "hls",
+    "selectableAudio": true,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "NetMirror | Netflix [Telugu/Hindi]",
+    "language": "Telugu/Hindi",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

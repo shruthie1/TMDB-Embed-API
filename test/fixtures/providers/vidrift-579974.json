@@ -1,0 +1,295 @@
+{
+ "provider": "vidrift",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 1,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "maple#.*.top",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "name"
+      ],
+      "language": null,
+      "name": "Original",
+      "codec": null,
+      "channels": null,
+      "default": true
+     }
+    ],
+    "subtitles": {
+     "count": 80,
+     "byLanguage": {
+      "Arabic": 3,
+      "Bengali": 3,
+      "Chinese (Simplified)": 1,
+      "Chinese": 1,
+      "Croatian": 3,
+      "Czech": 2,
+      "Danish": 2,
+      "Dutch": 3,
+      "English": 3,
+      "Filipino": 1,
+      "Finnish": 2,
+      "French": 3,
+      "German": 3,
+      "Greek": 3,
+      "Hausa": 1,
+      "Hebrew": 3,
+      "Hindi": 2,
+      "Indonesian": 3,
+      "Italian": 2,
+      "Japanese": 2,
+      "Khmer": 1,
+      "Korean": 1,
+      "Malay": 3,
+      "Panjabi": 1,
+      "Persian": 3,
+      "Polish": 1,
+      "Portuguese (Brazil)": 3,
+      "Portuguese": 1,
+      "Romanian": 3,
+      "Russian": 2,
+      "Sinhalese": 1,
+      "Spanish (LA)": 1,
+      "Spanish": 3,
+      "Swahili": 1,
+      "Telugu": 1,
+      "Thai": 2,
+      "Turkish": 3,
+      "Urdu": 1,
+      "Vietnamese": 2
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "Vidrift | 1080p | Unknown",
+    "title": "Vidrift · BigBang · Unknown",
+    "provider": "vidrift",
+    "quality": "1080p",
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": "avc"
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 1,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "maple#.*.top",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": null,
+      "languageCode": null,
+      "name": "Original",
+      "codec": null,
+      "channels": null,
+      "default": true
+     }
+    ],
+    "subtitles": {
+     "count": 80,
+     "byLanguage": {
+      "Arabic": 3,
+      "Bengali": 3,
+      "Chinese (simplified)": 1,
+      "Chinese": 1,
+      "Croatian": 3,
+      "Czech": 2,
+      "Danish": 2,
+      "Dutch": 3,
+      "English": 3,
+      "Filipino": 1,
+      "Finnish": 2,
+      "French": 3,
+      "German": 3,
+      "Greek": 3,
+      "Hausa": 1,
+      "Hebrew": 3,
+      "Hindi": 2,
+      "Indonesian": 3,
+      "Italian": 2,
+      "Japanese": 2,
+      "Khmer": 1,
+      "Korean": 1,
+      "Malay": 3,
+      "Panjabi": 1,
+      "Persian": 3,
+      "Polish": 1,
+      "Portuguese (brazil)": 3,
+      "Portuguese": 1,
+      "Romanian": 3,
+      "Russian": 2,
+      "Sinhalese": 1,
+      "Spanish (la)": 1,
+      "Spanish": 3,
+      "Swahili": 1,
+      "Telugu": 1,
+      "Thai": 2,
+      "Turkish": 3,
+      "Urdu": 1,
+      "Vietnamese": 2
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "vidrift",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "Vidrift",
+    "title": "Vidrift · BigBang · Unknown",
+    "quality": "1080p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": "avc",
+    "name": "Vidrift | 1080p | Unknown",
+    "durationSec": 11123.9,
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

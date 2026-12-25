@@ -1,0 +1,722 @@
+{
+ "provider": "hubcloud",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 1,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "selectableAudio",
+     "serverLabel",
+     "subtitles",
+     "thumbnails",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "furiosamedia.vip",
+    "urlExt": "html",
+    "languages": [
+     "Hindi",
+     "English",
+     "Tamil",
+     "Telugu",
+     "Kannada",
+     "Malayalam"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "Hindi (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": true,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "en",
+      "name": "English (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "Tamil (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "Telugu (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Kannada",
+      "languageCode": "kn",
+      "name": "Kannada (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Malayalam",
+      "languageCode": "ml",
+      "name": "Malayalam (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "Hindi",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "en",
+      "name": "English",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "Tamil",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "Telugu",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Kannada",
+      "languageCode": "kn",
+      "name": "Kannada",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Malayalam",
+      "languageCode": "ml",
+      "name": "Malayalam",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1008,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 672,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 394,
+      "width": 750,
+      "quality": "360p",
+      "codecs": "avc1.4d001f"
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "HubCloud | 1080p",
+    "title": "HubCloud · Hindi/English/Tamil/Telugu/Kannada/Malayalam",
+    "provider": "hubcloud",
+    "quality": "1080p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "selectableAudio": true,
+    "codecs": "avc1.640028",
+    "videoCodec": "avc",
+    "providerGroup": "HubCloud",
+    "serverLabel": "HubCloud",
+    "thumbnails": {
+     "fields": [
+      "headers",
+      "sprite",
+      "vtt"
+     ],
+     "vtt": "<string>",
+     "sprite": "<string>",
+     "headers": {
+      "fields": [
+       "Origin",
+       "Referer",
+       "User-Agent"
+      ],
+      "User-Agent": "<string>",
+      "Referer": "<string>",
+      "Origin": "<string>"
+     }
+    }
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 1,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "thumbnails",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "furiosamedia.vip",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "html",
+    "languages": [
+     "Hindi",
+     "English",
+     "Tamil",
+     "Telugu",
+     "Kannada",
+     "Malayalam"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "Hindi (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": true,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "en",
+      "name": "English (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "Tamil (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "Telugu (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Kannada",
+      "languageCode": "kn",
+      "name": "Kannada (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Malayalam",
+      "languageCode": "ml",
+      "name": "Malayalam (5.1)",
+      "codec": null,
+      "channels": 6,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "Hindi",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "en",
+      "name": "English",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "Tamil",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "Telugu",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Kannada",
+      "languageCode": "kn",
+      "name": "Kannada",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Malayalam",
+      "languageCode": "ml",
+      "name": "Malayalam",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "furiosamedia.vip"
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1008,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 672,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 394,
+      "width": 750,
+      "quality": "360p",
+      "codecs": "avc1.4d001f"
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "hubcloud",
+    "providerGroup": "HubCloud",
+    "serverLabel": "HubCloud",
+    "title": "HubCloud · Hindi/English/Tamil/Telugu/Kannada/Malayalam",
+    "quality": "1080p",
+    "audioTagsOnly": true,
+    "size": null,
+    "container": "hls",
+    "selectableAudio": true,
+    "codecs": "avc1.640028",
+    "videoCodec": "avc",
+    "name": "HubCloud | 1080p [Hindi/English/Tamil/Telugu/Kannada/Malayalam]",
+    "language": "Hindi/English/Tamil/Telugu/Kannada/Malayalam",
+    "thumbnails": {
+     "fields": [
+      "headers",
+      "sprite",
+      "vtt"
+     ],
+     "vtt": "<string>",
+     "sprite": "<string>",
+     "headers": {
+      "fields": [
+       "Origin",
+       "Referer",
+       "User-Agent"
+      ],
+      "Referer": "<string>",
+      "Origin": "<string>",
+      "User-Agent": "<string>"
+     }
+    },
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "provider": "mapple",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "apk-jvm",
+ "providerResult": {
+  "threw": "StepException: mapple session: no requestToken (watch 200, session 404: <!DOCTYPE html><html data-dpl-id=\"<token>\" lang=\"en\" class=\"dark\" style=\"background:#080...",
+  "isArray": true,
+  "count": 0,
+  "props": {},
+  "rows": [],
+  "direct": true
+ },
+ "api": {
+  "status": null,
+  "success": null,
+  "count": null,
+  "error": null,
+  "providerError": null,
+  "fields": [],
+  "rows": []
+ }
+}

@@ -1,0 +1,3197 @@
+{
+ "provider": "multimovies",
+ "title": "movie:579974",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 17,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "English",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | Auto | English",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "provider": "multimovies",
+    "quality": "Auto",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "English",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 1080p | English",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "provider": "multimovies",
+    "quality": "1080p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Bengali",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 1080p | Bengali",
+    "title": "MultiMovies · VidBolt · Bengali (Bengali)",
+    "provider": "multimovies",
+    "quality": "1080p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 1080p | Hindi",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "provider": "multimovies",
+    "quality": "1080p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "durationSec",
+     "durationSource",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Telugu",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 1080p | Telugu",
+    "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+    "provider": "multimovies",
+    "quality": "1080p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "durationSec": 11092.9,
+    "durationSource": "mp4-mvhd",
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 720p | Hindi",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "provider": "multimovies",
+    "quality": "720p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "English",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 480p | English",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "provider": "multimovies",
+    "quality": "480p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "durationSec",
+     "durationSource",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Telugu",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 480p | Telugu",
+    "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+    "provider": "multimovies",
+    "quality": "480p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "durationSec": 11092.9,
+    "durationSource": "mp4-mvhd",
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "English",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 360p | English",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "provider": "multimovies",
+    "quality": "360p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Bengali",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 360p | Bengali",
+    "title": "MultiMovies · VidBolt · Bengali (Bengali)",
+    "provider": "multimovies",
+    "quality": "360p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "urlExt": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 360p | Hindi",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "provider": "multimovies",
+    "quality": "360p",
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "durationSec",
+     "durationSource",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "urlExt": null,
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "English",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 720p | English",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "provider": "multimovies",
+    "quality": "720p",
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "durationSec": 603,
+    "durationSource": "hls-playlist",
+    "variant": "vega"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "durationSec",
+     "durationSource",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "urlExt": null,
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 720p | Hindi",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "provider": "multimovies",
+    "quality": "720p",
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "durationSec": 603,
+    "durationSource": "hls-playlist",
+    "variant": "vega"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "urlExt": null,
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 1080p | Unknown",
+    "title": "MultiMovies · VidBolt · Unknown",
+    "provider": "multimovies",
+    "quality": "1080p",
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok",
+      "reason"
+     ],
+     "ok": false,
+     "reason": "disguised"
+    },
+    "variant": "quantum"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "*.#bf#.com",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 534,
+      "quality": "720p",
+      "codecs": "avc1.640020,mp4a.40.2"
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 720p | Unknown",
+    "title": "MultiMovies · VidBolt · Unknown",
+    "provider": "multimovies",
+    "quality": "720p",
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": "avc1.640020,mp4a.40.2",
+    "videoCodec": "avc",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "comet"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "urlExt": null,
+    "languages": [
+     "te",
+     "hi",
+     "en",
+     "ta",
+     "kn",
+     "ml"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "hi",
+      "name": "Hindi",
+      "codec": null,
+      "channels": 6
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "en",
+      "name": "English",
+      "codec": null,
+      "channels": 6
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "ta",
+      "name": "Tamil",
+      "codec": null,
+      "channels": 6
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "te",
+      "name": "Telugu",
+      "codec": null,
+      "channels": 6
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "kn",
+      "name": "Kannada",
+      "codec": null,
+      "channels": 6
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "ml",
+      "name": "Malayalam",
+      "codec": null,
+      "channels": 6
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "hi",
+      "name": "Hindi",
+      "codec": null,
+      "channels": 2
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "en",
+      "name": "English",
+      "codec": null,
+      "channels": 2
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "ta",
+      "name": "Tamil",
+      "codec": null,
+      "channels": 2
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "te",
+      "name": "Telugu",
+      "codec": null,
+      "channels": 2
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "kn",
+      "name": "Kannada",
+      "codec": null,
+      "channels": 2
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "language",
+       "name"
+      ],
+      "language": "ml",
+      "name": "Malayalam",
+      "codec": null,
+      "channels": 2
+     }
+    ],
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "en": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 1008,
+      "quality": "1080p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 672,
+      "quality": "720p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 394,
+      "quality": "360p",
+      "codecs": "avc1.4d001f"
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 1080p | Multi Audio",
+    "title": "MultiMovies · VidBolt · Multi Audio (te, hi, en, ta, kn, ml)",
+    "provider": "multimovies",
+    "quality": "1080p",
+    "container": "hls",
+    "selectableAudio": true,
+    "codecs": "avc1.640028",
+    "videoCodec": "avc",
+    "byteCheck": {
+     "fields": [
+      "ok",
+      "reason"
+     ],
+     "ok": false,
+     "reason": "segment http 403"
+    },
+    "variant": "dracula"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "stray.vidbolt.xyz",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 2160,
+      "quality": "2160p",
+      "codecs": null
+     },
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "headersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "MultiMovies | 2160p | Unknown",
+    "title": "MultiMovies · VidBolt · Unknown",
+    "provider": "multimovies",
+    "quality": "2160p",
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "stray"
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 17,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "Telugu",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+    "quality": "1080p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 1080p | Telugu [Telugu]",
+    "language": "Telugu",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "durationSec": 11092.9,
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "Telugu",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+    "quality": "480p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 480p | Telugu [Telugu]",
+    "language": "Telugu",
+    "durationSec": 11092.9,
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": null,
+    "languages": [
+     "Telugu",
+     "Hindi",
+     "English",
+     "Tamil",
+     "Kannada",
+     "Malayalam"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "Hindi",
+      "codec": null,
+      "channels": 6,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "en",
+      "name": "English",
+      "codec": null,
+      "channels": 6,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "Tamil",
+      "codec": null,
+      "channels": 6,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "Telugu",
+      "codec": null,
+      "channels": 6,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Kannada",
+      "languageCode": "kn",
+      "name": "Kannada",
+      "codec": null,
+      "channels": 6,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Malayalam",
+      "languageCode": "ml",
+      "name": "Malayalam",
+      "codec": null,
+      "channels": 6,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "Hindi",
+      "codec": null,
+      "channels": 2,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "en",
+      "name": "English",
+      "codec": null,
+      "channels": 2,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "Tamil",
+      "codec": null,
+      "channels": 2,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "Telugu",
+      "codec": null,
+      "channels": 2,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Kannada",
+      "languageCode": "kn",
+      "name": "Kannada",
+      "codec": null,
+      "channels": 2,
+      "default": false
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Malayalam",
+      "languageCode": "ml",
+      "name": "Malayalam",
+      "codec": null,
+      "channels": 2,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "English": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 1008,
+      "quality": "1080p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 672,
+      "quality": "720p",
+      "codecs": "avc1.640028"
+     },
+     {
+      "height": 394,
+      "quality": "360p",
+      "codecs": "avc1.4d001f"
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Multi Audio (te, hi, en, ta, kn, ml)",
+    "quality": "1080p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": true,
+    "codecs": "avc1.640028",
+    "videoCodec": "avc",
+    "name": "MultiMovies | 1080p | Multi Audio [Telugu/Hindi/English/Tamil/Kannada/Malayalam]",
+    "language": "Telugu/Hindi/English/Tamil/Kannada/Malayalam",
+    "byteCheck": {
+     "fields": [
+      "ok",
+      "reason"
+     ],
+     "ok": false,
+     "reason": "segment http 403"
+    },
+    "variant": "dracula",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "stray.vidbolt.xyz",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 2160,
+      "quality": "2160p",
+      "codecs": null
+     },
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Unknown",
+    "quality": "2160p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 2160p | Unknown",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "stray",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "English",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "quality": "1080p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 1080p | English [English]",
+    "language": "English",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Bengali",
+      "languageCode": "Bengali",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Bengali (Bengali)",
+    "quality": "1080p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 1080p | Bengali [Bengali]",
+    "language": "Bengali",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "quality": "1080p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 1080p | Hindi [Hindi]",
+    "language": "Hindi",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "quality": "720p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 720p | Hindi [Hindi]",
+    "language": "Hindi",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "*.#bf#.com",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 534,
+      "quality": "720p",
+      "codecs": "avc1.640020,mp4a.40.2"
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Unknown",
+    "quality": "720p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": "avc1.640020,mp4a.40.2",
+    "videoCodec": "avc",
+    "name": "MultiMovies | 720p | Unknown",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "comet",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "English",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "quality": "480p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 480p | English [English]",
+    "language": "English",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "English",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "quality": "360p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 360p | English [English]",
+    "language": "English",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Bengali",
+      "languageCode": "Bengali",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Bengali (Bengali)",
+    "quality": "360p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 360p | Bengali [Bengali]",
+    "language": "Bengali",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "quality": "360p",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 360p | Hindi [Hindi]",
+    "language": "Hindi",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "bcdnt.hakunaymatata.com",
+    "proxiedVia": "/ts-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "mp4",
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "English",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "quality": "Auto",
+    "size": null,
+    "container": "mp4",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | Auto | English [English]",
+    "language": "English",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "variant": "atlas",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "direct",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": null,
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "codecs": null
+     },
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     },
+     {
+      "height": 360,
+      "quality": "360p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Unknown",
+    "quality": "1080p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 1080p | Unknown",
+    "byteCheck": {
+     "fields": [
+      "ok",
+      "reason"
+     ],
+     "ok": false,
+     "reason": "disguised"
+    },
+    "variant": "quantum",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": null,
+    "languages": [
+     "English"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "English",
+      "languageCode": "English",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · English (English)",
+    "quality": "720p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 720p | English [English]",
+    "language": "English",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "durationSec": 603,
+    "variant": "vega",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   },
+   {
+    "fields": [
+     "audio",
+     "byteCheck",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "variant",
+     "videoCodec"
+    ],
+    "hostPattern": "proxy.vidbolt.xyz",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": null,
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "Hindi",
+      "name": null,
+      "codec": null,
+      "channels": null,
+      "default": false
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "codecs": null
+     }
+    ],
+    "directHeadersNames": [
+     "Origin",
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "multimovies",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "VidBolt",
+    "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+    "quality": "720p",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "MultiMovies | 720p | Hindi [Hindi]",
+    "language": "Hindi",
+    "byteCheck": {
+     "fields": [
+      "ok"
+     ],
+     "ok": true
+    },
+    "durationSec": 603,
+    "variant": "vega",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}
