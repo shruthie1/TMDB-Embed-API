@@ -39,6 +39,7 @@ export const AUTOFIT = Object.freeze({
   SLOW_MS: 1000,       // also after sure: any lit pixel in a bar must remove the crop fast
   FAST_SAMPLES: 20,
   SHAPE_GAIN: 0.02,    // Fit whole samples only when screen and frame shapes differ by more
+  MAX_CROP: 0.1,       // the default (auto) fills the width unless that cuts more of the visible picture height
   COPY_LIMIT_MS: 250,  // APK: a slower PixelCopy stops sampling for the play
   MEMORY_MAX: 200,     // sure results remembered per file (title, provider, row, frame size)
   GROW_MS: 250,        // the picture grows to the crop over this long (instant on release)
@@ -47,10 +48,30 @@ export const AUTOFIT = Object.freeze({
 /** Film ratios a real letterbox or pillarbox leaves (picture width / height). */
 export const RATIOS = Object.freeze([1.33, 1.37, 1.43, 1.5, 1.66, 1.85, 1.9, 2, 2.2, 2.35, 2.39, 2.4, 2.55, 2.76]);
 
-const MODES = ['contain', 'width', 'cover', 'fill'];
+const MODES = ['auto', 'contain', 'width', 'cover', 'fill'];
 export const FIT_MODES = MODES;
-/** Default: the largest real picture with nothing cut, on the current screen. */
-export const DEFAULT_FIT = 'contain';
+/**
+ * Default: 'auto' fills the width with the real picture (baked bars removed)
+ * unless that cuts more than MAX_CROP of its height in total; then the whole
+ * picture (contain). Re-decided on every resize and rotation.
+ */
+export const DEFAULT_FIT = 'auto';
+
+/** The default names what it is doing on this screen now (APK autoLabel has the same words). */
+export const autoLabel = (autoAs) => (autoAs === 'width' ? 'Auto (full width)' : autoAs === 'contain' ? 'Auto (whole picture)' : 'Auto');
+
+/** Share of the visible picture height that filling the width would cut. */
+export function widthCut({ stageW, stageH, videoW, videoH, bars }) {
+  if (!stageW || !stageH || !videoW || !videoH) return 0;
+  const o = fitBox({ mode: 'width', stageW, stageH, videoW, videoH, bars });
+  return o.picture.h > 0 ? (o.cut.top + o.cut.bottom) / o.picture.h : 0;
+}
+
+/** The fit a mode means here: 'auto' becomes 'width' or 'contain'; others stay. */
+export function resolveFit({ mode, ...size }) {
+  if (mode !== 'auto') return mode;
+  return widthCut(size) <= AUTOFIT.MAX_CROP + 1e-9 ? 'width' : 'contain';
+}
 
 /**
  * One axis. `lit(i)` counts pixels above DARK on line i, `bright(i)` pixels
@@ -280,7 +301,9 @@ export class BarMemory {
  */
 export function shouldSample({ mode, stageW, stageH, videoW, videoH }) {
   if (!stageW || !stageH || !videoW || !videoH) return false;
-  if (mode !== 'contain') return true;
+  // auto is width or contain; on a screen the frame's shape both are the
+  // whole frame and removing bars cannot grow the picture (the weak TV case).
+  if (mode !== 'contain' && mode !== 'auto') return true;
   return Math.abs((stageW / stageH) / (videoW / videoH) - 1) > AUTOFIT.SHAPE_GAIN;
 }
 
@@ -293,6 +316,7 @@ export function shouldSample({ mode, stageW, stageH, videoW, videoH }) {
  * videoW is the display width of the frame (pixel aspect applied).
  */
 export function fitBox({ mode, stageW, stageH, videoW, videoH, bars = NO_BARS }) {
+  if (mode === 'auto') mode = resolveFit({ mode, stageW, stageH, videoW, videoH, bars });
   const W = stageW, H = stageH;
   const b = bars || NO_BARS;
   const aw = videoW * (1 - b.left - b.right), ah = videoH * (1 - b.top - b.bottom);

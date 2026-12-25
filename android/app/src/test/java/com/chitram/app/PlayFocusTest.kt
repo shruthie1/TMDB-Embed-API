@@ -1,5 +1,6 @@
 package com.chitram.app
 
+import androidx.compose.ui.input.key.Key
 import com.chitram.app.ui.common.DetailFocus
 import com.chitram.app.ui.common.PlayFocusLedger
 import org.junit.Assert.assertEquals
@@ -51,12 +52,12 @@ class PlayFocusTest {
 
     @Test fun focusOnLoadOnlyWhenPlayNeverHadIt() {
         // Play held focus already: do not re-request.
-        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 1, contentHasFocus = false, focusElsewhere = false))
-        assertTrue(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = false, focusElsewhere = false))
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 1, viewerOnContent = false, focusElsewhere = false))
+        assertTrue(DetailFocus.focusOnLoad(playFocusedBefore = 0, viewerOnContent = false, focusElsewhere = false))
         // The viewer already moved to content below (web rule, review 2026-12-25): leave it.
-        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = true, focusElsewhere = false))
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, viewerOnContent = true, focusElsewhere = false))
         // The viewer is in the rail or the update bar: leave it there too.
-        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, contentHasFocus = false, focusElsewhere = true))
+        assertFalse(DetailFocus.focusOnLoad(playFocusedBefore = 0, viewerOnContent = false, focusElsewhere = true))
     }
 
     // Review 2026-12-25: the count lived in a plain remember, so it carried from
@@ -66,7 +67,7 @@ class PlayFocusTest {
         val l = PlayFocusLedger()
         l.reset("movie:1:0"); assertEquals(1, l.focused())
         l.reset("movie:2:0")
-        assertTrue("B lands: Play takes focus", l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
+        assertTrue("B lands: Play takes focus", l.focusOnLoad(viewerOnContent = false, focusElsewhere = false))
     }
 
     @Test fun ledgerBBackToACached() {
@@ -74,20 +75,20 @@ class PlayFocusTest {
         l.reset("movie:1:0"); l.focused()
         l.reset("movie:2:0"); l.focused()
         l.reset("movie:1:0")
-        assertTrue("A again (cached record): Play takes focus", l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
+        assertTrue("A again (cached record): Play takes focus", l.focusOnLoad(viewerOnContent = false, focusElsewhere = false))
         // A cached record composes Play at once and entry focus lands: no second request.
         assertEquals(1, l.focused())
-        assertFalse(l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
+        assertFalse(l.focusOnLoad(viewerOnContent = false, focusElsewhere = false))
     }
 
     @Test fun ledgerTryAgainThenSuccess() {
         val l = PlayFocusLedger()
         l.reset("movie:1:0"); l.focused()           // "Try again" took focus on the failed load
         l.reset("movie:1:1")                        // pressed: a new attempt
-        assertTrue(l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
+        assertTrue(l.focusOnLoad(viewerOnContent = false, focusElsewhere = false))
         l.reset("movie:1:1")                        // recomposition with the same key keeps the count
         l.focused(); l.reset("movie:1:1")
-        assertFalse(l.focusOnLoad(contentHasFocus = false, focusElsewhere = false))
+        assertFalse(l.focusOnLoad(viewerOnContent = false, focusElsewhere = false))
     }
 
     @Test fun tvDetailKeysTheLedgerPerTitleAndAttempt() {
@@ -104,12 +105,26 @@ class PlayFocusTest {
         val d = tvDetail()
         assertEquals("one focus request for Play", 1, Regex("""playFocus\.focusWhenAttached\(""").findAll(d).count())
         val claim = d.substringAfter("suspend fun claimPlay()").substringBefore("\n        }")
-        assertTrue(claim.contains("focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value)"))
+        assertTrue(claim.contains("focusLedger.focusOnLoad(contentHasFocus && viewerMoved, focusElsewhere.value)"))
         // It stops as soon as Play holds focus or the viewer moves.
-        assertTrue(claim.contains("landed = { !focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value) }"))
+        assertTrue(claim.contains("landed = { !focusLedger.focusOnLoad(contentHasFocus && viewerMoved, focusElsewhere.value) }"))
         assertTrue(Regex("""LaunchedEffect\(type, id\) \{ claimPlay\(\)""").containsMatchIn(d))
         assertTrue(Regex("""LaunchedEffect\(t\.tmdbId\) \{\s*claimPlay\(\)""").containsMatchIn(d))
         assertTrue(Regex("""LaunchedEffect\(vm\.error\) \{ claimPlay\(\) \}""").containsMatchIn(d))
+    }
+
+    // User 2026-12-25 (1.2.104): the page opened on the first actor. The shell fallback focused
+    // "the first control" (a cast card, left of Play), and the page took that for the viewer's choice.
+    @Test fun onlyAnArrowKeyCountsAsTheViewersChoice() {
+        val d = tvDetail()
+        assertTrue(d.contains("var viewerMoved by remember(type, id, attempt) { mutableStateOf(false) }"))
+        assertTrue(d.contains("if (t != null && e.type == KeyEventType.KeyDown && DetailFocus.isMove(e.key)) viewerMoved = true"))
+        val shell = src("ui/tv/TvApp.kt").substringAfter("delay(if (s == Screen.Home) 4000 else 500)").substringBefore("railArmed = true")
+        assertTrue("no fallback focus on a details page", Regex("""if \(s is Screen\.Detail\) .*\n\s*else if \(.*content\.focusWhenAttached""").containsMatchIn(shell))
+        assertTrue("an arrow on the skeleton must not reach the rail", shell.contains("if (!contentHas) delay(DetailFocus.RAIL_WAIT_MS)"))
+        assertTrue("page focus opens the rail at once", src("ui/tv/TvApp.kt").contains("contentHas = it.hasFocus; if (it.hasFocus) railArmed = true"))
+        for (k in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) assertTrue(DetailFocus.isMove(k))
+        for (k in listOf(Key.DirectionCenter, Key.Enter, Key.Back)) assertFalse(DetailFocus.isMove(k))
     }
 
     // Review 2026-12-25: both titles list the same card; going Back kept focus on it, off screen.

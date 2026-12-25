@@ -187,12 +187,13 @@ class AutoFitTest {
     }
 
     /** dp stages: 20:9 phone landscape and portrait, a 4:3 tablet, a 16:9 TV. */
-    @Test fun defaultNeverCutsAndIsTheLargestOnEveryApkScreen() {
-        for ((w, h) in listOf(800.0 to 360.0, 360.0 to 800.0, 1024.0 to 768.0, 960.0 to 540.0)) {
+    @Test fun defaultCutsAtMostMaxCropAndFillsOneAxisOnEveryApkScreen() {
+        for ((w, h) in listOf(800.0 to 360.0, 360.0 to 800.0, 1024.0 to 768.0, 960.0 to 540.0, 915.0 to 412.0)) {
             for ((vw, vh) in listOf(1920.0 to 1080.0, 1920.0 to 800.0, 1440.0 to 1080.0)) {
                 for (bar in listOf(0.0, 0.125)) {
-                    val o = AutoFit.fitBox(AutoFit.modeOf(VideoFit.Fit), w, h, vw, vh, AutoFit.Bars(bar, bar))
-                    assertTrue("$w x $h $vw x $vh $bar", maxOf(o.cut.left, o.cut.top, o.cut.right, o.cut.bottom) < 1e-6)
+                    val o = AutoFit.fitBox(AutoFit.modeOf(VideoFit.Auto), w, h, vw, vh, AutoFit.Bars(bar, bar))
+                    assertTrue("$w x $h $vw x $vh $bar sides", maxOf(o.cut.left, o.cut.right) < 1e-6)
+                    assertTrue("$w x $h $vw x $vh $bar height", (o.cut.top + o.cut.bottom) / o.picture.h <= AutoFit.MAX_CROP + 1e-9)
                     assertTrue(minOf(o.black.left + o.black.right, o.black.top + o.black.bottom) < 1e-6)
                 }
             }
@@ -205,12 +206,32 @@ class AutoFitTest {
             0xff000000.toInt(), 0xffffffff.toInt(), 0xffff0000.toInt(), 0xff00ff00.toInt(), 0xff0000ff.toInt())))
     }
 
-    @Test fun everyFilmStartsInFitWholeAndAStoredChoiceIsIgnored() {
+    @Test fun everyFilmStartsInAutoAndAStoredChoiceIsIgnored() {
         val kv = MemoryKeyValue()
         kv.put(PlayerPrefs.FIT, "Fill"); kv.put(PlayerPrefs.TV_FIT, "Stretch")
         val p = PlayerPrefs(kv)
-        assertEquals(VideoFit.Fit, p.fitFor(isTv = false))
-        assertEquals(VideoFit.Fit, p.fitFor(isTv = true))
+        assertEquals(VideoFit.Auto, p.fitFor(isTv = false))
+        assertEquals(VideoFit.Auto, p.fitFor(isTv = true))
+        assertEquals("auto", AutoFit.modeOf(VideoFit.Auto))
+    }
+
+    @Test fun autoMatchesTheSharedFixture() {
+        assertEquals(0.1, AutoFit.MAX_CROP, 0.0)
+        val wrong = mutableListOf<String>()
+        for (c in cases.getValue("auto").jsonArray.map { it.jsonObject }) {
+            val name = c.getValue("name").jsonPrimitive.content
+            val (sw, sh) = nums(c.getValue("stage")); val (vw, vh) = nums(c.getValue("video"))
+            val b = c["bars"]?.let { nums(it) } ?: listOf(0.0, 0.0, 0.0, 0.0)
+            val bars = AutoFit.Bars(b[0], b[1], b[2], b[3])
+            val cut = AutoFit.widthCut(sw, sh, vw, vh, bars)
+            if (abs(cut - c.getValue("cut").jsonPrimitive.double) > 5e-4) wrong += "$name cut $cut"
+            val got = AutoFit.resolveFit("auto", sw, sh, vw, vh, bars)
+            if (got != c.getValue("want").jsonPrimitive.content) wrong += "$name -> $got"
+            if (AutoFit.resolveFit("width", sw, sh, vw, vh, bars) != "width") wrong += "$name hand Fit width"
+            val o = AutoFit.fitBox("auto", sw, sh, vw, vh, bars)
+            if (o.visible.y < -1e-6 || o.visible.y + o.visible.h > sh + 1e-6) wrong += "$name visible off screen"
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
     @Test fun playerScreenPlacesTheSurfaceFromFitBoxAndDoesNotSaveTheChoice() {
@@ -238,8 +259,36 @@ class AutoFitTest {
         assertTrue(src.contains("if (tracker.vetoed && !forgotten) { forgotten = true; BarStore.get(ctx).drop(k)"))
         assertTrue(src.contains("tracker.seek()"))
         // Grows over GROW_MS, snaps on release and when system animations are off.
-        assertTrue(src.contains("smoothBars(rememberBakedBars(vm, surfaceView, sample))"))
+        assertTrue(src.contains("val found = rememberBakedBars(vm, surfaceView, sample)"))
+        assertTrue("no stale crop once sampling stops", src.contains("return if (sample) bars else AutoFit.NO_BARS"))
+        assertTrue(src.contains("val bars = smoothBars(found)"))
+        // Auto is decided on the real (not animating) bars, on every recomposition (resize, rotation).
+        assertTrue(src.contains("AutoFit.resolveFit(\"auto\", sw, sh, frameW, frameH, found)"))
+        // The layout mode is resolved from the real bars too, not from the animating ones.
+        assertTrue(src.contains("val mode = AutoFit.resolveFit(AutoFit.modeOf(fit), sw, sh, frameW, frameH, found)"))
+        assertTrue(src.contains("val lay = AutoFit.fitBox(mode, sw, sh, frameW, frameH, bars)"))
         assertTrue(src.contains("ANIMATOR_DURATION_SCALE"))
         assertTrue(src.contains("if (grow && motion) tween(AutoFit.GROW_MS) else androidx.compose.animation.core.snap()"))
+    }
+
+    /** Review 2026-12-25: Auto named from raw bars but laid out from smoothed bars jumped from whole to full width. */
+    @Test fun autoGrowsIntoFullWidthWithoutAJump() {
+        // 16:9 frame with baked 2.39 bars on a 1921x967 window: whole picture with no bars, full width with them.
+        val sw = 1921.0; val sh = 967.0; val vw = 1920.0; val vh = 1080.0
+        val found = AutoFit.Bars(top = 0.125, bottom = 0.125)
+        assertEquals("contain", AutoFit.resolveFit("auto", sw, sh, vw, vh, AutoFit.NO_BARS))
+        assertEquals("width", AutoFit.resolveFit("auto", sw, sh, vw, vh, found))
+        fun widths(decideOn: (AutoFit.Bars) -> AutoFit.Bars) = (0..20).map { i ->
+            val t = i / 20.0
+            val now = AutoFit.Bars(top = found.top * t, bottom = found.bottom * t)
+            AutoFit.fitBox(AutoFit.resolveFit("auto", sw, sh, vw, vh, decideOn(now)), sw, sh, vw, vh, now).visible.w
+        }
+        val maxStep = { w: List<Double> -> w.zipWithNext { a, b -> abs(b - a) }.maxOrNull()!! }
+        // Old way (decided on the smoothed bars): one frame jumps by over 5% of the width.
+        assertTrue(maxStep(widths { it }) > 0.05 * sw)
+        // New way (decided once on the real bars): no jump, the width never shrinks.
+        val good = widths { found }
+        assertTrue("step ${maxStep(good)}", maxStep(good) < 0.01 * sw)
+        assertTrue(good.zipWithNext().all { (a, b) -> b >= a - 1e-6 })
     }
 }

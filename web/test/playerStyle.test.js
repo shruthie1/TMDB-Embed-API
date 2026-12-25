@@ -169,3 +169,12 @@ describe('player style', () => {
     expect(decl(r.body, 'display')).toBe('none');
   });
 });
+
+describe('TV bar headings read whole (review 2026-12-25: "PIC...", "SER...")', () => {
+  // Measured at 1920x1080 on ?tv=1&native=1: "Subtitles" needed 119px in a 76px
+  // column with 12px side padding. The column is 112px and the padding is gone.
+  it('label column is 112px with no side padding', () => {
+    expect(css).toContain(':root .player .tvbar{--tvbar-k:112px}');
+    expect(css).toContain(':root .player .tvbar-k{padding-left:0;padding-right:0;letter-spacing:.04em}');
+  });
+});

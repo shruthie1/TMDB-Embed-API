@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { AUTOFIT, BarMemory, BarTracker, NO_BARS, fitBox, lumaFromRgba, memoryKey, scanFrame, shouldSample, videoStyle } from './autoFit';
+import { AUTOFIT, BarMemory, BarTracker, NO_BARS, fitBox, lumaFromRgba, memoryKey, resolveFit, scanFrame, shouldSample, videoStyle } from './autoFit';
 
 /**
  * Sure results per file (title, provider, row, frame size), so the next play
@@ -176,16 +176,24 @@ export function useAutoFit({ videoRef, stageRef, fit, native = false, file = nul
     return () => { dead = true; stats.active = false; clearTimeout(timer); video.removeEventListener('seeking', onSeek); };
   }, [videoRef, active, sourceGen, fileKey]);
 
-  if (!stage || !frame) return { layout: null, style: undefined };
+  if (!stage || !frame) return { layout: null, style: undefined, resolved: null, autoAs: null };
   // Native controls can crop the bars only with object-view-box; without it
   // the frame is fitted as it is, and the maths must say so.
   const canCrop = !native || (typeof CSS !== 'undefined' && CSS.supports?.('object-view-box', 'inset(0%)'));
-  const used = canCrop ? bars : NO_BARS;
-  const layout = { bars: used, ...fitBox({ mode: fit, stageW: stage.w, stageH: stage.h, videoW: frame.w, videoH: frame.h, bars: used }) };
-  const style = videoStyle(layout, { mode: fit, native, stageH: stage.h });
+  // Bars count only while they are being checked: with sampling off nothing would release a
+  // crop, so bars found in Fill would keep cutting a full-frame scene after going back to Auto.
+  const used = canCrop && active ? bars : NO_BARS;
+  // 'auto' becomes 'width' or 'contain' here, re-decided on every resize,
+  // rotation, frame or bars change (MAX_CROP rule).
+  const size = { stageW: stage.w, stageH: stage.h, videoW: frame.w, videoH: frame.h, bars: used };
+  const resolved = resolveFit({ mode: fit, ...size });
+  // What Auto would do here, for its menu label, whatever fit is chosen now (as on the APK).
+  const autoAs = resolveFit({ mode: 'auto', ...size });
+  const layout = { bars: used, ...fitBox({ mode: resolved, ...size }) };
+  const style = videoStyle(layout, { mode: resolved, native, stageH: stage.h });
   if (grow && !native && style) {
     const ms = `${AUTOFIT.GROW_MS}ms ease-out`;
     style.transition = `left ${ms}, top ${ms}, width ${ms}, height ${ms}`;
   }
-  return { layout, style };
+  return { layout, style, resolved, autoAs };
 }

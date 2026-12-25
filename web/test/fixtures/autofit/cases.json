@@ -1801,6 +1801,32 @@
     0
    ],
    "sample": false
+  },
+  {
+   "name": "auto, 16:9 frame on a 16:9 TV: no frame reads",
+   "mode": "auto",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "sample": false
+  },
+  {
+   "name": "auto, 16:9 frame in a 1921x967 window: reads frames",
+   "mode": "auto",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "sample": true
   }
  ],
  "boxes": [
@@ -2055,6 +2081,42 @@
     0,
     0
    ]
+  },
+  {
+   "name": "auto on 1921x967, 16:9 with no bars: same as whole picture",
+   "mode": "auto",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "raster": [
+    100.94,
+    0,
+    1719.11,
+    967
+   ],
+   "visible": [
+    100.94,
+    0,
+    1719.11,
+    967
+   ],
+   "cut": [
+    0,
+    0,
+    0,
+    0
+   ]
   }
  ],
  "memory": [
@@ -2252,5 +2314,182 @@
    "NaN",
    1
   ]
+ ],
+ "auto": [
+  {
+   "name": "9% crop: fills the width",
+   "stage": [
+    1600,
+    819
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "width",
+   "cut": 0.09
+  },
+  {
+   "name": "10% crop: fills the width (the limit is inclusive)",
+   "stage": [
+    1600,
+    810
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "width",
+   "cut": 0.1
+  },
+  {
+   "name": "11% crop: whole picture",
+   "stage": [
+    1600,
+    801
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "contain",
+   "cut": 0.11
+  },
+  {
+   "name": "16:9 on a 20:9 phone (20%): whole picture",
+   "stage": [
+    2400,
+    1080
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "contain",
+   "cut": 0.2
+  },
+  {
+   "name": "16:9 on a 20:9 phone in dp (915x412): whole picture",
+   "stage": [
+    915,
+    412
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "contain",
+   "cut": 0.2
+  },
+  {
+   "name": "4:3 on a TV (25%): whole picture",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1440,
+    1080
+   ],
+   "want": "contain",
+   "cut": 0.25
+  },
+  {
+   "name": "2.39:1 on a TV: fills the width",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1920,
+    804
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "2.39:1 on a 20:9 phone: fills the width",
+   "stage": [
+    2400,
+    1080
+   ],
+   "video": [
+    1920,
+    804
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "16:9 in a 1921x967 window (10.5%): whole picture",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "contain",
+   "cut": 0.1051
+  },
+  {
+   "name": "16:9 on 1440x900: fills the width, nothing cut",
+   "stage": [
+    1440,
+    900
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "baked 2.39 bars in a 16:9 frame, 1921x967: the visible picture fills the width",
+   "stage": [
+    1921,
+    967
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "bars": [
+    0.125,
+    0.125,
+    0,
+    0
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "portrait phone 390x844, 16:9: fills the width",
+   "stage": [
+    390,
+    844
+   ],
+   "video": [
+    1920,
+    1080
+   ],
+   "want": "width",
+   "cut": 0
+  },
+  {
+   "name": "9:16 clip on a TV: whole picture",
+   "stage": [
+    1920,
+    1080
+   ],
+   "video": [
+    1080,
+    1920
+   ],
+   "want": "contain",
+   "cut": 0.6836
+  }
  ]
 }

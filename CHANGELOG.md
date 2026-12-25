@@ -9,14 +9,19 @@ All notable changes to this project will be documented in this file.
 - **Default picture fit is Auto** (web and APK, every screen): the picture fills the width unless
   that cuts more than 10% of the real picture height (after baked black bars), then the whole
   picture shows. It re-checks on resize and rotation. The menu shows "Auto (full width)" or
-  "Auto (whole picture)". Fit width by hand always fills the width. One shared limit,
-  `MAX_CROP` 0.1, and one shared fixture for both clients.
+  "Auto (whole picture)", or "Auto" before the picture size is known. TV without the native bar
+  gets Settings > Picture. Fit width by hand always fills the width. One shared limit,
+  `MAX_CROP` 0.1, and one shared fixture for both clients. A crop found in Fill no longer stays
+  after going back to Auto.
 
 ### Fixed
 
 - **TV details page**: focus goes to Play only when nothing else holds it (page, rail or update
   bar), once per title and attempt. A fast load no longer pulls focus back to Play (APK). Each
   title has its own page, so Back never leaves focus on a card that is off screen.
+- **TV details page opens on Play again** (APK, broke in 1.2.104): it opened on the first actor.
+  The shell no longer focuses the first control on a details page, and only an arrow key press
+  counts as the viewer moving away from Play.
 - **CastleTV finds titles whose words are joined or split differently** (server): "Aakasamlo Oka
   Tara" now matches Castle's "Aakasam Lo Oka Tara". A film TMDB lists under an English title is
   also searched by its romanised other names, with the year checked.

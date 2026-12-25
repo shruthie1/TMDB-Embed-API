@@ -337,13 +337,14 @@ class LastProviderStore(private val kv: KeyValue, private val now: () -> Long = 
  * the player draws on a bare SurfaceView, so PlayerScreen sizes it itself.
  */
 enum class VideoFit(val label: String, val resizeMode: Int) {
+    Auto("Auto", 0),             // default: full width unless that cuts over 10% of the picture height (AutoFit.MAX_CROP)
     Fit("Fit", 0),               // RESIZE_MODE_FIT: whole picture, bars where the shapes differ
     Fill("Fill", 4),             // RESIZE_MODE_ZOOM: fill the screen, crop the overflow
     FitWidth("Fit width", 1),    // RESIZE_MODE_FIXED_WIDTH: full width, crop top and bottom
     Stretch("Stretch", 3);       // RESIZE_MODE_FILL: fill the screen, distort
 
-    /** Phone bar button cycle: Fit width (default), Fit, Fill, Stretch, round. */
-    fun next(): VideoFit = when (this) { FitWidth -> Fit; Fit -> Fill; Fill -> Stretch; Stretch -> FitWidth }
+    /** Phone bar button cycle: Auto (default), Fit width, Fit, Fill, Stretch, round. */
+    fun next(): VideoFit = when (this) { Auto -> FitWidth; FitWidth -> Fit; Fit -> Fill; Fill -> Stretch; Stretch -> Auto }
 
     companion object {
         fun parse(s: String?): VideoFit? = entries.firstOrNull { it.name == s }
@@ -373,7 +374,7 @@ class PlayerPrefs(private val kv: KeyValue) {
      * value does no harm, but nothing writes them any more.
      */
     @Suppress("UNUSED_PARAMETER")
-    fun fitFor(isTv: Boolean): VideoFit = VideoFit.Fit
+    fun fitFor(isTv: Boolean): VideoFit = VideoFit.Auto
 
     /** Subtitles on/off, client-wide, from the last explicit pick; null = never chosen (SubsPolicy). */
     var subsOn: Boolean?

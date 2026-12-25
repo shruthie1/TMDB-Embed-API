@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AUTOFIT, BarMemory, BarTracker, DEFAULT_FIT, memoryKey, safePar, RATIOS, fitBox, frameVote, scanFrame, shouldSample, videoStyle } from '../lib/player/autoFit';
+import { autoLabel, AUTOFIT, BarMemory, BarTracker, DEFAULT_FIT, memoryKey, safePar, resolveFit, widthCut, RATIOS, fitBox, frameVote, scanFrame, shouldSample, videoStyle } from '../lib/player/autoFit';
 
 /**
  * Picture fit from the real picture (baked bars removed), web side.
@@ -64,6 +64,25 @@ describe('BarTracker (shared fixture)', () => {
   });
 });
 
+describe('default fit (shared fixture): fill the width unless that cuts more than MAX_CROP', () => {
+  it('limit is 10% of the visible picture height', () => expect(AUTOFIT.MAX_CROP).toBe(0.1));
+  it('the default is auto', () => expect(DEFAULT_FIT).toBe('auto'));
+  for (const c of cases.auto) {
+    it(c.name, () => {
+      const [top, bottom, left, right] = c.bars || [0, 0, 0, 0];
+      const a = { stageW: c.stage[0], stageH: c.stage[1], videoW: c.video[0], videoH: c.video[1], bars: { top, bottom, left, right } };
+      expect(widthCut(a)).toBeCloseTo(c.cut, 3);
+      expect(resolveFit({ mode: 'auto', ...a })).toBe(c.want);
+      // a hand choice of Fit width always fills the width
+      expect(resolveFit({ mode: 'width', ...a })).toBe('width');
+      // subtitles stay on screen: the visible box is inside the stage
+      const o = fitBox({ mode: 'auto', ...a });
+      expect(o.visible.y).toBeGreaterThanOrEqual(-1e-6);
+      expect(o.visible.y + o.visible.h).toBeLessThanOrEqual(c.stage[1] + 1e-6);
+    });
+  }
+});
+
 describe('safePar (shared fixture): a broken pixel ratio counts as 1', () => {
   for (const [r, want] of cases.par) it(`${r} -> ${want}`, () => expect(safePar(Number(r))).toBe(want));
 });
@@ -110,14 +129,15 @@ describe('fitBox (shared fixture)', () => {
     });
   }
 
-  it('the default never cuts picture, on any screen, with or without bars', () => {
-    for (const [W, H] of [[1921, 967], [390, 844], [844, 390], [2560, 1080], [1024, 768], [1920, 1080]]) {
+  it('the default never cuts more than MAX_CROP of the picture height, and never the sides', () => {
+    for (const [W, H] of [[1921, 967], [390, 844], [844, 390], [2560, 1080], [1024, 768], [1920, 1080], [915, 412], [1440, 900]]) {
       for (const [vw, vh] of [[1920, 1080], [1920, 800], [1440, 1080]]) {
         for (const bar of [0, 0.125]) {
           const o = fitBox({ mode: DEFAULT_FIT, stageW: W, stageH: H, videoW: vw, videoH: vh,
                              bars: { top: bar, bottom: bar, left: 0, right: 0 } });
-          expect(Math.max(o.cut.left, o.cut.top, o.cut.right, o.cut.bottom)).toBeLessThan(1e-6);
-          // and it is the largest: one axis touches the stage
+          expect(Math.max(o.cut.left, o.cut.right)).toBeLessThan(1e-6);
+          expect((o.cut.top + o.cut.bottom) / o.picture.h).toBeLessThanOrEqual(AUTOFIT.MAX_CROP + 1e-9);
+          // and it fills one axis of the stage
           expect(Math.min(o.black.left + o.black.right, o.black.top + o.black.bottom)).toBeLessThan(1e-6);
         }
       }
@@ -167,10 +187,26 @@ describe('web and APK use the same values', () => {
     expect(m, 'AutoFit.kt declares RATIOS').not.toBeNull();
     expect(m[1].split(',').map(Number)).toEqual([...RATIOS]);
   });
-  it('default mode is Fit whole on both', () => {
-    expect(DEFAULT_FIT).toBe('contain');
+  it('the default names what it does with the same words on both', () => {
+    const kt = read('../../android/app/src/main/java/com/chitram/app/ui/common/PlayerMenuLayout.kt');
+    expect(autoLabel('width')).toBe('Auto (full width)');
+    expect(autoLabel('contain')).toBe('Auto (whole picture)');
+    expect(autoLabel(null)).toBe('Auto');
+    expect(kt).toContain('"width" -> "Auto (full width)"');
+    expect(kt).toContain('"contain" -> "Auto (whole picture)"');
+    expect(kt).toContain('else -> "Auto"');
+    // Settings > Picture: same rows, order and words on both.
+    const order = kt.match(/val FIT_ORDER = listOf\(([\s\S]*?)\)/)[1].match(/VideoFit\.(\w+)/g).map((x) => x.slice(9));
+    expect(order).toEqual(['Auto', 'FitWidth', 'Fit', 'Fill', 'Stretch']);
+    for (const [f, w] of [['FitWidth', 'Fit width'], ['Fit', 'Fit whole'], ['Fill', 'Fill screen'], ['Stretch', 'Stretch']]) {
+      expect(kt).toContain(`VideoFit.${f} -> "${w}"`);
+    }
+    expect(read('../components/player/TvBar.jsx')).toMatch(/\['auto', autoLabel\(autoAs\)\]/);
+  });
+  it('default mode is auto on both', () => {
+    expect(DEFAULT_FIT).toBe('auto');
     expect(read('../../android/app/src/main/java/com/chitram/app/data/Store.kt'))
-      .toMatch(/fun fitFor\(isTv: Boolean\): VideoFit = VideoFit\.Fit\b/);
+      .toMatch(/fun fitFor\(isTv: Boolean\): VideoFit = VideoFit\.Auto\b/);
   });
 });
 

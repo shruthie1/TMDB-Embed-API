@@ -40,19 +40,32 @@ class PlayerMenuLayoutTest {
         }
     }
     @Test fun tvFitRowsCheckCurrentAndApplyInPlace() {
-        val rows = fitItems(VideoFit.Fit)
-        assertEquals(listOf("Fit", "Fill", "Fit width", "Stretch"), rows.map { it.label })
+        val rows = fitItems(VideoFit.Fit, autoAs = "width")
+        // Same order and words as web Settings > Picture.
+        assertEquals(listOf("Auto (full width)", "Fit width", "Fit whole", "Fill screen", "Stretch"), rows.map { it.label })
         assertEquals(listOf("fit:Fit"), rows.filter { it.selected }.map { it.key })
         assertTrue("the panel title already says Picture", rows.all { it.group.isEmpty() })
-        assertEquals("Full width, sides never cut", rows[2].detail)
-        assertEquals(MenuTap.Fit, menuTap(rows[2])) // pick: apply, sheet stays open
-        assertEquals(MenuTap.Close, menuTap(rows[0])) // re-pick current: close (A2)
+        assertEquals("Full width, sides never cut", rows[1].detail)
+        assertEquals(MenuTap.Fit, menuTap(rows[1])) // pick: apply, sheet stays open
+        assertEquals(MenuTap.Close, menuTap(rows[2])) // re-pick current: close (A2)
+        // the default names what it is doing now
+        val auto = fitItems(VideoFit.Auto, autoAs = "contain")
+        assertEquals(listOf("fit:Auto"), auto.filter { it.selected }.map { it.key })
+        assertEquals("Auto (whole picture)", auto[0].label)
+        // before the frame size is known it says only "Auto", as web does
+        assertEquals("Auto", fitItems(VideoFit.Auto, autoAs = "")[0].label)
+        assertEquals("Auto", fitItems(VideoFit.Auto)[0].label)
+    }
+    @Test fun autoLabelIsPlainUntilTheFrameIsKnown() {
+        val src = java.io.File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
+        assertTrue(src.contains("var autoAs by remember { mutableStateOf(\"\") }"))
+        assertTrue(src.contains("val shown = if (vs.width > 0 && vs.height > 0) resolved else \"\""))
     }
     /** Below four quality rows the picture options were off screen (TV, 1.2.98): they get their own bar button. */
     @Test fun tvPictureOptionsHaveTheirOwnBarButtonAndLeaveTheQualitySheet() {
         val src = java.io.File("src/main/java/com/chitram/app/ui/common/PlayerScreen.kt").readText()
         assertTrue(src.contains("Menu.Quality -> vm.qualityItems()\n"))
-        assertTrue(src.contains("Menu.Picture -> fitItems(fit)\n"))
+        assertTrue(src.contains("Menu.Picture -> fitItems(fit, autoAs)\n"))
         assertTrue(Regex("""if \(isTv\) CtlButton\(fitGlyph, "Picture: .*anchor\(Menu\.Picture\).*onMenu\(Menu\.Picture\)""").containsMatchIn(src))
     }
     /** Same cases as web/test/qualityName.test.js. */

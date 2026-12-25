@@ -241,12 +241,12 @@ describe('picture fit in the settings sheet', () => {
   const rows = (c) => [...c.querySelectorAll('.pmenu-sheet [role="menuitemradio"]')]
     .map(b => b.textContent.trim());
 
-  it('lists Fit width, Fit whole, Fill screen and Stretch on a phone, current one ticked', () => {
+  it('lists Auto, Fit width, Fit whole, Fill screen and Stretch on a phone, current one ticked', () => {
     isCompact = true;
     const onSetFit = vi.fn();
-    const { container, unmount } = openSheet({ fit: 'cover', onSetFit }, 'Picture');
+    const { container, unmount } = openSheet({ fit: 'cover', autoAs: 'width', onSetFit }, 'Picture');
     const r = rows(container);
-    const fits = ['Fit width', 'Fit whole', 'Fill screen', 'Stretch'];
+    const fits = ['Auto (full width)', 'Fit width', 'Fit whole', 'Fill screen', 'Stretch'];
     expect(r.filter(t => fits.includes(t))).toEqual(fits);
     const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
     expect(on).toContain('Fill screen');
@@ -257,12 +257,15 @@ describe('picture fit in the settings sheet', () => {
     unmount(); isCompact = false;
   });
 
-  it('ticks Fit whole when no fit is passed (the default)', () => {
+  it('ticks Auto when no fit is passed (the default), naming what it does', () => {
     isCompact = true;
-    const { container, unmount } = openSheet({ onSetFit: () => {} }, 'Picture');
-    const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
-    expect(on).toContain('Fit whole');
-    unmount(); isCompact = false;
+    for (const [autoAs, name] of [['width', 'Auto (full width)'], ['contain', 'Auto (whole picture)']]) {
+      const { container, unmount } = openSheet({ autoAs, onSetFit: () => {} }, 'Picture');
+      const on = [...container.querySelectorAll('.pmenu-sheet [aria-checked="true"]')].map(b => b.textContent.trim());
+      expect(on).toEqual([name]);
+      unmount();
+    }
+    isCompact = false;
   });
 
   it('stays out of the desktop sheet, where the row has the fit icon', () => {

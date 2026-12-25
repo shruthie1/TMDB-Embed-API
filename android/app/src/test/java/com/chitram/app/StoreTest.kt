@@ -21,18 +21,19 @@ class StoreTest {
         val kv = MemoryKeyValue()
         val p = PlayerPrefs(kv)
         assertEquals(null, p.fit) // nothing chosen yet
-        assertEquals(VideoFit.Fit, p.fitFor(isTv = false)) // phone: whole real picture by default
-        assertEquals(VideoFit.Fit, p.fitFor(isTv = true)) // TV: whole real picture by default
+        assertEquals(VideoFit.Auto, p.fitFor(isTv = false)) // phone: auto (full width up to a 10% cut) by default
+        assertEquals(VideoFit.Auto, p.fitFor(isTv = true)) // TV: same
+        assertEquals(VideoFit.FitWidth, VideoFit.Auto.next())
         assertEquals(VideoFit.Fit, VideoFit.FitWidth.next())
         assertEquals(VideoFit.Fill, VideoFit.Fit.next())
         assertEquals(VideoFit.Stretch, VideoFit.Fill.next())
-        assertEquals(VideoFit.FitWidth, VideoFit.Stretch.next())
+        assertEquals(VideoFit.Auto, VideoFit.Stretch.next())
         p.fit = VideoFit.Fill
-        assertEquals(VideoFit.Fit, PlayerPrefs(kv).fitFor(isTv = false)) // an old crop choice does not stick
+        assertEquals(VideoFit.Auto, PlayerPrefs(kv).fitFor(isTv = false)) // an old crop choice does not stick
         kv.put(PlayerPrefs.TV_FIT, "Stretch")
-        assertEquals(VideoFit.Fit, PlayerPrefs(kv).fitFor(isTv = true))
-        // media3 AspectRatioFrameLayout: FIT 0, FIXED_WIDTH 1, FILL 3, ZOOM 4
-        assertEquals(listOf(0, 4, 1, 3), VideoFit.entries.map { it.resizeMode })
+        assertEquals(VideoFit.Auto, PlayerPrefs(kv).fitFor(isTv = true))
+        // media3 AspectRatioFrameLayout: FIT 0, FIXED_WIDTH 1, FILL 3, ZOOM 4 (Auto has none: PlayerScreen sizes it)
+        assertEquals(listOf(0, 0, 4, 1, 3), VideoFit.entries.map { it.resizeMode })
     }
 
     @Test fun languagePrefs() {

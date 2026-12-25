@@ -1036,19 +1036,18 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
    * how much the viewer minds either bars or a crop.
    */
   const [fit, setFit] = useState(DEFAULT_FIT);
-  // Every film starts in 'Fit whole' (contain) on the REAL picture: the
-  // largest picture the current screen can show with nothing cut, baked bars
-  // removed (autoFit.js). The owner's 2026-11-21 'full width, nothing cut'
-  // used to be 'width', but on a screen wider than the film that cut nothing
-  // only because it secretly fell back to contain; now 'width' really spans
-  // the width. A hand choice holds for this film only: the previous choice is
-  // deliberately not restored. The picker is one press away.
+  // Every film starts in 'auto' on the REAL picture (baked bars removed,
+  // autoFit.js): it fills the width unless that would cut more than
+  // AUTOFIT.MAX_CROP (10%) of the picture height, then it shows the whole
+  // picture. Re-decided on every resize and rotation (owner, 2026-12-25).
+  // A hand choice holds for this film only: the previous choice is
+  // deliberately not restored. Fit width by hand always fills the width.
   //
   // The value is still WRITTEN on change, so nothing else that reads
   // chitram.fit breaks; it is simply not read back at startup.
   const cycleFit = useCallback(() => {
     setFit(f => {
-      const next = f === 'width' ? 'contain' : f === 'contain' ? 'cover' : f === 'cover' ? 'fill' : 'width';
+      const next = f === 'auto' ? 'width' : f === 'width' ? 'contain' : f === 'contain' ? 'cover' : f === 'cover' ? 'fill' : 'auto';
       try { localStorage.setItem('chitram.fit', next); } catch { /* private mode */ }
       // No toast. A fit change is the most self-evident action in the player -
       // the picture visibly reframes - so naming it puts a card over the very
@@ -1066,7 +1065,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
    * through here.
    */
   const applyFit = useCallback((next) => {
-    if (!['width', 'contain', 'cover', 'fill'].includes(next)) return;
+    if (!['auto', 'width', 'contain', 'cover', 'fill'].includes(next)) return;
     setFit(next);
     try { localStorage.setItem('chitram.fit', next); } catch { /* private mode */ }
     // Silent, like cycleFit: the reframe is its own feedback, and the settings
@@ -1185,7 +1184,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
        [autoFitRow?.name || stream.name, autoFitRow?.quality || stream.quality].filter(Boolean).join(' ')]
     : null;
   const autoFit = useAutoFit({ videoRef, stageRef: playerRef, fit, native: useNative, file: autoFitFile });
-  const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl, fit,
+  const cues = useCueOverlay({ videoRef, subUrl: subtitles.subUrl, fit: autoFit.resolved || (fit === 'auto' ? 'contain' : fit),
                                enabled: !useNative, layout: autoFit.layout });
   const revealControls = controls.reveal;
   // The bar control a remote last stood on: revealing the bar returns there.
@@ -2631,7 +2630,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
                                  : `Switching to ${l?.label ?? 'another quality'}…`);
             hls.pickLevel(i);
           }}
-          fit={fit}
+          fit={fit} autoAs={autoFit.autoAs}
           onSetFit={applyFit}
           subs={subtitles.subs}
           currentSub={subtitles.currentSub}
@@ -2694,7 +2693,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           subStatus={subtitles.listStatus}
           currentSub={subtitles.currentSub}
           subLoading={subtitles.subLoading}
-          fit={fit} onCycleFit={cycleFit} onSetFit={applyFit}
+          fit={fit} autoAs={autoFit.autoAs} onCycleFit={cycleFit} onSetFit={applyFit}
           onPickSub={subtitles.setCurrentSub}
           subPrefs={subtitles.prefs}
           onSubPrefs={subtitles.updatePrefs}

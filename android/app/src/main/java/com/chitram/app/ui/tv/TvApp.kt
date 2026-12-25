@@ -359,7 +359,14 @@ fun TvApp(nav: Nav) = TvScaled {
                 delay(if (s == Screen.Home) 4000 else 500)
                 // Nothing claimed: the page's first control, retried until it lands.
                 // Not while the viewer is in the update bar.
-                if (!contentHas && !barHolding.value) content.focusWhenAttached(landed = { contentHas })
+                // The details page claims Play itself. "First control" there is the first cast
+                // card (it sits left of Play), and it won when the title landed in this
+                // window (user 2026-12-25: opened on the first actor).
+                // The rail stays closed until Play or Try again holds focus (that arms it above): an
+                // arrow pressed on the loading skeleton went to the rail, and Play never got focus.
+                // The long wait only covers a page that never loads or fails.
+                if (s is Screen.Detail) { if (!contentHas) delay(DetailFocus.RAIL_WAIT_MS) }
+                else if (!contentHas && !barHolding.value) content.focusWhenAttached(landed = { contentHas })
                 railArmed = true
             }
             CompositionLocalProvider(
@@ -1058,9 +1065,15 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
     focusLedger.reset("$type:$id:$attempt")
     // True while focus is on the page content (Play, seasons, rows): a viewer there stays.
     var contentHasFocus by remember { mutableStateOf(false) }
+    // An arrow key pressed on the loaded page. Focus alone is not a choice: the system or a
+    // fallback can put it on a cast card while the page opens, and Play then takes it back.
+    var viewerMoved by remember(type, id, attempt) { mutableStateOf(false) }
     // The rail or the update bar holds focus (the app shell).
     val focusElsewhere = LocalFocusElsewhere.current
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        if (t != null && e.type == KeyEventType.KeyDown && DetailFocus.isMove(e.key)) viewerMoved = true
+        false
+    }) {
         // Hero backdrop, matched to the web .hero-art (owner, 2026-11-21: rewrite,
         // stop patching; refined to match the HOME carousel fade, which the owner
         // approved). The art starts at the very top (NO top padding, no black band)
@@ -1100,12 +1113,12 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
         // the title lands, from wherever a D-pad key put it during loading; a
         // failed load focuses "Try again" in Play's place. Play -> Resume keeps the node.
         // One rule for every path (review 2026-12-25: the entry effect focused Play on
-        // its own when the title landed within ~0.5 s): only while nothing real holds
-        // focus, and only until Play has held it once for this title and attempt.
-        // It stops as soon as Play holds focus or the viewer moves.
+        // its own when the title landed within ~0.5 s): until Play has held focus once for
+        // this title and attempt, unless the viewer moved with an arrow key or is in the
+        // rail or update bar.
         suspend fun claimPlay() {
-            if (!focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value)) return
-            playFocus.focusWhenAttached(landed = { !focusLedger.focusOnLoad(contentHasFocus, focusElsewhere.value) })
+            if (!focusLedger.focusOnLoad(contentHasFocus && viewerMoved, focusElsewhere.value)) return
+            playFocus.focusWhenAttached(landed = { !focusLedger.focusOnLoad(contentHasFocus && viewerMoved, focusElsewhere.value) })
         }
         LaunchedEffect(type, id) { claimPlay(); detailList.scrollToItem(0) }
         if (t != null) LaunchedEffect(t.tmdbId) {

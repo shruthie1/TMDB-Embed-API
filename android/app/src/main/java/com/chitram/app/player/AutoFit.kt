@@ -35,6 +35,7 @@ object AutoFit {
     const val SLOW_MS = 1000L
     const val FAST_SAMPLES = 20
     const val SHAPE_GAIN = 0.02
+    const val MAX_CROP = 0.1
     const val COPY_LIMIT_MS = 250L
     const val MEMORY_MAX = 200
     const val GROW_MS = 250
@@ -59,7 +60,7 @@ object AutoFit {
      */
     fun shouldSample(mode: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double): Boolean {
         if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return false
-        if (mode != "contain") return true
+        if (mode != "contain" && mode != "auto") return true
         return abs((stageW / stageH) / (videoW / videoH) - 1) > SHAPE_GAIN
     }
 
@@ -102,6 +103,7 @@ object AutoFit {
 
     /** web fit names: contain (Fit whole), width, cover (Fill screen), fill (Stretch). */
     fun modeOf(f: VideoFit): String = when (f) {
+        VideoFit.Auto -> "auto"
         VideoFit.Fit -> "contain"
         VideoFit.FitWidth -> "width"
         VideoFit.Fill -> "cover"
@@ -283,7 +285,19 @@ object AutoFit {
     }
 
     /** Where the frame and the real picture go on a stage (same maths as web fitBox). */
-    fun fitBox(mode: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): Layout {
+    /** Share of the visible picture height that filling the width would cut (web widthCut). */
+    fun widthCut(stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): Double {
+        if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return 0.0
+        val o = fitBox("width", stageW, stageH, videoW, videoH, bars)
+        return if (o.picture.h > 0) (o.cut.top + o.cut.bottom) / o.picture.h else 0.0
+    }
+
+    /** auto = full width unless that cuts more than [MAX_CROP] of the picture height, else whole (web resolveFit). */
+    fun resolveFit(mode: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): String =
+        if (mode != "auto") mode else if (widthCut(stageW, stageH, videoW, videoH, bars) <= MAX_CROP + 1e-9) "width" else "contain"
+
+    fun fitBox(mode0: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): Layout {
+        val mode = if (mode0 == "auto") resolveFit(mode0, stageW, stageH, videoW, videoH, bars) else mode0
         val aw = videoW * (1 - bars.left - bars.right)
         val ah = videoH * (1 - bars.top - bars.bottom)
         val sx: Double; val sy: Double

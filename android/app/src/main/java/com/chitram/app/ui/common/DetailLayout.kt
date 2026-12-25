@@ -1,5 +1,7 @@
 package com.chitram.app.ui.common
 
+import androidx.compose.ui.input.key.Key
+
 /**
  * Detail page shape by window size (owner 2026-11-24). Phone landscape showed the
  * backdrop as a 43% strip and pushed Play below the screen edge.
@@ -61,11 +63,18 @@ object DetailFocus {
 
     /**
      * Ask for focus when the title lands only if Play never had it and the viewer
-     * has not moved anywhere real: content on the page, the rail or the update
-     * bar (web claimPlay, review 2026-12-25). Every path that focuses Play uses it.
+     * has not moved anywhere real: by arrow key to content on the page, or to the rail
+     * or the update bar (web claimPlay, review 2026-12-25). Every path that focuses Play
+     * uses it. Focus on content without an arrow key is not the viewer's choice.
      */
-    fun focusOnLoad(playFocusedBefore: Int, contentHasFocus: Boolean, focusElsewhere: Boolean): Boolean =
-        playFocusedBefore == 0 && !contentHasFocus && !focusElsewhere
+    fun focusOnLoad(playFocusedBefore: Int, viewerOnContent: Boolean, focusElsewhere: Boolean): Boolean =
+        playFocusedBefore == 0 && !viewerOnContent && !focusElsewhere
+
+    /** How long the TV rail waits for a details page to take focus. */
+    const val RAIL_WAIT_MS = 15_000L
+
+    fun isMove(key: Key): Boolean =
+        key == Key.DirectionUp || key == Key.DirectionDown || key == Key.DirectionLeft || key == Key.DirectionRight
 }
 
 /**
@@ -79,6 +88,6 @@ class PlayFocusLedger {
     fun reset(newKey: Any) { if (newKey != key) { key = newKey; count = 0 } }
     /** Play took focus; returns how many times for this key. */
     fun focused(): Int = ++count
-    fun focusOnLoad(contentHasFocus: Boolean, focusElsewhere: Boolean): Boolean =
-        DetailFocus.focusOnLoad(count, contentHasFocus, focusElsewhere)
+    fun focusOnLoad(viewerOnContent: Boolean, focusElsewhere: Boolean): Boolean =
+        DetailFocus.focusOnLoad(count, viewerOnContent, focusElsewhere)
 }
