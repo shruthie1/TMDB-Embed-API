@@ -5,7 +5,10 @@
 #   SSHPASS='<vm root password>' scripts/deploy-vm.sh --dry-run  # build + upload + checks, no swap
 #
 # What it does:
-#   1. git archive HEAD (no web/, no tests, no screenshots; secrets are never tracked).
+#   1. git archive HEAD (no web/, tests, screenshots, android/, releases/ or docs/;
+#      secrets are never tracked). The VM reads none of those: APKs come from
+#      GitHub, and scripts/publish-apk.sh and the release check read android/
+#      and releases/ on the laptop, sending the VM only a manifest and curls.
 #   2. Uploads it to VM1 and stages it in a COPY of the live dir, so .env,
 #      utils/user-config.json, ADMIN_PASSWORD and node_modules carry over.
 #      The live SQLite store is excluded from copy and backup; it is moved
@@ -51,6 +54,7 @@ trap 'rm -rf "$TMP"' EXIT
 TARBALL="$TMP/tmdb-embed-api-$SHA.tgz"
 git archive --format=tar.gz -o "$TARBALL" HEAD -- . \
   ':(exclude)web' ':(exclude)test' ':(exclude)screenshots' ':(exclude)api' \
+  ':(exclude)android' ':(exclude)releases' ':(exclude)docs' \
   ':(exclude).env' ':(exclude)utils/user-config.json'
 if tar tzf "$TARBALL" | grep -E '(^|/)\.env$|^utils/user-config\.json$|^web/' >/dev/null; then
   echo "refusing: archive contains web/ or a secrets file" >&2; exit 3
