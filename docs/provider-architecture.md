@@ -28,7 +28,7 @@ Evidence is static reading unless a line says measured.
 | `order` | number or empty | Admin order. Empty means no preference |
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
-| `paths`, `patterns`, `headers` | maps | Used by data types |
+| `source` | map | Addresses, patterns and headers of a data type. Server only, never sent to clients |
 | `limits` | `{budgetMs, stepTimeoutMs, cooldownMs}` | Clamped to safe ranges |
 | `checks` | `{titleProof, runtime}` | How it proves the right film |
 | `languages` | `{from, mayArriveLate}` | `from`: `master`, `file`, `page`, `api` |
@@ -80,7 +80,8 @@ The admin form can create the three data types. A new `code` provider needs a co
 
 ```js
 resolve(ctx) -> { status, rows, reason, failedProvider, retryAfterSec }
-// ctx: { title: {type, tmdbId, imdbId, name, year, season, episode}, record, signal, deadline, log }
+// ctx: { title: {type, tmdbId, season, episode}, imdbId(), about(), record, config, signal, log }
+//   imdbId() and about() (name, year, runtime) are looked up on first use
 // status: 'ok' | 'partial' | 'not_listed' | 'blocked' | 'throttled' | 'broken'
 ```
 
@@ -95,7 +96,8 @@ resolve(ctx) -> { status, rows, reason, failedProvider, retryAfterSec }
 | plain `[]` | kept as "empty, cause unknown" in `reason` | as today |
 
 An adapter wraps each old function first. It must give the same rows and the same health result as today.
-`signal` stops work at the deadline. Today the server stops waiting and the work goes on.
+At the deadline the server stops waiting and the work goes on, as today. A late answer is cached for the next open.
+`signal` is advice only: stopping the work would lose those rows.
 
 **Row rules**
 - `languageState`: `complete`, `pending` or `unknown`. CastleTV, VidRock and Showsst answer before file
@@ -149,8 +151,11 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 
 - With all weights at zero the result is identical to today. Steps 5 to 7 run that way. Step 8 turns the weights on.
 - Rows with no lift keep today's order among themselves.
-- Weights live in the config, with safe limits, so they change without a release. Start values are set from
-  recorded titles in step 8, and the table above becomes tests.
+- Weights live in the config section `ordering`, held to 0..10, so they change without a release.
+  Start values (`lib/ordering/defaults.json`): favourite 2, direct 1.5, admin up to 1. Costs: one quality step 1,
+  learned score 0.5 per point, a fresh failure 5. All lifts together (4.5) stay under one fresh failure.
+- A play failure halves its cost every 24 h. A wrong-length or dead file does not fade.
+- The table above is `test/fixtures/order-cases.json`. Server, web and APK run the same cases.
 - The server applies admin lift. The device applies direct and favourite lift. The server never receives favourites.
   Each row carries a new `rankFacts` field (health, score, quality step, needs proxy), so both use the same costs.
 - The server last played for the same title still opens first, inside the Telugu group, as today.
@@ -209,7 +214,7 @@ Rule: `providers/` may import `lib/`. `lib/` never imports `providers/`. This en
 | 3 | Fixtures of 15 providers | Files exist, cleaned | Not needed |
 | 4 | Delete dead providers, Showbox alone | Suites pass | Revert commit |
 | 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
-| 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record |
+| 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record, or `PROVIDER_ENGINE_LEGACY=<id>`. Old files are in `providers/legacy/` |
 | 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
 | 8 | Ordering, favourites, no proxy retry | Empty settings give today's order; the cases in section 6 | Clear the order |
 | 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |
