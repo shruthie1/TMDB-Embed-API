@@ -12,7 +12,17 @@ utils/user-config.json
 *.log
 *.md
 !README.md
-tests
+test
 coverage
 .github
 docker-compose.yml
+# Not part of the API image (the Dockerfile copies selected folders only)
+web
+android
+releases
+docs
+data
+tools
+supabase
+migrations
+.claude

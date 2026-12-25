@@ -19,3 +19,20 @@ restart.trigger
 # Session HMAC secret (utils/auth.js); created on first boot, mode 0600. Never commit.
 /data/session.secret
 /utils/auth-users.json
+
+# OS, editor, logs and tool caches
+.DS_Store
+*.log
+coverage/
+__pycache__/
+
+# Local env files (the tracked templates end in .example)
+.env.*
+!.env.example
+
+# Per-user agent settings and scratch
+.claude/settings.local.json
+.superpowers/
+
+# Supabase CLI local state (schema history lives in migrations/)
+/supabase/
