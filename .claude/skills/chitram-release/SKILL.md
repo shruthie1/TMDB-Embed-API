@@ -94,7 +94,7 @@ vercel inspect chtrm2.vercel.app 2>&1 | grep 'Fetched deployment'     # must nam
 ```
 
 The last stdout line of `vercel --prod` is not the URL: use the grep. `chtrm2`
-is a manual alias. `npm run deploy:prod` sets `chtrm.vercel.app` only.
+is a manual alias.
 
 ## 7. Publish the APK (owner's go-ahead)
 
