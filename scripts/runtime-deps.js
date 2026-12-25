@@ -9,15 +9,17 @@
 //   node scripts/runtime-deps.js --check-head [repoRoot]   exit 3 + list when any is missing
 //   node scripts/runtime-deps.js --list [repoRoot]          print the graph
 //
-// Static: relative require('...') string literals, plus every provider file
-// named in providers/registry.js providerFunctionMap (loaded by path.join).
+// Static: relative require('...') string literals. providers/registry.js loads
+// provider code by path from the records (`<id>.js`, `./types/<type>`,
+// `legacy/<file>`), so reaching it adds every .js file in providers/,
+// providers/types/ and providers/legacy/, and then follows their requires.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const REQUIRE_RE = /require\(\s*(['"`])(\.{1,2}\/[^'"`$]+)\1\s*\)/g;
-const PROVIDER_MAP_RE = /['"]([A-Za-z0-9_.-]+\.js)['"]\s*:\s*['"]get[A-Za-z0-9_]+['"]/g;
+const PROVIDER_DIRS = ['.', 'types', 'legacy'];
 
 function resolveFile(abs) {
     for (const c of [abs, `${abs}.js`, `${abs}.json`, path.join(abs, 'index.js')]) {
@@ -41,9 +43,14 @@ function requiredFiles(root, entry = 'apiServer.js') {
             if (hit && !seen.has(hit)) stack.push(hit);
         }
         if (path.basename(file) === 'registry.js' && path.basename(path.dirname(file)) === 'providers') {
-            for (const m of text.matchAll(PROVIDER_MAP_RE)) {
-                const hit = resolveFile(path.join(path.dirname(file), m[1]));
-                if (hit && !seen.has(hit)) stack.push(hit);
+            for (const sub of PROVIDER_DIRS) {
+                const dir = path.join(path.dirname(file), sub);
+                let names = [];
+                try { names = fs.readdirSync(dir); } catch { /* no such folder */ }
+                for (const n of names) {
+                    const hit = n.endsWith('.js') ? resolveFile(path.join(dir, n)) : null;
+                    if (hit && !seen.has(hit)) stack.push(hit);
+                }
             }
         }
     }

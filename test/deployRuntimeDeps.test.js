@@ -51,3 +51,53 @@ test('deploy guard: a required file absent from HEAD is reported; the CLI exits 
     execFileSync('git', ['commit', '-qm', 'y'], { cwd: dir });
     assert.deepStrictEqual(missingFromHead(dir, requiredFiles(dir, 'apiServer.js')), []);
 });
+
+// Review B1 (2026-12-26): registry.js loads providers by path from records
+// (path.join(__dirname, `${id}.js`), `./types/${type}`, legacy/<file>), so the
+// guard must list every provider module and the files each one requires.
+test('deploy guard: dynamically loaded provider, type and legacy files and their own requires are listed', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deps-'));
+    const w = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+    w('apiServer.js', "require('./providers/registry');");
+    w('providers/registry.js', "const p = require('path'); const load = (f) => require(p.join(__dirname, f)); const t = (n) => require(`./types/${n}`);");
+    w('providers/alpha.js', "require('../lib/alphaDep');");
+    w('lib/alphaDep.js', '');
+    w('providers/types/kind.js', "require('../../lib/kindDep');");
+    w('lib/kindDep.js', '');
+    w('providers/legacy/alpha.js', "require('../../lib/legacyDep');");
+    w('lib/legacyDep.js', '');
+    w('providers/notes.md', '');
+    const files = requiredFiles(dir, 'apiServer.js');
+    for (const f of ['providers/alpha.js', 'lib/alphaDep.js', 'providers/types/kind.js', 'lib/kindDep.js', 'providers/legacy/alpha.js', 'lib/legacyDep.js']) {
+        assert.ok(files.includes(f), `${f} missing from ${files.join(',')}`);
+    }
+    assert.ok(!files.includes('providers/notes.md'));
+});
+
+test('deploy guard: the real repo lists every provider module, every record file, and their requires', () => {
+    const root = path.join(__dirname, '..');
+    const files = new Set(requiredFiles(root, 'apiServer.js'));
+    const dirs = ['providers', 'providers/types', 'providers/legacy'];
+    for (const d of dirs) {
+        for (const f of fs.readdirSync(path.join(root, d))) {
+            if (f.endsWith('.js')) assert.ok(files.has(`${d}/${f}`), `${d}/${f} missing from the deploy guard list`);
+        }
+    }
+    const { providers } = require('../lib/providers/records.json');
+    for (const r of providers) {
+        assert.ok(files.has(`providers/${r.id}.js`), `record ${r.id}: providers/${r.id}.js missing`);
+        if (r.type && r.type !== 'code') assert.ok(files.has(`providers/types/${r.type}.js`), `record ${r.id}: type ${r.type} missing`);
+    }
+    // Files reached only through a provider module.
+    for (const f of ['lib/linkfinder/multimovies.js', 'lib/mmhub/linkedResolver.js']) assert.ok(files.has(f), `${f} missing`);
+    // Every relative require of a listed file is listed too.
+    const re = /require\(\s*(['"`])(\.{1,2}\/[^'"`$]+)\1\s*\)/g;
+    for (const f of files) {
+        if (!f.endsWith('.js')) continue;
+        for (const m of fs.readFileSync(path.join(root, f), 'utf8').matchAll(re)) {
+            const base = path.relative(root, path.resolve(path.dirname(path.join(root, f)), m[2])).split(path.sep).join('/');
+            const hit = [base, `${base}.js`, `${base}.json`, `${base}/index.js`].find((c) => files.has(c));
+            assert.ok(hit, `${f} requires ${m[2]}, not listed`);
+        }
+    }
+});
