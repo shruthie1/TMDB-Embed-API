@@ -1,0 +1,175 @@
+{
+ "provider": "onetouchtv",
+ "title": "movie:1384528",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 1,
+  "props": {},
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "container",
+     "headers",
+     "languages",
+     "name",
+     "provider",
+     "quality",
+     "size",
+     "subtitles",
+     "title",
+     "url"
+    ],
+    "hostPattern": "akm-cdn-play.hitv.ltd",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 22,
+     "byLanguage": {
+      "Arabic": 1,
+      "Deutsch": 1,
+      "English": 1,
+      "Española": 1,
+      "Filipino": 1,
+      "Français": 1,
+      "Hindi": 1,
+      "Indonesia": 1,
+      "Italian": 1,
+      "Melayu": 1,
+      "Português": 1,
+      "Tiếng Việt": 1,
+      "Türk": 1,
+      "Русский": 1,
+      "اُردُو": 1,
+      "বাংলা": 1,
+      "ਪੰਜਾਬੀ": 1,
+      "ภาษาไทย": 1,
+      "မြန်မာ": 1,
+      "ខ្មែរ": 1,
+      "中文": 1,
+      "繁体中文": 1
+     },
+     "fields": [
+      "lang",
+      "url"
+     ]
+    },
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "OneTouchTV | loklok",
+    "title": "O.M: Operation Mole (2026)\nAuto · HLS",
+    "quality": "Auto",
+    "provider": "OneTouchTV",
+    "container": "hls",
+    "size": null
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 1,
+  "error": null,
+  "providerError": null,
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "akm-cdn-play.hitv.ltd",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 22,
+     "byLanguage": {
+      "Arabic": 1,
+      "Deutsch": 1,
+      "English": 1,
+      "Española": 1,
+      "Filipino": 1,
+      "Français": 1,
+      "Hindi": 1,
+      "Indonesia": 1,
+      "Italian": 1,
+      "Melayu": 1,
+      "Português": 1,
+      "Tiếng việt": 1,
+      "Türk": 1,
+      "Русский": 1,
+      "اُردُو": 1,
+      "বাংলা": 1,
+      "ਪੰਜਾਬੀ": 1,
+      "ภาษาไทย": 1,
+      "မြန်မာ": 1,
+      "ខ្មែរ": 1,
+      "中文": 1,
+      "繁体中文": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "OneTouchTV",
+    "title": "O.M: Operation Mole (2026)\nAuto · HLS",
+    "quality": "Auto",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "OneTouchTV | loklok",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

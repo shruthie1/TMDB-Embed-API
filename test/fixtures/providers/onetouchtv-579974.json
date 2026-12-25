@@ -4,29 +4,176 @@
  "expect": "rows",
  "source": "live",
  "providerResult": {
-  "threw": "HTTP 404 from <api#.devcorp.me>",
-  "isArray": false,
-  "count": null,
+  "threw": null,
+  "isArray": true,
+  "count": 1,
   "props": {},
-  "rows": [],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "container",
+     "headers",
+     "languages",
+     "name",
+     "provider",
+     "quality",
+     "size",
+     "subtitles",
+     "title",
+     "url"
+    ],
+    "hostPattern": "akm-cdn-play.hitv.ltd",
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 23,
+     "byLanguage": {
+      "Arabic": 1,
+      "Deutsch": 1,
+      "English": 1,
+      "Española": 1,
+      "Filipino": 1,
+      "Français": 1,
+      "Hindi": 1,
+      "Indonesia": 1,
+      "Italian": 1,
+      "Melayu": 1,
+      "Português": 1,
+      "Tiếng Việt": 1,
+      "Türk": 1,
+      "Русский": 1,
+      "اُردُو": 1,
+      "فارسی": 1,
+      "বাংলা": 1,
+      "ਪੰਜਾਬੀ": 1,
+      "ภาษาไทย": 1,
+      "မြန်မာ": 1,
+      "ខ្មែរ": 1,
+      "中文": 1,
+      "繁体中文": 1
+     },
+     "fields": [
+      "lang",
+      "url"
+     ]
+    },
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "OneTouchTV | loklok",
+    "title": "RRR (2022)\nAuto · HLS",
+    "quality": "Auto",
+    "provider": "OneTouchTV",
+    "container": "hls",
+    "size": null
+   }
+  ],
   "direct": false
  },
  "api": {
   "status": 200,
   "success": true,
-  "count": 0,
+  "count": 1,
   "error": null,
-  "providerError": "HTTP 404 from <api#.devcorp.me>",
+  "providerError": null,
   "fields": [
    "count",
    "imdbId",
    "provider",
-   "providerError",
    "providerTimings",
    "streams",
    "success",
    "tmdbId"
   ],
-  "rows": []
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "durationSec",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "route",
+     "selectableAudio",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "akm-cdn-play.hitv.ltd",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": {
+     "count": 23,
+     "byLanguage": {
+      "Arabic": 1,
+      "Deutsch": 1,
+      "English": 1,
+      "Española": 1,
+      "Filipino": 1,
+      "Français": 1,
+      "Hindi": 1,
+      "Indonesia": 1,
+      "Italian": 1,
+      "Melayu": 1,
+      "Português": 1,
+      "Tiếng việt": 1,
+      "Türk": 1,
+      "Русский": 1,
+      "اُردُو": 1,
+      "فارسی": 1,
+      "বাংলা": 1,
+      "ਪੰਜਾਬੀ": 1,
+      "ภาษาไทย": 1,
+      "မြန်မာ": 1,
+      "ខ្មែរ": 1,
+      "中文": 1,
+      "繁体中文": 1
+     },
+     "fields": [
+      "id",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "OneTouchTV",
+    "title": "RRR (2022)\nAuto · HLS",
+    "quality": "Auto",
+    "size": null,
+    "container": "hls",
+    "selectableAudio": false,
+    "codecs": null,
+    "videoCodec": null,
+    "name": "OneTouchTV | loklok",
+    "durationSec": 11112.1,
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
  }
 }

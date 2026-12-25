@@ -11,17 +11,22 @@
    "notListed": true
   },
   "rows": [],
-  "direct": true
+  "direct": false
  },
  "api": {
-  "status": 503,
-  "success": false,
-  "count": null,
-  "error": "PROVIDER_DISABLED",
+  "status": 200,
+  "success": true,
+  "count": 0,
+  "error": null,
   "providerError": null,
   "fields": [
-   "error",
-   "success"
+   "count",
+   "imdbId",
+   "provider",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
   ],
   "rows": []
  }

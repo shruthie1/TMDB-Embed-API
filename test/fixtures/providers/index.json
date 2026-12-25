@@ -1,6 +1,6 @@
 {
- "recorded": "2026-12-25 from VM1 (server providers) and the laptop JVM (APK mapple, vaplayer)",
- "code": "git 76e6026 (HEAD export), VM data snapshot: learning.sqlite, provider-heals.json, resolve-config.remote.json",
+ "recorded": "2026-12-25 from VM1 (server providers) and the laptop JVM (APK mapple, vaplayer); insertunit, onetouchtv-579974, onetouchtv-1384528 and cineverse-1402181 from the laptop",
+ "code": "git 76e6026 (HEAD export), VM data snapshot: learning.sqlite, provider-heals.json, resolve-config.remote.json; replayed again on 31bb28d with 0 lost rows",
  "server_fixtures_are": "the replay of the recording on the same code (deterministic). The live recording differs by one byteCheck flag on one multimovies row, a timing race.",
  "raw_and_cassettes": "~/.chitram-fixtures/vm-20261225 (outside git)",
  "cases": {
@@ -124,29 +124,31 @@
    "source": "live",
    "apiStatus": 200,
    "rows": 0,
-   "providerRows": null,
-   "props": {},
-   "error": "insertunit: page HTTP 422 for tt21361444"
+   "providerRows": 0,
+   "props": {
+    "notListed": true
+   },
+   "error": null
   },
   "insertunit-27205": {
    "provider": "insertunit",
    "title": "movie:27205",
    "source": "live",
    "apiStatus": 200,
-   "rows": 0,
-   "providerRows": null,
+   "rows": 1,
+   "providerRows": 1,
    "props": {},
-   "error": "insertunit: page HTTP 422 for tt1375666"
+   "error": null
   },
   "insertunit-579974": {
    "provider": "insertunit",
    "title": "movie:579974",
    "source": "live",
    "apiStatus": 200,
-   "rows": 0,
-   "providerRows": null,
+   "rows": 1,
+   "providerRows": 1,
    "props": {},
-   "error": "insertunit: page HTTP 422 for tt8178634"
+   "error": null
   },
   "mapple-1003598": {
    "provider": "mapple",
@@ -269,16 +271,16 @@
    "title": "movie:579974",
    "source": "live",
    "apiStatus": 200,
-   "rows": 0,
-   "providerRows": null,
+   "rows": 1,
+   "providerRows": 1,
    "props": {},
-   "error": "HTTP 404 from <api#.devcorp.me>"
+   "error": null
   },
   "showsst-1003598": {
    "provider": "showsst",
    "title": "movie:1003598",
    "source": "live",
-   "apiStatus": 503,
+   "apiStatus": 200,
    "rows": 0,
    "providerRows": 0,
    "props": {
@@ -290,7 +292,7 @@
    "provider": "showsst",
    "title": "movie:579974",
    "source": "live",
-   "apiStatus": 503,
+   "apiStatus": 200,
    "rows": 1,
    "providerRows": 1,
    "props": {},
@@ -377,6 +379,28 @@
    "apiStatus": 200,
    "rows": 2,
    "providerRows": 2,
+   "props": {},
+   "error": null
+  },
+  "cineverse-1402181": {
+   "provider": "cineverse",
+   "title": "movie:1402181",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 1,
+   "providerRows": 1,
+   "props": {
+    "upstreamError": "Some linked services failed: linked-page"
+   },
+   "error": "Some linked services failed: linked-page"
+  },
+  "onetouchtv-1384528": {
+   "provider": "onetouchtv",
+   "title": "movie:1384528",
+   "source": "live",
+   "apiStatus": 200,
+   "rows": 1,
+   "providerRows": 1,
    "props": {},
    "error": null
   }

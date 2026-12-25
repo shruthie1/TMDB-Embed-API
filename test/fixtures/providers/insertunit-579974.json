@@ -4,29 +4,529 @@
  "expect": "rows",
  "source": "live",
  "providerResult": {
-  "threw": "insertunit: page HTTP 422 for tt8178634",
-  "isArray": false,
-  "count": null,
+  "threw": null,
+  "isArray": true,
+  "count": 1,
   "props": {},
-  "rows": [],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "quality",
+     "selectableAudio",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "*.interkh.com",
+    "urlExt": "m3u8",
+    "languages": [
+     "Russian",
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus0",
+      "codec": null,
+      "channels": null,
+      "default": true,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus1",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus2",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus3",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus4",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus5",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "tel6",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "hin7",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     }
+    ],
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "Russian": 1
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 720,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     },
+     {
+      "height": 720,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 640,
+      "quality": "360p",
+      "codecs": "avc1.64001e,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 640,
+      "quality": "360p",
+      "codecs": "avc1.64001e,mp4a.40.2"
+     }
+    ],
+    "headersNames": [
+     "User-Agent"
+    ],
+    "name": "Insertunit | 720p",
+    "title": "Insertunit · Russian/Telugu/Hindi",
+    "provider": "insertunit",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "selectableAudio": true,
+    "codecs": "avc1.64001f,mp4a.40.2",
+    "videoCodec": "avc"
+   }
+  ],
   "direct": false
  },
  "api": {
   "status": 200,
   "success": true,
-  "count": 0,
+  "count": 1,
   "error": null,
-  "providerError": "insertunit: page HTTP 422 for tt8178634",
+  "providerError": null,
   "fields": [
    "count",
    "imdbId",
    "provider",
-   "providerError",
    "providerTimings",
    "streams",
    "success",
    "tmdbId"
   ],
-  "rows": []
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "*.interkh.com",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "User-Agent"
+    ],
+    "urlExt": "m3u8",
+    "languages": [
+     "Russian",
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus0",
+      "codec": null,
+      "channels": null,
+      "default": true,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus1",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus2",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus3",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus4",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Russian",
+      "languageCode": "ru",
+      "name": "rus5",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Telugu",
+      "languageCode": "te",
+      "name": "tel6",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "hin7",
+      "codec": null,
+      "channels": null,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "fazhzcezbdi.interkh.com"
+     }
+    ],
+    "subtitles": {
+     "count": 1,
+     "byLanguage": {
+      "Russian": 1
+     },
+     "fields": [
+      "id",
+      "label",
+      "lang",
+      "url"
+     ]
+    },
+    "levels": [
+     {
+      "height": 720,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     },
+     {
+      "height": 720,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 640,
+      "quality": "360p",
+      "codecs": "avc1.64001e,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 640,
+      "quality": "360p",
+      "codecs": "avc1.64001e,mp4a.40.2"
+     }
+    ],
+    "directHeadersNames": [
+     "User-Agent"
+    ],
+    "provider": "insertunit",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "Insertunit",
+    "title": "Insertunit · Russian/Telugu/Hindi",
+    "quality": "720p",
+    "audioTagsOnly": true,
+    "size": null,
+    "container": "hls",
+    "selectableAudio": true,
+    "codecs": "avc1.64001f,mp4a.40.2",
+    "videoCodec": "avc",
+    "name": "Insertunit | 720p [Russian/Telugu/Hindi]",
+    "language": "Russian/Telugu/Hindi",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
  }
 }

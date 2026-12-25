@@ -1,0 +1,274 @@
+{
+ "provider": "cineverse",
+ "title": "movie:1402181",
+ "expect": "rows",
+ "source": "live",
+ "providerResult": {
+  "threw": null,
+  "isArray": true,
+  "count": 1,
+  "props": {
+   "upstreamError": "Some linked services failed: linked-page"
+  },
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "headers",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "selectableAudio",
+     "serverLabel",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "s#.silverpeakcreative.shop",
+    "urlExt": "txt",
+    "languages": [
+     "Hindi",
+     "Tamil"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "हिन्दी",
+      "codec": null,
+      "channels": 2,
+      "default": true,
+      "tagged": true,
+      "hostPattern": "s#.silverpeakcreative.shop"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "தமிழ்",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "s#.silverpeakcreative.shop"
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 720,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     },
+     {
+      "height": 540,
+      "width": 960,
+      "quality": "480p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     }
+    ],
+    "headersNames": [
+     "Referer",
+     "User-Agent"
+    ],
+    "name": "Cineverse | 1080p",
+    "title": "Cineverse · Hindi/Tamil",
+    "provider": "cineverse",
+    "quality": "1080p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "selectableAudio": true,
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "serverLabel": "Cineverse",
+    "providerGroup": "MultiMovies"
+   }
+  ],
+  "direct": false
+ },
+ "api": {
+  "status": 200,
+  "success": true,
+  "count": 1,
+  "error": null,
+  "providerError": "Some linked services failed: linked-page",
+  "fields": [
+   "count",
+   "imdbId",
+   "provider",
+   "providerError",
+   "providerTimings",
+   "streams",
+   "success",
+   "tmdbId"
+  ],
+  "rows": [
+   {
+    "fields": [
+     "audio",
+     "audioTagsOnly",
+     "codecs",
+     "container",
+     "directHeaders",
+     "directUrl",
+     "language",
+     "languages",
+     "levels",
+     "name",
+     "provider",
+     "providerGroup",
+     "quality",
+     "route",
+     "selectableAudio",
+     "serverLabel",
+     "size",
+     "subtitles",
+     "title",
+     "url",
+     "videoCodec"
+    ],
+    "hostPattern": "s#.silverpeakcreative.shop",
+    "proxiedVia": "/m#u#-proxy",
+    "proxyHeaderNames": [
+     "Referer",
+     "User-Agent"
+    ],
+    "urlExt": "txt",
+    "languages": [
+     "Hindi",
+     "Tamil"
+    ],
+    "audio": [
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Hindi",
+      "languageCode": "hi",
+      "name": "हिन्दी",
+      "codec": null,
+      "channels": 2,
+      "default": true,
+      "tagged": true,
+      "hostPattern": "s#.silverpeakcreative.shop"
+     },
+     {
+      "fields": [
+       "channels",
+       "codec",
+       "default",
+       "language",
+       "languageCode",
+       "name",
+       "tagged",
+       "uri"
+      ],
+      "language": "Tamil",
+      "languageCode": "ta",
+      "name": "தமிழ்",
+      "codec": null,
+      "channels": 2,
+      "default": false,
+      "tagged": true,
+      "hostPattern": "s#.silverpeakcreative.shop"
+     }
+    ],
+    "subtitles": {
+     "count": 0,
+     "byLanguage": {},
+     "fields": []
+    },
+    "levels": [
+     {
+      "height": 1080,
+      "width": 1920,
+      "quality": "1080p",
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 720,
+      "width": 1280,
+      "quality": "720p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     },
+     {
+      "height": 540,
+      "width": 960,
+      "quality": "480p",
+      "codecs": "avc1.64001f,mp4a.40.2"
+     }
+    ],
+    "directHeadersNames": [
+     "Referer",
+     "User-Agent"
+    ],
+    "provider": "cineverse",
+    "providerGroup": "MultiMovies",
+    "serverLabel": "Cineverse",
+    "title": "Cineverse · Hindi/Tamil",
+    "quality": "1080p",
+    "audioTagsOnly": true,
+    "size": null,
+    "container": "hls",
+    "selectableAudio": true,
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "name": "Cineverse | 1080p [Hindi/Tamil]",
+    "language": "Hindi/Tamil",
+    "route": {
+     "fields": [
+      "apk",
+      "web"
+     ],
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "directUrl": "<url>"
+   }
+  ]
+ }
+}

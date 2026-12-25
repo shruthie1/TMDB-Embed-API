@@ -219,6 +219,18 @@
    "case": "insertunit:movie:27205",
    "expect": "rows",
    "note": "RRR and Secret Wars: page HTTP 422"
+  },
+  {
+   "name": "cineverse-1402181",
+   "provider": "cineverse",
+   "case": "cineverse:movie:1402181",
+   "expect": "rows"
+  },
+  {
+   "name": "onetouchtv-1384528",
+   "provider": "onetouchtv",
+   "case": "onetouchtv:movie:1384528",
+   "expect": "rows"
   }
  ]
 }
