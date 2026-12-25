@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './Icon';
 import { SEARCH_HOME_EVENT } from './search/searchModel';
+import { isTyping } from '../lib/tvKeys';
 
 const MAP = [
   { id: 'search', keys: ['/'], label: 'Search' },
@@ -24,10 +25,6 @@ const PLAYER = [
 ];
 
 /** Ignore keys while typing, or the search box becomes unusable. */
-function isTyping(el) {
-  return el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
-}
-
 export default function Shortcuts() {
   const router = useRouter();
   const [open, setOpen] = useState(false);

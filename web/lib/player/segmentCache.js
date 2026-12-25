@@ -9,6 +9,7 @@
  * detached buffer. Bounded by count, bytes and age; a byte-range request is
  * never answered from here.
  */
+import { hostOf } from './directRoute';
 export const SEGMENT_CACHE_MAX = 6;
 export const SEGMENT_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 export const SEGMENT_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -21,7 +22,6 @@ const store = new Map(); // url -> { data, ms, ttfbMs, until }
 let bytes = 0;
 
 function log(line) { try { console.info(line); } catch { /* never breaks play */ } }
-function hostOf(u) { try { return new URL(u).hostname; } catch { return '?'; } }
 function drop(url) {
   const e = store.get(url);
   if (!e) return;

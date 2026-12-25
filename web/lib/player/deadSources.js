@@ -1,4 +1,4 @@
-import { languageName } from '../subtitles';
+import { languageKey } from '../subtitles';
 import { displayLanguage, isResolvedLanguage, sourceAudioLanguages } from './languageSources';
 import { liftContext, rowLift } from './weightedOrder';
 
@@ -23,7 +23,7 @@ export function markDead(dead, { id = null, provider = null } = {}) {
   return dead;
 }
 
-const langKey = (l) => String(languageName(l) || '').trim().toLowerCase();
+const langKey = languageKey;
 
 /** Pixel height from a quality claim: "1080p" -> 1080, "4K" -> 2160, "Auto" -> null. */
 export function qualityHeight(q) {

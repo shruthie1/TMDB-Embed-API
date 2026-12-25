@@ -24,7 +24,7 @@ const SYNC = 0x47;
 const STREAM_TYPE_AAC = 0x0f;
 const DESCRIPTOR_LANGUAGE = 0x0a;
 
-const pidOf = (u8, i) => ((u8[i + 1] & 0x1f) << 8) | u8[i + 2];
+export const pidOf = (u8, i) => ((u8[i + 1] & 0x1f) << 8) | u8[i + 2];
 
 /** True when every whole packet in the buffer starts on a sync byte. */
 function isTs(u8) {

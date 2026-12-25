@@ -15,12 +15,12 @@
  */
 import { cappedTtlMs } from '../urlExpiry';
 import { STREAM_CACHE_TTL_MS } from '../streamCache';
+import { hostOf } from './directRoute';
 
 export const PLAYLIST_CACHE_MAX = 200;
 const store = new Map(); // url -> { until, text, finalUrl }
 
 function log(line) { try { console.info(line); } catch { /* never breaks play */ } }
-function hostOf(u) { try { return new URL(u).hostname; } catch { return '?'; } }
 
 export function isVodPlaylist(text) {
   const t = String(text || '');

@@ -59,6 +59,9 @@ export const languageName = (code) => {
   return NAMES[SHORT[base]] || NAMES[base] || raw.toUpperCase();
 };
 
+/** Comparison key for a language: its display name, trimmed and lower case. */
+export const languageKey = (l) => String(languageName(l) || '').trim().toLowerCase();
+
 // A subtitle split across discs covers HALF a film, and one timed to a
 // camcorder or telecine recording follows a different edit. Both are only
 // detectable after downloading - by which point the viewer has already clicked

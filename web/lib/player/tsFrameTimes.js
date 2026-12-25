@@ -23,6 +23,7 @@
  * order that disagrees with the times, no decode plan that fits) returns
  * before any byte is written.
  */
+import { pidOf } from './tsAudio';
 
 const PACKET = 188;
 const SYNC = 0x47;
@@ -35,7 +36,6 @@ const STEP_MAX = 6300;
 /** Bytes of a PES kept to find the first slice header: SPS, PPS and SEI come first. */
 const HEAD_MAX = 16 * 1024;
 
-const pidOf = (u8, i) => ((u8[i + 1] & 0x1f) << 8) | u8[i + 2];
 
 function payloadStart(u8, i) {
   const afc = (u8[i + 3] >> 4) & 0x03;

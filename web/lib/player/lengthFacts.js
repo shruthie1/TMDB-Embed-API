@@ -1,4 +1,4 @@
-import { languageName } from '../subtitles';
+import { languageKey } from '../subtitles';
 import { RUNTIME_MIN_RATIO } from './runtimeCheck';
 
 // What the server knows about a film's length (2026-12-24, APK PlayPolicy):
@@ -8,7 +8,7 @@ import { RUNTIME_MIN_RATIO } from './runtimeCheck';
 //   row `lengthSuspect: true`   sinks below every row (backend.js rankSources).
 // Unknown lengths change nothing.
 
-const langKey = (l) => String(languageName(l) || '').trim().toLowerCase();
+const langKey = languageKey;
 const dur = (s) => (Number.isFinite(Number(s?.durationSec)) && Number(s.durationSec) > 0 ? Number(s.durationSec) : null);
 const runtime = (m) => (Number(m) > 0 ? Number(m) : null);
 

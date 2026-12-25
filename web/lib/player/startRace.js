@@ -1,6 +1,6 @@
 'use client';
 import { PREFERRED_LANGUAGE } from '../backend';
-import { languageName } from '../subtitles';
+import { languageKey } from '../subtitles';
 import { deadKey } from './deadSources';
 import { planPlayUrl } from './directRoute';
 import { putPlaylist } from './playlistCache';
@@ -54,7 +54,7 @@ export const HEDGE_SWITCH_MS = 2500;
 // NetMirror's newtv path has no record of its own and stays here.
 const NEWTV = /newtv/i;
 
-const langKey = (l) => String(languageName(l) || '').trim().toLowerCase();
+const langKey = languageKey;
 const PREF = langKey(PREFERRED_LANGUAGE);
 
 function baseHref() {
