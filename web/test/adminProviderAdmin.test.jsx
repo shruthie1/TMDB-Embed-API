@@ -196,8 +196,8 @@ describe('provider admin page', () => {
     renderPage();
     fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Edit' }));
     const drawer = screen.getByRole('dialog');
-    expect(within(drawer).getByText(/Shipped provider: its code and source stay as shipped/)).toBeTruthy();
-    expect(within(drawer).queryByText(/Source/)).toBeNull();
+    expect(within(drawer).getByText('Addresses and paths')).toBeTruthy();
+    expect(within(drawer).queryByText(/Source fields|Playlist patterns/)).toBeNull();
   });
 
   it('the test shows each step in plain words', async () => {
@@ -297,19 +297,131 @@ describe('provider admin page', () => {
     expect(screen.getByRole('button', { name: 'Run test' })).toBeTruthy();
   });
 
-  it('limits help names only what the provider reads', async () => {
+  it('limits: a code provider shows only the segment time limit; a custom one names what it reads', async () => {
     stubApi({ 'GET /api/admin/providers': listBody([shipped(), custom()]) });
     renderPage();
     fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Edit' }));
     let d = screen.getByRole('dialog');
-    expect(d.textContent).toMatch(/reads segmentTimeoutMs \(milliseconds\)/);
-    expect(d.textContent).not.toMatch(/budgetMs|cooldownMs/);
-    expect(d.querySelector('textarea[placeholder*="segmentTimeoutMs"]')).toBeTruthy();
+    expect(within(d).getByLabelText(/Video segment time limit/)).toBeTruthy();
+    expect(within(d).queryByLabelText(/Total time limit|Step time limit/)).toBeNull();
+    expect(d.textContent).not.toMatch(/cooldownMs/);
     fireEvent.click(within(d).getByRole('button', { name: 'Close' }));
     fireEvent.click(within(await row('myembed')).getByRole('button', { name: 'Edit' }));
     d = screen.getByRole('dialog');
     expect(d.textContent).toMatch(/reads budgetMs, stepTimeoutMs, segmentTimeoutMs/);
     expect(d.textContent).not.toMatch(/cooldownMs/);
+  });
+
+  // ---- settings of existing providers (owner 2026-12-26) ----
+  const BASES = { key: 'bases', kind: 'origins', label: 'API addresses', help: 'The first one is used.', in: 'config', max: 10, min: null, placeholders: null, single: false };
+  const withSettings = (over = {}) => shipped({
+    settings: [{ ...BASES, shipped: ['https://api.ship.example'], value: ['https://api.ship.example'], edited: false, healed: null }],
+    health: { serving: true, quarantined: false, breakerOpen: false, misses: 2, lastOkAt: NOW - 3600000, lastError: 'HTTP 403 from api.ship.example/*', lastMs: 900 },
+    ...over,
+  });
+
+  it('rows show the address in use and health in words', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([withSettings(), custom()]) });
+    renderPage();
+    const r = await row('castletv');
+    expect(within(r).getByText('api.ship.example')).toBeTruthy();
+    expect(within(r).getByText(/^Last good answer/)).toBeTruthy();
+    expect(within(r).getByText('Last error: HTTP 403 from api.ship.example/*')).toBeTruthy();
+  });
+
+  it('edit an address: add, reorder, test the draft, then save with a reason; on needs a passing test first', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([withSettings()]),
+      'POST /api/admin/providers/test': { success: true, test: { ...PASS, steps: [{ step: 'resolve', ok: true, rows: 1 }] } },
+      'PATCH /api/admin/providers/castletv': { success: true, provider: {} },
+    });
+    renderPage();
+    fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Edit' }));
+    const d = screen.getByRole('dialog');
+    const field = d.querySelector('[data-setting="bases"]');
+    expect(within(field).getByText('As shipped')).toBeTruthy();
+    fireEvent.click(within(field).getByRole('button', { name: 'Add address' }));
+    fireEvent.change(within(field).getByLabelText('API addresses 2'), { target: { value: 'https://api.moved.example' } });
+    fireEvent.click(within(field).getByRole('button', { name: 'Move API addresses 2 up' }));
+    const save = within(d).getByRole('button', { name: 'Save changes' });
+    expect(save.disabled).toBe(true);
+    expect(d.textContent).toMatch(/test this draft and see it pass before you save/);
+    await act(async () => { fireEvent.click(within(d).getByRole('button', { name: 'Test this draft' })); });
+    const t = calls.find((c) => c.key === 'POST /api/admin/providers/test');
+    expect(t.body.id).toBe('castletv');
+    expect(t.body.changes).toEqual({ config: { bases: ['https://api.moved.example', 'https://api.ship.example'] } });
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Save changes' }).disabled).toBe(false));
+    fireEvent.click(within(d).getByRole('button', { name: 'Save changes' }));
+    expect(screen.getAllByRole('dialog').at(-1).textContent).toMatch(/Changes: bases/);
+    await giveReason('site moved', 'Save');
+    const patch = calls.find((c) => c.key === 'PATCH /api/admin/providers/castletv');
+    expect(patch.body).toEqual({ revision: 0, reason: 'site moved', changes: { config: { bases: ['https://api.moved.example', 'https://api.ship.example'] } } });
+  });
+
+  it('an edited address shows where it comes from, a self-heal over it, and resets to shipped with null', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([withSettings({ state: 'off', record: { ...shipped().record, state: 'off' }, changes: { config: { bases: ['https://api.mine.example'] } },
+        settings: [{ ...BASES, shipped: ['https://api.ship.example'], value: ['https://api.mine.example'], edited: true,
+          healed: { value: 'https://api.healed.example', at: NOW - 60000, how: 'host heal', host: true } }] })]),
+      'PATCH /api/admin/providers/castletv': { success: true, provider: {} },
+    });
+    renderPage();
+    const r = await row('castletv');
+    expect(within(r).getByText('api.healed.example')).toBeTruthy();
+    expect(within(r).getByText('set by self-heal')).toBeTruthy();
+    fireEvent.click(within(r).getByRole('button', { name: 'Edit' }));
+    const d = screen.getByRole('dialog');
+    const field = d.querySelector('[data-setting="bases"]');
+    expect(within(field).getByText('Edited')).toBeTruthy();
+    expect(field.textContent).toMatch(/Self-heal set https:\/\/api\.healed\.example/);
+    expect(d.textContent).toMatch(/A saved value wins over an older self-heal/);
+    fireEvent.click(within(field).getByRole('button', { name: 'Reset to shipped' }));
+    expect(within(field).getByText('Back to shipped on save')).toBeTruthy();
+    // Off: no test needed to save.
+    fireEvent.click(within(d).getByRole('button', { name: 'Save changes' }));
+    expect(screen.getAllByRole('dialog').at(-1).textContent).toMatch(/bases back to shipped/);
+    await giveReason('back to shipped', 'Save');
+    const patch = calls.find((c) => c.key === 'PATCH /api/admin/providers/castletv');
+    expect(patch.body.changes).toEqual({ config: { bases: null } });
+  });
+
+  it('host routes: add a host with web through the VM; pattern routes are shown fixed', async () => {
+    const rec = { ...shipped().record, state: 'off', hostRoutes: [{ hostPattern: '^a\\.example$', needsProxy: { web: false, apk: false } }] };
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([withSettings({ state: 'off', record: rec })]),
+      'PATCH /api/admin/providers/castletv': { success: true, provider: {} },
+    });
+    renderPage();
+    fireEvent.click(within(await row('castletv')).getByRole('button', { name: 'Edit' }));
+    const d = screen.getByRole('dialog');
+    expect(d.textContent).toMatch(/Pattern routes stay as shipped/);
+    fireEvent.click(within(d).getByRole('button', { name: 'Add host route' }));
+    fireEvent.change(within(d).getByLabelText('Host 2'), { target: { value: 'CDN.New.example' } });
+    fireEvent.click(within(d).getAllByLabelText(/Web via VM/).at(-1));
+    fireEvent.click(within(d).getByRole('button', { name: 'Save changes' }));
+    await giveReason('cdn needs referer', 'Save');
+    const patch = calls.find((c) => c.key === 'PATCH /api/admin/providers/castletv');
+    expect(patch.body.changes).toEqual({ hostRoutes: [rec.hostRoutes[0], { host: 'cdn.new.example', needsProxy: { web: true, apk: false } }] });
+  });
+
+  it('netmirror says why its addresses are not editable', async () => {
+    stubApi({ 'GET /api/admin/providers': listBody([shipped({ id: 'netmirror', record: { ...shipped().record, id: 'netmirror', label: 'NetMirror' }, settings: [],
+      settingsLocked: 'Addresses are not editable here: a test would send requests to NetMirror, and repeated requests get us blocked.' })]) });
+    renderPage();
+    fireEvent.click(within(await row('netmirror')).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('dialog').textContent).toMatch(/a test would send requests to NetMirror/);
+  });
+});
+
+describe('admin sidebar', () => {
+  it('scrolls itself when its links and Sign out do not fit the window', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'app/admin/console.css'), 'utf8');
+    const wide = css.slice(css.indexOf('@media (min-width:1100px)'));
+    const side = /\.con-side\{[^}]*\}/.exec(wide)[0];
+    expect(side).toMatch(/height:100dvh/);
+    expect(side).toMatch(/overflow-y:auto/);
   });
 });
 

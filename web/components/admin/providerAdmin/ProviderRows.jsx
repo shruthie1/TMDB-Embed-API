@@ -1,6 +1,6 @@
 'use client';
 import { fmtRelative } from '../../../lib/adminFormat';
-import { healthOf, lastTestOf, stateOf, turnOnBlock } from '../../../lib/adminProviders';
+import { healthLines, healthOf, inUseOf, lastTestOf, stateOf, turnOnBlock } from '../../../lib/adminProviders';
 import StatusBadge from '../StatusBadge';
 
 /**
@@ -16,8 +16,8 @@ export default function ProviderRows({ providers, now, on }) {
         <thead>
           <tr>
             <th scope="col">Provider</th>
-            <th scope="col">Id</th>
             <th scope="col">State</th>
+            <th scope="col">In use</th>
             <th scope="col">Favourite</th>
             <th scope="col" className="con-num">Order</th>
             <th scope="col">Health</th>
@@ -42,6 +42,8 @@ function Row({ p, now, on }) {
   const block = turnOnBlock(p);
   const fav = Boolean(r.favourite);
   const whyId = `pa-why-${p.id}`;
+  const use = inUseOf(p);
+  const lines = healthLines(p, now, fmtRelative);
   return (
     <tr data-provider={p.id} data-state={p.deleted ? 'deleted' : p.state}>
       <td className="con-td-title" data-label="Provider">
@@ -49,10 +51,12 @@ function Row({ p, now, on }) {
           {!p.custom && !p.deleted ? <a className="con-link" href={`/admin/providers/${encodeURIComponent(p.id)}`}>{label}</a> : <span>{label}</span>}
           <span className="con-chip">{p.custom ? 'Custom' : 'Shipped'}</span>
         </span>
-        <span className="con-muted con-pa-sub">{[r.group, p.type].filter(Boolean).join(' · ')}</span>
+        <span className="con-muted con-pa-sub"><span className="con-mono">{p.id}</span>{[r.group, p.type].filter(Boolean).map((x) => ` · ${x}`).join('')}</span>
       </td>
-      <td data-label="Id" className="con-pa-id"><span className="con-mono">{p.id}</span></td>
       <td data-label="State"><StatusBadge tone={st.tone} label={st.label} size="sm" /></td>
+      <td data-label="In use" className="con-pa-inuse">
+        {use ? <><span className="con-mono">{use.host}</span>{use.healed && <span className="con-muted con-pa-sub">set by self-heal</span>}</> : <span className="con-muted">Not editable</span>}
+      </td>
       <td data-label="Favourite">
         <button type="button" role="switch" aria-checked={fav} className={`con-pa-switch ${fav ? 'con-pa-switch-on' : ''}`}
                 aria-label={`Favourite, ${label}`} disabled={p.deleted} onClick={() => on.favourite(p, !fav)}>
@@ -61,7 +65,10 @@ function Row({ p, now, on }) {
         </button>
       </td>
       <td data-label="Order" className="con-num">{r.order ?? <span className="con-muted">Auto</span>}</td>
-      <td data-label="Health"><StatusBadge tone={health.tone} label={health.label} size="sm" /></td>
+      <td data-label="Health" className="con-pa-health">
+        <StatusBadge tone={health.tone} label={health.label} size="sm" />
+        {lines.map((l) => <span key={l} className="con-muted con-pa-sub">{l}</span>)}
+      </td>
       <td data-label="Last test"><StatusBadge tone={lt.tone} label={lt.label} size="sm" /></td>
       <td data-label="Actions" className="con-pa-actcell">
         <div className="con-pa-acts">

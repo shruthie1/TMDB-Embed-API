@@ -70,3 +70,29 @@
 @media (max-width:719px){
   .con-pa-table td.con-pa-actcell{grid-column:1 / -1;min-width:0}
 }
+
+/* Settings of a shipped provider (SettingsEditor.jsx), 2026-12-26 */
+.con-pa-set{gap:var(--space-5)}
+.con-pa-sec{display:flex;flex-direction:column;gap:var(--space-2-5)}
+.con-pa-sec + .con-pa-sec{border-top:1px solid var(--con-line);padding-top:var(--space-4)}
+.con-pa-sec-title{font-size:var(--con-fs-md);font-weight:600}
+.con-pa-lines{margin:0;padding-left:var(--space-4);display:flex;flex-direction:column;gap:2px;color:var(--con-text-2);font-size:var(--con-fs-sm);overflow-wrap:anywhere}
+.con-pa-form .con-pa-setting{border:1px solid var(--con-line);border-radius:var(--con-radius-sm);padding:var(--space-3);margin:0;display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.con-pa-setting legend{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;padding:0 var(--space-1)}
+.con-pa-src-edited{color:var(--color-warning-text, var(--con-text))}
+.con-pa-src-reset,.con-pa-src-draft{color:var(--con-accent)}
+.con-pa-heal{display:flex;gap:var(--space-1-5);align-items:flex-start;font-size:var(--con-fs-sm);color:var(--color-warning-text, var(--con-text-2));overflow-wrap:anywhere;margin:0}
+.con-pa-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-2);counter-reset:pa}
+.con-pa-list-row{display:flex;flex-wrap:wrap;gap:var(--space-1-5);align-items:center}
+.con-pa-list-row .con-input{flex:1 1 220px;min-width:0}
+.con-pa-list-acts{display:flex;gap:var(--space-1)}
+.con-pa-list-foot{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
+.con-pa-routes{display:flex;flex-direction:column;gap:var(--space-2)}
+.con-pa-route{display:flex;flex-wrap:wrap;gap:var(--space-1-5);align-items:center}
+.con-pa-route .con-input{flex:1 1 160px;min-width:0}
+.con-pa-route-fixed{margin:0;font-size:var(--con-fs-sm);color:var(--con-text-2);overflow-wrap:anywhere}
+.con-pa-adv summary{cursor:pointer;color:var(--con-text-2);font-size:var(--con-fs-sm)}
+.con-pa-json{margin:var(--space-2) 0 0;max-height:320px;overflow:auto;font-size:var(--con-fs-xs);background:var(--con-raised-2);padding:var(--space-3);border-radius:var(--con-radius-sm);white-space:pre-wrap;overflow-wrap:anywhere}
+.con-pa-health .con-pa-sub,.con-pa-inuse .con-pa-sub{margin-top:2px;overflow-wrap:anywhere}
+.con-pa-inuse .con-mono{overflow-wrap:anywhere}
+.con-pa-err{margin:0;font-size:var(--con-fs-xs);color:var(--color-danger-text);overflow-wrap:anywhere}

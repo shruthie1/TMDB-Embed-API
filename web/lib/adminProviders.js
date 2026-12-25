@@ -410,3 +410,102 @@ export function titleForApi(t) {
   if (!out.tmdbId) return null;
   return out;
 }
+
+// ---- settings of a shipped provider (lib/providers/configFields.js) -----------
+
+/** A setting's value as form state: lists as arrays of text, numbers as text. */
+export function settingToForm(s, v = s.value) {
+  if (s.kind === 'mirrors') return (Array.isArray(v) ? v : []).map((m) => ({ api: m?.api || '', player: m?.player || '' }));
+  if (s.kind === 'origins' && !s.single) return (Array.isArray(v) ? v : []).map(String);
+  if (s.kind === 'ms') return v === undefined || v === null ? '' : String(v);
+  return v === undefined || v === null ? '' : String(v);
+}
+
+/** Form state back to the value the server checks. Empty list rows are dropped. */
+export function formToSetting(s, f) {
+  if (s.kind === 'mirrors') return f.map((m) => ({ api: m.api.trim(), player: m.player.trim() })).filter((m) => m.api || m.player);
+  if (s.kind === 'origins' && !s.single) return f.map((x) => x.trim()).filter(Boolean);
+  if (s.kind === 'ms') return /^\d+$/.test(String(f).trim()) ? Number(String(f).trim()) : String(f).trim();
+  return String(f).trim();
+}
+
+/** The form state of every editable part of a shipped provider. */
+export function shippedToForm(p) {
+  const r = p?.record || {};
+  const settings = {};
+  for (const s of p?.settings || []) settings[s.key] = { value: settingToForm(s), reset: false };
+  return {
+    label: r.label || '', group: r.group || '', order: r.order ?? '', favourite: Boolean(r.favourite),
+    needsProxy: { web: Boolean(r.needsProxy?.web), apk: Boolean(r.needsProxy?.apk) },
+    proxyCode: r.proxyReason?.code || '', proxyNote: r.proxyReason?.note || '',
+    limits: Object.fromEntries(limitKeys(r.type).map((k) => [k, r.limits?.[k] ?? ''])),
+    limitsWhy: r.limits?.why || '',
+    hostRoutes: (r.hostRoutes || []).map((e) => (e.host ? { host: e.host, web: Boolean(e.needsProxy?.web), apk: Boolean(e.needsProxy?.apk), why: e.why || '', webReferrer: e.webReferrer || '', fixed: null } : { fixed: e })),
+    settings,
+  };
+}
+
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * The PATCH body of a shipped provider: only what differs from the live record.
+ * A setting put back to shipped is sent as null; the server keeps no copy of it.
+ */
+export function shippedChanges(p, f) {
+  const r = p?.record || {};
+  const out = {};
+  if (f.label.trim() !== (r.label || '')) out.label = f.label.trim();
+  const group = f.group.trim() || null;
+  if (group !== (r.group ?? null)) out.group = group;
+  const order = String(f.order).trim() === '' ? null : Number(f.order);
+  if (order !== (r.order ?? null)) out.order = order;
+  if (f.favourite !== Boolean(r.favourite)) out.favourite = f.favourite;
+  if (f.needsProxy.web !== Boolean(r.needsProxy?.web) || f.needsProxy.apk !== Boolean(r.needsProxy?.apk)) out.needsProxy = { ...f.needsProxy };
+  const reason = f.proxyCode ? { code: f.proxyCode, note: f.proxyNote.trim() || f.proxyCode } : null;
+  if ((f.needsProxy.web || f.needsProxy.apk) && !sameJson(reason, r.proxyReason ? { code: r.proxyReason.code, note: r.proxyReason.note || r.proxyReason.code } : null)) out.proxyReason = reason;
+  const limits = {};
+  for (const [k, v] of Object.entries(f.limits)) if (String(v).trim() !== '') limits[k] = Number(v);
+  if (Object.keys(limits).length && f.limitsWhy.trim()) limits.why = f.limitsWhy.trim();
+  const nextLimits = Object.keys(limits).length ? limits : null;
+  if (!sameJson(nextLimits, r.limits ?? null)) out.limits = nextLimits;
+  const routes = f.hostRoutes.map((e) => (e.fixed ? e.fixed : { host: e.host.trim().toLowerCase(), needsProxy: { web: e.web, apk: e.apk },
+    ...(e.webReferrer ? { webReferrer: e.webReferrer } : {}), ...(e.why.trim() ? { why: e.why.trim() } : {}) })).filter((e) => e.host !== '' || e.hostPattern || e.pathPattern);
+  if (!sameJson(routes, r.hostRoutes || [])) out.hostRoutes = routes;
+  for (const s of p?.settings || []) {
+    const st = f.settings[s.key];
+    if (!st) continue;
+    if (st.reset) { if (s.edited) (out[s.in] ||= {})[s.key] = null; continue; }
+    const v = formToSetting(s, st.value);
+    if (!sameJson(v, s.value)) (out[s.in] ||= {})[s.key] = v;
+  }
+  return out;
+}
+
+/** True when a change needs a passing test before it reaches viewers of a running provider. */
+export function changesContent(changes) {
+  return Object.keys(changes || {}).some((k) => !['label', 'group', 'order', 'favourite', 'state'].includes(k));
+}
+
+/** The address a provider uses now: a self-heal value first, then the saved one. */
+export function inUseOf(p) {
+  const s = (p?.settings || []).find((x) => ['origins', 'endpoint', 'mirrors'].includes(x.kind));
+  if (!s) return null;
+  const pickOne = (v) => (Array.isArray(v) ? (typeof v[0] === 'string' ? v[0] : v[0]?.api) : v);
+  const healed = s.healed ? pickOne(s.healed.value) : null;
+  const v = healed || pickOne(s.value);
+  if (!v) return null;
+  let host = String(v);
+  try { host = new URL(String(v)).host; } catch { /* keep the text */ }
+  return { host, healed: Boolean(healed), label: s.label };
+}
+
+/** Health in words from what the server keeps: last good answer, last error, breaker. */
+export function healthLines(p, now = Date.now(), rel = (t) => String(t)) {
+  const h = p?.health;
+  if (!h || p?.deleted) return [];
+  const out = [];
+  out.push(h.lastOkAt ? `Last good answer ${rel(h.lastOkAt, now)}` : 'No good answer on record');
+  if (h.lastError && (!h.lastOkAt || h.misses > 0)) out.push(`Last error: ${h.lastError}`);
+  if (h.breakerOpen && h.breakerUntil) out.push(`Skipped until ${new Date(h.breakerUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} after ${h.misses} misses`);
+  return out;
+}

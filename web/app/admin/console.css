@@ -125,8 +125,9 @@ body:has(.con)>main{padding:0 !important;margin:0 !important;min-height:0}
 @media (min-width:720px) and (max-width:1099px){.con-user-name{display:none}}
 @media (min-width:1100px){
   .con-frame{grid-template-columns:var(--con-side-w) minmax(0,1fr)}
+  /* Fixed height, so it scrolls itself when its links and the sign-out do not fit (2026-12-26: a short window cut off Sign out). */
   .con-side{position:sticky;top:0;height:100vh;height:100dvh;flex-direction:column;align-items:stretch;gap:var(--space-6);
-    padding:var(--space-5) var(--space-3);border-bottom:0;border-right:1px solid var(--con-line)}
+    padding:var(--space-5) var(--space-3);border-bottom:0;border-right:1px solid var(--con-line);overflow-y:auto;overscroll-behavior:contain}
   .con-brand{padding:0 var(--space-2-5);flex-direction:column;gap:2px}
   .con-nav{flex-direction:column;flex:1}
   .con-nav a{padding:var(--space-2) var(--space-2-5);font-size:var(--con-fs-md)}

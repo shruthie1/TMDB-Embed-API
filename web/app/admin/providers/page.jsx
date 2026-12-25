@@ -9,6 +9,7 @@ import ConfirmDialog from '../../../components/admin/ConfirmDialog';
 import ReasonDialog from '../../../components/admin/providerAdmin/ReasonDialog';
 import ProviderRows from '../../../components/admin/providerAdmin/ProviderRows';
 import ProviderForm from '../../../components/admin/providerAdmin/ProviderForm';
+import SettingsEditor from '../../../components/admin/providerAdmin/SettingsEditor';
 import HistoryList from '../../../components/admin/providerAdmin/HistoryList';
 import TestView, { TitleFields } from '../../../components/admin/providerAdmin/TestView';
 import { DEFAULT_TEST_TITLE, errorText, ONE_TEST_ONLY, providerApi, sortProviders, storageWarning, titleForApi, turnOnBlock, undoNoticeText } from '../../../lib/adminProviders';
@@ -156,7 +157,7 @@ export default function AdminProvidersPage({ api = providerApi }) {
     if (!p) return;
     open({
       title: `Save changes to ${nameOf(p)}?`,
-      body: <>Fields: <span className="con-mono">{Object.keys(body).join(', ')}</span></>,
+      body: <>Changes: <span className="con-mono">{changeWords(body)}</span></>,
       confirmLabel: 'Save', form: true, closeDrawer: true,
       done: `${nameOf(p)} is saved.`,
       run: (reason) => api.patch(p.id, p.revision, body, reason),
@@ -190,7 +191,7 @@ export default function AdminProvidersPage({ api = providerApi }) {
       {!drawer && noticeEl}
       <Panel
         title="Providers"
-        description={counts ? `${counts.on} on, ${counts.off} off, ${counts.custom} custom. Favourites are an admin setting: viewers never see them.` : 'Loading providers'}
+        description={counts ? `${counts.on} on, ${counts.off} off, ${counts.custom} custom. Edit opens addresses, routes and time limits.` : 'Loading providers'}
         actions={<button type="button" className="con-btn con-btn-primary con-btn-sm" onClick={() => { setFieldErrors([]); setNotice(null); setDrawer({ kind: 'create' }); }} disabled={!data}>New provider</button>}
         flush
       >
@@ -213,7 +214,11 @@ export default function AdminProvidersPage({ api = providerApi }) {
         {drawer?.kind === 'create' && (
           <ProviderForm mode="create" types={data?.types || []} reasons={data?.reasons || []} api={api} onSave={saveForm} fieldErrors={fieldErrors} />
         )}
-        {drawer?.kind === 'edit' && current && (
+        {drawer?.kind === 'edit' && current && !current.custom && (
+          <SettingsEditor key={`${current.id}:${current.revision}`} provider={current} reasons={data?.reasons || []} api={api}
+                          onSave={saveForm} fieldErrors={fieldErrors} now={now ?? updatedAt ?? Date.now()} />
+        )}
+        {drawer?.kind === 'edit' && current && current.custom && (
           <ProviderForm key={`${current.id}:${current.revision}`} mode="edit" provider={current} reasons={data?.reasons || []} api={api}
                         onSave={saveForm} fieldErrors={fieldErrors} />
         )}
@@ -233,6 +238,12 @@ export default function AdminProvidersPage({ api = providerApi }) {
                     busy={askBusy} error={askErr} onConfirm={confirm} onCancel={() => setAsk(null)} />
     </div>
   );
+}
+
+/** The fields of a save, settings named one by one ("config.base reset"). */
+function changeWords(body) {
+  return Object.entries(body).flatMap(([k, v]) => ((k === 'config' || k === 'source') && v && typeof v === 'object'
+    ? Object.entries(v).map(([f, x]) => (x === null ? `${f} back to shipped` : f)) : [k])).join(', ');
 }
 
 /** Test the saved provider on a title, then offer "Turn on" once allowed. */

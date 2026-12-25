@@ -30,7 +30,8 @@ Evidence is static reading unless a line says measured.
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
 | `source` | map | Addresses, patterns and headers of a data type. Server only, never sent to clients |
-| `limits` | `{budgetMs, stepTimeoutMs}` for data types, `{segmentTimeoutMs}` for code providers | Clamped to safe ranges |
+| `config` | map | Shipped providers: the address and path settings the code reads, listed in `lib/providers/configFields.js` |
+| `limits` | `{budgetMs, stepTimeoutMs}` for data types, `{segmentTimeoutMs}` for code providers | Clamped to safe ranges. `segmentTimeoutMs` is 5000 to 60000: the APK ignores less than 5000 |
 | `checks` | `{titleProof, runtime}` | How it proves the right film |
 | `languages` | `{from, mayArriveLate}` | `from`: `master`, `file`, `page`, `api` |
 | `client` | `{race, muxedTs}` | Replaces the hard-coded `NEVER_RACED` and `PMT_TAGGED` lists |
@@ -53,12 +54,26 @@ Evidence is static reading unless a line says measured.
 **Which value wins:** proven host repair, then admin change, then shipped record.
 A repair may change `hosts` only. Shipping a new version never wipes an admin change (today it does).
 
+Config layers, lowest first: built-in `routes/resolve-config.json`, remote, cloud, admin, heals.
+- A saved admin value drops any older heal of that field. History shows it as replaced.
+- A heal proven after the save keeps the admin value as `over` and is served. The admin page says so.
+- A host heal is served only while its seed is the first admin address.
+- With no admin edits, `/api/resolve-config` is byte-equal to the shipped output.
+
+**Editable on a shipped provider:** `config` and `source` fields in `configFields.js`, `needsProxy`,
+`proxyReason`, host routes added by an admin, `limits`, `label`, `group`, `order`, `favourite`, `state`.
+- Each value is checked against what installed APKs parse (`ResolveConfig.kt`).
+- NetMirror and Mapple addresses are locked. A NetMirror test would send requests to NetMirror.
+  Only the app reads Mapple addresses, so a server test cannot prove an edit.
+- Keys, IVs, seals, user agents and patterns are not editable.
+
 ## 2. Tables
 
 New Supabase tables, service role only. Nothing existing is changed or removed.
 
 - `chitram_provider`: `id` (key), `changes` (jsonb, only the edited fields), `is_custom`, `revision`,
-  `updated_by`, `updated_at`, `deleted_at`.
+  `updated_by`, `updated_at`, `deleted_at`. For a shipped provider, `changes.config` and `changes.source`
+  hold only the edited keys. They merge over the shipped values key by key. No new column is needed.
 - `chitram_provider_audit`: append only. `id`, `provider_id`, `revision`, `action`, `actor`, `reason`,
   `before`, `after`, `test_result`, `at`. Undo writes the `before` value as a new revision.
 
@@ -194,6 +209,11 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 - **Input checks:** https only, public addresses only (the step 1 guard), known placeholders only,
   patterns up to 300 characters with a slow-pattern check, no line breaks in headers.
 - Every write needs a login, the current `revision` and a reason. Secret values are rejected.
+- An address or route change on an `on` provider needs a passing test of that exact draft, under 24 h old.
+- A draft test runs the shipped module with the draft values in scope (`withDraft`). The live provider does not change.
+- The edit panel shows per setting: the shipped value, the edited value, a self-heal value, and reset to shipped.
+  Raw JSON sits under Advanced.
+- Each row shows the address in use, the last good answer, the last error in words and the breaker.
 
 ## 10. Folders
 

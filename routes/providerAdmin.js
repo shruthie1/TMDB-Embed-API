@@ -30,12 +30,18 @@ function defaultTester(record, title) {
     const tagged = require('../lib/media/taggedHlsRow');
     const custom = !records.isShipped(record.id);
     const httpsOnly = custom;
+    // Unsaved settings of a shipped provider (lib/providers/configFields.js):
+    // every one that differs from the live record is visible to the provider's
+    // own code inside this run only (lib/selfheal/config withDraft). The live
+    // provider, its heals and other requests never see them.
+    const draft = custom ? {} : draftSettings(record, records.get(record.id));
     const run = async (t) => {
         if (custom) return registry.customResolver(record, { trial: true }).legacy(t.tmdbId, t.type, t.season || null, t.episode || null);
         const info = registry.providerInfo(record.id);
         const module = info && registry.loadProvider(info.file);
         if (!module) throw new Error(`${record.id}: no code loaded`);
-        return registry.runEngine(info, module, { type: t.type, tmdbId: t.tmdbId, season: t.season || null, episode: t.episode || null });
+        return require('../lib/selfheal/config').withDraft(record.id, draft,
+            () => registry.runEngine(info, module, { type: t.type, tmdbId: t.tmdbId, season: t.season || null, episode: t.episode || null }));
     };
     return require('../lib/providers/adminTest').runTest(record, title, {
         run,
@@ -46,18 +52,42 @@ function defaultTester(record, title) {
     });
 }
 
+/** { field: value } of the settings where `record` (a draft) differs from `live`. */
+function draftSettings(record, live) {
+    const out = {};
+    for (const f of require('../lib/providers/configFields').fieldsOf(record.id)) {
+        const v = ((record && record[f.in]) || {})[f.key];
+        const l = ((live && live[f.in]) || {})[f.key];
+        if (v !== undefined && JSON.stringify(v) !== JSON.stringify(l)) out[f.key] = v;
+    }
+    return out;
+}
+
+// Health from what the server already keeps (lib/runtime/metrics providerHealth,
+// SQLite-backed): last good answer, last error in words, time of the last call.
+// The error text is scrubbed like a test step: no full URL, no long token.
 function defaultHealth(id) {
     try {
         const registry = require('../providers/registry');
         const p = registry.getProvider(id);
         const h = require('../lib/runtime/metrics').metrics.providerHealth[id];
         const at = Date.now();
+        const scrub = require('../lib/providers/adminTest').scrub;
         return {
             serving: Boolean(p && p.enabled), quarantined: Boolean(p && p.quarantined),
             breakerOpen: Boolean(h && ((h.trippedUntil && at < h.trippedUntil) || (h.throttledUntil && at < h.throttledUntil))),
+            breakerUntil: h ? Math.max(Number(h.trippedUntil) || 0, Number(h.throttledUntil) || 0) || null : null,
             misses: (h && h.consecutiveMisses) || 0,
+            lastOkAt: (h && h.lastOkAt) || null,
+            lastError: h && h.lastErr ? scrub(h.lastErr) : null,
+            lastMs: h && Number.isFinite(h.lastMs) ? h.lastMs : null,
         };
     } catch { return null; }
+}
+
+/** The self-heal state of one provider (utils/upstreamBase document()), read only. */
+function defaultHeal(id) {
+    try { return require('../utils/upstreamBase').document()[id] || null; } catch { return null; }
 }
 
 function registerProviderAdminRoutes(router, opts = {}) {
@@ -65,6 +95,7 @@ function registerProviderAdminRoutes(router, opts = {}) {
         store: () => opts.providerStore || require('../lib/providers/store').providerStore(),
         tester: opts.tester || defaultTester,
         health: opts.health || defaultHealth,
+        heal: opts.heal || defaultHeal,
     });
     const json = express.json({ limit: '32kb' });
     const actor = (req) => (req.session && req.session.u) || 'admin';
