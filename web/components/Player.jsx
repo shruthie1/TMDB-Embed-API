@@ -55,13 +55,17 @@ import { DEFAULT_FIT, normalizeFit } from '../lib/player/autoFit';
 import { useAutoFit } from '../lib/player/useAutoFit';
 import { capCueLines, cueBottomPx, cueFontPx, cueLiftPx, isPhoneCaptionsNow } from '../lib/player/cueStyle';
 import { createAddAudioJourney, makeCheckPair, pairedStream, resumePoint, streamKey } from './player/addAudioJourney';
-import {
-  useResolve, useHls, useRecovery, useControlVisibility, HIDE_MS, HIDE_TV_MS,
-  useSubtitles, useEpisodeProgress, useDeviceCapability, useCueOverlay,
-  useRotateFullscreen, toggleFullscreen,
-  useNetworkStatus,
-  configFor, isTvDevice, tvLevelCap, networkLevelCap, defaultLevelCap,
-} from '../lib/player';
+import { useResolve } from '../lib/player/useResolve';
+import { useHls } from '../lib/player/useHls';
+import { useRecovery } from '../lib/player/useRecovery';
+import { useControlVisibility, HIDE_MS, HIDE_TV_MS } from '../lib/player/useControlVisibility';
+import { useSubtitles } from '../lib/player/useSubtitles';
+import { useEpisodeProgress } from '../lib/player/useEpisodeProgress';
+import { useDeviceCapability } from '../lib/player/useDeviceCapability';
+import { useCueOverlay } from '../lib/player/useCueOverlay';
+import { useRotateFullscreen, toggleFullscreen } from '../lib/player/useRotateFullscreen';
+import { useNetworkStatus } from '../lib/player/useNetworkStatus';
+import { configFor, isTvDevice, tvLevelCap, networkLevelCap, defaultLevelCap } from '../lib/player/hlsConfig';
 
 /**
  * The player.
