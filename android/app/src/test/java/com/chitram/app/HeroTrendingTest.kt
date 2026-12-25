@@ -200,7 +200,8 @@ class HeroTrendingTest {
             progress, MyListStore(kv), CatalogSnapshotStore(MemoryKeyValue()), scope)
         try {
             vm.load()
-            until { vm.heroTitles?.firstOrNull()?.tmdbId == 1L }
+            // The hero row and its Top 10 filler are two requests: wait for both.
+            until { vm.heroTitles?.let { it.firstOrNull()?.tmdbId == 1L && it.size >= 6 } == true }
             assertFalse(vm.heroTitles!!.any { it.tmdbId == 55L })
             assertEquals(listOf(1L, 2L, 3L, 90L, 91L, 92L), vm.heroTitles!!.map { it.tmdbId })
             // Fresh for 10 min: the open-Home ticker waits for expiry.
