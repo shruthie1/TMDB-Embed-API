@@ -13,6 +13,7 @@
  * and group lookups never invent a name for it or for an unknown id.
  */
 import shippedList from './providerRecords.json';
+import { weightsOf } from './player/lift';
 
 const ID = /^[a-z0-9]{2,30}$/;
 const STATES = new Set(['off', 'testing', 'on']);
@@ -31,6 +32,7 @@ const BLANK = Object.freeze({
   label: null, group: null, order: null, state: 'off',
   surfaces: { web: true, apk: true }, resolveOn: 'both',
   needsProxy: { web: false, apk: false }, client: { race: true, muxedTs: false },
+  favourite: false,
 });
 
 /** One record from `base` with every valid field of `live` laid over it. */
@@ -50,6 +52,9 @@ function merge(base, live) {
     resolveOn: pick(l.resolveOn, (v) => RESOLVE_ON.has(v), base.resolveOn),
     needsProxy: pair('needsProxy', 'web', 'apk'),
     client: pair('client', 'race', 'muxedTs'),
+    // Admin setting (owner 2026-12-26): its rows get the favourite lift in
+    // the weighted order (lib/player/weightedOrder.js). Missing means false.
+    favourite: pick(l.favourite, isBool, base.favourite),
   };
 }
 
@@ -65,6 +70,9 @@ const SHIPPED = indexOf((Array.isArray(shippedList) ? shippedList : [])
 
 let current = SHIPPED;
 let liveStarted = null;
+// `ordering` from the live document: the weights for favourites and direct
+// play (lib/player/lift.js). null until it arrives: the shipped defaults.
+let liveOrdering = null;
 
 /**
  * The shipped records with a live `providers` list laid over them. A live
@@ -100,6 +108,7 @@ export function loadLiveProviders({ fetchImpl } = {}) {
       const res = await doFetch(LIVE_URL, { signal, credentials: 'omit' });
       if (!res || !res.ok) return false;
       const doc = await res.json();
+      if (doc && doc.ordering && typeof doc.ordering === 'object') liveOrdering = doc.ordering;
       if (!doc || !Array.isArray(doc.providers)) return false;
       current = mergeLive(doc.providers);
       return true;
@@ -167,8 +176,19 @@ export function providerMuxedTs(name) {
   return providerRecord(name)?.client.muxedTs === true;
 }
 
+/** Ids an admin marked favourite that may run in this browser. */
+export function favouriteIds() {
+  return new Set(allProviders().filter((r) => r.favourite === true && r.state === 'on' && r.surfaces.web === true).map((r) => r.id));
+}
+
+/** Order weights: the live document's `ordering`, else the shipped defaults. Always safe values. */
+export function orderingWeights() {
+  return weightsOf(liveOrdering);
+}
+
 /** Tests: back to the shipped list, and allow a new live fetch. */
 export function _resetProviders() {
   current = SHIPPED;
   liveStarted = null;
+  liveOrdering = null;
 }

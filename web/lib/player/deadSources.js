@@ -1,5 +1,6 @@
 import { languageName } from '../subtitles';
 import { displayLanguage, isResolvedLanguage, sourceAudioLanguages } from './languageSources';
+import { liftContext, rowLift } from './weightedOrder';
 
 /**
  * Which sources died this session, by SOURCE ID.
@@ -97,10 +98,18 @@ export function nextAlive(sources = [], dead = new Set(), { lang = null, height 
   // A row the server's byte check refused (toSource bytesRefused) is last too.
   const raceRank = (r) => (r.s.race === 'proven' ? 0 : (r.s.race === 'refused' || r.s.bytesRefused) ? 2 : 1);
   const deadFiles = new Set((sources || []).filter((s) => dead.has(deadKey(s))).map(fileKey).filter(Boolean));
-  const ranked = (sources || [])
+  const alive = (sources || [])
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s?.masterUrl && !dead.has(deadKey(s)))
-    .map((r) => ({ ...r, l: langRank(r.s), d: dist(r.s), f: deadFiles.size && deadFiles.has(fileKey(r.s)) ? 1 : 0 }))
+    .map((r) => ({ ...r, l: langRank(r.s), d: dist(r.s), f: deadFiles.size && deadFiles.has(fileKey(r.s)) ? 1 : 0 }));
+  // The nearest height breaks ties only when no row has more lift than another
+  // (favourite, direct here: lib/player/weightedOrder.js). With lift in play
+  // the ranked order stands, so a favourite or direct row the weighted order
+  // put first is tried first, and a failed one falls through to the next row.
+  const ctx = liftContext();
+  const lifts = new Set(alive.map((r) => rowLift(r.s, ctx)));
+  if (lifts.size > 1) alive.forEach((r) => { r.d = 0; });
+  const ranked = alive
     // A lengthSuspect row (server) comes after every other row, any language.
     .sort((a, b) => (a.s.lengthSuspect ? 1 : 0) - (b.s.lengthSuspect ? 1 : 0)
       || (a.l === 2) - (b.l === 2) || a.f - b.f || a.l - b.l || labelOrder(a) - labelOrder(b) || raceRank(a) - raceRank(b) || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1) || a.i - b.i);

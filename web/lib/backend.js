@@ -32,6 +32,7 @@ import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, PARTIAL_CACHE
 import { clearPlaylists } from './player/playlistCache';
 import { rowThumbnails } from './player/seekThumbs';
 import { rowProviderOnWeb } from './providers';
+import { liftOrder } from './player/weightedOrder';
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -354,6 +355,10 @@ export function toSource(s, i = 0) {
     // kept and pickable, but never probed by the start hedge and tried last
     // inside its language (deadSources.nextAlive). A timeout proves nothing.
     bytesRefused: bytesRefusedBy(s.byteCheck),
+    // The server's ranking facts { bad, learned, step } (apiServer.js
+    // rankFactsOf), so the device weighs favourites and direct play with the
+    // same costs (lib/player/weightedOrder.js). null from an old server.
+    rankFacts: s.rankFacts && typeof s.rankFacts === 'object' ? s.rankFacts : null,
   };
 }
 
@@ -414,7 +419,7 @@ export function sourceTier(s) {
 
 export function rankSources(sources) {
   const tier = sourceTier;
-  return [...sources].sort((a, b) => {
+  const sorted = [...sources].sort((a, b) => {
     // A row the server marks lengthSuspect goes below every other row,
     // across language groups (APK Ranking.rank). Kept, still pickable.
     const l = (a.lengthSuspect ? 1 : 0) - (b.lengthSuspect ? 1 : 0);
@@ -436,6 +441,28 @@ export function rankSources(sources) {
     // height would throw that learning away. Array sort is stable.
     return 0;
   });
+  // Then the device's lift: favourites and direct play here
+  // (lib/player/weightedOrder.js). A row never leaves its group.
+  return liftOrder(sorted, { group: rankGroup, extra: rankExtraCost });
+}
+
+/**
+ * The weighted order's group: every key the sort above puts before the
+ * server's order. Tiers 0, 1 and 2 are one Telugu group; known-bad rows
+ * (bytesRefused) are a fact, not a group.
+ */
+export function rankGroup(s) {
+  return [s.lengthSuspect ? 1 : 0, s.unsupported ? 1 : 0, sourceTier(s) <= 2 ? 'te' : 'other', langRankOrder(s)].join('|');
+}
+
+/** Inside Telugu, passing a better tier costs 0.5 a tier; an HLS row passed by a progressive one, 0.5. */
+export function rankExtraCost(row, above) {
+  let c = 0;
+  const tr = sourceTier(row);
+  const ta = sourceTier(above);
+  if (tr <= 2 && ta <= 2) c += 0.5 * Math.max(0, tr - ta);
+  if (row.progressive && !above.progressive) c += 0.5;
+  return c;
 }
 
 export function endpoint(type, id, { season, episode, provider, refresh, capabilities, full } = {}) {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // signature as Chitram's resolveStreamLive, so this file is otherwise
 // unchanged from the original.
 import { resolveLive as resolveStreamLive, sinkLengthSuspect } from '../backend';
+import { freezeForTitle } from './weightedOrder';
 import { getLastProvider } from '../lastProvider';
 import { oneTouchRowsCached } from '../clientPrewarm';
 import { keepPlayingRow } from './refreshModel';
@@ -180,6 +181,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   const requestKey = requestKeyOf(mediaType, tmdbId, season, episode);
   const requestRef = useRef(requestKey);
   requestRef.current = requestKey;
+  // Favourites and order weights are read once per title (weightedOrder.js).
+  freezeForTitle(requestKey);
   const loadedFor = useRef(null);   // the request the last load() ran for
   const [stream, setStream] = useState(null);
   // The server says another film has this name (answer sameNameFilm). It may
