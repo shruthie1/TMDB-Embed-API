@@ -568,17 +568,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     // buffer has not grown for 25s is dead, so move to the next source. Mid-play
     // only: until the first frame the switch watchdog (8s/20s) judges the row. ExoPlayer
     // retries a refused connection on its own and never raises an error for it.
-    private var stallBuffered = -1L
-    private var stallSince = 0L
+    private val stallSwitch = StallSwitch(STALL_SWITCH_MS)
 
     private fun checkStall() {
         val stalled = landed && !offline && phase == Phase.Playing && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
-        if (!stalled) { stallSince = 0; return }
-        val now = System.currentTimeMillis()
-        val b = player.bufferedPosition
-        if (stallSince == 0L || b > stallBuffered) { stallSince = now; stallBuffered = b; return }
-        if (now - stallSince >= STALL_SWITCH_MS) {
-            stallSince = 0
+        if (stallSwitch.tick(stalled, player.bufferedPosition, System.currentTimeMillis())) {
             failover("${current?.provider ?: "Source"}: stalled", player.currentPosition.coerceAtLeast(0), LoadingModel.Reason.STOPPED)
         }
     }
@@ -2191,7 +2185,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             resolve(refresh = LoadingModel.retryPlan(failed = true).refresh, keepProvider = null, startMs = failedAtMs)
             return
         }
-        stallSince = 0
+        stallSwitch.reset()
         playStartedAt = System.currentTimeMillis()
         if (player.playerError != null || player.playbackState == Player.STATE_IDLE) player.prepare()
         if (resumeOnReturn) player.play()
