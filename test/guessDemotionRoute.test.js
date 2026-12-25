@@ -29,7 +29,6 @@ const fake = Object.fromEntries(NAMES.map((name) => [name, { name, enabled: true
 stub('providers/registry.js', {
     listProviders: () => NAMES.map((name) => ({ name, enabled: true })),
     getProvider: (n) => fake[String(n).toLowerCase()] || null,
-    getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
 // Byte checks are another layer; keep their network out of this test.

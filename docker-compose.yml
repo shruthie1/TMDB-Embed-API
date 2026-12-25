@@ -3,7 +3,7 @@ services:
   tmdb-embed-api:
     build: .
     container_name: tmdb-embed-api
-    # Secrets (TMDB_API_KEY, FEBBOX_*) come from .env next to this file. The
+    # Secrets (TMDB_API_KEY) come from .env next to this file. The
     # `environment` block below still wins for anything it sets, so .env's
     # local API_PORT cannot move the container off 8787.
     env_file:
@@ -27,8 +27,6 @@ services:
       # Server-only Supabase credentials; never use NEXT_PUBLIC_ for these.
       - CHITRAM_SUPABASE_URL=${CHITRAM_SUPABASE_URL:-}
       - CHITRAM_SUPABASE_SERVICE_ROLE_KEY=${CHITRAM_SUPABASE_SERVICE_ROLE_KEY:-}
-      # FebBox cookies (comma separated) if you want Showbox immediately functional
-      - FEBBOX_COOKIES=${FEBBOX_COOKIES:-}
     ports:
       - "8787:8787"
     volumes:

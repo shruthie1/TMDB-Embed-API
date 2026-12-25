@@ -298,16 +298,6 @@ input.invalid, textarea.invalid { border-color: var(--danger)!important; animati
 .pm-item .pm-enable:hover, .pm-item .pm-default:hover { border-color: var(--primary); }
 .pm-name { min-width:70px; }
 
-/* FebBox Cookie Manager */
-.cookie-add-row { display:flex; gap:10px; align-items:center; }
-.cookie-add-row input { flex:1; }
-.cookie-add-row button.small { padding:8px 14px; font-size:.65rem; }
-.cookie-list { margin-top:10px; display:flex; flex-direction:column; gap:6px; background: var(--bg-alt); border:1px solid var(--border); padding:10px 12px; border-radius: var(--radius-sm); max-height:220px; overflow:auto; }
-.cookie-item { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:.65rem; background: var(--bg-accent); border:1px solid var(--border); padding:6px 10px; border-radius: var(--radius-sm); font-family: var(--mono); }
-.cookie-item code { font-family: var(--mono); word-break: break-all; flex:1; }
-.cookie-item button.remove { background: var(--danger); border:1px solid var(--danger); color:#fff; padding:4px 8px; font-size:.6rem; cursor:pointer; border-radius: var(--radius-sm); }
-.cookie-item button.remove:hover { filter:brightness(.9); }
-.cookie-list .empty { opacity:.55; font-size:.65rem; font-style:italic; }
 
 /* TMDB Keys Manager */
 .key-add-row { display:flex; gap:10px; align-items:center; }
@@ -327,7 +317,7 @@ input.invalid, textarea.invalid { border-color: var(--danger)!important; animati
 .status-block.wide { grid-column: 1 / -1; }
 .status-pre { max-height:260px; }
 .providers-table { display:flex; flex-direction:column; gap:6px; font-size:.65rem; }
-.prov-row { display:grid; grid-template-columns: 110px 70px 90px 90px 110px 1fr; gap:6px; align-items:center; background: var(--bg-accent); border:1px solid var(--border); padding:6px 8px; border-radius: var(--radius-sm); }
+.prov-row { display:grid; grid-template-columns: 110px 70px 110px 1fr; gap:6px; align-items:center; background: var(--bg-accent); border:1px solid var(--border); padding:6px 8px; border-radius: var(--radius-sm); }
 .prov-row.header { background: var(--primary); color: var(--primary-fg); font-weight:700; text-transform:uppercase; letter-spacing:.5px; border-color: var(--primary-accent); }
 .badge { display:inline-flex; align-items:center; justify-content:center; padding:2px 8px; border-radius:999px; font-size:.55rem; font-weight:600; letter-spacing:.5px; text-transform:uppercase; background: var(--bg-accent); border:1px solid var(--border); min-width:54px; }
 .badge.ok { background:#065f46; border-color:#065f46; color:#ecfdf5; }
@@ -348,7 +338,7 @@ input.invalid, textarea.invalid { border-color: var(--danger)!important; animati
 /* Previously two-column; intentionally stacked for readability even on wide screens */
 /* If a future toggle is desired, we can add a class to re-enable multi-column */
 @media (max-width: 760px){
-  .prov-row { grid-template-columns: 90px 60px 70px 70px 90px 1fr; font-size:.55rem; }
+  .prov-row { grid-template-columns: 90px 60px 90px 1fr; font-size:.55rem; }
   .status-block { padding:14px 14px 16px; }
   .status-block h2 { font-size:.9rem; }
   .badge { min-width:40px; padding:2px 6px; font-size:.5rem; }
@@ -356,13 +346,11 @@ input.invalid, textarea.invalid { border-color: var(--danger)!important; animati
 @media (max-width: 560px){
   .providers-table { gap:10px; }
   .prov-row.header { display:none; }
-  .prov-row { grid-template-columns: 1fr 1fr; grid-template-areas: 'name name' 'enabled cookieReq' 'cookieOk functional' 'notes notes'; position:relative; padding:10px 12px; }
+  .prov-row { grid-template-columns: 1fr 1fr; grid-template-areas: 'name name' 'enabled functional' 'notes notes'; position:relative; padding:10px 12px; }
   .prov-row strong { grid-area: name; }
   .prov-row > span:nth-child(2){ grid-area: enabled; }
-  .prov-row > span:nth-child(3){ grid-area: cookieReq; }
-  .prov-row > span:nth-child(4){ grid-area: cookieOk; }
-  .prov-row > span:nth-child(5){ grid-area: functional; }
-  .prov-row > span:nth-child(6){ grid-area: notes; justify-self:start; }
+  .prov-row > span:nth-child(3){ grid-area: functional; }
+  .prov-row > span:nth-child(4){ grid-area: notes; justify-self:start; }
   .prov-row { background: var(--bg-alt); }
   .providers-table .prov-row { border:1px solid var(--border); }
   .prov-row strong { font-size:.7rem; letter-spacing:.5px; }

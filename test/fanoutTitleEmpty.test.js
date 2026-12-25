@@ -18,7 +18,6 @@ const fake = {
 stub('providers/registry.js', {
     listProviders: () => [{ name: 'vidrift', enabled: true }],
     getProvider: (n) => fake[String(n).toLowerCase()] || null,
-    getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
 const realTmdb = require('../utils/tmdb');

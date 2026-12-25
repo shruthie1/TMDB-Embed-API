@@ -15,7 +15,7 @@ const { getStore, mediaIdentityOf } = require('./utils/store');
 const filmIdentity = require('./lib/media/filmIdentity');
 const rowLength = require('./lib/media/rowLength');
 const runtime = require('./lib/runtime/environment');
-const { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS } = require('./providers/registry');
+const { listProviders, getProvider, PROVIDER_DEADLINE_MS } = require('./providers/registry');
 const { QUALITIES: STREAM_QUALITIES, normaliseStream, normaliseStreams } = require('./utils/streamSchema');
 const { resolveMany } = require('./lib/media/capabilities');
 const streamHeaders = require('./lib/media/streamHeaders');
@@ -251,8 +251,7 @@ app.get('/api/metrics', requireAuth, (req,res) => {
       region: config.defaultRegion,
       providers: config.defaultProviders,
       minQualities: config.minQualities ? Object.keys(config.minQualities).length : 0,
-      excludeCodecs: config.excludeCodecs ? Object.keys(config.excludeCodecs).filter(k=>config.excludeCodecs[k]).length : 0,
-      febboxCookies: config.febboxCookies.length
+      excludeCodecs: config.excludeCodecs ? Object.keys(config.excludeCodecs).filter(k=>config.excludeCodecs[k]).length : 0
     }
   });
 });
@@ -260,7 +259,7 @@ app.get('/api/metrics', requireAuth, (req,res) => {
 // Consolidated status (metrics + providers + endpoints)
 // Consolidated status, public. Keeps the fields its readers use: the legacy
 // panel (public/index.js: success, metrics, providerCheckTmdbId, endpoints,
-// providers[].name/enabled/cookieRequired/cookieOk) and the APK half-open
+// providers[].name/enabled) and the APK half-open
 // probe (Api.kt vmAnswers: any 2xx). Per-provider health, verdicts and heal
 // rows (with upstream lastError text) moved to GET /api/admin/status.
 app.get('/api/status', (req,res) => {
@@ -274,13 +273,7 @@ app.get('/api/status', (req,res) => {
     'POST /api/config',
     'GET /api/config'
   ];
-  // Determine cookie requirement heuristically (currently Showbox / PStream)
-  const cookieRequiredProviders = new Set(['showbox']);
-  const providers = listProviders().map(p => {
-    const cookieRequired = cookieRequiredProviders.has(p.name);
-    const cookieOk = !cookieRequired || (config.febboxCookies && config.febboxCookies.length > 0);
-    return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk };
-  });
+  const providers = listProviders().map(p => ({ name: p.name, enabled: p.enabled }));
   res.json({ success:true, providerCheckTmdbId: config.providerCheckTmdbId, metrics: {
     uptimeSeconds: Math.round((Date.now()-metrics.startTime)/1000),
     requestsTotal: metrics.requestsTotal,
@@ -461,14 +454,10 @@ app.get('/api/providers', (req,res) => {
 
 // Debug environment/config endpoint (do not expose publicly in production)
 app.get('/api/debug/env', requireAuth, (req,res) => {
-  const cookieStats = getCookieStats ? getCookieStats() : null;
   res.json({
     port: config.port,
     defaultProviders: config.defaultProviders,
-    febboxCookieCount: config.febboxCookies.length,
-    showboxCacheDir: process.env.SHOWBOX_CACHE_DIR || '(os tmp)',
-    nodeVersion: process.version,
-    cookieStats
+    nodeVersion: process.version
   });
 });
 
@@ -2001,9 +1990,6 @@ if (require.main === module) {
     console.log('  GET  /api/providers');
     console.log('  GET  /api/streams/:type/:id');
     console.log('  POST /api/streams/:type/:id');
-    if (!config.febboxCookies || config.febboxCookies.length === 0) {
-      console.warn('[startup][warning] No FEBBOX_COOKIES configured. Showbox / PStream related streams may be unavailable. Set FEBBOX_COOKIES in your environment to enable these sources.');
-    }
   });
 
   server.on('error', (err)=>{ console.error('[diagnostic] server error', err); });

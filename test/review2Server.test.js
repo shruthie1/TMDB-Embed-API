@@ -155,11 +155,11 @@ test('N3: a quarantined provider whose canary returns Telugu rows marked partial
 
 // ---- N7a --------------------------------------------------------------------
 
-test('N7a: a changed showbox config drops its Febbox/PStream rows', () => {
+test('N7a: a changed provider config drops only its own rows', () => {
     const { dropChangedProviderRows } = require('../lib/runtime/changedProviderRows');
-    const rows = [{ provider: 'Febbox Direct', url: 'a' }, { provider: 'Febbox FID', url: 'b' },
-        { provider: 'PStream', url: 'c' }, { provider: 'castletv', url: 'd' }];
-    assert.deepStrictEqual(dropChangedProviderRows(rows, ['showbox']).map((r) => r.url), ['d']);
+    const rows = [{ provider: 'NetMirror', url: 'a' }, { provider: 'netmirror', url: 'b' },
+        { provider: 'vidrock', url: 'c' }, { provider: 'castletv', url: 'd' }];
+    assert.deepStrictEqual(dropChangedProviderRows(rows, ['netmirror']).map((r) => r.url), ['c', 'd']);
     assert.deepStrictEqual(dropChangedProviderRows(rows, ['castletv']).map((r) => r.url), ['a', 'b', 'c']);
 });
 

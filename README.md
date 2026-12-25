@@ -33,7 +33,7 @@
 ---
 
 ## ✨ Features
-- **16 Built-in Providers** – Showbox/FebBox, VaPlayer, CastleTV, NetMirror, OneTouchTV, ShowsST, Mapple, MultiMovies, VidRock, VidRift, InsertUnit, VidOut, Cineverse, GDMirror, Nexus, HubCloud — with per-provider enable toggles + default selection.
+- **15 Built-in Providers** – VaPlayer, CastleTV, NetMirror, OneTouchTV, ShowsST, Mapple, MultiMovies, VidRock, VidRift, InsertUnit, VidOut, Cineverse, GDMirror, Nexus, HubCloud — with per-provider enable toggles + default selection.
 - **Multi-TMDB Key Rotation** – Supply multiple API keys; one is chosen randomly per request.
 - **🔥 Plugin System** – Drop new provider files in `providers/` and add its exported function to the registry map (`providers/registry.js` → `providerFunctionMap`). No core file edits required.
 - **Dynamic Filtering** – Minimum quality presets, custom JSON quality map, codec exclusion rules (presets + JSON).
@@ -157,17 +157,14 @@ If both `TMDB_API_KEY` and `TMDB_API_KEYS` are provided, rotation uses the array
 | `TMDB_API_KEY` | Single TMDB key (legacy) | Use if you only have one key |
 | `TMDB_API_KEYS` | JSON array of keys | Overrides single key when present |
 | `DEFAULT_PROVIDERS` | Comma-separated default providers | Used by the aggregate endpoint |
-| `DEFAULT_REGION` / `FEBBOX_REGION` | Default region | Passed through for legacy compat |
+| `DEFAULT_REGION` | Default region | Passed through for legacy compat |
 | `MIN_QUALITIES` | Min quality setting / JSON | Mirrored to the config model |
 | `EXCLUDE_CODECS` | Codec exclusion JSON | e.g. `{"excludeDV":true}` |
-| `FEBBOX_COOKIES` | FebBox JWT cookie(s) | Comma-separated; required for Showbox |
 | `ENABLE_<PROVIDER>_PROVIDER` | Per-provider enable flags | e.g. `ENABLE_CASTLETV_PROVIDER=true` |
 | `DISABLE_CACHE` | Disable internal caches | `true`/`false` |
-| `ENABLE_PSTREAM_API` | PStream API flag | Default `true` |
 | `DISABLE_URL_VALIDATION` | Skip general URL checks | Default `false` |
 | `ENABLE_PROXY` | Mount proxy routes | Default `false` |
 | `PROVIDER_CHECK_TMDB_ID` | Title for dashboard functional checks | Default `278` |
-| `SHOWBOX_CACHE_DIR` | Custom Showbox cache directory | Optional |
 | `NETMIRROR_API_BASE` | NetMirror embed base URL | Optional override |
 | `NETMIRROR_STREAM_REFERER` | NetMirror stream Referer header | Optional override |
 
@@ -240,7 +237,6 @@ Session is revalidated on visibility and back/forward navigation to prevent stal
 The API supports a plugin system. Drop a new provider file in the `providers/` folder and register its exported function in `providers/registry.js` under `providerFunctionMap`.
 
 ### Current Built-in Providers
-- `showbox` - Showbox/FebBox streams (requires FebBox JWT cookie)
 - `vaplayer` - VaPlayer streams (HLS via IMDb ID)
 - `castletv` - CastleTV streams (AES-128 encrypted API)
 - `netmirror` - NetMirror streams (Netflix direct + NewTV platform fallback)
@@ -255,7 +251,6 @@ Providers that rely on title resolution against TMDB (`castletv`, `onetouchtv`, 
    ```js
    // providers/registry.js
    const providerFunctionMap = {
-     'Showbox.js': 'getStreamsFromTmdbId',
      'vaplayer.js': 'getVaplayerStreams',
      'castletv.js': 'getCastletvStreams',
      'netmirror.js': 'getNetmirrorStreams',
@@ -335,7 +330,7 @@ The aggregate endpoint auto-resolves IMDb when needed, merges all enabled (or `d
 - `url` – direct upstream URL (or proxied URL when `enableProxy` is on).
 - `quality` – e.g. `Auto`, `1080p`, `720p`, `480p`, `4K`. Missing/unknown qualities parse as `0`.
 - `headers` – optional upstream request headers (stripped when proxying).
-- `subtitles` – optional embedded subtitle tracks (CastleTV, NetMirror, OneTouchTV, Showbox).
+- `subtitles` – optional embedded subtitle tracks (CastleTV, NetMirror, OneTouchTV).
 
 Filtering passes through `applyFilters` to enforce min quality + codec exclusions (see below).
 
@@ -348,11 +343,9 @@ Filtering passes through `applyFilters` to enforce min quality + codec exclusion
 |------|---------|---------|
 | `enable<Name>Provider` | true | Enable/disable a provider (e.g. `enableCastletvProvider`) |
 | `disableCache` | false | Disables internal caches |
-| `enablePStreamApi` | true | PStream API flag |
 | `disableUrlValidation` | false | Skip general URL pattern validation checks |
 | `enableProxy` | false | Mounts proxy routes and rewrites stream URLs through them |
 | `providerCheckTmdbId` | `278` | TMDB ID used by dashboard functional checks |
-| `showboxCacheDir` | — | Custom Showbox cache directory |
 
 Toggle `enableProxy` to activate the internal proxy. This adds lightweight playlist/segment/subtitle rewriting without modifying provider code. Disable it to return direct upstream URLs.
 
@@ -410,7 +403,6 @@ For ephemeral platforms (e.g., Vercel) note that some providers use temporary di
 | Provider missing in matrix | Ensure its enable flag exists & UI updated |
 | Empty merged config after restart | `user-config.json` deleted or unreadable |
 | Streams low quality | Adjust min quality preset or custom JSON |
-| Showbox shows nothing | Provide `FEBBOX_COOKIES` (comma-separated) under Keys |
 | Functional checks fail | Some providers 0-stream legit titles; try changing the *Provider check TMDB ID* |
 
 ---

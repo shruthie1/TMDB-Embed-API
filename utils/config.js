@@ -29,18 +29,6 @@ function parseJsonMaybe(val) {
   return null;
 }
 
-function parseCookies(raw) {
-  if (!raw) return [];
-  const text = raw.trim();
-  if (!text) return [];
-  let arr = [];
-  const json = parseJsonMaybe(text);
-  if (Array.isArray(json)) arr = json; else {
-    arr = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
-  }
-  return Array.from(new Set(arr.map(c => c.replace(/^ui=/,'').trim()).filter(Boolean)));
-}
-
 function readOverrideFile() {
   try {
     const from = overrideReadPath();
@@ -95,7 +83,6 @@ function normalizeConfig(base) {
   // Derive structured views
   cfg.minQualities = parseJsonMaybe(cfg.minQualitiesRaw) || (cfg.minQualitiesRaw ? { default: cfg.minQualitiesRaw } : null);
   cfg.excludeCodecs = parseJsonMaybe(cfg.excludeCodecsRaw) || null;
-  cfg.febboxCookies = Array.isArray(cfg.febboxCookies) ? cfg.febboxCookies : parseCookies(cfg.febboxCookies);
   // TMDB multi-key support: allow tmdbApiKeys (array) or legacy single tmdbApiKey
   if (cfg.tmdbApiKeys && !Array.isArray(cfg.tmdbApiKeys)) {
     if (typeof cfg.tmdbApiKeys === 'string') {
@@ -135,7 +122,7 @@ function normalizeConfig(base) {
   // Dynamic provider enable flags
   const providerNames = getProviderNames();
   const boolKeys = providerNames.map(name => `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`);
-  boolKeys.push('disableCache', 'enablePStreamApi', 'disableUrlValidation', 'enableProxy');
+  boolKeys.push('disableCache', 'disableUrlValidation', 'enableProxy');
   
   boolKeys.forEach(k=>{ if (cfg[k] === 'true') cfg[k] = true; else if (cfg[k] === 'false') cfg[k] = false; });
   
@@ -147,7 +134,6 @@ function normalizeConfig(base) {
   
   // Default values for other flags
   if (cfg.disableCache === undefined) cfg.disableCache = false;
-  if (cfg.enablePStreamApi === undefined) cfg.enablePStreamApi = true;
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
   // Proxy features removed; always use direct connections
   if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
@@ -165,8 +151,6 @@ function applyConfigToEnv(cfg){
   if (cfg.defaultProviders) process.env.DEFAULT_PROVIDERS = cfg.defaultProviders.join(',');
   if (cfg.minQualitiesRaw) process.env.MIN_QUALITIES = cfg.minQualitiesRaw; else delete process.env.MIN_QUALITIES;
   if (cfg.excludeCodecsRaw) process.env.EXCLUDE_CODECS = cfg.excludeCodecsRaw; else delete process.env.EXCLUDE_CODECS;
-  if (cfg.febboxCookies && cfg.febboxCookies.length) process.env.FEBBOX_COOKIES = cfg.febboxCookies.join(',');
-  else delete process.env.FEBBOX_COOKIES;
   if (cfg.defaultRegion) process.env.DEFAULT_REGION = cfg.defaultRegion; else delete process.env.DEFAULT_REGION;
   
   // Dynamic provider enable flags
@@ -177,20 +161,12 @@ function applyConfigToEnv(cfg){
     process.env[envName] = cfg[flag] ? 'true' : 'false';
   });
   
-  // Caching / validation / PStream
+  // Caching / validation
   process.env.DISABLE_CACHE = cfg.disableCache ? 'true':'false';
-  process.env.ENABLE_PSTREAM_API = cfg.enablePStreamApi ? 'true':'false';
   process.env.DISABLE_URL_VALIDATION = cfg.disableUrlValidation ? 'true':'false';
   process.env.ENABLE_PROXY = cfg.enableProxy ? 'true':'false';
   if (cfg.providerCheckTmdbId) process.env.PROVIDER_CHECK_TMDB_ID = String(cfg.providerCheckTmdbId);
   else delete process.env.PROVIDER_CHECK_TMDB_ID;
-  // Showbox specific
-  if (cfg.showboxCacheDir) process.env.SHOWBOX_CACHE_DIR = cfg.showboxCacheDir; else delete process.env.SHOWBOX_CACHE_DIR;
-  // Proxy settings removed; ensure legacy envs are cleared
-  delete process.env.SHOWBOX_USE_ROTATING_PROXY;
-  delete process.env.SHOWBOX_PROXY_URL_VALUE;
-  delete process.env.SHOWBOX_PROXY_URL_ALTERNATE;
-  if (cfg.defaultRegion) process.env.FEBBOX_REGION = cfg.defaultRegion; // alias
 }
 
 function loadConfig() {
@@ -199,23 +175,14 @@ function loadConfig() {
     // Render and similar platforms provide PORT dynamically; keep API_PORT
     // as the local/Docker fallback.
     port: Number(process.env.PORT || process.env.API_PORT) || 8787,
-    defaultRegion: process.env.DEFAULT_REGION || process.env.FEBBOX_REGION || null,
+    defaultRegion: process.env.DEFAULT_REGION || null,
   defaultProviders: (process.env.DEFAULT_PROVIDERS || '').split(/[\s,]+/).map(p=>p.trim().toLowerCase()).filter(Boolean),
     minQualitiesRaw: process.env.MIN_QUALITIES || null,
     excludeCodecsRaw: process.env.EXCLUDE_CODECS || null,
     tmdbApiKey: process.env.TMDB_API_KEY || null,
   tmdbApiKeys: parseJsonMaybe(process.env.TMDB_API_KEYS) || null,
-    febboxCookies: parseCookies(process.env.FEBBOX_COOKIES),
-    // Febbox OAuth app credentials. Kept in .env (gitignored) and surfaced on
-    // the config object so they are visible in one place, but nothing consumes
-    // them yet: Showbox authenticates with the `ui=` session cookie above, not
-    // with a client id/secret. Wire these up only if Febbox ships an OAuth API.
-    febboxClientId: process.env.FEBBOX_CLIENT_ID || null,
-    febboxClientSecret: process.env.FEBBOX_CLIENT_SECRET || null,
     // Extended advanced config (may not exist in env)
     disableCache: process.env.DISABLE_CACHE,
-    enablePStreamApi: process.env.ENABLE_PSTREAM_API,
-    showboxCacheDir: process.env.SHOWBOX_CACHE_DIR || null,
     // Proxy/env paths removed; always direct connections
     disableUrlValidation: process.env.DISABLE_URL_VALIDATION,
     enableProxy: process.env.ENABLE_PROXY,

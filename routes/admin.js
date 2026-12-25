@@ -332,8 +332,6 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
         const deviceRows = safe(() => storeOf().deviceProviderAll(), []) || [];
         const playRows = safe(() => storeOf().playStatsByProvider(), []) || [];
         const providers = providerNames().map((p) => {
-            const cookieRequired = p.name === 'showbox';
-            const cookieOk = !cookieRequired || (config.febboxCookies && config.febboxCookies.length > 0);
             const h = metrics.providerHealth[p.name] || null;
             const heal = safe(() => canaryMod.healStatus(storeOf(), p.name));
             // Review 2026-12-20: a provider the APK resolves on the device
@@ -345,9 +343,9 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
                 const pl = playRows.find((r) => String(r.provider || '').toLowerCase() === p.name) || {};
                 const device = { resolve: { ok: d.ok, empty: d.empty, error: d.error, timeout: d.timeout }, lastAt: d.lastAt,
                     plays: { ok: Number(pl.ok) || 0, fail: Number(pl.fail) || 0 } };
-                return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict: deviceVerdict(device), verdictSource: 'device', device, health: h, heal };
+                return { name: p.name, enabled: p.enabled, verdict: deviceVerdict(device), verdictSource: 'device', device, health: h, heal };
             }
-            return { name: p.name, enabled: p.enabled, cookieRequired, cookieOk, verdict: providerVerdict(h, heal), verdictSource: 'server', health: h, heal };
+            return { name: p.name, enabled: p.enabled, verdict: providerVerdict(h, heal), verdictSource: 'server', health: h, heal };
         });
         return {
             success: true, providerCheckTmdbId: config.providerCheckTmdbId,

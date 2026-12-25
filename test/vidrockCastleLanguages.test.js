@@ -33,7 +33,6 @@ test('/api/streams copies Castle languages to a vidrock row on the same file pat
     stub('providers/registry.js', {
         listProviders: () => Object.keys(fake).map((name) => ({ name, enabled: true })),
         getProvider: (n) => fake[String(n).toLowerCase()] || null,
-        getCookieStats: () => ({}),
         PROVIDER_DEADLINE_MS: 20000,
     });
     process.env.PRIMARY_PROVIDERS = 'castletv,vidrock';

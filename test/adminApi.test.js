@@ -29,7 +29,6 @@ const fake = {
 stub('providers/registry.js', {
     listProviders: () => NAMES.map((name) => ({ name, enabled: true })),
     getProvider: (n) => fake[String(n).toLowerCase()] || null,
-    getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
 delete process.env.PRIMARY_PROVIDERS;
@@ -219,7 +218,7 @@ test('public /api/health and /api/status no longer carry operator detail', async
         assert.doesNotMatch(text, /leaky-host|lastErr|lastError|breakers|"heal"|providerHealth/);
     }
     assert.equal(s.success, true);
-    assert.deepEqual(Object.keys(s.providers[0]).sort(), ['cookieOk', 'cookieRequired', 'enabled', 'name']);
+    assert.deepEqual(Object.keys(s.providers[0]).sort(), ['enabled', 'name']);
     assert.ok(Array.isArray(s.endpoints));
     assert.ok('providerCheckTmdbId' in s);
     // The detail is still there for the admin.

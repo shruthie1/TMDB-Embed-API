@@ -42,7 +42,6 @@ test('/api/streams keeps a byteCheck timeout row in place; it is not sunk as ref
     stub('providers/registry.js', {
         listProviders: () => Object.keys(fake).map((name) => ({ name, enabled: true })),
         getProvider: (n) => fake[String(n).toLowerCase()] || null,
-        getCookieStats: () => ({}),
         PROVIDER_DEADLINE_MS: 20000,
     });
     process.env.PRIMARY_PROVIDERS = 'castletv';

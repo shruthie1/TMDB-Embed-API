@@ -25,7 +25,6 @@ const fake = {
 stub('providers/registry.js', {
     listProviders: () => Object.keys(fake).map((name) => ({ name, enabled: true })),
     getProvider: (n) => fake[String(n).toLowerCase()] || null,
-    getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
 stub('lib/media/segmentVerify.js', {

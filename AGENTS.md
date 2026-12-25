@@ -757,9 +757,13 @@ matrix: only implemented discovery contracts are marked automatic.
 ## Deleted providers (2026-12-25)
 
 - Deleted on owner approval: 4khdhub, hdghartv, vidlink, streamflix, zxcstreams, vixsrc, videasy,
-  dahmermovies. Evidence per provider (one VM curl each, 2026-12-25) is in the CHANGELOG entry
-  and `docs/diagnostics/`. Do not re-add one without a fresh check that it serves Telugu.
+  dahmermovies, and Showbox with all its FebBox cookie code. Evidence: one VM curl per provider on
+  2026-12-25, unchanged since 2026-12-23 (Cloudflare block or challenge, service closed, CDN or
+  PStream host NXDOMAIN, no Telugu). Do not re-add one without a fresh check that it serves Telugu.
 - dahmermovies listed a real Telugu RRR file; only a Cloudflare JS challenge blocked the file.
   If it ever comes back, the cf_clearance path in `proxy/proxyServer.js` was its only user.
 - The VM `utils/user-config.json` still holds `enable<Name>Provider` flags for deleted providers
-  (and uhdmovies, lordflix, notorrent). The loader ignores unknown keys; clean them by hand.
+  (and uhdmovies, lordflix, notorrent), plus `febboxCookies`, `enablePStreamApi`, `cfClearance`.
+  The loader ignores unknown keys; clean them by hand. `.env` `FEBBOX_CLIENT_ID`/`_SECRET` are unused.
+- Only the registry's AsyncLocalStorage was Showbox code. The others (`lib/mmhub/resolveContext.js`,
+  multimovies, vidrift, `utils/upstreamBase.js`, `lib/runtime/requestId.js`) serve live providers.

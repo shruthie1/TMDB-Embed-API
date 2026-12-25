@@ -18,7 +18,6 @@
     <button class="nav-item" data-target="panel-core">Core</button>
     <button class="nav-item" data-target="panel-quality">Quality / Filters</button>
     <button class="nav-item" data-target="panel-keys">Keys</button>
-    <button class="nav-item" data-target="panel-febbox">FebBox / PStream</button>
   <button class="nav-item" data-target="panel-advanced">Advanced</button>
     <button class="nav-item" data-target="panel-live">Live Config</button>
       <div class="grow"></div>
@@ -35,9 +34,8 @@
     <footer class="side-footer">Made with ❤️ by Inside4ndroid</footer>
   </aside>
   <main class="main">
-  <div id="bootWarn" class="alert warning" style="display:none;">No FEBBOX_COOKIES configured. Showbox / PStream streams may be unavailable.</div>
   <div id="cacheDisabledBanner" class="alert info" style="display:none;">Cache is <strong>DISABLED</strong>; expect slower responses & higher source load.</div>
-  <div id="tmdbMissingBanner" class="alert warning" style="display:none;">No TMDB API Keys configured. Metadata-dependent providers (Showbox) may degrade.</div>
+  <div id="tmdbMissingBanner" class="alert warning" style="display:none;">No TMDB API Keys configured. Metadata-dependent providers may degrade.</div>
     <form id="cfgForm" onsubmit="return false;" class="panels">
       <section id="panel-status" class="panel">
         <h1>Server Status<button style="margin-left: 1rem;" id="refreshStatusBtn" type="button">Refresh Status</button></h1>
@@ -130,53 +128,6 @@
         </label></div>
         
       </section>
-      <section id="panel-febbox" class="panel">
-        <h1>FebBox / PStream</h1>
-        <p class="hint">ShowBox fetches content from a cloud storage provider called FebBox. Each FebBox user gets 100GB/month of fast streaming before speeds are reduced.</p>
-        <a class="hint" style="margin-bottom: 1rem;" href="https://febbox.com">Febbox Website</a>
-        <div class="field"><label>FebBox Cookies<p class="hint">Add multiple FebBox ui tokens. They will rotate / be evaluated. Removal updates overrides after saving.</p>
-          <div class="cookie-add-row">
-            <input id="febboxCookieInput" type="text" placeholder="Enter ui token (without ui=)" autocomplete="off" />
-            <button id="addFebboxCookieBtn" type="button" class="small">Add Cookie</button>
-          </div>
-          <div id="febboxCookieList" class="cookie-list" aria-live="polite"></div>
-          <input type="hidden" name="febboxCookiesHidden" />
-        </label></div>
-        <div class="field">
-  <label><strong>How to find your cookie</strong></label>
-</div>
-
-<ol class="hint">
-  <li>
-    <strong>Open Febbox.com</strong><br>
-    Go to https://febbox.com in your web browser.
-  </li>
-  <li>
-    <strong>Log in with Google</strong><br>
-    Use a Google account to log in to the Febbox site.<br>
-    <em>Tip:</em> For safety, it’s recommended to use a fresh account.
-  </li>
-  <li>
-    <strong>Open Developer Tools</strong><br>
-    Press the <kbd>F12</kbd> key on your keyboard.<br>
-    Alternatively, right-click anywhere on the page and select 
-    <code>Inspect</code> or <code>Inspect Element</code>.
-  </li>
-  <li>
-    <strong>Navigate to Cookies</strong><br>
-    In the Developer Tools panel, go to the <code>Application</code> tab.<br>
-    Expand the <code>Storage</code> section and click on <code>Cookies</code>.
-  </li>
-  <li>
-    <strong>Find the "ui" Cookie</strong><br>
-    In the list of cookies, look for the cookie with the name <code>ui</code>.
-  </li>
-  <li>
-    <strong>Copy the value</strong><br>
-    Copy the cookie value and paste it above then click add cookie.
-  </li>
-</ol>
-      </section>
       <section id="panel-advanced" class="panel">
         <h1>Advanced & Providers</h1>
         <p class="hint">These settings allow you to customize the behavior of the api and will effect timings.</p>
@@ -184,11 +135,6 @@
           <label class="adv-flag-item"><input type="checkbox" name="adv_disableCache" value="1" /> <span>Disable Cache</span></label>
           <label class="adv-flag-item"><input type="checkbox" name="adv_disableUrlValidation" value="1" /> <span>Disable URL Validation</span></label>
           <label class="adv-flag-item"><input type="checkbox" name="adv_enableProxy" value="1" /> <span>Enable Stream Proxy</span></label>
-        </div>
-        <h1>Paths</h1>
-        <p class="hint">Provider enable/disable & feature flags apply immediately. Click toggles to enable (highlighted) or disable (dim).</p>
-        <div class="adv-group">
-          <div class="field small"><label>Showbox Cache Dir <input type="text" name="adv_showboxCacheDir" placeholder="/data/showbox-cache"/></label></div>
         </div>
       </section>
       <section id="panel-live" class="panel">
@@ -214,9 +160,9 @@
     <div class="modal-backdrop"></div>
     <div class="modal-window">
       <h3 id="confirmResetTitle">Reset All Settings?</h3>
-      <p class="modal-text">This will remove all overrides, delete all TMDB API keys and FebBox cookies, and restore provider and feature flags to their defaults. This action cannot be undone.</p>
+      <p class="modal-text">This will remove all overrides, delete all TMDB API keys, and restore provider and feature flags to their defaults. This action cannot be undone.</p>
       <ul class="modal-list">
-        <li>Clear TMDB keys and FebBox cookies</li>
+        <li>Clear TMDB keys</li>
         <li>Reset provider enable/default selections</li>
         <li>Reapply default quality and validation settings</li>
       </ul>

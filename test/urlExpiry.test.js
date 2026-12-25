@@ -81,7 +81,6 @@ const fake = Object.fromEntries(NAMES.map((name) => [name, {
 stub('providers/registry.js', {
   listProviders: () => NAMES.map((name) => ({ name, enabled: true })),
   getProvider: (n) => fake[String(n).toLowerCase()] || null,
-  getCookieStats: () => ({}),
   PROVIDER_DEADLINE_MS: 20000,
 });
 process.env.PREFERRED_AUDIO_LANGUAGE = 'Telugu';

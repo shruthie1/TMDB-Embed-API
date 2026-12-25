@@ -130,7 +130,7 @@ Body `{provider, field}` as `application/json` (else 415 `JSON_REQUIRED`). Resto
 - `GET /api/admin/status`: the former public `/api/status` body (verdict, health, heal per provider).
 - `GET /api/metrics` now needs the session.
 
-Public `/api/health` is `{ok, service, time, uptimeS}`. Public `/api/status` keeps `success`, `providerCheckTmdbId`, slim `metrics`, `endpoints` and `providers[{name,enabled,cookieRequired,cookieOk}]`.
+Public `/api/health` is `{ok, service, time, uptimeS}`. Public `/api/status` keeps `success`, `providerCheckTmdbId`, slim `metrics`, `endpoints` and `providers[{name,enabled}]`.
 
 ## Metrics history
 

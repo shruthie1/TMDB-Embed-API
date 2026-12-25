@@ -11,41 +11,6 @@ async function fetchProviders(){
 	return r.json();
 }
 
-function setFebboxCookies(cookiesArray){
-	const listEl = document.getElementById('febboxCookieList');
-	const hidden = document.querySelector('input[name="febboxCookiesHidden"]');
-	if(!listEl || !hidden) return;
-	const arr = Array.isArray(cookiesArray)? cookiesArray.filter(c=>c && typeof c==='string') : [];
-	hidden.value = arr.join(',');
-	listEl.innerHTML = arr.length? arr.map((c,i)=>`<div class="cookie-item" data-idx="${i}"><code>${c}</code><button type="button" class="remove" title="Remove" data-action="rm" data-idx="${i}">✕</button></div>`).join('') : '<div class="empty">No cookies added</div>';
-}
-function addFebboxCookie(){
-	const input = document.getElementById('febboxCookieInput');
-	const val = (input.value||'').trim();
-	if(!val) return;
-	const hidden = document.querySelector('input[name="febboxCookiesHidden"]');
-	const existing = hidden.value? hidden.value.split(',').filter(Boolean):[];
-	if(existing.includes(val)) { input.value=''; return; }
-	existing.push(val);
-	setFebboxCookies(existing);
-	input.value='';
-	validate();
-}
-function removeFebboxCookie(idx){
-	const hidden = document.querySelector('input[name="febboxCookiesHidden"]');
-	const existing = hidden.value? hidden.value.split(',').filter(Boolean):[];
-	const next = existing.filter((_,i)=> i!=idx);
-	setFebboxCookies(next);
-	validate();
-}
-document.addEventListener('click', (e)=>{
-	const btn = e.target.closest('#addFebboxCookieBtn');
-	if(btn){ addFebboxCookie(); }
-	const rm = e.target.closest('.cookie-item button.remove');
-	if(rm){ const idx = rm.dataset.idx; removeFebboxCookie(idx); }
-});
-document.addEventListener('keydown',(e)=>{ if(e.key==='Enter' && e.target.id==='febboxCookieInput'){ e.preventDefault(); addFebboxCookie(); }});
-
 // TMDB multi-key management
 function setTmdbKeys(keys){
 	const listEl = document.getElementById('tmdbKeyList');
@@ -92,18 +57,6 @@ function fillForm(data){
 	}
 	f.elements['defaultProviders'].value = (override.defaultProviders || merged.defaultProviders || []).join(',');
 	(function(){
-		let cookiesVal = override.febboxCookies || merged.febboxCookies || [];
-		if(typeof cookiesVal === 'string') {
-			const trimmed = cookiesVal.trim();
-			if(trimmed.startsWith('[') && trimmed.endsWith(']')) { try { const arr = JSON.parse(trimmed); if(Array.isArray(arr)) cookiesVal = arr; } catch{} }
-			else if (trimmed.includes(',') || trimmed.includes('\n') || trimmed.includes(';')) {
-				cookiesVal = trimmed.split(/[\n;,]+/).map(s=>s.trim()).filter(Boolean);
-			} else if(trimmed) cookiesVal = [trimmed]; else cookiesVal = [];
-		}
-		if(!Array.isArray(cookiesVal)) cookiesVal = [];
-		setFebboxCookies(cookiesVal);
-	})();
-	(function(){
 		let keys = override.tmdbApiKeys || merged.tmdbApiKeys || [];
 		if(!Array.isArray(keys)) {
 			if (override.tmdbApiKey) keys = [override.tmdbApiKey];
@@ -145,28 +98,19 @@ function fillForm(data){
 	else { codecTa.disabled=true; codecTa.value=''; }
 	document.getElementById('currentCfg').textContent = JSON.stringify(merged, null, 2);
 	document.getElementById('overrideCfg').textContent = Object.keys(override).length? JSON.stringify(override,null,2): '(none)';
-	document.getElementById('bootWarn').style.display = (!merged.febboxCookies || merged.febboxCookies.length===0)? 'block':'none';
 	// Removed version & overrides pills from UI; logic deleted
 	const cacheBanner = document.getElementById('cacheDisabledBanner'); if(cacheBanner) cacheBanner.style.display = merged.disableCache? 'block':'none';
 	const tmdbBanner = document.getElementById('tmdbMissingBanner');
 	if(tmdbBanner){
 		const tmdbMissing = !((override.tmdbApiKeys && override.tmdbApiKeys.length) || (merged.tmdbApiKeys && merged.tmdbApiKeys.length) || override.tmdbApiKey || merged.tmdbApiKey);
-		const tmdbProvidersEnabled = [
-			merged.enableShowboxProvider !== false
-		].some(Boolean);
-		tmdbBanner.style.display = (tmdbMissing && tmdbProvidersEnabled)? 'block':'none';
+		tmdbBanner.style.display = tmdbMissing? 'block':'none';
 	}
 	const advBools = [
 		['enableProxy','adv_enableProxy'],
 		['disableCache','adv_disableCache'],
-		['enablePStreamApi','adv_enablePStream'],
 		['disableUrlValidation','adv_disableUrlValidation']
 	];
 	advBools.forEach(([cfgKey, elName])=>{ const el = f.elements[elName]; if(!el) return; const src = (override[cfgKey]!==undefined? override[cfgKey] : merged[cfgKey]); if(el.type==='checkbox'){ el.checked = !!src; } else { el.value = src? 'true':''; } });
-	const advTexts = [
-	['showboxCacheDir','adv_showboxCacheDir']
-	];
-	advTexts.forEach(([cfgKey, elName])=>{ const el = f.elements[elName]; if(!el) return; const val = override[cfgKey]!==undefined? override[cfgKey] : merged[cfgKey]; el.value = val || ''; });
 	// Sync checkbox style advanced flags
 	const advFlagMap = {
 		adv_disableCache: 'disableCache',
@@ -228,20 +172,12 @@ async function save(){
 	}
 	const drSel = f.elements['defaultRegion'];
 	if (drSel) payload.defaultRegion = drSel.value ? drSel.value : null;
-	const cookiesHidden = f.elements['febboxCookiesHidden'];
-	if(cookiesHidden){
-		const cookiesVal = cookiesHidden.value.trim();
-		payload.febboxCookies = cookiesVal? cookiesVal.split(',').filter(Boolean) : [];
-	}
 	const boolMap = {
 		adv_enableProxy:'enableProxy',
 		adv_disableCache:'disableCache',
-		adv_enablePStream:'enablePStreamApi',
 		adv_disableUrlValidation:'disableUrlValidation'
 	};
 	Object.entries(boolMap).forEach(([formName,cfgKey])=>{ const el = f.elements[formName]; if(el) payload[cfgKey] = !!el.checked; });
-	const textMap = { adv_showboxCacheDir:'showboxCacheDir' };
-	Object.entries(textMap).forEach(([formName,cfgKey])=>{ const el = f.elements[formName]; if(!el) return; const v = el.value.trim(); payload[cfgKey] = v? v : null; });
 	const tmdbHidden = f.elements['tmdbApiKeysHidden'];
 	if (tmdbHidden){
 		const raw = tmdbHidden.value.trim();
@@ -316,17 +252,12 @@ async function clearAll(){
 		minQualitiesRaw: 'all',
 		excludeCodecsRaw: JSON.stringify({excludeDV:false,excludeHDR:false}),
 		// Explicit empty arrays ensure override wins over any prior env mirror
-		febboxCookies: [],
 		tmdbApiKeys: [],
 		tmdbApiKey: null,
-		// Provider enable flags default to true
-		enableShowboxProvider: true,
 		enableProxy: false,
 		// Other defaults
 		disableCache: false,
-		enablePStreamApi: true,
 		disableUrlValidation: false,
-		showboxCacheDir: null,
 		providerCheckTmdbId: null
 	};
 	try {
@@ -408,7 +339,7 @@ async function loadServerStatus(){
 			provEnhanced.innerHTML = '';
 			const header = document.createElement('div');
 			header.className='prov-row header';
-			header.innerHTML = '<span>Name</span><span>Enabled</span><span>Cookie Req</span><span>Cookie OK</span><span>Functional</span><span>Notes</span>';
+			header.innerHTML = '<span>Name</span><span>Enabled</span><span>Functional</span><span>Notes</span>';
 			provEnhanced.appendChild(header);
 			j.providers.forEach(p=>{
 				const row = document.createElement('div');
@@ -416,8 +347,6 @@ async function loadServerStatus(){
 				row.dataset.provider = p.name;
 				row.innerHTML = `<strong>${p.name}</strong>`+
 					`<span class="badge ${p.enabled? 'ok':'off'}">${p.enabled? 'on':'off'}</span>`+
-					`<span class="badge ${p.cookieRequired? 'warn':'off'}">${p.cookieRequired? 'yes':'no'}</span>`+
-					`<span class="badge ${p.cookieOk? 'ok':'fail'}">${p.cookieOk? 'ok':'missing'}</span>`+
 					`<span class="badge" data-role="functional" title="Run provider checks first">?</span>`+
 					`<span class="notes" data-role="notes"></span>`;
 				provEnhanced.appendChild(row);

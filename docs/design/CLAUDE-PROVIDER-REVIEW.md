@@ -1,5 +1,9 @@
 # Claude design consultation
 
+> Note 2026-12-25: nine providers named here were deleted since (Showbox, 4khdhub, vixsrc,
+> videasy, vidlink, dahmermovies, streamflix, hdghartv, zxcstreams). This file records the
+> state on its date; see CHANGELOG.
+
 2026-11-21. Produced by the locally installed Claude Code CLI2.1.329, print mode,
 tools and hooks disabled; supplied sanitized source/design context only.
 No app source edits or provider requests were delegated to Claude.

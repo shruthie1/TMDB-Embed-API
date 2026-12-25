@@ -13,7 +13,6 @@ function stub(rel, exports) {
 stub('providers/registry.js', {
     listProviders: () => [],
     getProvider: () => null,
-    getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
 

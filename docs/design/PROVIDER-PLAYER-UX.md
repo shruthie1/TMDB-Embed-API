@@ -1,5 +1,9 @@
 # Provider selection and playback UX proposal
 
+> Note 2026-12-25: nine providers named here were deleted since (Showbox, 4khdhub, vixsrc,
+> videasy, vidlink, dahmermovies, streamflix, hdghartv, zxcstreams). This file records the
+> state on its date; see CHANGELOG.
+
 Status: design proposal, not an implemented shared player. 2026-11-21.
 Source inspection covers all 17 registered providers. No provider availability
 sweep or new live upstream tests were performed for this design. Existing

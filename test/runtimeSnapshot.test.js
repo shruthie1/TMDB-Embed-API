@@ -4,7 +4,7 @@ const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:p
 const {capture,capabilities}=require('../lib/selfheal/runtimeSnapshot');
 test('snapshot covers every registered provider including disabled and unknown providers without probing',()=>{
  let reads=0;
- const list=[{name:'vidrock',enabled:true},{name:'showbox',enabled:false},{name:'future',enabled:true}];
+ const list=[{name:'vidrock',enabled:true},{name:'showsst',enabled:false},{name:'future',enabled:true}];
  const cfg={version:7,vidrift:{bases:['https://healed.example']}};
  const result=capture({config:{snapshot:()=>{reads++;return cfg;}},registry:{listProviders:()=>list}});
  a.deepEqual(result.effective_config,cfg);a.equal(reads,1);a.equal(result.providers.length,3);

@@ -228,7 +228,6 @@ test('/api/streams demotes an HTML-serving Telugu stream below a live one and dr
     stub('providers/registry.js', {
         listProviders: () => Object.keys(fake).map((name) => ({ name, enabled: true })),
         getProvider: (n) => fake[String(n).toLowerCase()] || null,
-        getCookieStats: () => ({}),
         PROVIDER_DEADLINE_MS: 20000,
     });
     process.env.PRIMARY_PROVIDERS = 'castletv,netmirror';

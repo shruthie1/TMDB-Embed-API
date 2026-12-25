@@ -1,11 +1,8 @@
 {
   "defaultProviders": [],
   "configVersion": 1,
-  "enableShowboxProvider": false,
-  "febboxCookies": [],
   "enableProxy": false,
   "disableCache": false,
-  "enablePStreamApi": true,
   "disableUrlValidation": false,
   "excludeCodecsRaw": "{\"excludeDV\":false,\"excludeHDR\":false}",
   "minQualitiesRaw": "all",

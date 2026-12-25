@@ -14,7 +14,7 @@ function stub(rel, exports) {
     require.cache[id] = { id, filename: id, loaded: true, exports };
 }
 stub('providers/registry.js', {
-    listProviders: () => [], getProvider: () => null, getCookieStats: () => ({}), PROVIDER_DEADLINE_MS: 20000,
+    listProviders: () => [], getProvider: () => null, PROVIDER_DEADLINE_MS: 20000,
 });
 stub('lib/media/segmentVerify.js', { verifyTopStreams: async (s) => s });
 const app = require('../apiServer');

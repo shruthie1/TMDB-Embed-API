@@ -140,8 +140,8 @@ describe('provider page states', () => {
   });
 
   it('disabled provider: says it is off and shows no attention item', async () => {
-    vi.stubGlobal('fetch', api({ '/api/admin/providers/showbox': base({ name: 'showbox', enabled: false, problem: { severity: 'off', state: 'disabled', action: null }, window24h: { calls: 0, ok: 0, empty: 0, error: 0, timeout: 0, streams: 0, teluguRows: 0, p50Ms: null, p95Ms: null } }), ...TS7 }));
-    const { container } = renderPage('showbox');
+    vi.stubGlobal('fetch', api({ '/api/admin/providers/showsst': base({ name: 'showsst', enabled: false, problem: { severity: 'off', state: 'disabled', action: null }, window24h: { calls: 0, ok: 0, empty: 0, error: 0, timeout: 0, streams: 0, teluguRows: 0, p50Ms: null, p95Ms: null } }), ...TS7 }));
+    const { container } = renderPage('showsst');
     expect(await screen.findByText('Disabled')).toBeTruthy();
     expect(screen.getByText(/Turned off in config/)).toBeTruthy();
     expect(container.querySelector('[data-severity]')).toBeNull();

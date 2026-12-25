@@ -26,6 +26,13 @@ All notable changes to this project will be documented in this file.
   unused `findBestMatchWithRetry` helper, the `cfClearance` config key and the stale
   `uhdmovies`, `lordflix`, `notorrent`, `VIDZEE_PROXY_URL`, `VIDSRC_PROXY_URL` and
   `MOVIESMOD_PROXY_URL` keys. Old keys left in `utils/user-config.json` are ignored.
+- **Showbox is deleted** (owner decision 2026-12-25). It needed a personal FebBox token and its
+  PStream host no longer resolves. Gone with it: the FebBox cookie rotation and
+  `global.currentRequestConfig` in the registry, `getCookieStats`, the `febboxCookies`,
+  `enablePStreamApi`, `showboxCacheDir` and `FEBBOX_REGION` config, `FEBBOX_COOKIES` in
+  docker-compose, the FebBox panel and boot warning in `/config.html`, and the startup
+  "No FEBBOX_COOKIES" warning. `/api/status` and `/api/admin/status` provider rows lose
+  `cookieRequired` and `cookieOk`; `/api/debug/env` loses the cookie fields.
 
 ### Changed
 

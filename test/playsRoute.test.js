@@ -14,7 +14,6 @@ function stub(rel, exports) {
 stub('providers/registry.js', {
     listProviders: () => [{ name: 'castletv', enabled: true }],
     getProvider: () => null,
-    getCookieStats: () => ({}),
     PROVIDER_DEADLINE_MS: 20000,
 });
 const realFetch = globalThis.fetch;

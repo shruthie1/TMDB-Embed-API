@@ -1,5 +1,4 @@
 const { config } = require('../utils/config');
-const { AsyncLocalStorage } = require('async_hooks');
 const fs = require('fs');
 const path = require('path');
 const { normaliseStreams } = require('../utils/streamSchema');
@@ -9,7 +8,6 @@ const providerCache = new Map();
 
 // Function name mappings for existing providers
 const providerFunctionMap = {
-  'Showbox.js': 'getStreamsFromTmdbId',
   'vaplayer.js': 'getVaplayerStreams',
   'castletv.js': 'getCastletvStreams',
   'netmirror.js': 'getNetmirrorStreams',
@@ -26,40 +24,6 @@ const providerFunctionMap = {
   'nexus.js': 'getNexusStreams',
   'hubcloud.js': 'getHubcloudStreams',
 };
-
-// Per-request cookie context.
-//
-// Showbox reads (and writes back to) global.currentRequestConfig from ~9 call
-// sites deep inside a 3000-line module. The previous save/restore around an
-// await was not concurrency-safe: two overlapping Showbox requests interleaved
-// and stomped each other's cookie, which is why a search for one title showed
-// up inside another title's request.
-//
-// AsyncLocalStorage gives each request its own store that follows the async
-// call chain, so those existing reads stay correct without rewriting Showbox.
-// global.currentRequestConfig is redefined as an accessor onto the active
-// store, falling back to a shared object when no request is in flight.
-const requestContext = new AsyncLocalStorage();
-const fallbackConfig = {};
-
-Object.defineProperty(global, 'currentRequestConfig', {
-  configurable: true,
-  get() { const store = requestContext.getStore(); return store ? store.cfg : fallbackConfig; },
-  set(v) { const store = requestContext.getStore(); if (store) store.cfg = v || {}; else Object.assign(fallbackConfig, v || {}); },
-});
-
-Object.defineProperty(global, 'currentRequestUserCookieRemainingMB', {
-  configurable: true,
-  get() { const store = requestContext.getStore(); return store ? store.remainingMB : fallbackConfig.__remainingMB; },
-  set(v) { const store = requestContext.getStore(); if (store) store.remainingMB = v; else fallbackConfig.__remainingMB = v; },
-});
-
-// Stats for debug endpoint
-let lastCookieStats = { selected: null, index: null, total: 0, remainingMB: null, timestamp: null };
-
-async function getEffectiveCookies() {
-  return Array.isArray(config.febboxCookies) ? config.febboxCookies : [];
-}
 
 // Get all provider files
 function getProviderFiles() {
@@ -370,66 +334,24 @@ function createFetchFunction(providerInfo) {
       const mediaType = ctx.type === 'movie' ? 'movie' : 'tv';
       const t0 = Date.now();
 
-      let result;
-      let pending;
-      if (providerInfo.name === 'showbox') {
-        // Special case for Showbox with TMDB key and cookies
-        const { getTmdbApiKey } = require('../utils/tmdbKey');
-        const tmdbApiKey = getTmdbApiKey();
-        if (!tmdbApiKey) {
-          console.warn('[registry] showbox skipped: TMDB API key missing');
-          return [];
-        }
-        const cookies = await getEffectiveCookies();
-        let selected = null;
-        let statsForThisRequest = null;
-        // Run the whole Showbox resolve inside its own async context so the
-        // cookie it picks cannot be seen or overwritten by a concurrent request.
-        return await requestContext.run({ cfg: {}, remainingMB: null }, async () => {
-        if (cookies.length > 0) {
-          const index = Math.floor(Math.random() * cookies.length);
-          selected = cookies[index];
-          global.currentRequestConfig.cookie = selected.startsWith('ui=') ? selected : `ui=${selected}`;
-          global.currentRequestConfig.cookies = cookies.map(c => c.startsWith('ui=') ? c : `ui=${c}`);
-          // Build this request's stats object locally; publish it only at the
-          // end. A concurrent request mutating the shared slot mid-flight used
-          // to let one request's cookie pair up with another's remainingMB.
-          statsForThisRequest = { selected: selected.slice(0, 16) + '...', index, total: cookies.length, remainingMB: null, timestamp: Date.now() };
-          lastCookieStats = statsForThisRequest;
-          console.log(`[registry] Cookie random pick index=${index} total=${cookies.length}`);
-        }
-        const out = await module[funcName](mediaType, ctx.tmdbId, ctx.season || null, ctx.episode || null, null, selected);
-        if (statsForThisRequest && global.currentRequestUserCookieRemainingMB != null) {
-          // Write through our own object, then re-publish, so we never stamp a
-          // remainingMB onto a newer request's stats.
-          statsForThisRequest.remainingMB = global.currentRequestUserCookieRemainingMB;
-          lastCookieStats = statsForThisRequest;
-        }
-        const ms = Date.now() - t0;
-        console.log(`[registry] ${providerInfo.name} fetch duration ${ms}ms`);
-        if (!Array.isArray(out)) return [];
-        return normaliseStreams(out.map(s => ({ ...s, provider: s.provider || providerInfo.name })));
-        });
-      } else {
-        // Standard provider call, under a wall-clock cap.
-        //
-        // Providers already run concurrently, so total resolve time is set by
-        // the SLOWEST one, not the sum. Without a cap a single unreachable
-        // origin holds up every other provider's results. Measured 2026-09-23
-        // on 628241: castletv 616ms, netmirror 1ms, onetouchtv 281ms, showsst
-        // 650ms, mapple 2578ms - all done inside 2.6s - while vaplayer sat at
-        // 8577ms waiting on a host that answers 522, making the request 10.1s.
-        //
-        // A provider that exceeds the cap yields nothing rather than delaying
-        // everyone. It is a LATENCY bound, not a correctness one: a slow
-        // provider's streams are dropped for this request only, and the fast
-        // providers' results still reach the player.
-        pending = Promise.resolve(module[funcName](ctx.tmdbId, mediaType, ctx.season || null, ctx.episode || null));
-        result = await withDeadline(
-          pending,
-          PROVIDER_DEADLINE_MS,
-          providerInfo.name);
-      }
+      // Standard provider call, under a wall-clock cap.
+      //
+      // Providers already run concurrently, so total resolve time is set by
+      // the SLOWEST one, not the sum. Without a cap a single unreachable
+      // origin holds up every other provider's results. Measured 2026-09-23
+      // on 628241: castletv 616ms, netmirror 1ms, onetouchtv 281ms, showsst
+      // 650ms, mapple 2578ms - all done inside 2.6s - while vaplayer sat at
+      // 8577ms waiting on a host that answers 522, making the request 10.1s.
+      //
+      // A provider that exceeds the cap yields nothing rather than delaying
+      // everyone. It is a LATENCY bound, not a correctness one: a slow
+      // provider's streams are dropped for this request only, and the fast
+      // providers' results still reach the player.
+      const pending = Promise.resolve(module[funcName](ctx.tmdbId, mediaType, ctx.season || null, ctx.episode || null));
+      const result = await withDeadline(
+        pending,
+        PROVIDER_DEADLINE_MS,
+        providerInfo.name);
 
       const durationMs = Date.now() - t0;
       console.log(`[registry] ${providerInfo.name} fetch duration ${durationMs}ms`);
@@ -550,6 +472,5 @@ function isQuarantined(name) {
   try { return healLedger().isQuarantined(name); } catch { return false; }
 }
 
-function getCookieStats() { return lastCookieStats; }
 
-module.exports = { listProviders, getProvider, getCookieStats, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
+module.exports = { listProviders, getProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
