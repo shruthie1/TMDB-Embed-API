@@ -200,6 +200,8 @@ data class ResolveConfig(
     val providers: Map<String, com.chitram.app.data.ProviderRecord> = com.chitram.app.data.ProviderRecords.SHIPPED,
     /** Weights of the weighted order (`ordering`, data/Lift.kt): each bad or missing one is the shipped default. */
     val ordering: Map<String, Double> = com.chitram.app.data.Lift.DEFAULTS,
+    /** Provider ids the admin marked `favourite` in the served `providers` list (data/Favourites.kt). */
+    val favourites: Set<String> = emptySet(),
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -295,7 +297,7 @@ data class ResolveConfig(
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
                 providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
-            )
+            ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
         }
 
         private val TMDB_V3 = Regex("^[a-f0-9]{32}$")
@@ -541,7 +543,7 @@ class ResolveConfigStore(
         val previous = synchronized(this) {
             val old = current()
             mem = Copy(cfg, at, from)
-            com.chitram.app.data.ProviderRecords.use(cfg.providers)
+            com.chitram.app.data.ProviderRecords.use(cfg.providers, cfg.favourites)
             com.chitram.app.data.Lift.use(cfg.ordering)
             kv.put(KEY, r.body)
             kv.put(KEY_AT, at.toString())
@@ -566,7 +568,7 @@ class ResolveConfigStore(
         val at = kv.get(KEY_AT)?.toLongOrNull() ?: 0L
         // No source recorded: written by a build that only fetched from the VM.
         val from = kv.get(KEY_FROM) ?: FROM_VM
-        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
+        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers, p.cfg.favourites); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
     }
 
     /**

@@ -56,36 +56,18 @@ object SettingsModel {
     const val APP_UPDATES = "App updates"
     const val VERSION = "Version"
 
-    /** Favourite servers (docs/provider-architecture.md section 6). Same words on web. */
-    const val FAVOURITES = "Favourite servers"
-    const val FAVOURITES_HELP = "Favourites play first when they work well. Telugu always comes first."
-    const val FAVOURITE = "Favourite"
-    const val NOT_FAVOURITE = "Not favourite"
+    data class Row(val key: String, val label: String, val focusable: Boolean)
+    data class Group(val title: String, val rows: List<Row>)
 
-    /** [provider]: the provider id of a Favourite servers row, null for other rows. */
-    data class Row(val key: String, val label: String, val focusable: Boolean, val provider: String? = null)
-    data class Group(val title: String, val rows: List<Row>, val help: String? = null)
-
-    /**
-     * One star toggle per provider that is on for the APK, in record order, showing the
-     * record's label. The key is `fav:<id>`; the stored value is the id.
-     */
-    fun favouriteRows(records: Collection<com.chitram.app.data.ProviderRecord> = com.chitram.app.data.ProviderRecords.all()): List<Row> =
-        records.filter { it.on }.map { Row("fav:${it.id}", it.label, true, it.id) }
-
-    fun groups(updaterEnabled: Boolean, favourites: List<Row> = emptyList()): List<Group> = listOfNotNull(
+    fun groups(updaterEnabled: Boolean): List<Group> = listOf(
         Group("Language", listOf(Row("languages", LANGUAGES, true))),
-        Group(FAVOURITES, favourites, FAVOURITES_HELP).takeIf { favourites.isNotEmpty() },
         // A debug build cannot update itself (another package id): no update row there.
         Group("App", listOfNotNull(Row("updates", APP_UPDATES, true).takeIf { updaterEnabled }, Row("version", VERSION, false))),
     )
 
     /** TV D-pad stops, top to bottom. */
-    fun focusOrder(updaterEnabled: Boolean, favourites: List<Row> = emptyList()): List<String> =
-        groups(updaterEnabled, favourites).flatMap { g -> g.rows.filter { it.focusable }.map { it.key } }
-
-    /** Spoken state of a star toggle. */
-    fun favouriteState(on: Boolean): String = if (on) FAVOURITE else NOT_FAVOURITE
+    fun focusOrder(updaterEnabled: Boolean): List<String> =
+        groups(updaterEnabled).flatMap { g -> g.rows.filter { it.focusable }.map { it.key } }
 
     /** The row focus lands on: the one last focused (Back from an inner screen), else the first. */
     fun entry(last: String?, order: List<String>): String = last?.takeIf { it in order } ?: order.first()

@@ -30,8 +30,35 @@ object ProviderRecords {
     /** False only when a record says the provider is off for the APK. An unknown provider is not turned off here. */
     fun on(id: String?): Boolean = get(id)?.on ?: true
 
-    /** Makes [records] (a parsed config's list) the current one. */
-    fun use(records: Map<String, ProviderRecord>) { byId = records }
+    /**
+     * Ids whose served record says `favourite: true` (an admin setting, owner decision
+     * 2026-12-26). Kept beside the records because [ProviderRecord] is generated
+     * (ShippedProviders.kt); read it as [ProviderRecord.favourite]. Default: none.
+     */
+    @Volatile private var favs: Set<String> = emptySet()
+
+    fun favourite(id: String?): Boolean = id != null && id.lowercase() in favs
+
+    /** Makes [records] (a parsed config's list) and its [favourites] the current ones. */
+    fun use(records: Map<String, ProviderRecord>, favourites: Set<String> = emptySet()) { byId = records; favs = favourites }
+
+    /**
+     * The ids of [list] whose entry has a boolean `favourite` that is true and that are in
+     * [records]. Not an array, a missing, string or other value: not a favourite. A
+     * duplicate id keeps the first entry, as [parse] does.
+     */
+    fun favourites(list: JsonElement?, records: Map<String, ProviderRecord>): Set<String> {
+        val arr = list as? JsonArray ?: return emptySet()
+        val out = LinkedHashSet<String>()
+        val seen = HashSet<String>()
+        for (e in arr) {
+            val o = e as? JsonObject ?: continue
+            val id = o.str("id")?.takeIf { ID.matches(it) } ?: continue
+            if (!seen.add(id)) continue
+            if (o.bool("favourite") == true && id in records) out += id
+        }
+        return out
+    }
 
     private val ID = Regex("^[a-z0-9]{2,30}$")
     private val RESOLVE_ON = setOf("server", "device", "both")
@@ -86,3 +113,6 @@ object ProviderRecords {
     private fun JsonObject.str(k: String): String? = prim(k)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
     private fun JsonObject.bool(k: String): Boolean? = prim(k)?.takeIf { !it.isString }?.booleanOrNull
 }
+
+/** The admin's favourite flag of this provider in the live records ([ProviderRecords.favourite]). */
+val ProviderRecord.favourite: Boolean get() = ProviderRecords.favourite(id)

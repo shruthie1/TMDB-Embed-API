@@ -84,9 +84,7 @@ data class PlayRequest(
 
 /** [group]: a sheet sub-heading ("In this stream" / "Other servers"); rows with the same group sit under one label. */
 /** [a11y]: extra words for TalkBack (a Servers row's full language list behind "+N"). */
-data class MenuItem(val key: String, val label: String, val detail: String = "", val selected: Boolean = false, val dim: Boolean = false, val group: String = "", val a11y: String = "",
-    /** A favourite server's row (data/Favourites.kt): a filled star, no new button. */
-    val favourite: Boolean = false)
+data class MenuItem(val key: String, val label: String, val detail: String = "", val selected: Boolean = false, val dim: Boolean = false, val group: String = "", val a11y: String = "")
 
 /** Source list row key of "Refresh sources" (MenuTap.Refresh). */
 internal const val REFRESH_KEY = "refresh:sources"
@@ -686,8 +684,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         dropOtherList(r)
         if (request?.id != r.id || request?.type != r.type) { selectedAudioLanguage = null; sameNameFilm = false }
         request = r
-        // Favourites changed in Settings count from this title on (never mid-play).
-        com.chitram.app.data.Favourites.begin(g.favourites)
+        // The admin's favourite servers (provider records) are read once per title: a live change never reorders what is playing.
+        com.chitram.app.data.Favourites.begin()
         // A new playback session: every report of this title/episode carries this id.
         playId = com.chitram.app.data.DeviceEvents.newId()
         shorterNoted = false
@@ -2715,8 +2713,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (provider == null) return listOf(refreshItem(now)) + MenuPresentation.providers(sources).map { rows ->
             val name = com.chitram.app.data.ProviderFamilies.group(rows.first())
             val langs = summary(MenuPresentation.summaryLanguages(rows))
-            MenuItem("group:$name", name, listOf(streamCount(rows.size), langs.displayText).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim, a11y = langs.label,
-                favourite = rows.any { com.chitram.app.data.Favourites.of(it.provider) })
+            MenuItem("group:$name", name, listOf(streamCount(rows.size), langs.displayText).filter { it.isNotEmpty() }.joinToString(" · "), rows.any { it.id == current?.id }, dim = dim, a11y = langs.label)
         } + if (com.chitram.app.data.ProviderRecords.on("netmirror") && sources.none { it.provider.equals("netmirror", true) }) listOf(MenuItem("group:NetMirror", com.chitram.app.data.ProviderRecords.label("netmirror") ?: "NetMirror", "Check streams on demand")) else emptyList()
         val rows = Ranking.menuOrder(sources.filter { com.chitram.app.data.ProviderFamilies.group(it).equals(provider, true) })
         // Owner: nested rows of one provider are told apart by a short host tag (ServerTag).
@@ -2730,7 +2727,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val detail = listOfNotNull(source.netmirrorCatalog, quality, languages, tags[source.id],
                 if (source.unsupported) "Not supported here" else null).joinToString(" · ")
             MenuItem("src:${source.id}", com.chitram.app.data.ProviderFamilies.label(source) ?: label(source), detail, source.id == current?.id, source.unsupported || dim,
-                group = pending, a11y = langs.label, favourite = com.chitram.app.data.Favourites.of(source.provider))
+                group = pending, a11y = langs.label)
         }
     }
 

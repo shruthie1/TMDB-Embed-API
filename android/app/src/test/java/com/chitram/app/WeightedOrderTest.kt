@@ -5,6 +5,7 @@ import com.chitram.app.data.CodecSupport
 import com.chitram.app.data.Favourites
 import com.chitram.app.data.Lift
 import com.chitram.app.data.ProviderRecords
+import com.chitram.app.data.favourite
 import com.chitram.app.data.Ranking
 import com.chitram.app.data.RawByteCheck
 import com.chitram.app.data.RawStream
@@ -222,14 +223,56 @@ class WeightedOrderTest {
         assertEquals("vidrift-1080p", ids(out)[1])
     }
 
-    @Test fun aChangeCountsFromTheNextTitle() {
-        val store = com.chitram.app.data.FavouriteStore(com.chitram.app.data.MemoryKeyValue())
-        Favourites.begin(store)
-        store.toggle("vidrift")
+    // ---- Favourites: an admin setting in the live provider records (owner 2026-12-26) ----
+
+    private fun live(entries: String) = ResolveConfig.parse("""{"version":8,"providers":[$entries]}""").also { ProviderRecords.use(it.providers, it.favourites) }
+
+    @Test fun aFavouriteInTheLiveListLiftsItsRows() {
+        val cfg = live("""{"id":"vidrift","favourite":true},{"id":"castletv","favourite":"yes"},{"id":"multimovies","favourite":1},{"id":"vidrift","favourite":false}""")
+        assertEquals(setOf("vidrift"), cfg.favourites)
+        assertTrue(ProviderRecords.get("vidrift")!!.favourite)
+        assertTrue(!ProviderRecords.get("castletv")!!.favourite)
         val rows = listOf(row("castletv", "1080p"), row("vidrift", "1080p"))
         assertEquals("castletv-1080p", ids(Ranking.rank(rows, "Telugu")).first())
-        Favourites.begin(store)
+        Favourites.begin()
+        assertEquals(setOf("vidrift"), Favourites.active)
         assertEquals("vidrift-1080p", ids(Ranking.rank(rows, "Telugu")).first())
+    }
+
+    @Test fun noFavouriteByDefault() {
+        assertEquals(emptySet<String>(), ResolveConfig.parse("""{"version":8}""").favourites)
+        assertTrue(ProviderRecords.SHIPPED.values.none { ProviderRecords.favourite(it.id) })
+        Favourites.begin()
+        assertEquals(emptySet<String>(), Favourites.active)
+    }
+
+    @Test fun anOffOrUnknownFavouriteDoesNothing() {
+        live("""{"id":"vidrift","favourite":true,"state":"off"},{"id":"zzz","favourite":true}""")
+        Favourites.begin()
+        assertEquals(emptySet<String>(), Favourites.active)
+    }
+
+    @Test fun aLiveChangeWaitsForTheNextTitle() {
+        live("""{"id":"vidrift","favourite":true}""")
+        Favourites.begin()
+        live("""{"id":"vidrift","favourite":false}""")
+        val rows = listOf(row("castletv", "1080p"), row("vidrift", "1080p"))
+        assertEquals("vidrift-1080p", ids(Ranking.rank(rows, "Telugu")).first())
+        Favourites.begin()
+        assertEquals("castletv-1080p", ids(Ranking.rank(rows, "Telugu")).first())
+    }
+
+    @Test fun viewersSeeNoFavouritesTextOrStar() {
+        fun src(rel: String) = listOf(File("src/main/java/com/chitram/app/$rel"), File("app/src/main/java/com/chitram/app/$rel")).first { it.exists() }.readText()
+        for (rel in listOf("ui/common/Settings.kt", "ui/phone/PhoneApp.kt", "ui/tv/TvApp.kt", "ui/common/PlayerScreen.kt", "ui/common/PlayerMenuLayout.kt")) {
+            assertTrue(rel, !src(rel).contains("avourite"))
+        }
+        assertTrue(!src("ui/common/PlayerScreen.kt").contains("Icons.Filled.Star"))
+        val menuItem = Regex("""data class MenuItem\([^)]*\)""").find(src("player/PlayerVm.kt"))!!.value
+        assertTrue(menuItem, !menuItem.contains("avourite"))
+        // Never stored on the device.
+        assertTrue(!src("App.kt").contains("avourite"))
+        assertTrue(!src("data/Favourites.kt").contains("KeyValue"))
     }
 
     @Test fun failoverWalksTheRankedListAndAFailedFavouriteFallsThrough() {
