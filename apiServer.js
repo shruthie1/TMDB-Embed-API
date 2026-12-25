@@ -979,6 +979,7 @@ function learnedFacts(s, idx, ewmaCache) {
     // play with no failure since.
     fails: st ? (st.play_fails || 0) : 0,
     failedAt: st && !runtimeBad ? (st.play_failed_at ?? null) : null,
+    runtimeBad,
     playedOk: Boolean(st && st.played_ok_at && !st.play_fails),
     sink: st && (st.play_fails >= 2 || runtimeBad) ? 1 : 0,
     degraded: mmRanking.isDegraded(provider) ? 1 : 0,
@@ -1051,6 +1052,25 @@ function logLengthSuspects(learn, rows, suspect) {
   lengthLogged.set(k, line);
   console.log(`[rank] length-suspect tmdbId=${learn.tmdbId} rows=${line} - another film of the same name, sorted last`);
 }
+// Admin order as a weight on top of today's order (lib/ordering/lift.js). Each
+// row carries `rankFacts`, so web and APK weigh favourites and direct play with
+// the same costs. The server never receives a viewer's favourites.
+const lift = require('./lib/ordering/lift');
+function rankFactsOf(e, tier) {
+  const wrongFile = e.l.runtimeBad || tier === rowLength.TIER.SHORT || tier === rowLength.TIER.CUT || provenDead(e.s && e.s.byteCheck);
+  const bad = lift.badPoints({ permanent: wrongFile, failing: e.l.fails > 0, failedAt: e.l.failedAt });
+  const height = heightOf(effectiveQuality(e.s));
+  const learned = e.l.score - 1.5 * (Math.min(height, 2160) / 2160) + (e.l.unconfirmed ? 0 : 0.5);
+  return { bad: Math.max(bad, e.l.degraded ? 1.5 : 0), learned: Math.round(learned * 100) / 100, step: lift.qualityStep(height) };
+}
+function weightedOrder(entries, group, tierOf) {
+  const { cfg } = require('./lib/selfheal/config');
+  const weights = lift.weightsOf(Object.fromEntries(Object.keys(lift.DEFAULTS).map((k) => [k, cfg('ordering', k)])));
+  const admin = lift.adminLifts(require('./lib/providers/records').all(), weights);
+  const items = entries.map((e) => ({ group: group(e), facts: rankFactsOf(e, tierOf(e)),
+    lift: admin.get(String((e.s && e.s.provider) || '').toLowerCase()) || 0 }));
+  return lift.order(items, weights).map((i) => ({ ...entries[i], s: { ...entries[i].s, rankFacts: items[i].facts } }));
+}
 function sortStreamsCanonically(streams, learn = null) {
   const idx = learnedIndex(learn);
   const ewmaCache = new Map();
@@ -1103,7 +1123,8 @@ function sortStreamsCanonically(streams, learn = null) {
     });
   // A known shorter copy (0.6-0.82 of the runtime) goes below the rows of its
   // group KNOWN to be full length; unknown rows keep their place.
-  return rowLength.sinkCuts(sorted, group, (e) => tiers[e.i], knownFull)
+  const base = rowLength.sinkCuts(sorted, group, (e) => tiers[e.i], knownFull);
+  return weightedOrder(base, group, (e) => tiers[e.i])
     // langRank tells the web and the APK (their tiers); an old one is removed.
     .map(({ s, i }) => guessRank.withLangRank(s, ranks[i]));
 }

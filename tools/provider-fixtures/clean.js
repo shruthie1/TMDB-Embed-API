@@ -123,6 +123,8 @@ function cleanValue(k, v, depth = 0) {
 
 function cleanRow(row) {
     if (!row || typeof row !== 'object') return { notAnObject: typeof row };
+    // Order data worked out by the server, not by the provider; test/orderLift.test.js covers it.
+    if ('rankFacts' in row) { row = { ...row }; delete row.rankFacts; }
     const out = { fields: Object.keys(row).sort() };
     const handled = new Set(['url', 'audio', 'audioTracks', 'subtitles', 'subs', 'levels', 'headers', 'behaviorHints', 'languages']);
     if (row.url) {

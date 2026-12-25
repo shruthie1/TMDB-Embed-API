@@ -1,0 +1,43 @@
+{
+  "about": "Shared by the server, web and APK tests. rows are in base order; lift is favourite + direct + admin points; want is the expected order by id.",
+  "cases": [
+    { "name": "no lift keeps today's order", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 0, "step": 0 } },
+      { "id": "b", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 3, "step": 5 } }], "want": ["a", "b"] },
+    { "name": "favourite one quality step lower plays first", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "fav", "group": 0, "lift": 2, "facts": { "bad": 0, "learned": 1, "step": 2 } }], "want": ["fav", "a"] },
+    { "name": "favourite that failed minutes ago stays below", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "fav", "group": 0, "lift": 2, "facts": { "bad": 5, "learned": 1, "step": 3 } }], "want": ["a", "fav"] },
+    { "name": "the same favourite two days later comes back", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "fav", "group": 0, "lift": 2, "facts": { "bad": 1.25, "learned": 1, "step": 3 } }], "want": ["fav", "a"] },
+    { "name": "top admin order two quality steps lower stays below", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "adm", "group": 0, "lift": 1, "facts": { "bad": 0, "learned": 1, "step": 1 } }], "want": ["a", "adm"] },
+    { "name": "top admin order with equal quality goes first", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1.5, "step": 3 } },
+      { "id": "adm", "group": 0, "lift": 1, "facts": { "bad": 0, "learned": 1, "step": 3 } }], "want": ["adm", "a"] },
+    { "name": "direct passes a proxied row one quality step better", "rows": [
+      { "id": "proxied", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "direct", "group": 0, "lift": 1.5, "facts": { "bad": 0, "learned": 1, "step": 2 } }], "want": ["direct", "proxied"] },
+    { "name": "no lift crosses a language group", "rows": [
+      { "id": "telugu", "group": 0, "lift": 0, "facts": { "bad": 5, "learned": 0, "step": 0 } },
+      { "id": "hindi", "group": 3, "lift": 10, "facts": { "bad": 0, "learned": 4, "step": 5 } }], "want": ["telugu", "hindi"] },
+    { "name": "favourite beats admin order", "rows": [
+      { "id": "adm", "group": 0, "lift": 1, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "fav", "group": 0, "lift": 2, "facts": { "bad": 0, "learned": 1, "step": 3 } }], "want": ["fav", "adm"] },
+    { "name": "every lift together does not pass a fresh failure", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 2 } },
+      { "id": "all", "group": 0, "lift": 4.5, "facts": { "bad": 5, "learned": 4, "step": 5 } }], "want": ["a", "all"] },
+    { "name": "a row without facts pays nothing for what is unknown", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 4, "step": 3 } },
+      { "id": "device", "group": 0, "lift": 1.5, "facts": { "bad": 0, "step": 3 } }], "want": ["device", "a"] },
+    { "name": "it stops at the first row it cannot pass", "rows": [
+      { "id": "a", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 2 } },
+      { "id": "best", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 5 } },
+      { "id": "b", "group": 0, "lift": 0, "facts": { "bad": 0, "learned": 1, "step": 3 } },
+      { "id": "fav", "group": 0, "lift": 2, "facts": { "bad": 0, "learned": 1, "step": 2 } }], "want": ["a", "best", "fav", "b"] }
+  ]
+}
