@@ -28,6 +28,7 @@ function harness() {
   const video = document.createElement('video');
   Object.defineProperty(video, 'textTracks', { value: list });
   const el = document.createElement('track');
+  el.setAttribute('data-chitram-sub', '');   // as Player.jsx renders it
   Object.defineProperty(el, 'track', { value: ours });
   video.appendChild(el);
   const videoRef = { current: video };

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { disableStrayTracks, ourTrack } from './strayTracks';
 
 /**
  * Paint captions ourselves, inside the picture.
@@ -304,6 +305,30 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
     };
   }, [videoRef, subUrl, fit, cropped]);
 
+  /**
+   * No text track but ours may show, with subtitles Off as well as On.
+   *
+   * Owner report 2026-12-26, O.M 1384528 on HubCloud with subtitles Off:
+   * textTracks = [subtitles:showing:English:cues=3284], the master's DEFAULT=YES
+   * rendition. The silencing below only ran while one of our tracks was on.
+   * This covers Off, the native-controls path, native HLS (Safari without
+   * MSE), in-band CEA-608 captions and any track added on a source or audio
+   * switch. Our own <track> is kept; the effect below sets its mode.
+   */
+  useEffect(() => {
+    const video = videoRef.current;
+    const tl = video?.textTracks;
+    if (!tl) return undefined;
+    const run = () => disableStrayTracks(tl, subUrl ? ourTrack(video) : null);
+    run();
+    tl.addEventListener?.('addtrack', run);
+    tl.addEventListener?.('change', run);
+    return () => {
+      tl.removeEventListener?.('addtrack', run);
+      tl.removeEventListener?.('change', run);
+    };
+  }, [videoRef, subUrl]);
+
   // Mirror the active cues into our own state.
   useEffect(() => {
     const video = videoRef.current;
@@ -367,8 +392,7 @@ export function useCueOverlay({ videoRef, subUrl, fit = 'cover', enabled = true,
       }
     };
     const attach = () => {
-      const el = video.querySelector('track');
-      const t = el?.track
+      const t = ourTrack(video) || video.querySelector('track')?.track
         || [...(video.textTracks || [])].find(x => x.kind === 'subtitles');
       if (!t) return false;
       track = t;

@@ -2602,6 +2602,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
             change - reusing it leaves the previous cues showing. */}
         {subtitles.subUrl && (
           <track key={subtitles.subUrl} kind="subtitles" src={subtitles.subUrl} default
+                 data-chitram-sub=""
                  srcLang={subtitles.subs.find(t => t.id === subtitles.currentSub)?.lang || 'en'}
                  label={subtitles.subs.find(t => t.id === subtitles.currentSub)?.name || 'Subtitles'} />
         )}

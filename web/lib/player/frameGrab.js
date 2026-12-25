@@ -9,6 +9,8 @@
 // player can fetch. Native HLS (Safari without MSE) would taint the canvas,
 // so this needs hls.js and returns null without it.
 
+import { withoutHlsSubtitles } from './strayTracks';
+
 /** Frame width in px: sharp for the 240 px TV box at DPR 1 and 160 px at DPR 2. */
 export const FRAME_W = 320;
 const GRAB_TIMEOUT_MS = 8000;
@@ -59,14 +61,15 @@ export async function createFrameGrabber({ url, referrerPolicy = null, onSegment
     loader: Hls.FetchLoader,
     fetchSetup: (context, init) => new self.Request(context.url, { ...init, referrerPolicy }),
   } : {};
-  const hls = new Hls({
+  // A preview never needs the master's subtitles: do not fetch them.
+  const hls = new Hls(withoutHlsSubtitles({
     autoStartLoad: false, startLevel: 0, capLevelToPlayerSize: false,
     // About one segment: enough to decode one picture, never a second stream.
     maxBufferLength: 2, maxMaxBufferLength: 4, maxBufferSize: 4 * 1024 * 1024, backBufferLength: 0,
     startFragPrefetch: false, testBandwidth: false, enableWorker: false,
     fragLoadingMaxRetry: 1, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1,
     ...fetchCfg,
-  });
+  }));
   let broken = false;
   let destroyed = false;
   let token = 0;

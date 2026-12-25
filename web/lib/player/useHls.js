@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { playableUrl, proxiedSegment, PREFERRED_LANGUAGE } from '../backend';
 import { getPrefs, PREF_LANGS } from '../prefs';
 import { languageName } from '../subtitles';
+import { withoutHlsSubtitles, muteHlsSubtitles } from './strayTracks';
 import { probeTsAudio, swapPids } from './tsAudio';
 import { repairFrameTimes } from './tsFrameTimes';
 import { planPlayUrl, isEarlyFailure, markDirectFailed, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
@@ -406,10 +407,14 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onRouteFallback,
       const base = FetchLoader || cbRef.current.config?.fLoader || Hls.DefaultConfig?.loader;
       // P3: playlists of kept rows come from memory (playlistCache.js).
       const pBase = FetchLoader || cbRef.current.config?.pLoader || Hls.DefaultConfig?.loader;
+      // Subtitles come from our menu only (strayTracks.js): hls.js must not
+      // select, fetch or show a master's own SUBTITLES rendition.
+      const hlsCfg = withoutHlsSubtitles(cbRef.current.config);
       hls = new Hls(base
-        ? { ...cbRef.current.config, ...referrerCfg, fLoader: muxedAudioLoader(cachedSegmentLoader(base), muxed),
+        ? { ...hlsCfg, ...referrerCfg, fLoader: muxedAudioLoader(cachedSegmentLoader(base), muxed),
           ...(pBase ? { pLoader: cachedPlaylistLoader(pBase) } : {}) }
-        : cbRef.current.config);
+        : hlsCfg);
+      muteHlsSubtitles(hls, Hls.Events);
       hlsRef.current = hls;
       cbRef.current.onHlsReady?.(hls);
 
