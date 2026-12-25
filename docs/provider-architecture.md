@@ -26,6 +26,7 @@ Evidence is static reading unless a line says measured.
 | `proxyReason` | `{surface: {reason, note, checkedAt}}` | Required when `needsProxy` is `true` |
 | `hostRoutes` | list of `{host, needsProxy, reason}` | For a provider whose hosts differ, as today |
 | `order` | number or empty | Admin order. Empty means no preference |
+| `favourite` | `true` or `false` | Set by an admin. Lifts the provider for every viewer. Default `false` |
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
 | `source` | map | Addresses, patterns and headers of a data type. Server only, never sent to clients |
@@ -156,11 +157,12 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   learned score 0.5 per point, a fresh failure 5. All lifts together (4.5) stay under one fresh failure.
 - A play failure halves its cost every 24 h. A wrong-length or dead file does not fade.
 - The table above is `test/fixtures/order-cases.json`. Server, web and APK run the same cases.
-- The server applies admin lift. The device applies direct and favourite lift. The server never receives favourites.
+- Favourites are set by an admin on the provider record (`favourite`), never by viewers (owner decision 2026-12-26).
+- The server applies favourite and admin order lift, so old apps get both. New web and APK add direct lift, and
+  favourite lift for rows found on the device.
   Each row carries a new `rankFacts` field (health, score, quality step, needs proxy), so both use the same costs.
 - The server last played for the same title still opens first, inside the Telugu group, as today.
 - A failed favourite falls through to the next row.
-- Favourites: web `localStorage` `chitram:favourite-providers:v1`; APK key `favouriteProviders.v1`.
 - Points of change: `apiServer.js:1107`, `web/lib/backend.js:427`, `web/lib/player/menuOrder.js:11`,
   `Ranking.kt:438` and `:472`, plus both failover lists. Web and APK ship together, with shared test cases.
 
