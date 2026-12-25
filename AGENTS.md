@@ -24,11 +24,12 @@ taken; re-measure before trusting an old number.
 - Playback path: `web/lib/player/useResolve.js` → `web/lib/backend.js` →
   `GET /api/streams/:type/:tmdbId`.
 
-Test baselines (2026-11-16, both green):
+Test baselines (api from 2026-11-16 and not rerun since; web and android 2026-12-26):
 
 ```
-api   npm test         195 passed, 0 failed
-web   npx vitest run   67 files, 642 passed, 0 failed
+api      npm test                    195 passed, 0 failed (2026-11-16)
+web      npx vitest run              263 files, 2906 passed, 0 failed
+android  ./gradlew testReleaseUnitTest  1761 tests, 0 failed, 9 skipped
 ```
 
 ## The one rule that keeps being relearned
@@ -56,7 +57,7 @@ Referer videodownloader.site   HTTP/2 206  video/mp4, x-oss-cdn-auth: success
 curl can send the header, Chrome cannot — which is why a stream "works in the
 API but always fails in the browser".
 
-`enableProxy` (`utils/config.js:124`, default **false**) is a ROUTING POLICY,
+`enableProxy` (`utils/config.js`, the `cfg.enableProxy === undefined` line, default **false**) is a ROUTING POLICY,
 not a statement about whether the proxy exists. Proxy routes are always mounted
 (`apiServer.js`) because `/hybrid/pair` needs them. With the policy off,
 header-gated streams are still proxied and everything else goes direct:
@@ -65,7 +66,7 @@ header-gated streams are still proxied and everything else goes direct:
 [proxy] 5/6 stream(s) routed via proxy (header-gated origins); the rest direct
 ```
 
-`apiServer.js:586` — `streamHeaders.rememberStreams(streams)` MUST run BEFORE
+`routeStreams` in `lib/routing/providerRoutes.js`: `rememberStreams(streams)` MUST run BEFORE
 any proxy rewriting, because both branches strip `headers`. Recording after
 would store proxied urls with no headers and silently re-break `/hybrid/pair`.
 
@@ -147,7 +148,7 @@ and it was wrong because the measurement was taken from an already-throttled
 client.
 
 Consequences for the code:
-- `masterMatchesTitle` (`providers/netmirror.js:425`) correctly rejects the
+- `masterMatchesTitle` (`providers/netmirror.js`) correctly rejects the
   substituted master, so we never serve the clip. Keep it.
 - But rejecting is the wrong RESPONSE to a throttle: the title is really there.
   This wants backoff / retry / request-budgeting, not permanent rejection.
@@ -189,10 +190,10 @@ Other NetMirror facts:
   route skipped the header-gated proxy step and returned NetMirror's raw mp4,
   which its CDN refuses without a Referer. Both routes now share
   `routeStreamsForBrowser`.
-- `lib/api.js` `listSources` is a stub returning null, so the Player's existing
+- `web/lib/api.js` `listSources` is a stub returning null, so the Player's existing
   "re-ask after 9s on TV" refresh has never added anything.
 - `providers/__nm_s.js` (an unused older copy of netmirror.js) was deleted
-  2026-11-16; the registry now lists only files with a mapped entry function.
+  2026-11-16; the registry now lists only providers with a record (`lib/providers/records.js`).
 
 ## Latency
 
@@ -359,7 +360,7 @@ uniform ~2.1s throughout with no outlier block — distributed, not one ad break
 A PTS probe measured only `0.088111s`. The viewer nudge bar is the only lever;
 `AudioMenu` warns when `padded`.
 
-`describeStream` IS exported (`utils/hybridStream.js:414`) — an earlier note
+`describeStream` IS exported (`utils/hybridStream.js`, `module.exports.describeStream`) — an earlier note
 claiming otherwise was wrong.
 
 hls.js `startLevel` set at MANIFEST_PARSED is too late — the first fragment is
