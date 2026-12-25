@@ -107,3 +107,130 @@ test('finding 7: multimovies paths save only when the provider uses them, and th
         assert.ok(cf.check(field('playerPath'), '/player/watch').error, 'the reviewer case is refused');
     } finally { records.setOverlay([]); }
 });
+
+// ---- round 4, items D, E, F -------------------------------------------------------------
+
+// A keep-alive server on loopback: sockets stay open for reuse.
+async function keepAliveServer() {
+    const s = http.createServer((req, res) => res.end('ok'));
+    s.keepAliveTimeout = 10000;
+    await new Promise((r) => s.listen(0, '127.0.0.1', r));
+    return s;
+}
+
+test('round 4 D: a pooled http socket refused on reuse is a normal rejected request, never an uncaught exception', async () => {
+    const s = await keepAliveServer();
+    const uncaught = [];
+    const onUncaught = (e) => uncaught.push(e);
+    process.on('uncaughtException', onUncaught);
+    try {
+        const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+        const get = () => new Promise((res, rej) => http.get(`http://127.0.0.1:${s.address().port}/`, { agent }, (r) => { r.resume(); r.on('end', () => res(r.statusCode)); }).on('error', rej));
+        assert.equal(await get(), 200, 'outside a provider run');
+        const err = await guard.asProvider(get).then(() => null, (e) => e);
+        assert.ok(err && guard.isRefusal(err), `the request is refused with the guard's error, got ${err && err.message}`);
+        await new Promise((r) => setTimeout(r, 50));
+        assert.deepEqual(uncaught, []);
+        assert.equal(Object.values(agent.freeSockets).flat().length, 0, 'the refused socket is not handed out again');
+        agent.destroy();
+    } finally { process.off('uncaughtException', onUncaught); s.close(); }
+});
+
+test('round 4 D: our own media route reads inside a provider run work every time (pooled sockets)', async () => {
+    const s = await keepAliveServer();
+    const nodeFetch = require('node-fetch');
+    guard.setOwnPort(s.address().port);
+    try {
+        const url = `http://127.0.0.1:${s.address().port}/mm/hls/x.m3u8`;
+        const agent = guard.agentPicker({ http: new http.Agent(), https: new http.Agent() });
+        for (let i = 0; i < 4; i++) {
+            assert.equal((await guard.asProvider(() => nodeFetch(url, { agent }))).status, 200, `node-fetch read ${i + 1}`);
+            assert.equal((await guard.asProvider(() => guard.guardedFetch(url))).status, 200, `fetch read ${i + 1}`);
+        }
+    } finally { guard.setOwnPort(null); s.close(); }
+});
+
+test('round 4 E: an undici socket opened outside the scope is checked when reused inside it', async () => {
+    const s = await keepAliveServer();
+    const { Agent } = require('undici');
+    const dispatcher = new Agent({ keepAliveTimeout: 10000 });
+    try {
+        const url = `http://127.0.0.1:${s.address().port}/`;
+        let sockets = 0;
+        s.on('connection', () => { sockets++; });
+        const settle = () => new Promise((r) => setTimeout(r, 50)); // the socket goes back to the pool
+        assert.equal(await (await fetch(url, { dispatcher })).text(), 'ok', 'outside a provider run');
+        await settle();
+        assert.equal(await (await fetch(url, { dispatcher })).text(), 'ok');
+        assert.equal(sockets, 1, 'control: the pool reuses its socket');
+        await settle();
+        const err = await guard.asProvider(() => fetch(url, { dispatcher }).then((r) => r.text())).then(() => null, (e) => e);
+        assert.ok(err, 'the reused socket to a private address is refused');
+        assert.equal(sockets, 1);
+    } finally { await dispatcher.close(); s.close(); }
+});
+
+test('round 4 F: a host with public and private answers is reached on the public ones; NAT64 is judged by the IPv4 inside', async () => {
+    const answers = { mixed: [{ address: '10.0.0.1', family: 4 }, { address: '93.184.215.14', family: 4 }], priv: [{ address: '10.0.0.1', family: 4 }] };
+    guard._setLookupForTests((h, o, cb) => cb(null, answers[h.split('.')[0]]));
+    try {
+        const ask = (h, opts) => new Promise((r) => guard.guardedLookup(h, opts, (e, a, f) => r({ e, a, f })));
+        assert.deepEqual((await ask('mixed.example', {})).a, '93.184.215.14');
+        assert.deepEqual((await ask('mixed.example', { all: true })).a, [{ address: '93.184.215.14', family: 4 }]);
+        assert.ok(guard.isRefusal((await ask('priv.example', {})).e), 'refused only when no answer is public');
+        assert.equal(await guard.saveProblem('https://mixed.example/'), null);
+    } finally { guard._setLookupForTests(null); }
+    assert.equal(guard.isPublicAddress('64:ff9b::5db8:d70e'), true, 'NAT64 of 93.184.215.14');
+    assert.equal(guard.isPublicAddress('64:ff9b::7f00:1'), false, 'NAT64 of 127.0.0.1');
+    assert.equal(guard.isPublicAddress('64:ff9b::a00:1'), false, 'NAT64 of 10.0.0.1');
+    assert.equal(guard.isPublicAddress('::ffff:127.0.0.1'), false);
+});
+
+test('round 4 J: an admin nexus root beats the root learned from the MultiMovies page; a root learned after the save is used', async () => {
+    const lf = require.resolve('../lib/linkfinder/multimovies');
+    const realLf = require.cache[lf];
+    let moved = 'https://moved-one.example';
+    require.cache[lf] = { id: lf, filename: lf, loaded: true, exports: { server: async () => ({ status: 'listed', server: { url: `${moved}/` } }) } };
+    const nexus = require('../providers/nexus');
+    const asked = [];
+    const realRead = nexus._deps.read;
+    nexus._deps.read = async (url) => { asked.push(new URL(url).origin); throw new Error('down'); };
+    const firstAsked = async () => { asked.length = 0; await nexus.getNexusStreams('27205', 'movie').catch(() => {}); return asked[0]; };
+    try {
+        nexus._reset();
+        const shippedRoot = new URL(nexus.ROOT).origin;
+        assert.equal(await firstAsked(), shippedRoot, 'first call: the configured root');
+        assert.equal(await firstAsked(), 'https://moved-one.example', 'later calls: the learned root');
+        records.setOverlay([{ id: 'nexus', changes: { source: { root: 'https://admin-root.example' } }, isCustom: false, revision: 1, deletedAt: null }]);
+        assert.equal(await firstAsked(), 'https://admin-root.example', 'an admin root saved later beats the learned root');
+        moved = 'https://moved-two.example';
+        await firstAsked(); // the admin root fails: the page names a new root over it
+        assert.equal(await firstAsked(), 'https://moved-two.example', 'a root learned after the save is used, like a heal');
+    } finally {
+        nexus._deps.read = realRead; nexus._reset(); records.setOverlay([]);
+        if (realLf) require.cache[lf] = realLf; else delete require.cache[lf];
+    }
+});
+
+test('round 4 A: the rate limits of netmirror, multimovies, hubcloud and nexus go into a test child and come back', () => {
+    const throttles = require('../lib/providers/throttles');
+    const later = Date.now() + 3600e3;
+    for (const f of ['../providers/multimovies', '../providers/hubcloud', '../providers/nexus']) require(f);
+    throttles.absorb({ multimovies: { until: later }, hubcloud: { 'https://hub.example': later }, nexus: { until: later },
+        netmirror: { v: 1, throttle: { until: later, nextMs: 1200000, reason: 'test' }, newtv: { blockedUntil: later, reason: 'test' }, bucket: { tokens: 0, at: Date.now() } } });
+    const s = throttles.snapshot();
+    assert.equal(s.multimovies.until, later);
+    assert.equal(s.hubcloud['https://hub.example'], later);
+    assert.equal(s.nexus.until, later);
+    assert.equal(s.netmirror.throttle.until, later);
+    assert.equal(s.netmirror.newtv.blockedUntil, later);
+    assert.ok(s.netmirror.bucket.tokens < 1);
+    assert.deepEqual(s.netmirror.cache, {}, 'cached answers stay out: a draft asks its own address');
+    assert.equal(throttles.blockedUntil('netmirror'), later);
+    assert.equal(throttles.blockedUntil('nexus'), later);
+    assert.equal(throttles.blockedUntil('multimovies'), 0, 'multimovies only slows VidBolt: still testable');
+    throttles.absorb({ nexus: { until: Date.now() - 1 } });
+    assert.equal(throttles.snapshot().nexus.until, later, 'the later limit is kept');
+    require('../providers/nexus')._reset(); require('../providers/hubcloud')._reset();
+    require('../utils/netmirrorGuard').guard.reset();
+});

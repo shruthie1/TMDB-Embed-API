@@ -1535,6 +1535,8 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
 
 module.exports = {
     getMultimoviesStreams,
+    // Rate-limit state in and out of an admin test child (lib/providers/throttles.js).
+    throttle: { get: () => ({ until: throttledUntil }), absorb: (o) => { if (o && o.until > throttledUntil) throttledUntil = o.until; } },
     CONFIG_DEFAULTS,
     UPSTREAM,
     _internal: { origin, resolveUrl, streamHeaders, playerPath, looksLikeMedia },

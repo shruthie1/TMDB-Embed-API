@@ -212,14 +212,25 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 - Every write needs a login, the current `revision` and a reason. Secret values are rejected.
 - An address or route change on an `on` provider needs a passing test of that exact draft, under 24 h old.
 - Every provider test (draft and saved) runs in a short-lived Node child (`lib/providers/testChild.js`).
-  Input: the record, the overlay with the draft row, the live heals and config layers. Output: the test result only.
-  The child has its own memory, a throwaway store and heals file, and no Supabase. One test at a time,
-  150 s limit then SIGKILL, 256 MB heap cap. A tiny child takes about 0.2 to 0.5 s and 80 MB peak.
+  Input: the record, the overlay with the draft row, the live heals, config layers and rate limits.
+  Output: the test result and the rate limits it ends with; the live server keeps the later of each.
+  The child has its own memory and a throwaway folder (store, heals, page samples). It gets only the
+  environment names provider code reads: no admin, Supabase or session values, and no `.env`.
+  One test runs, at most 3 wait; a client that hangs up cancels its test. 150 s limit then SIGKILL,
+  256 MB heap cap. A folder left by a killed server is removed at the next start.
+- A provider the live server holds off after a site rate limit (NetMirror cool-down, Nexus quota,
+  a Retry-After window) is not tested: the answer is 429 `PROVIDER_HELD_OFF` with the end time.
 - Every outgoing connection a provider makes is checked at connect time (`addressGuard.installProviderGuard`):
-  fetch, axios and node-fetch, every DNS answer, redirects and pooled sockets. Private addresses are refused.
+  fetch, axios and node-fetch, redirects, and pooled http and undici sockets opened outside a provider run.
+  Only public DNS answers are used; a name is refused when none is public. NAT64 (64:ff9b::/96) is judged
+  by the IPv4 address inside. A refusal is a normal failed request.
 - MultiMovies resolve and player paths use one rule (`configFields.pathRule`) at save and in the provider.
-- Undo keeps a provider `on` only when the content it returns to served live right before the edit:
-  it was `on` with that hash, the edit is under 24 h old, and no later test of that hash failed.
+- Undo (of an edit or a turn-off) keeps a provider `on` only when the content it returns to served live
+  right before the edit: it was `on` with that hash, it answered live (health `lastOkAt`) after that
+  content was put in place and under 24 h before the edit, the edit is under 24 h old, and no test of
+  that hash failed. Else it comes back off with notice `RESTORED_OFF`.
+- A Nexus root learned from the MultiMovies page is used only while the configured root is the one it
+  replaced: a root saved later by an admin wins.
 - The edit panel shows per setting: the shipped value, the edited value, a self-heal value, and reset to shipped.
   Raw JSON sits under Advanced.
 - Each row shows the address in use, the last good answer, the last error in words and the breaker.

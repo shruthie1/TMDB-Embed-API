@@ -87,6 +87,13 @@ const served = async () => JSON.parse(await (await fetch(`${base}/api/resolve-co
 const cfg = (p, f, d) => require('../lib/selfheal/config').cfg(p, f, d);
 const upb = () => require('../utils/upstreamBase');
 const draftTest = (id, changes) => admin('POST', '/providers/test', { id, changes });
+// The provider answered live a moment ago (health lastOkAt): undo may count it as serving.
+const servedLive = async (id) => {
+    const h = require('../lib/runtime/metrics').metrics.providerHealth;
+    await new Promise((r) => setTimeout(r, 5));
+    h[id] = { ...(h[id] || {}), lastOkAt: Date.now() };
+    await new Promise((r) => setTimeout(r, 5));
+};
 const plantPass = (id, changes) => {
     const records = require('../lib/providers/records');
     const tests = require('../lib/providers/adminTest');
@@ -140,6 +147,7 @@ test('finding 5: undo of a tested address edit on a running provider keeps it on
     const changes = { config: { base: up } };
     const t = await draftTest('insertunit', changes);
     assert.equal(t.body.test.passed, true, JSON.stringify(t.body.test.steps));
+    await servedLive('insertunit');
     let r = await admin('PATCH', '/providers/insertunit', { revision: p.revision, reason: 'moved', changes });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     r = await admin('POST', '/providers/insertunit/undo', { revision: r.body.provider.revision, reason: 'wrong edit' });
@@ -166,6 +174,7 @@ test('finding 6: an edit replaces a live heal; undo and reset bring it back; a n
     const edit = { config: { base: 'https://admin-typo.example' } };
     plantPass(id, edit);
     const p = await one(id);
+    await servedLive(id);
     let r = await admin('PATCH', `/providers/${id}`, { revision: p.revision, reason: 'edit', changes: edit });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(cfg(id, 'base', null), 'https://admin-typo.example', 'the saved value wins over the older heal');
@@ -186,6 +195,7 @@ test('finding 6: an edit replaces a live heal; undo and reset bring it back; a n
     assert.equal(cfg(id, 'base', null), 'https://hdplay4u-healed.example', 'reset: the heal is back');
 
     // A newer heal made over today's value stays; the old one is not put over it.
+    await servedLive(id);
     r = await admin('PATCH', `/providers/${id}`, { revision: r.body.provider.revision, reason: 'edit', changes: edit });
     assert.equal(cfg(id, 'base', null), 'https://admin-typo.example');
     upb().setField(id, 'base', 'https://newer-heal.example', 'redirect', null);

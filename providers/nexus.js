@@ -32,7 +32,10 @@ const upstream=require('../utils/upstreamBase');
 const {createDropAccount,attach,record:recordDrops}=require('../lib/selfheal/dropAccount');
 const _deps={read:(url,options={})=>options.bytes?readBytes(url,options):fetchPublic(url,options),catalog:page.read,now:Date.now,headerBook:()=>headerProfile.headerBook()};
 let blockedUntil=0;
-// The address the MultiMovies page gave after the configured one failed. Memory only.
+// The address the MultiMovies page gave after the configured one failed, with
+// the configured root it replaced ({root, over}). Memory only. Like a field
+// heal it is used only while the configured root is still `over`: an admin
+// root saved later beats it (review 2026-12-26, finding 8).
 let learnedRoot=null;
 // Root origin -> when it last answered a good extract (servers listed).
 // Process memory only. A 1016 for one title while the same root served
@@ -153,7 +156,7 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
  const seedRoot=cfg.cfg('nexus','root',ROOT),base=upstream.getBase('nexus',seedRoot);
  const httpsOrigin=(v)=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.origin:null;}catch{return null;}};
  const healed=base!==seedRoot;
- const first=healed?new URL(base).origin:(learnedRoot||httpsOrigin(seedRoot));
+ const first=healed?new URL(base).origin:((learnedRoot&&learnedRoot.over===seedRoot&&learnedRoot.root)||httpsOrigin(seedRoot));
  if(!first)throw new Error('Nexus root configuration invalid');
  try{return await attempt(first);}
  catch(error){
@@ -165,7 +168,7 @@ async function getNexusStreams(tmdbId,mediaType='movie',season=null,episode=null
   const moved=found&&found.status==='listed'?httpsOrigin(found.server.url):null;
   if(!moved||moved===first)throw error;
   console.log(`[nexus] ${first} failed (${String(error.message).slice(0,80)}); the MultiMovies page names ${moved}`);
-  learnedRoot=moved;
+  learnedRoot={root:moved,over:seedRoot};
   return attempt(moved);
  }
  async function attempt(root){
@@ -324,4 +327,6 @@ const UPSTREAM={name:'nexus',seed:ROOT,verifyTitle:{tmdbId:'579974',mediaType:'m
  healRun:require('../lib/selfheal/candidates').candidateRun('nexus',{seed:ROOT,tmdbId:'579974'})};
 // Late-bound, so a replaced getNexusStreams (tests, fixture capture) is the one called.
 const resolve=require('../lib/providers/contract').fromLegacy((...a)=>module.exports.getNexusStreams(...a));
-module.exports={getNexusStreams,resolve,UPSTREAM,decodeUrl,tokenData,solve,mp4Dimensions,serverSubtitles,ROOT,_deps,_reset(){blockedUntil=0;learnedRoot=null;lastGoodExtract.clear();},CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};
+module.exports={getNexusStreams,resolve,UPSTREAM,decodeUrl,tokenData,solve,mp4Dimensions,serverSubtitles,ROOT,_deps,_reset(){blockedUntil=0;learnedRoot=null;lastGoodExtract.clear();},CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'},
+ // Rate-limit state in and out of an admin test child (lib/providers/throttles.js).
+ throttle:{get:()=>({until:blockedUntil}),absorb(o){if(o&&o.until>blockedUntil)blockedUntil=o.until;}}};

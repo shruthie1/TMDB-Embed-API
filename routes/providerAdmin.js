@@ -27,8 +27,15 @@ const ID = /^[a-z0-9]{2,30}$/;
  * so a test can never change the live provider. `row` is the admin row the
  * test stands for (the draft, or the saved row; null for a shipped record as shipped).
  */
-function defaultTester(record, title, row) {
-    return require('../lib/providers/testChild').runInChild(record, title, row || null);
+function defaultTester(record, title, row, opts) {
+    return require('../lib/providers/testChild').runInChild(record, title, row || null, opts);
+}
+
+// A client that hangs up before its answer cancels its test (waiting or running).
+function hangup(res) {
+    const ac = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) ac.abort(); });
+    return { signal: ac.signal };
 }
 
 // Health from what the server already keeps (lib/runtime/metrics providerHealth,
@@ -104,7 +111,7 @@ function registerProviderAdminRoutes(router, opts = {}) {
     });
 
     // { draft: {...new provider} | id, changes?, title?: { tmdbId, type, season, episode } } -> { success, test }
-    router.post('/providers/test', json, jsonOnly, (req, res) => answer(res, async () => ({ test: await admin.testDraft(req.body) })));
+    router.post('/providers/test', json, jsonOnly, (req, res) => answer(res, async () => ({ test: await admin.testDraft(req.body, hangup(res)) })));
 
     // { revision, reason, changes: {...} } -> { success, provider }
     router.patch('/providers/:id', json, jsonOnly, idOk, (req, res) => {
@@ -119,7 +126,7 @@ function registerProviderAdminRoutes(router, opts = {}) {
     });
 
     // { title? } -> { success, test }
-    router.post('/providers/:id/test', json, jsonOnly, idOk, (req, res) => answer(res, async () => ({ test: await admin.testSaved(req.params.id, req.body) })));
+    router.post('/providers/:id/test', json, jsonOnly, idOk, (req, res) => answer(res, async () => ({ test: await admin.testSaved(req.params.id, req.body, hangup(res)) })));
 
     // { revision, reason } -> { success, provider, notice?: { code: 'RESTORED_OFF', message, contentHash } }
     router.post('/providers/:id/undo', json, jsonOnly, idOk, (req, res) => {

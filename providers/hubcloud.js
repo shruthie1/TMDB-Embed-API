@@ -305,4 +305,7 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
 
 module.exports = { getHubcloudStreams, CONFIG_DEFAULTS, _deps, _reset: () => { limitedUntil.clear(); badHosts.clear(); goodHost = null; },
     _hosts: () => ({ bad: [...badHosts.keys()], good: goodHost }),
+    // Rate-limit state in and out of an admin test child (lib/providers/throttles.js).
+    throttle: { get: () => Object.fromEntries(limitedUntil),
+        absorb: (o) => { for (const [k, v] of Object.entries(o || {})) if (v > (limitedUntil.get(k) || 0) && (limitedUntil.has(k) || limitedUntil.size < 32)) limitedUntil.set(k, v); } },
     CANARY_TITLE: { tmdbId: '1709391', mediaType: 'movie' } };

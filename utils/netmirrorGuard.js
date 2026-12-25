@@ -204,6 +204,27 @@ function createGuard({ file = DEFAULT_FILE, now = () => Date.now(), log = (...a)
         if (s.cache[key]) { delete s.cache[key]; save(); }
     }
 
+    // An admin test child (lib/providers/throttles.js): the live limits go in
+    // and any limit the test met comes back, so a test never asks NetMirror
+    // during a cool-down and a block it meets reaches the live guard. The
+    // cache stays out: a draft must ask its own address.
+    function snapshot() {
+        refill(false); refill(true);
+        return JSON.parse(JSON.stringify({ ...load(), cache: {} }));
+    }
+    function absorb(o) {
+        if (!o || o.v !== 1) return;
+        const s = load();
+        let changed = false;
+        if (o.throttle && o.throttle.until > s.throttle.until) { s.throttle = { ...o.throttle }; changed = true; }
+        if (o.newtv && o.newtv.blockedUntil > s.newtv.blockedUntil) { s.newtv = { ...o.newtv }; changed = true; }
+        for (const [k, auth] of [['bucket', false], ['authBucket', true]]) {
+            const b = refill(auth);
+            if (o[k] && Number.isFinite(o[k].tokens) && o[k].tokens < b.tokens) { b.tokens = o[k].tokens; changed = true; }
+        }
+        if (changed) flush();
+    }
+
     function reset() {
         state = freshState(clock());
         flush();
@@ -214,7 +235,7 @@ function createGuard({ file = DEFAULT_FILE, now = () => Date.now(), log = (...a)
         newtvBlockedMs, newtvBlock,
         tokens, take,
         cacheGet, cacheSet, cacheDelete,
-        flush, reset,
+        flush, reset, snapshot, absorb,
         now: () => clock(),
         _setNow(fn) { clock = fn; },
     };
