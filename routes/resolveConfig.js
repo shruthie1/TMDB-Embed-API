@@ -52,9 +52,14 @@ function routesOf(doc, source) {
     const raw = doc && doc.routes && typeof doc.routes === 'object' && !Array.isArray(doc.routes) ? Object.keys(doc.routes) : [];
     return require('../lib/routing/providerRoutes').routesTable(raw, source);
 }
-/** The served document without `revision`: snapshot plus the serve-time routes and tmdb blocks. */
+/** This server's own on/off flag (utils/user-config.json); no flag means on. */
+function serverFlag(id) {
+    const { config } = require('../utils/config');
+    return config[`enable${id.charAt(0).toUpperCase()}${id.slice(1)}Provider`] !== false;
+}
+/** The served document without `revision`: snapshot plus the serve-time providers, routes and tmdb blocks. */
 function servedDoc(source) {
-    const doc = { ...sourceOf(source).snapshot() };
+    const doc = require('../lib/providers/clientDoc').withProviders(sourceOf(source).snapshot(), serverFlag);
     doc.routes = routesOf(doc, sourceOf(source));
     const key = tmdbKey();
     return key ? { ...doc, tmdb: { apiKey: key } } : doc;

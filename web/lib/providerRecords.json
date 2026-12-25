@@ -1,0 +1,302 @@
+[
+ {
+  "id": "castletv",
+  "label": "CastleTV",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": false,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": true
+  }
+ },
+ {
+  "id": "netmirror",
+  "label": "NetMirror",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": false,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "hubcloud",
+  "label": "HubCloud",
+  "group": "HubCloud",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "multimovies",
+  "label": "VidBolt",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "vidrift",
+  "label": "Vidrift",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "vidrock",
+  "label": "VidRock",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "server",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": true
+  }
+ },
+ {
+  "id": "vidout",
+  "label": "VIDOUT",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "insertunit",
+  "label": "Insertunit",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "gdmirror",
+  "label": "GD mirror",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "server",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "cineverse",
+  "label": "Cineverse",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "server",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "nexus",
+  "label": "Nexus",
+  "group": "MultiMovies",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "server",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "onetouchtv",
+  "label": "OneTouchTV",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "showsst",
+  "label": "ShowsSt",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "both",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "mapple",
+  "label": "Mapple",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": false,
+   "apk": true
+  },
+  "resolveOn": "device",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "vaplayer",
+  "label": "VaPlayer",
+  "group": null,
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": false,
+   "apk": true
+  },
+  "resolveOn": "device",
+  "needsProxy": {
+   "web": true,
+   "apk": false
+  },
+  "client": {
+   "race": false,
+   "muxedTs": false
+  }
+ }
+]

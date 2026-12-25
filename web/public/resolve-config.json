@@ -1,195 +1,6 @@
 {
   "version": 8,
   "ttlSec": 300,
-  "mapple": {
-    "enabled": true,
-    "bases": [
-      "https://mapple.fun"
-    ],
-    "watchPath": "/watch/{type}/{id}",
-    "sessionPath": "/api/ui/session",
-    "mediaSessionPath": "/api/media-session",
-    "encryptPath": "/api/encrypt",
-    "encryptEndpoint": "stream-encrypted",
-    "fronts": [
-      "s25",
-      "mapple",
-      "s2",
-      "s28",
-      "s27",
-      "s10",
-      "s19",
-      "s4",
-      "s12",
-      "s6",
-      "s7",
-      "s8",
-      "s16"
-    ],
-    "frontTimeoutMs": {
-      "mapple": 8000,
-      "s10": 12000,
-      "s2": 22000,
-      "s25": 24000,
-      "s28": 25000
-    },
-    "defaultFrontTimeoutMs": 8000,
-    "frontParallelism": 4,
-    "frontCooldownMs": 60000,
-    "betterWaitMs": 2500,
-    "stepTimeoutMs": 8000,
-    "budgetMs": 25000,
-    "sessionTtlMs": 18000000,
-    "unavailableMarker": "playback-unavailable",
-    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-    "powMaxIterations": 20000000,
-    "betterWaitMaxMs": 12000,
-    "prewarm": true
-  },
-  "vaplayer": {
-    "enabled": true,
-    "wrapperBases": [
-      "https://vaplayer.ru"
-    ],
-    "vaSrcPath": "/embed/va_src.php",
-    "embedMoviePath": "/embed/movie/{imdb}",
-    "embedTvPath": "/embed/tv/{imdb}/{season}/{episode}",
-    "apiUrl": "https://streamdata.vaplayer.ru/api.php",
-    "playerOrigin": "https://nextgencloudfabric.com",
-    "apiTokenRegex": "\"apiToken\":\"([^\"]+)\"",
-    "generatePath": "/generate.php",
-    "tokenPlaceholder": "__TOKEN__",
-    "plaintextOffset": 12,
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "stepTimeoutMs": 8000,
-    "budgetMs": 20000,
-    "probeSegment": true,
-    "prewarm": false
-  },
-  "netmirror": {
-    "enabled": true,
-    "domains": [
-      "https://mobiledetects.com",
-      "https://mobiledetect.app",
-      "https://mobidetect.art",
-      "https://mobidetect.cc",
-      "https://mobidetect.click",
-      "https://mobidetect.ink",
-      "https://mobidetect.live",
-      "https://mobidetect.pro",
-      "https://mobidetect.shop",
-      "https://mobidetect.site",
-      "https://mobidetect.space",
-      "https://mobidetect.store",
-      "https://mobidetect.vip",
-      "https://mobidetect.wiki",
-      "https://mobidetect.xyz",
-      "https://mobidetects.art",
-      "https://mobidetects.cc",
-      "https://mobidetects.info",
-      "https://mobidetects.ink",
-      "https://mobidetects.live",
-      "https://mobidetects.pro",
-      "https://mobidetects.store",
-      "https://mobidetects.top",
-      "https://mobidetects.xyz"
-    ],
-    "budgetMs": 50000,
-    "maxCalls": 24,
-    "budgetWindowMs": 300000,
-    "cooldownMs": 600000,
-    "apiTtlMs": 600000,
-    "sessionTtlMs": 86400000,
-    "metadataTtlMs": 604800000,
-    "playerTtlMs": 30000,
-    "prewarm": true
-  },
-  "castletv": {
-    "bases": [
-      "https://api.hlowb.com"
-    ],
-    "keySuffix": "T!BgJB",
-    "apiVersions": {
-      "search": "v1.1.0",
-      "details": "v1.9.9",
-      "video": "v2.0.1"
-    },
-    "prewarm": true
-  },
-  "multimovies": {
-    "bases": [
-      "https://vidbolt.xyz",
-      "https://vidbolt.pro"
-    ],
-    "resolvePath": "/api/resolve",
-    "playerPath": "/movie/{id}",
-    "sites": [
-      "https://multimovies.wtf"
-    ],
-    "scrapers": [
-      "https://raw.githubusercontent.com/mayurgj/nama/main/providers/multimovies.js"
-    ],
-    "prewarm": true
-  },
-  "vidrock": {
-    "bases": [
-      "https://vidrock.net"
-    ],
-    "key": "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
-  },
-  "vidrift": {
-    "bases": [
-      "https://embed.vidrift.net",
-      "https://embed.vidrift.in"
-    ],
-    "moviePath": "/embed/movie/{id}",
-    "tvPath": "/embed/tv/{id}/{s}/{e}",
-    "prewarm": true
-  },
-  "onetouchtv": {
-    "bases": [
-      "https://api3.devcorp.me"
-    ],
-    "front": "https://onetouchtv.xyz",
-    "key": "im72charPasswordofdInitVectorStm",
-    "iv": "im72charPassword",
-    "prewarm": false
-  },
-  "showsst": {
-    "mirrors": [
-      {
-        "api": "https://q.vidgold.vip",
-        "player": "https://vidqueen.st"
-      },
-      {
-        "api": "https://m.vidgold.vip",
-        "player": "https://player.vidmario.net"
-      }
-    ],
-    "prewarm": false
-  },
-  "insertunit": {
-    "enabled": true,
-    "prewarm": false,
-    "hlsPatterns": [
-      "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
-      "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
-      "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
-    ],
-    "seasonsPatterns": [
-      "\\bseasons:\\s*\\[",
-      "\"seasons\"\\s*:\\s*\\["
-    ],
-    "base": "https://api.insertunit.ws",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-  },
-  "vidout": {
-    "enabled": true,
-    "prewarm": false,
-    "base": "https://vidout.pages.dev",
-    "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-  },
   "mmhub": {
     "site": "https://m1.multimovies.living",
     "searchPath": "/search?q={q}",
@@ -269,14 +80,55 @@
     "maxCandidates": 3,
     "jsonSearchPath": "/api/search?q={q}&limit=20"
   },
-  "cineverse": {
-    "enabled": true
+  "castletv": {
+    "bases": [
+      "https://api.hlowb.com"
+    ],
+    "keySuffix": "T!BgJB",
+    "apiVersions": {
+      "search": "v1.1.0",
+      "details": "v1.9.9",
+      "video": "v2.0.1"
+    },
+    "prewarm": true
   },
-  "gdmirror": {
-    "enabled": true
-  },
-  "nexus": {
-    "enabled": true
+  "netmirror": {
+    "enabled": true,
+    "domains": [
+      "https://mobiledetects.com",
+      "https://mobiledetect.app",
+      "https://mobidetect.art",
+      "https://mobidetect.cc",
+      "https://mobidetect.click",
+      "https://mobidetect.ink",
+      "https://mobidetect.live",
+      "https://mobidetect.pro",
+      "https://mobidetect.shop",
+      "https://mobidetect.site",
+      "https://mobidetect.space",
+      "https://mobidetect.store",
+      "https://mobidetect.vip",
+      "https://mobidetect.wiki",
+      "https://mobidetect.xyz",
+      "https://mobidetects.art",
+      "https://mobidetects.cc",
+      "https://mobidetects.info",
+      "https://mobidetects.ink",
+      "https://mobidetects.live",
+      "https://mobidetects.pro",
+      "https://mobidetects.store",
+      "https://mobidetects.top",
+      "https://mobidetects.xyz"
+    ],
+    "budgetMs": 50000,
+    "maxCalls": 24,
+    "budgetWindowMs": 300000,
+    "cooldownMs": 600000,
+    "apiTtlMs": 600000,
+    "sessionTtlMs": 86400000,
+    "metadataTtlMs": 604800000,
+    "playerTtlMs": 30000,
+    "prewarm": true
   },
   "hubcloud": {
     "enabled": true,
@@ -287,5 +139,458 @@
       "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
     ]
   },
-  "revision": "71cc3ffe502d063f"
+  "multimovies": {
+    "bases": [
+      "https://vidbolt.xyz",
+      "https://vidbolt.pro"
+    ],
+    "resolvePath": "/api/resolve",
+    "playerPath": "/movie/{id}",
+    "sites": [
+      "https://multimovies.wtf"
+    ],
+    "scrapers": [
+      "https://raw.githubusercontent.com/mayurgj/nama/main/providers/multimovies.js"
+    ],
+    "prewarm": true
+  },
+  "vidrift": {
+    "bases": [
+      "https://embed.vidrift.net",
+      "https://embed.vidrift.in"
+    ],
+    "moviePath": "/embed/movie/{id}",
+    "tvPath": "/embed/tv/{id}/{s}/{e}",
+    "prewarm": true
+  },
+  "vidrock": {
+    "bases": [
+      "https://vidrock.net"
+    ],
+    "key": "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
+  },
+  "vidout": {
+    "enabled": true,
+    "prewarm": false,
+    "base": "https://vidout.pages.dev",
+    "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  },
+  "insertunit": {
+    "enabled": true,
+    "prewarm": false,
+    "hlsPatterns": [
+      "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
+      "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
+      "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
+    ],
+    "seasonsPatterns": [
+      "\\bseasons:\\s*\\[",
+      "\"seasons\"\\s*:\\s*\\["
+    ],
+    "base": "https://api.insertunit.ws",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  },
+  "gdmirror": {
+    "enabled": true
+  },
+  "cineverse": {
+    "enabled": true
+  },
+  "nexus": {
+    "enabled": true,
+    "candidates": [
+      "https://moviesnexus.fun"
+    ]
+  },
+  "onetouchtv": {
+    "bases": [
+      "https://api3.devcorp.me"
+    ],
+    "front": "https://onetouchtv.xyz",
+    "key": "im72charPasswordofdInitVectorStm",
+    "iv": "im72charPassword",
+    "prewarm": false
+  },
+  "showsst": {
+    "mirrors": [
+      {
+        "api": "https://q.vidgold.vip",
+        "player": "https://vidqueen.st"
+      },
+      {
+        "api": "https://m.vidgold.vip",
+        "player": "https://player.vidmario.net"
+      }
+    ],
+    "prewarm": false
+  },
+  "mapple": {
+    "enabled": true,
+    "bases": [
+      "https://mapple.fun"
+    ],
+    "watchPath": "/watch/{type}/{id}",
+    "sessionPath": "/api/ui/session",
+    "mediaSessionPath": "/api/media-session",
+    "encryptPath": "/api/encrypt",
+    "encryptEndpoint": "stream-encrypted",
+    "fronts": [
+      "s25",
+      "mapple",
+      "s2",
+      "s28",
+      "s27",
+      "s10",
+      "s19",
+      "s4",
+      "s12",
+      "s6",
+      "s7",
+      "s8",
+      "s16"
+    ],
+    "frontTimeoutMs": {
+      "mapple": 8000,
+      "s10": 12000,
+      "s2": 22000,
+      "s25": 24000,
+      "s28": 25000
+    },
+    "defaultFrontTimeoutMs": 8000,
+    "frontParallelism": 4,
+    "frontCooldownMs": 60000,
+    "betterWaitMs": 2500,
+    "stepTimeoutMs": 8000,
+    "budgetMs": 25000,
+    "sessionTtlMs": 18000000,
+    "unavailableMarker": "playback-unavailable",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
+    "powMaxIterations": 20000000,
+    "betterWaitMaxMs": 12000,
+    "prewarm": true
+  },
+  "vaplayer": {
+    "enabled": true,
+    "wrapperBases": [
+      "https://vaplayer.ru"
+    ],
+    "vaSrcPath": "/embed/va_src.php",
+    "embedMoviePath": "/embed/movie/{imdb}",
+    "embedTvPath": "/embed/tv/{imdb}/{season}/{episode}",
+    "apiUrl": "https://streamdata.vaplayer.ru/api.php",
+    "playerOrigin": "https://nextgencloudfabric.com",
+    "apiTokenRegex": "\"apiToken\":\"([^\"]+)\"",
+    "generatePath": "/generate.php",
+    "tokenPlaceholder": "__TOKEN__",
+    "plaintextOffset": 12,
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "stepTimeoutMs": 8000,
+    "budgetMs": 20000,
+    "probeSegment": true,
+    "prewarm": false
+  },
+  "providers": [
+    {
+      "id": "castletv",
+      "label": "CastleTV",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": false,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": true
+      }
+    },
+    {
+      "id": "netmirror",
+      "label": "NetMirror",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": false,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "hubcloud",
+      "label": "HubCloud",
+      "group": "HubCloud",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "multimovies",
+      "label": "VidBolt",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "vidrift",
+      "label": "Vidrift",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "vidrock",
+      "label": "VidRock",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": true
+      }
+    },
+    {
+      "id": "vidout",
+      "label": "VIDOUT",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "insertunit",
+      "label": "Insertunit",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "gdmirror",
+      "label": "GD mirror",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "cineverse",
+      "label": "Cineverse",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "nexus",
+      "label": "Nexus",
+      "group": "MultiMovies",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "onetouchtv",
+      "label": "OneTouchTV",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "showsst",
+      "label": "ShowsSt",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "mapple",
+      "label": "Mapple",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": false,
+        "apk": true
+      },
+      "resolveOn": "device",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "vaplayer",
+      "label": "VaPlayer",
+      "group": null,
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": false,
+        "apk": true
+      },
+      "resolveOn": "device",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "client": {
+        "race": false,
+        "muxedTs": false
+      }
+    }
+  ],
+  "revision": "dc56160b1d72d00a"
 }

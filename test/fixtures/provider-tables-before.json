@@ -1,0 +1,733 @@
+{
+ "functionMap": {
+  "vaplayer": "getVaplayerStreams",
+  "castletv": "getCastletvStreams",
+  "netmirror": "getNetmirrorStreams",
+  "onetouchtv": "getOnetouchtvStreams",
+  "showsst": "getShowsstStreams",
+  "mapple": "getMappleStreams",
+  "multimovies": "getMultimoviesStreams",
+  "vidrock": "getVidrockStreams",
+  "vidrift": "getVidriftStreams",
+  "insertunit": "getInsertunitStreams",
+  "vidout": "getVidoutStreams",
+  "cineverse": "getCineverseStreams",
+  "gdmirror": "getGdMirrorStreams",
+  "nexus": "getNexusStreams",
+  "hubcloud": "getHubcloudStreams"
+ },
+ "routes": {
+  "castletv": {
+   "web": "direct",
+   "apk": "direct",
+   "proxyReason": null,
+   "checkedAt": "2026-12-19"
+  },
+  "cineverse": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: upstream needs UA and Referer. APK direct: VM row velvetbloomart.shop 200 x3, fMP4 init.",
+   "hosts": {
+    "silvercrestlaw.online": {
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    },
+    "metrostrikefit.cfd": {
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    }
+   }
+  },
+  "gdmirror": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: upstream needs UA, Referer and Origin. APK direct: VM row 200 x3, TS 13.34 Mbit/s.",
+   "hosts": {
+    "bcdnt.hakunaymatata.com": {
+     "web": "direct",
+     "apk": "direct"
+    },
+    "globalexportgoods.shop": {
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    }
+   },
+   "pathPatterns": [
+    {
+     "re": {
+      "$re": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$"
+     },
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    }
+   ]
+  },
+  "hubcloud": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: the media hosts need a player Referer: master, variant and segment answered 200 with Referer hdplay4u.net or hdplay4u.tv, and the master with no Referer answered 302 to google.com (VM 2026-12-23, host moved to .net); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV."
+  },
+  "insertunit": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: segments bound to the User-Agent (410 with another), a browser cannot set it. APK direct: interkh.com 200 x3, 3.04 Mbit/s."
+  },
+  "mapple": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: never used (surface none). APK resolves on device; VM row 200 from the laptop, not IP-bound."
+  },
+  "multimovies": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: hosts need a Referer (gzip.rousav.tech nginx 403 without one); VidBolt bridge browser 16/16 direct. proxy.vidbolt.xyz segment 403 from laptop and VM: the proxy does not fix it.",
+   "hostPatterns": [
+    {
+     "re": {
+      "$re": "^dash-hls-bridge\\.(johndoes[a-z0-9]*|john1mc)\\.workers\\.dev$"
+     },
+     "web": "direct",
+     "apk": "direct"
+    }
+   ],
+   "hosts": {
+    "gzip.rousav.tech": {
+     "web": "proxy",
+     "apk": "direct"
+    },
+    "bcdnt.hakunaymatata.com": {
+     "web": "direct",
+     "apk": "direct"
+    }
+   }
+  },
+  "netmirror": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: bcdnxw mp4 429 without Referer. APK direct: TV log 3.7-4.9 Mbit/s."
+  },
+  "nexus": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: upstream needs UA plus server headers. Dead today (rate limited, canary 670/670 fail); APK default direct with proxy fallback."
+  },
+  "onetouchtv": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "segmentTimeoutMs": 35000,
+   "proxyReason": "web: Akamai 403s any foreign Referer. Init CDN elechnologlovin.store timed out from laptop and VM (524 after 16.6 s): the proxy does not help."
+  },
+  "showsst": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: surrealviews.com mp4 browser 0/13 (403). APK 13/13 direct (2026-11). 0 rows today."
+  },
+  "vaplayer": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: never used (surface none). APK resolves on device: segment token bound to the resolver /24; VM has no apiToken."
+  },
+  "vidout": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: 404 without Referer vidout.pages.dev. APK direct: VM row 200 x3, TS 5.94 Mbit/s.",
+   "hosts": {
+    "globalexportgoods.shop": {
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    }
+   },
+   "pathPatterns": [
+    {
+     "re": {
+      "$re": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$"
+     },
+     "web": "direct",
+     "apk": "direct",
+     "webReferrer": "origin"
+    }
+   ]
+  },
+  "vidrift": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: Orion masters 403 to a foreign Origin. APK direct: grey58.top 200 x3, fMP4 init."
+  },
+  "vidrock": {
+   "web": "proxy",
+   "apk": "direct",
+   "checkedAt": "2026-12-19",
+   "proxyReason": "web: upstream needs UA, Referer and Origin. APK direct: Castle CDN img1.hscow.com 200 x3, 5.83 Mbit/s.",
+   "hosts": {
+    "vercetti.org": {
+     "web": "proxy",
+     "apk": "proxy",
+     "proxyReason": "master 403 from a non-VM IP with the VM headers (Kalki, 2026-11-21); segments PNG-headed."
+    },
+    "hscow.com": {
+     "web": "direct",
+     "apk": "direct"
+    },
+    "fcxmb.com": {
+     "web": "direct",
+     "apk": "direct"
+    }
+   }
+  }
+ },
+ "surfaces": {
+  "mapple": {
+   "web": "none",
+   "apk": "on-device"
+  },
+  "vaplayer": {
+   "web": "none",
+   "apk": "on-device"
+  }
+ },
+ "servers": {
+  "multimovies": "VidBolt",
+  "vidrift": "Vidrift",
+  "insertunit": "Insertunit",
+  "vidout": "VIDOUT",
+  "gdmirror": "GD mirror",
+  "cineverse": "Cineverse",
+  "nexus": "Nexus"
+ },
+ "metadata": {
+  "vaplayer": {},
+  "castletv": {},
+  "netmirror": {},
+  "onetouchtv": {},
+  "showsst": {},
+  "mapple": {},
+  "multimovies": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "VidBolt"
+  },
+  "vidrock": {},
+  "vidrift": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "Vidrift"
+  },
+  "insertunit": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "Insertunit"
+  },
+  "vidout": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "VIDOUT"
+  },
+  "cineverse": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "Cineverse"
+  },
+  "gdmirror": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "GD mirror"
+  },
+  "nexus": {
+   "providerGroup": "MultiMovies",
+   "serverLabel": "Nexus"
+  },
+  "hubcloud": {
+   "providerGroup": "HubCloud",
+   "serverLabel": "HubCloud"
+  }
+ },
+ "mmProviders": [
+  "multimovies",
+  "vidrift",
+  "insertunit",
+  "vidout",
+  "gdmirror",
+  "cineverse",
+  "nexus"
+ ],
+ "scored": [
+  "multimovies",
+  "vidrift",
+  "insertunit",
+  "vidout",
+  "gdmirror",
+  "cineverse",
+  "nexus",
+  "hubcloud"
+ ],
+ "listing": [
+  "castletv"
+ ],
+ "audioTagsOnly": [
+  "insertunit",
+  "vidout"
+ ],
+ "canary": {
+  "excluded": [
+   "netmirror",
+   "mapple",
+   "vaplayer"
+  ],
+  "apkOnlyOnVm": [
+   "vaplayer"
+  ],
+  "teluguExtra": [
+   "castletv",
+   "multimovies",
+   "vidrock"
+  ],
+  "secondTitle": {
+   "showsst": "634649"
+  },
+  "runtimeCheck": [
+   "castletv",
+   "insertunit",
+   "vidout"
+  ],
+  "mmLabels": {
+   "multimovies": "Vidbolt",
+   "vidrift": "Vidrift",
+   "vidout": "VIDOUT",
+   "insertunit": "Insertunit",
+   "hubcloud": "HubCloud",
+   "gdmirror": "GD mirror",
+   "cineverse": "Cineverse",
+   "nexus": "Nexus"
+  }
+ },
+ "heal": {
+  "host": [
+   "castletv",
+   "mapple",
+   "multimovies",
+   "nexus",
+   "onetouchtv",
+   "showsst",
+   "vaplayer",
+   "vidrift",
+   "vidrock"
+  ],
+  "key": [
+   "onetouchtv",
+   "vidrock"
+  ],
+  "path": [
+   "multimovies",
+   "vidrift"
+  ],
+  "catalogLinked": [
+   "multimovies",
+   "vidrift",
+   "insertunit",
+   "vidout",
+   "cineverse",
+   "gdmirror",
+   "nexus"
+  ],
+  "baseField": {
+   "vaplayer": "wrapperBases",
+   "showsst": "mirrors"
+  },
+  "servedHostHeals": [
+   "castletv",
+   "multimovies",
+   "onetouchtv",
+   "vaplayer",
+   "vidrift",
+   "showsst"
+  ],
+  "growCapped": {
+   "netmirror": [
+    "domains"
+   ]
+  },
+  "coverage": {
+   "mmhub": {
+    "path": "mmhub",
+    "proof": "watchConfig server URLs name the TMDB/IMDb id"
+   },
+   "hubcloud": {
+    "path": "hubcloud",
+    "proof": "player page item.tmdb_id / imdb_id"
+   },
+   "cineverse": {
+    "path": "catalog"
+   },
+   "gdmirror": {
+    "path": "catalog"
+   },
+   "mapple": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "vaplayer": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "castletv": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "multimovies": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof (VidBolt bases)"
+   },
+   "vidrock": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "vidrift": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "onetouchtv": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "showsst": {
+    "path": "rediscover",
+    "proof": "own resolve + title proof"
+   },
+   "nexus": {
+    "path": "rediscover",
+    "proof": "candidates: title proof + media byte check"
+   },
+   "insertunit": {
+    "path": "none",
+    "why": "no heal path and no candidate list; a move shows on the admin page only"
+   },
+   "vidout": {
+    "path": "none",
+    "why": "base on a private suffix (pages.dev): a sibling is anyone's name"
+   },
+   "netmirror": {
+    "path": "none",
+    "why": "redirect:error by design; no live test allowed (CLAUDE.md rule 5)"
+   }
+  }
+ },
+ "web": {
+  "apkOnly": [
+   "mapple",
+   "vaplayer"
+  ],
+  "muxedTs": [
+   "castletv",
+   "vidrock"
+  ],
+  "neverRaced": [
+   "netmirror",
+   "vaplayer"
+  ]
+ },
+ "resolveConfig": {
+  "version": 8,
+  "ttlSec": 300,
+  "mapple": {
+   "enabled": true,
+   "bases": [
+    "https://mapple.fun"
+   ],
+   "watchPath": "/watch/{type}/{id}",
+   "sessionPath": "/api/ui/session",
+   "mediaSessionPath": "/api/media-session",
+   "encryptPath": "/api/encrypt",
+   "encryptEndpoint": "stream-encrypted",
+   "fronts": [
+    "s25",
+    "mapple",
+    "s2",
+    "s28",
+    "s27",
+    "s10",
+    "s19",
+    "s4",
+    "s12",
+    "s6",
+    "s7",
+    "s8",
+    "s16"
+   ],
+   "frontTimeoutMs": {
+    "mapple": 8000,
+    "s10": 12000,
+    "s2": 22000,
+    "s25": 24000,
+    "s28": 25000
+   },
+   "defaultFrontTimeoutMs": 8000,
+   "frontParallelism": 4,
+   "frontCooldownMs": 60000,
+   "betterWaitMs": 2500,
+   "stepTimeoutMs": 8000,
+   "budgetMs": 25000,
+   "sessionTtlMs": 18000000,
+   "unavailableMarker": "playback-unavailable",
+   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
+   "powMaxIterations": 20000000,
+   "betterWaitMaxMs": 12000,
+   "prewarm": true
+  },
+  "vaplayer": {
+   "enabled": true,
+   "wrapperBases": [
+    "https://vaplayer.ru"
+   ],
+   "vaSrcPath": "/embed/va_src.php",
+   "embedMoviePath": "/embed/movie/{imdb}",
+   "embedTvPath": "/embed/tv/{imdb}/{season}/{episode}",
+   "apiUrl": "https://streamdata.vaplayer.ru/api.php",
+   "playerOrigin": "https://nextgencloudfabric.com",
+   "apiTokenRegex": "\"apiToken\":\"([^\"]+)\"",
+   "generatePath": "/generate.php",
+   "tokenPlaceholder": "__TOKEN__",
+   "plaintextOffset": 12,
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+   "stepTimeoutMs": 8000,
+   "budgetMs": 20000,
+   "probeSegment": true,
+   "prewarm": false
+  },
+  "netmirror": {
+   "enabled": true,
+   "domains": [
+    "https://mobiledetects.com",
+    "https://mobiledetect.app",
+    "https://mobidetect.art",
+    "https://mobidetect.cc",
+    "https://mobidetect.click",
+    "https://mobidetect.ink",
+    "https://mobidetect.live",
+    "https://mobidetect.pro",
+    "https://mobidetect.shop",
+    "https://mobidetect.site",
+    "https://mobidetect.space",
+    "https://mobidetect.store",
+    "https://mobidetect.vip",
+    "https://mobidetect.wiki",
+    "https://mobidetect.xyz",
+    "https://mobidetects.art",
+    "https://mobidetects.cc",
+    "https://mobidetects.info",
+    "https://mobidetects.ink",
+    "https://mobidetects.live",
+    "https://mobidetects.pro",
+    "https://mobidetects.store",
+    "https://mobidetects.top",
+    "https://mobidetects.xyz"
+   ],
+   "budgetMs": 50000,
+   "maxCalls": 24,
+   "budgetWindowMs": 300000,
+   "cooldownMs": 600000,
+   "apiTtlMs": 600000,
+   "sessionTtlMs": 86400000,
+   "metadataTtlMs": 604800000,
+   "playerTtlMs": 30000,
+   "prewarm": true
+  },
+  "castletv": {
+   "bases": [
+    "https://api.hlowb.com"
+   ],
+   "keySuffix": "T!BgJB",
+   "apiVersions": {
+    "search": "v1.1.0",
+    "details": "v1.9.9",
+    "video": "v2.0.1"
+   },
+   "prewarm": true
+  },
+  "multimovies": {
+   "bases": [
+    "https://vidbolt.xyz",
+    "https://vidbolt.pro"
+   ],
+   "resolvePath": "/api/resolve",
+   "playerPath": "/movie/{id}",
+   "sites": [
+    "https://multimovies.wtf"
+   ],
+   "scrapers": [
+    "https://raw.githubusercontent.com/mayurgj/nama/main/providers/multimovies.js"
+   ],
+   "prewarm": true
+  },
+  "vidrock": {
+   "bases": [
+    "https://vidrock.net"
+   ],
+   "key": "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
+  },
+  "vidrift": {
+   "bases": [
+    "https://embed.vidrift.net",
+    "https://embed.vidrift.in"
+   ],
+   "moviePath": "/embed/movie/{id}",
+   "tvPath": "/embed/tv/{id}/{s}/{e}",
+   "prewarm": true
+  },
+  "onetouchtv": {
+   "bases": [
+    "https://api3.devcorp.me"
+   ],
+   "front": "https://onetouchtv.xyz",
+   "key": "im72charPasswordofdInitVectorStm",
+   "iv": "im72charPassword",
+   "prewarm": false
+  },
+  "showsst": {
+   "mirrors": [
+    {
+     "api": "https://q.vidgold.vip",
+     "player": "https://vidqueen.st"
+    },
+    {
+     "api": "https://m.vidgold.vip",
+     "player": "https://player.vidmario.net"
+    }
+   ],
+   "prewarm": false
+  },
+  "insertunit": {
+   "enabled": true,
+   "prewarm": false,
+   "hlsPatterns": [
+    "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
+    "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
+    "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
+   ],
+   "seasonsPatterns": [
+    "\\bseasons:\\s*\\[",
+    "\"seasons\"\\s*:\\s*\\["
+   ],
+   "base": "https://api.insertunit.ws",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  },
+  "vidout": {
+   "enabled": true,
+   "prewarm": false,
+   "base": "https://vidout.pages.dev",
+   "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  },
+  "mmhub": {
+   "site": "https://m1.multimovies.living",
+   "searchPath": "/search?q={q}",
+   "episodePath": "/season/{s}/episode/{e}",
+   "titleLinkPatterns": [
+    "href=\"(/(?:movie|series)/[a-z0-9][a-z0-9-]*-\\d+)\"",
+    "href='(/(?:movie|series)/[a-z0-9][a-z0-9-]*-\\d+)'"
+   ],
+   "watchConfigPatterns": [
+    "const\\s+watchConfig\\s*=\\s*\\{",
+    "(?:var|let|window\\.)\\s*watchConfig\\s*=\\s*\\{",
+    "watchConfig\\s*[=:]\\s*\\{"
+   ],
+   "serverListPaths": [
+    "initialServers",
+    "servers",
+    "sources"
+   ],
+   "servers": [
+    {
+     "name": "^vidbolt$",
+     "hosts": [
+      "vidbolt.xyz",
+      "vidbolt.pro"
+     ],
+     "extractor": "multimovies"
+    },
+    {
+     "name": "^vidrift$",
+     "hosts": [
+      "embed.vidrift.net",
+      "embed.vidrift.in"
+     ],
+     "extractor": "vidrift"
+    },
+    {
+     "name": "^vidout$",
+     "hosts": [
+      "vidout.pages.dev"
+     ],
+     "extractor": "vidout"
+    },
+    {
+     "name": "^hubcloud$",
+     "hosts": [
+      "hdplay4u.net",
+      "hdplay4u.tv"
+     ],
+     "extractor": "hubcloud"
+    },
+    {
+     "name": "^gd mirror$",
+     "hosts": [
+      "streams.iqsmartgames.com",
+      "streams.theneozen.com"
+     ],
+     "extractor": "gdmirror"
+    },
+    {
+     "name": "^cineverse$",
+     "hosts": [
+      "rozgarlelo.modiplay.xyz"
+     ],
+     "extractor": "cineverse"
+    },
+    {
+     "name": "^nexus$",
+     "hosts": [
+      "www.moviesnexus.fun",
+      "moviesnexus.fun"
+     ],
+     "extractor": "nexus"
+    }
+   ],
+   "titleTtlSec": 604800,
+   "serversTtlSec": 21600,
+   "maxCandidates": 3,
+   "jsonSearchPath": "/api/search?q={q}&limit=20"
+  },
+  "cineverse": {
+   "enabled": true
+  },
+  "gdmirror": {
+   "enabled": true
+  },
+  "nexus": {
+   "enabled": true,
+   "candidates": [
+    "https://moviesnexus.fun"
+   ]
+  },
+  "hubcloud": {
+   "enabled": true,
+   "prewarm": false,
+   "base": "https://hdplay4u.net",
+   "budgetMs": 12000,
+   "sealSecrets": [
+    "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
+   ]
+  }
+ }
+}

@@ -1,0 +1,1126 @@
+{
+  "configVersion": 8,
+  "ttlSec": 300,
+  "linkFinder": {
+    "id": "mmhub",
+    "heal": {
+      "path": "mmhub",
+      "proof": "watchConfig server URLs name the TMDB/IMDb id"
+    },
+    "config": {
+      "site": "https://m1.multimovies.living",
+      "searchPath": "/search?q={q}",
+      "episodePath": "/season/{s}/episode/{e}",
+      "titleLinkPatterns": [
+        "href=\"(/(?:movie|series)/[a-z0-9][a-z0-9-]*-\\d+)\"",
+        "href='(/(?:movie|series)/[a-z0-9][a-z0-9-]*-\\d+)'"
+      ],
+      "watchConfigPatterns": [
+        "const\\s+watchConfig\\s*=\\s*\\{",
+        "(?:var|let|window\\.)\\s*watchConfig\\s*=\\s*\\{",
+        "watchConfig\\s*[=:]\\s*\\{"
+      ],
+      "serverListPaths": [
+        "initialServers",
+        "servers",
+        "sources"
+      ],
+      "servers": [
+        {
+          "name": "^vidbolt$",
+          "hosts": [
+            "vidbolt.xyz",
+            "vidbolt.pro"
+          ],
+          "extractor": "multimovies"
+        },
+        {
+          "name": "^vidrift$",
+          "hosts": [
+            "embed.vidrift.net",
+            "embed.vidrift.in"
+          ],
+          "extractor": "vidrift"
+        },
+        {
+          "name": "^vidout$",
+          "hosts": [
+            "vidout.pages.dev"
+          ],
+          "extractor": "vidout"
+        },
+        {
+          "name": "^hubcloud$",
+          "hosts": [
+            "hdplay4u.net",
+            "hdplay4u.tv"
+          ],
+          "extractor": "hubcloud"
+        },
+        {
+          "name": "^gd mirror$",
+          "hosts": [
+            "streams.iqsmartgames.com",
+            "streams.theneozen.com"
+          ],
+          "extractor": "gdmirror"
+        },
+        {
+          "name": "^cineverse$",
+          "hosts": [
+            "rozgarlelo.modiplay.xyz"
+          ],
+          "extractor": "cineverse"
+        },
+        {
+          "name": "^nexus$",
+          "hosts": [
+            "www.moviesnexus.fun",
+            "moviesnexus.fun"
+          ],
+          "extractor": "nexus"
+        }
+      ],
+      "titleTtlSec": 604800,
+      "serversTtlSec": 21600,
+      "maxCandidates": 3,
+      "jsonSearchPath": "/api/search?q={q}&limit=20"
+    }
+  },
+  "providers": [
+    {
+      "id": "castletv",
+      "label": "CastleTV",
+      "group": null,
+      "type": "code",
+      "entry": "getCastletvStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": false,
+        "apk": false
+      },
+      "proxyReason": null,
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": true
+      },
+      "languages": {
+        "from": "listing",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": true,
+        "teluguTitles": true,
+        "runtime": true,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "servedToApk": true
+      },
+      "config": {
+        "bases": [
+          "https://api.hlowb.com"
+        ],
+        "keySuffix": "T!BgJB",
+        "apiVersions": {
+          "search": "v1.1.0",
+          "details": "v1.9.9",
+          "video": "v2.0.1"
+        },
+        "prewarm": true
+      }
+    },
+    {
+      "id": "netmirror",
+      "label": "NetMirror",
+      "group": null,
+      "type": "code",
+      "entry": "getNetmirrorStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: bcdnxw mp4 429 without Referer. APK direct: TV log 3.7-4.9 Mbit/s."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": false,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": false,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "none",
+        "why": "redirect:error by design; no live test allowed (CLAUDE.md rule 5)",
+        "servedToApk": false,
+        "growCapped": [
+          "domains"
+        ]
+      },
+      "config": {
+        "enabled": true,
+        "domains": [
+          "https://mobiledetects.com",
+          "https://mobiledetect.app",
+          "https://mobidetect.art",
+          "https://mobidetect.cc",
+          "https://mobidetect.click",
+          "https://mobidetect.ink",
+          "https://mobidetect.live",
+          "https://mobidetect.pro",
+          "https://mobidetect.shop",
+          "https://mobidetect.site",
+          "https://mobidetect.space",
+          "https://mobidetect.store",
+          "https://mobidetect.vip",
+          "https://mobidetect.wiki",
+          "https://mobidetect.xyz",
+          "https://mobidetects.art",
+          "https://mobidetects.cc",
+          "https://mobidetects.info",
+          "https://mobidetects.ink",
+          "https://mobidetects.live",
+          "https://mobidetects.pro",
+          "https://mobidetects.store",
+          "https://mobidetects.top",
+          "https://mobidetects.xyz"
+        ],
+        "budgetMs": 50000,
+        "maxCalls": 24,
+        "budgetWindowMs": 300000,
+        "cooldownMs": 600000,
+        "apiTtlMs": 600000,
+        "sessionTtlMs": 86400000,
+        "metadataTtlMs": 604800000,
+        "playerTtlMs": 30000,
+        "prewarm": true
+      }
+    },
+    {
+      "id": "hubcloud",
+      "label": "HubCloud",
+      "group": "HubCloud",
+      "type": "code",
+      "entry": "getHubcloudStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: the media hosts need a player Referer: master, variant and segment answered 200 with Referer hdplay4u.net or hdplay4u.tv, and the master with no Referer answered 302 to google.com (VM 2026-12-23, host moved to .net); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "hubcloud",
+        "proof": "player page item.tmdb_id / imdb_id",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true,
+        "prewarm": false,
+        "base": "https://hdplay4u.net",
+        "budgetMs": 12000,
+        "sealSecrets": [
+          "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
+        ]
+      }
+    },
+    {
+      "id": "multimovies",
+      "label": "VidBolt",
+      "group": "MultiMovies",
+      "type": "code",
+      "entry": "getMultimoviesStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: hosts need a Referer (gzip.rousav.tech nginx 403 without one); VidBolt bridge browser 16/16 direct. proxy.vidbolt.xyz segment 403 from laptop and VM: the proxy does not fix it."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "hostRoutes": [
+        {
+          "hostPattern": "^dash-hls-bridge\\.(johndoes[a-z0-9]*|john1mc)\\.workers\\.dev$",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          }
+        },
+        {
+          "host": "gzip.rousav.tech",
+          "needsProxy": {
+            "web": true,
+            "apk": false
+          }
+        },
+        {
+          "host": "bcdnt.hakunaymatata.com",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          }
+        }
+      ],
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": true,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host",
+          "path"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof (VidBolt bases)",
+        "servedToApk": true
+      },
+      "config": {
+        "bases": [
+          "https://vidbolt.xyz",
+          "https://vidbolt.pro"
+        ],
+        "resolvePath": "/api/resolve",
+        "playerPath": "/movie/{id}",
+        "sites": [
+          "https://multimovies.wtf"
+        ],
+        "scrapers": [
+          "https://raw.githubusercontent.com/mayurgj/nama/main/providers/multimovies.js"
+        ],
+        "prewarm": true
+      }
+    },
+    {
+      "id": "vidrift",
+      "label": "Vidrift",
+      "group": "MultiMovies",
+      "type": "code",
+      "entry": "getVidriftStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "cors_blocked",
+        "note": "web: Orion masters 403 to a foreign Origin. APK direct: grey58.top 200 x3, fMP4 init."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host",
+          "path"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "servedToApk": true
+      },
+      "config": {
+        "bases": [
+          "https://embed.vidrift.net",
+          "https://embed.vidrift.in"
+        ],
+        "moviePath": "/embed/movie/{id}",
+        "tvPath": "/embed/tv/{id}/{s}/{e}",
+        "prewarm": true
+      }
+    },
+    {
+      "id": "vidrock",
+      "label": "VidRock",
+      "group": null,
+      "type": "code",
+      "entry": "getVidrockStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: upstream needs UA, Referer and Origin. APK direct: Castle CDN img1.hscow.com 200 x3, 5.83 Mbit/s."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "hostRoutes": [
+        {
+          "host": "vercetti.org",
+          "needsProxy": {
+            "web": true,
+            "apk": true
+          },
+          "note": "master 403 from a non-VM IP with the VM headers (Kalki, 2026-11-21); segments PNG-headed."
+        },
+        {
+          "host": "hscow.com",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          }
+        },
+        {
+          "host": "fcxmb.com",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          }
+        }
+      ],
+      "client": {
+        "race": true,
+        "muxedTs": true
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": true,
+        "teluguTitles": true,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host",
+          "key"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "servedToApk": false
+      },
+      "config": {
+        "bases": [
+          "https://vidrock.net"
+        ],
+        "key": "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
+      }
+    },
+    {
+      "id": "vidout",
+      "label": "VIDOUT",
+      "group": "MultiMovies",
+      "type": "catalogue-hls",
+      "entry": "getVidoutStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: 404 without Referer vidout.pages.dev. APK direct: VM row 200 x3, TS 5.94 Mbit/s."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "hostRoutes": [
+        {
+          "host": "globalexportgoods.shop",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "webReferrer": "origin"
+        },
+        {
+          "pathPattern": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "webReferrer": "origin"
+        }
+      ],
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": true
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": true,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "none",
+        "why": "base on a private suffix (pages.dev): a sibling is anyone's name",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true,
+        "prewarm": false,
+        "base": "https://vidout.pages.dev",
+        "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "id": "insertunit",
+      "label": "Insertunit",
+      "group": "MultiMovies",
+      "type": "embed-hls",
+      "entry": "getInsertunitStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "user_agent_bound",
+        "note": "web: segments bound to the User-Agent (410 with another), a browser cannot set it. APK direct: interkh.com 200 x3, 3.04 Mbit/s."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": true
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": true,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "none",
+        "why": "no heal path and no candidate list; a move shows on the admin page only",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true,
+        "prewarm": false,
+        "hlsPatterns": [
+          "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
+          "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
+          "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
+        ],
+        "seasonsPatterns": [
+          "\\bseasons:\\s*\\[",
+          "\"seasons\"\\s*:\\s*\\["
+        ],
+        "base": "https://api.insertunit.ws",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "id": "gdmirror",
+      "label": "GD mirror",
+      "group": "MultiMovies",
+      "type": "linked",
+      "entry": "getGdMirrorStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: upstream needs UA, Referer and Origin. APK direct: VM row 200 x3, TS 13.34 Mbit/s."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "hostRoutes": [
+        {
+          "host": "bcdnt.hakunaymatata.com",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          }
+        },
+        {
+          "host": "globalexportgoods.shop",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "webReferrer": "origin"
+        },
+        {
+          "pathPattern": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "webReferrer": "origin"
+        }
+      ],
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "catalog",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "cineverse",
+      "label": "Cineverse",
+      "group": "MultiMovies",
+      "type": "linked",
+      "entry": "getCineverseStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: upstream needs UA and Referer. APK direct: VM row velvetbloomart.shop 200 x3, fMP4 init."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "hostRoutes": [
+        {
+          "host": "silvercrestlaw.online",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "webReferrer": "origin"
+        },
+        {
+          "host": "metrostrikefit.cfd",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "webReferrer": "origin"
+        }
+      ],
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "catalog",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true
+      }
+    },
+    {
+      "id": "nexus",
+      "label": "Nexus",
+      "group": "MultiMovies",
+      "type": "code",
+      "entry": "getNexusStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: upstream needs UA plus server headers. Dead today (rate limited, canary 670/670 fail); APK default direct with proxy fallback."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": true,
+      "scored": true,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host"
+        ],
+        "path": "rediscover",
+        "proof": "candidates: title proof + media byte check",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true,
+        "candidates": [
+          "https://moviesnexus.fun"
+        ]
+      }
+    },
+    {
+      "id": "onetouchtv",
+      "label": "OneTouchTV",
+      "group": null,
+      "type": "code",
+      "entry": "getOnetouchtvStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: Akamai 403s any foreign Referer. Init CDN elechnologlovin.store timed out from laptop and VM (524 after 16.6 s): the proxy does not help."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "limits": {
+        "segmentTimeoutMs": 35000
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host",
+          "key"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "servedToApk": true
+      },
+      "config": {
+        "bases": [
+          "https://api3.devcorp.me"
+        ],
+        "front": "https://onetouchtv.xyz",
+        "key": "im72charPasswordofdInitVectorStm",
+        "iv": "im72charPassword",
+        "prewarm": false
+      }
+    },
+    {
+      "id": "showsst",
+      "label": "ShowsSt",
+      "group": null,
+      "type": "code",
+      "entry": "getShowsstStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "both",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "referer_required",
+        "note": "web: surrealviews.com mp4 browser 0/13 (403). APK 13/13 direct (2026-11). 0 rows today."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": "634649"
+      },
+      "heal": {
+        "auto": [
+          "host"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "baseField": "mirrors",
+        "servedToApk": true
+      },
+      "config": {
+        "mirrors": [
+          {
+            "api": "https://q.vidgold.vip",
+            "player": "https://vidqueen.st"
+          },
+          {
+            "api": "https://m.vidgold.vip",
+            "player": "https://player.vidmario.net"
+          }
+        ],
+        "prewarm": false
+      }
+    },
+    {
+      "id": "mapple",
+      "label": "Mapple",
+      "group": null,
+      "type": "code",
+      "entry": "getMappleStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": false,
+        "apk": true
+      },
+      "resolveOn": "device",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "not_served",
+        "note": "web: never used (surface none). APK resolves on device; VM row 200 from the laptop, not IP-bound."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": false,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true,
+        "bases": [
+          "https://mapple.fun"
+        ],
+        "watchPath": "/watch/{type}/{id}",
+        "sessionPath": "/api/ui/session",
+        "mediaSessionPath": "/api/media-session",
+        "encryptPath": "/api/encrypt",
+        "encryptEndpoint": "stream-encrypted",
+        "fronts": [
+          "s25",
+          "mapple",
+          "s2",
+          "s28",
+          "s27",
+          "s10",
+          "s19",
+          "s4",
+          "s12",
+          "s6",
+          "s7",
+          "s8",
+          "s16"
+        ],
+        "frontTimeoutMs": {
+          "mapple": 8000,
+          "s10": 12000,
+          "s2": 22000,
+          "s25": 24000,
+          "s28": 25000
+        },
+        "defaultFrontTimeoutMs": 8000,
+        "frontParallelism": 4,
+        "frontCooldownMs": 60000,
+        "betterWaitMs": 2500,
+        "stepTimeoutMs": 8000,
+        "budgetMs": 25000,
+        "sessionTtlMs": 18000000,
+        "unavailableMarker": "playback-unavailable",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
+        "powMaxIterations": 20000000,
+        "betterWaitMaxMs": 12000,
+        "prewarm": true
+      }
+    },
+    {
+      "id": "vaplayer",
+      "label": "VaPlayer",
+      "group": null,
+      "type": "code",
+      "entry": "getVaplayerStreams",
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": false,
+        "apk": true
+      },
+      "resolveOn": "device",
+      "needsProxy": {
+        "web": true,
+        "apk": false
+      },
+      "proxyReason": {
+        "code": "not_served",
+        "note": "web: never used (surface none). APK resolves on device: segment token bound to the resolver /24; VM has no apiToken."
+      },
+      "routeCheckedAt": "2026-12-19",
+      "client": {
+        "race": false,
+        "muxedTs": false
+      },
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "checks": {
+        "canary": false,
+        "canaryOnDeviceOnly": true,
+        "teluguTitles": false,
+        "runtime": false,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [
+          "host"
+        ],
+        "path": "rediscover",
+        "proof": "own resolve + title proof",
+        "baseField": "wrapperBases",
+        "servedToApk": true
+      },
+      "config": {
+        "enabled": true,
+        "wrapperBases": [
+          "https://vaplayer.ru"
+        ],
+        "vaSrcPath": "/embed/va_src.php",
+        "embedMoviePath": "/embed/movie/{imdb}",
+        "embedTvPath": "/embed/tv/{imdb}/{season}/{episode}",
+        "apiUrl": "https://streamdata.vaplayer.ru/api.php",
+        "playerOrigin": "https://nextgencloudfabric.com",
+        "apiTokenRegex": "\"apiToken\":\"([^\"]+)\"",
+        "generatePath": "/generate.php",
+        "tokenPlaceholder": "__TOKEN__",
+        "plaintextOffset": 12,
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "stepTimeoutMs": 8000,
+        "budgetMs": 20000,
+        "probeSegment": true,
+        "prewarm": false
+      }
+    }
+  ]
+}
