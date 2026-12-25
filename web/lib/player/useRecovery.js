@@ -25,11 +25,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * 2. A stall fires `waiting` repeatedly. Restarting the ladder on each one
  *    meant the later stages never came due and the manual escape hatch never
  *    appeared, stranding the viewer mid-stall.
+ * 3. A request START is not progress once a request has FAILED since the last
+ *    bytes. hls.js retrying a segment a host resets emits FRAG_LOADING every
+ *    ~2 s, and counting that held the ladder on 'buffering' forever: 232 s,
+ *    118 requests for one segment, no switch (headless Chrome 2026-12-26,
+ *    fcxmb.com reset mid-film; same on d2d06ee).
+ *
+ * A failure with no HTTP status is either the host or the viewer's own link.
+ * `linkUp` (lib/player/linkCheck.js) asks our origin which: link up = the
+ * host, switch (at 2.5 s when requests keep failing, else at 25 s); link down
+ * = blame no server, hold on 'recovering', check again every LINK_RECHECK_MS,
+ * and resume the same server when the link answers.
  */
 const STAGES = { buffering: 2500, recovering: 12000, switching: 25000, stuck: 40000 };
 const PROGRESS_WINDOW_MS = 6000;
+// Failed requests since the last bytes that, with a stall, prove the host is
+// failing (hls.js retries a fragment about every 2 s): checked at 'buffering'.
+const HOST_FAILURES = 3;
+const LINK_RECHECK_MS = 5000;
 
-export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = true, titleKey }) {
+export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = true, titleKey, linkUp = null }) {
   const [stallStage, setStallStage] = useState(null);
   // A boolean, not a timestamp: `stallSince` was tested for truthiness, so
   // a Date.now() of 0 read as 'not stalling' and every repeated `waiting`
@@ -39,6 +54,11 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   // load matters: 0 would read as 'downloading' at startup and pin the
   // ladder on 'buffering' forever.
   const fragProgress = useRef(null);
+  // Last request start, and requests failed since the last bytes (rule 3).
+  const loadingAt = useRef(null);
+  const failsSinceBytes = useRef(0);
+  const link = useRef(linkUp);
+  link.current = linkUp;
   const reResolves = useRef(0);
   const cb = useRef(onReResolve);
   cb.current = onReResolve;
@@ -49,8 +69,12 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   // Set by the ladder effect: restarts a stall's ladder from zero.
   const restart = useRef(null);
 
-  /** Call from hls.js FRAG_LOAD_PROGRESS so the ladder can see real bytes. */
-  const noteProgress = useCallback(() => { fragProgress.current = Date.now(); }, []);
+  /** Real bytes arrived (hls.js FRAG_LOADED, FRAG_BUFFERED). */
+  const noteProgress = useCallback(() => { fragProgress.current = Date.now(); failsSinceBytes.current = 0; }, []);
+  /** A request started (hls.js FRAG_LOADING): progress only while none has failed since the last bytes. */
+  const noteLoading = useCallback(() => { loadingAt.current = Date.now(); }, []);
+  /** A request failed (hls.js ERROR on a load). */
+  const noteLoadError = useCallback(() => { failsSinceBytes.current += 1; }, []);
 
   // A new stream starts a fresh ladder. The stall latch used to survive a
   // stream swap that did not call clearStall (resolve.load(true), a revert),
@@ -64,26 +88,83 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   useEffect(() => {
     stalling.current = false;
     setStallStage(null);
+    failsSinceBytes.current = 0;
+    loadingAt.current = null;
   }, [stream]);
   useEffect(() => { reResolves.current = 0; }, [titleKey]);
 
-  // Connection back during a held stall: run the ladder again from zero.
+  // Connection back during a held stall: resume this server in place and run
+  // the ladder again from zero.
   useEffect(() => {
-    if (online && stalling.current) restart.current?.();
-  }, [online]);
+    if (!online || !stalling.current) return;
+    try { hlsRef.current?.startLoad(); } catch { /* torn down */ }
+    restart.current?.();
+  }, [online, hlsRef]);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     const timers = [];
     const clearAll = () => { timers.forEach(clearTimeout); timers.length = 0; };
-    const downloading = () => fragProgress.current !== null
-      && Date.now() - fragProgress.current < PROGRESS_WINDOW_MS;
+    const recent = (t) => t !== null && Date.now() - t < PROGRESS_WINDOW_MS;
+    const downloading = () => recent(fragProgress.current)
+      || (failsSinceBytes.current === 0 && recent(loadingAt.current));
+    // One ladder run; a stale async link check (stream swap, stall over) is dropped.
+    let run = 0;
+    let holding = false;
+    const nudge = () => { try { hlsRef.current?.startLoad(); } catch { /* torn down */ } };
 
+    const switchNow = () => {
+      const started = v.currentTime > 0.5;
+      if (reResolves.current < 2) {
+        reResolves.current += 1;
+        setStallStage('switching');
+        cb.current?.({ startup: !started });
+      } else {
+        setStallStage('stuck');
+      }
+    };
+    const askLink = async () => {
+      if (!onlineRef.current) return false;
+      if (typeof link.current !== 'function') return true;   // no check given: as before
+      try { return Boolean(await link.current()); } catch { return false; }
+    };
+    // The link is down: blame no server. Check again until it answers, then
+    // resume this server in place and judge the stall from zero.
+    const hold = (mine) => {
+      holding = true;
+      setStallStage('recovering');
+      timers.push(setTimeout(async () => {
+        const up = await askLink();
+        if (mine !== run) return;
+        if (!up) { hold(mine); return; }
+        holding = false;
+        nudge();
+        restart.current?.();
+      }, LINK_RECHECK_MS));
+    };
+    const decide = (mine, up) => {
+      if (mine !== run || !stalling.current) return;
+      if (downloading()) { setStallStage('buffering'); return; }
+      if (!up) { hold(mine); return; }
+      clearAll();
+      switchNow();
+      timers.push(setTimeout(() => { if (mine === run && !downloading()) setStallStage('stuck'); },
+        STAGES.stuck - STAGES.switching));
+    };
+
+    // Requests fail and nothing arrives: the host or the link?
+    // With no check given the answer is synchronous, as the ladder always was.
+    const judge = (mine) => {
+      if (typeof link.current !== 'function') { decide(mine, onlineRef.current); return; }
+      askLink().then((up) => decide(mine, up));
+    };
     const on = () => {
       if (stalling.current) return;            // already climbing
       stalling.current = true;
       clearAll();
+      holding = false;
+      const mine = ++run;
 
       // A slow link buffers longer as a matter of course, so wait longer
       // before calling it a failure.
@@ -91,35 +172,35 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
         ? hlsRef.current.bandwidthEstimate / 1000 : null;
       const patience = kbps && kbps < 2000 ? 1.6 : 1;
 
-      timers.push(setTimeout(() => setStallStage('buffering'), STAGES.buffering * patience));
+      timers.push(setTimeout(() => {
+        setStallStage('buffering');
+        // Rule 3: requests keep failing and nothing arrives. Ask the link now
+        // rather than waiting out the ladder.
+        if (failsSinceBytes.current >= HOST_FAILURES && !downloading() && onlineRef.current) judge(mine);
+      }, STAGES.buffering * patience));
 
       timers.push(setTimeout(() => {
+        if (holding) return;
         if (downloading()) { setStallStage('buffering'); return; }
         setStallStage('recovering');
-        try { hlsRef.current?.startLoad(); } catch { /* torn down */ }
+        nudge();
       }, STAGES.recovering * patience));
 
       timers.push(setTimeout(() => {
+        if (holding) return;
         if (downloading()) { setStallStage('buffering'); return; }
         if (!onlineRef.current) { setStallStage('switching'); return; }  // hold
-        const started = v.currentTime > 0.5;
-        if (reResolves.current < 2) {
-          reResolves.current += 1;
-          setStallStage('switching');
-          cb.current?.({ startup: !started });
-        } else {
-          setStallStage('stuck');
-        }
+        judge(mine);
       }, STAGES.switching * patience));
 
       timers.push(setTimeout(() => {
-        if (!onlineRef.current) return;          // held at 'switching'
+        if (holding || !onlineRef.current) return;          // held
         if (!downloading()) setStallStage('stuck');
       }, STAGES.stuck * patience));
     };
     restart.current = () => { clearAll(); stalling.current = false; on(); };
 
-    const off = () => { clearAll(); stalling.current = false; setStallStage(null); };
+    const off = () => { clearAll(); run += 1; holding = false; stalling.current = false; setStallStage(null); };
     const played = () => { reResolves.current = 0; off(); };
 
     v.addEventListener('waiting', on);
@@ -128,6 +209,7 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
     v.addEventListener('canplay', off);
     return () => {
       clearAll();
+      run += 1;                                // a link check still out is dropped
       restart.current = null;
       v.removeEventListener('waiting', on); v.removeEventListener('stalled', on);
       v.removeEventListener('playing', played); v.removeEventListener('canplay', off);
@@ -139,5 +221,22 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
     setStallStage(null);
   }, []);
 
-  return { stallStage, noteProgress, clearStall, STAGES };
+  return { stallStage, noteProgress, noteLoading, noteLoadError, clearStall, STAGES };
+}
+
+// hls.js load errors the ladder counts (rule 3): a request that got no media.
+const LOAD_ERRORS = new Set(['fragLoadError', 'fragLoadTimeOut', 'levelLoadError', 'levelLoadTimeOut',
+  'manifestLoadError', 'manifestLoadTimeOut', 'audioTrackLoadError', 'audioTrackLoadTimeOut']);
+
+/**
+ * Feed the ladder from hls.js load events: bytes (FRAG_LOADED, FRAG_BUFFERED),
+ * request starts (FRAG_LOADING) and failed loads (ERROR). Returns the unsubscribe.
+ */
+export function watchHlsLoads(h, recovery) {
+  const bytes = () => recovery.noteProgress();
+  const loading = () => recovery.noteLoading?.();
+  const failed = (_e, data) => { if (LOAD_ERRORS.has(data?.details)) recovery.noteLoadError?.(); };
+  const subs = [['hlsFragLoading', loading], ['hlsFragLoaded', bytes], ['hlsFragBuffered', bytes], ['hlsError', failed]];
+  for (const [ev, fn] of subs) h.on(ev, fn);
+  return () => { try { for (const [ev, fn] of subs) h.off(ev, fn); } catch { /* torn down */ } };
 }

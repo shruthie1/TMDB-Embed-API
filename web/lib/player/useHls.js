@@ -168,7 +168,7 @@ export function hasBufferedMedia(video) {
 /** Bytes but no frame: this many media segments in, nothing buffered (a stub pulled 113 MB in 10 s). */
 export const NO_FRAME_SEGMENTS = 6;
 
-export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false }) {
+export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config = {}, preferredLanguage, onLanguage, audioTagsOnly = false, linkUp = null }) {
   const hlsRef = useRef(null);
   // The language the VIEWER last chose, which outranks the build-time default.
   //
@@ -187,8 +187,8 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
   // Callbacks and config are new object identities on every render. Depending
   // on them re-ran this effect in a loop, destroying and rebuilding hls.js
   // until the tab ran out of memory. Only `stream` may trigger a re-attach.
-  const cbRef = useRef({ onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly });
-  cbRef.current = { onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly };
+  const cbRef = useRef({ onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly, linkUp });
+  cbRef.current = { onFatal, onHlsReady, onAliveNoFrame, onMediaBytes, config, audioTagsOnly, linkUp };
   const [levels, setLevels] = useState([]);
   const [currentLevel, setCurrentLevel] = useState(-1);   // -1 = auto
   const [autoLevel, setAutoLevel] = useState(null);       // what ABR chose
@@ -666,6 +666,20 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
       // after the first frame. hls.js keeps those errors non-fatal.
       const audioFails = audioSegmentFailCounter();
       hls.on(Hls.Events.FRAG_LOADED, (_e, data) => { audioFails.onLoaded(data?.frag); });
+      // A fatal with no HTTP status after the first frame: the host, or the
+      // viewer's own link? With a link check given (Player: linkCheck.js), the
+      // server is blamed only when our origin answers. Link down: no failover;
+      // the stall ladder holds and resumes this server when the link is back.
+      const lostNetFatal = (lost, data) => {
+        const check = cbRef.current.linkUp;
+        // Network errors only: a media or parsing error is the stream's own.
+        if (!lost || data?.type !== 'networkError' || typeof check !== 'function') { cbRef.current.onFatal?.(data, hls, stream); return; }
+        Promise.resolve().then(check).catch(() => false).then((up) => {
+          if (cancelled || hlsRef.current !== hls) return;
+          if (up) { cbRef.current.onFatal?.(data, hls, stream); return; }
+          console.info(`[switch] ${stream?.provider || 'source'} ${data?.details || 'error'} with no HTTP status and no link: holding`);
+        });
+      };
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (hlsRef.current !== hls) return;
         // A lost connection (no HTTP status) during play is not the source's fault.
@@ -684,7 +698,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
           directStopped(`hls-${data?.details || 'error'}${data?.response?.code ? `-${data.response.code}` : ''}`, data);
           return;
         }
-        if (data.fatal) { cbRef.current.onFatal?.(data, hls, stream); return; }
+        if (data.fatal) { lostNetFatal(lostNet, data); return; }
         const d = data?.details;
         if (d === 'manifestLoadError' || d === 'manifestLoadTimeOut'
             || d === 'manifestParsingError') {
@@ -712,7 +726,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
               directStopped(`hls-${d}${code ? `-${code}` : ''}`, escalated);
               return;
             }
-            cbRef.current.onFatal?.(escalated, hls, stream);
+            lostNetFatal(lostNet, escalated);
           }
         }
       });

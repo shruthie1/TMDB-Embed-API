@@ -33,6 +33,8 @@ import { failoverLanguage, markDead, nextAlive, qualityHeight, deadKey } from '.
 import { fatalAction, fatalFromOldSource } from '../lib/player/fatalPolicy';
 import { FULL_WAIT_MS, failoverStep, wantedLanguage } from '../lib/player/fullWait';
 import { canFailOver, offlineAction, retryResumeAt } from '../lib/player/offlineRecovery';
+import { watchHlsLoads } from '../lib/player/useRecovery';
+import { linkUp } from '../lib/player/linkCheck';
 import { lengthVerdict, confirmVerdict, judgeBeforeFrame, shorterNote } from '../lib/player/runtimeCheck';
 import { strictLength, shorterExit } from '../lib/player/lengthFacts';
 import { playRuntime, useEpisodeRuntime } from '../lib/player/episodeRuntime';
@@ -860,7 +862,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Set with the switch flow below. A direct row is never retried through
   // the proxy (owner decision 2026-12-26).
   const aliveNoFrameRef = useRef(null);
-  const hls = useHls({ videoRef, stream, onFatal, config: hlsConfig,
+  const hls = useHls({ videoRef, stream, onFatal, config: hlsConfig, linkUp,
     // An old row's verdict after the hedge moved rows: not the new row's.
     onAliveNoFrame: (src) => (fatalFromOldSource(src, currentSourceIdRef.current) ? true : aliveNoFrameRef.current?.() === true),
     // Real media on the playing row: the start hedge stands down (RACE-SPEC-V2.md).
@@ -977,6 +979,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   const recovery = useRecovery({
     videoRef, hlsRef: hls.hlsRef, stream, online, titleKey,
+    // A failure with no HTTP status: our origin answers = the host's fault,
+    // switch; no answer = the viewer's link, hold and resume this server.
+    linkUp,
     // A STALL is a dead source too, so take the same route a 403 does:
     // switch to another provider first, and only re-resolve if this was the
     // last one we had.
@@ -1562,15 +1567,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     if (a && a !== document.body && !playerRef.current?.contains(a)) a.blur();
   }, [tvRemote]);
 
-  // Feed the stall ladder real byte-level progress, so it can tell a slow
-  // stream from a stuck one.
+  // Feed the stall ladder bytes, request starts and failed loads, so it can
+  // tell a slow stream from a stuck one (useRecovery rule 3).
   useEffect(() => {
     const h = hls.hlsRef.current;
-    if (!h) return;
-    const note = () => recovery.noteProgress();
-    h.on('hlsFragLoading', note);
-    h.on('hlsFragBuffered', note);
-    return () => { try { h.off('hlsFragLoading', note); h.off('hlsFragBuffered', note); } catch {} };
+    if (!h) return undefined;
+    return watchHlsLoads(h, recovery);
   }, [hls.hlsRef, recovery, stream]);
 
   // The loading screen's seconds tick until the first frame of this start.
