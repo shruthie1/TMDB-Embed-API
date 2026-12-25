@@ -1,0 +1,216 @@
+# Provider architecture
+
+Status: APPROVED by the owner 2026-12-25, with weighted ordering (section 6). Based on commit c48d117.
+Evidence is static reading unless a line says measured.
+
+## Decision in short
+
+- Each provider has one record. Server, web, APK and admin read that record.
+- Each provider has one entry point, `resolve(ctx)`, and returns one kind of answer.
+- Working stream-finding code stays. It moves behind the new entry point, one provider at a time.
+- Old APKs keep today's `/api/resolve-config` format.
+
+## 1. Provider record
+
+`lib/providers/records.json` ships the defaults. The database holds only what an admin changed.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text, `^[a-z0-9]{2,30}$` | Permanent key. `multimovies` never changes, whatever its label says |
+| `label`, `group` | text | What viewers see |
+| `type` | list, see section 3 | The method that finds the stream |
+| `state` | `off`, `testing`, `on` | A new provider starts `off`. Only `on` reaches viewers |
+| `surfaces` | `{server, web, apk}`, on or off each | Where it may run |
+| `resolveOn` | `server`, `device`, `both` | Who finds the stream |
+| `route` | `{web, apk}`: `direct` or `proxy`, plus `reason`, `checkedAt` | How video is played |
+| `order` | number or empty | Admin order. Empty means no preference |
+| `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
+| `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
+| `paths`, `patterns`, `headers` | maps | Used by data types |
+| `limits` | `{budgetMs, stepTimeoutMs, cooldownMs}` | Clamped to safe ranges |
+| `checks` | `{titleProof, runtime}` | How it proves the right film |
+| `languages` | `{from, mayArriveLate}` | `from`: `master`, `file`, `page`, `api` |
+| `client` | `{race, muxedTs}` | Replaces the hard-coded `NEVER_RACED` and `PMT_TAGGED` lists |
+| `heal` | `{method, verifyTitle}` | How a moved site is found again |
+| `publicParams` | map | Decode values the app needs. Public by design, as today |
+| `secretRef` | text | Name of a server env value. The value is never stored or served |
+| `revision` | number | Rises on each edit. Stops two admins overwriting each other |
+
+**Which value wins:** proven host repair, then admin change, then shipped record.
+A repair may change `hosts` only. Shipping a new version never wipes an admin change (today it does).
+
+## 2. Tables
+
+New Supabase tables, service role only. Nothing existing is changed or removed.
+
+- `chitram_provider`: `id` (key), `changes` (jsonb, only the edited fields), `is_custom`, `revision`,
+  `updated_by`, `updated_at`, `deleted_at`.
+- `chitram_provider_audit`: append only. `id`, `provider_id`, `revision`, `action`, `actor`, `reason`,
+  `before`, `after`, `test_result`, `at`. Undo writes the `before` value as a new revision.
+
+The server keeps the last good copy in SQLite, so it starts when Supabase is down.
+Health, quarantine, plays and repair tables stay as they are, keyed by the same `id`.
+
+## 3. Types
+
+| Type | Kind | First users |
+|---|---|---|
+| `embed-hls` | data | insertunit |
+| `catalogue-hls` | data | vidout |
+| `linked` | data | cineverse, gdmirror (link finder, then another provider's code) |
+| `code` | one module per provider | the other 11 |
+
+The admin form can create the three data types. A new `code` provider needs a code change.
+`linked` rows keep the name of the provider that really failed, so its fault is not charged to the wrong one.
+
+## 4. Resolver contract
+
+```js
+resolve(ctx) -> { status, rows, reason, failedProvider, retryAfterSec }
+// ctx: { title: {type, tmdbId, imdbId, name, year, season, episode}, record, signal, deadline, log }
+// status: 'ok' | 'partial' | 'not_listed' | 'blocked' | 'throttled' | 'broken'
+```
+
+| Today | New status | Counts against health |
+|---|---|---|
+| rows | `ok` | clears it |
+| rows with `upstreamError`, or a cached partial | `partial` | as today |
+| `notListed`, `titleMiss`, `titleEmpty` | `not_listed` | no |
+| WAF, challenge, 403 forms | `blocked` | as today |
+| cooldown, 429, NetMirror decoy master, quota | `throttled` | no, back off only |
+| timeout, 5xx, bad key, changed page shape | `broken` | yes |
+| plain `[]` | kept as "empty, cause unknown" in `reason` | as today |
+
+An adapter wraps each old function first. It must give the same rows and the same health result as today.
+`signal` stops work at the deadline. Today the server stops waiting and the work goes on.
+
+**Row rules**
+- `languageState`: `complete`, `pending` or `unknown`. CastleTV, VidRock and Showsst answer before file
+  languages are read, so they send `pending`. No stage may rank, cache or drop a pending row as "no Telugu".
+- All existing row fields stay, with the same names. New fields are only added.
+- NetMirror keeps `masterMatchesTitle`.
+
+The APK gets the same shape as a Kotlin interface, `ProviderResolver`. Its 11 resolvers keep their code.
+
+## 5. Data flow
+
+Today the all-providers route is 712 lines in `apiServer.js`. It becomes 10 stages in `lib/pipeline/`, in today's order.
+
+| Stage | Job |
+|---|---|
+| 1 request | Read type, id, season, episode, client |
+| 2 cache | Return a stored answer, ranked again |
+| 3 title | Start IMDb id and film identity lookups |
+| 4 plan | Choose providers from the records |
+| 5 run | Call `resolve`, apply budget, breaker and per-provider cache |
+| 6 collect | Castle gate, Telugu wait, late answers, retry |
+| 7 enrich | Castle languages for VidRock, link expiry, demux rows, last known good |
+| 8 judge | Dead hosts, wrong length, byte checks |
+| 9 rank | Today's ranking, then admin lift (section 6) |
+| 10 deliver | Direct or proxy addresses, flags, cache headers |
+
+Play results feed back into health, repair and the caches, outside the request.
+The 24 cross-provider rules keep their order. A rule with no test gets one before it moves.
+
+## 6. Order: weighted and dynamic (owner decision 2026-12-25)
+
+Telugu first stays a fixed rule. Inside each language group, order is weighted.
+
+1. Start from today's order. It already uses live health, learned score and quality.
+2. A favourite or a high admin order gives a row **lift** points. A favourite gives more than admin order.
+3. To pass the row above it, a row pays a **cost**. The cost grows with the gap between the two rows:
+   - known-bad state (dead video, wrong length, failing). It costs most and fades as the evidence gets old;
+   - learned score, meaning how often it really plays;
+   - picture quality, per step (720p to 1080p is one step).
+4. The row moves up while its lift covers the total cost, then stops.
+
+| Case | Result |
+|---|---|
+| Favourite, one quality step lower, equally healthy | Favourite plays first |
+| Favourite with a video that failed minutes ago | Stays below working copies |
+| Same favourite, old failure, no new one | Comes back up by itself |
+| Higher admin order, two quality steps lower | Better picture plays first |
+
+- No favourites and no admin order gives no lift, so the result is identical to today.
+- Rows with no lift keep today's order among themselves.
+- Weights live in the config, with safe limits, so they change without a release. Start values are set from
+  recorded titles in step 8, and the table above becomes tests.
+- The server applies admin lift. The device applies favourite lift, and the server never receives favourites.
+  Each row carries a new `rankFacts` field (health, score, quality step), so both use the same costs.
+- The server last played for the same title still opens first, inside the Telugu group, as today.
+- A failed favourite falls through to the next row.
+- Favourites: web `localStorage` `chitram:favourite-providers:v1`; APK key `favouriteProviders.v1`.
+- Points of change: `apiServer.js:1107`, `web/lib/backend.js:427`, `web/lib/player/menuOrder.js:11`,
+  `Ranking.kt:438` and `:472`, plus both failover lists. Web and APK ship together, with shared test cases.
+
+## 7. MultiMovies split
+
+- `multimovies` is shown as VidBolt. Its key stays.
+- VidRift, VidOut, InsertUnit, GDMirror, Cineverse, Nexus and HubCloud each get their own group.
+- `lib/linkfinder/multimovies.js` keeps the page lookup. GDMirror, Cineverse and Nexus use it for each play.
+  VidBolt and VidRift use it only to repair a host.
+- Each of those three is tested with TMDB and IMDb ids. If the site accepts one, the link finder is dropped for it.
+- Old APKs carry their own label map, so some keep the old names until they update.
+
+## 8. What each client receives
+
+- **Old APKs:** an adapter builds today's `/api/resolve-config` from the records, field for field.
+  `state` other than `on` is sent as `enabled: false`. Installed apps have obeyed that for all 11 on-device
+  providers since 2026-11-24 (`ResolveConfig.kt:283`).
+- **New web and APK:** the same document gains a `providers` list with `id`, `label`, `group`, `order`,
+  `state`, `surfaces`, `route` and `client`. Old apps ignore unknown fields.
+- **Web static copy:** generated from the records by one script. A test fails if it differs.
+- A provider that runs on the server needs no app update. One that runs on the device does.
+
+## 9. Admin
+
+- Routes: `GET /api/admin/providers`, then `POST`, `PATCH`, `DELETE` and `POST .../test`, `.../undo` on one id.
+- Delete is a soft delete. Shipped providers can be turned off, not deleted.
+- **Test before save** runs the draft on a known title, proves it is the right film and checks video bytes.
+- `testing` becomes `on` only after a real play passes.
+- **Input checks:** https only, public addresses only (the step 1 guard), known placeholders only,
+  patterns up to 300 characters with a slow-pattern check, no line breaks in headers.
+- Every write needs a login, the current `revision` and a reason. Secret values are rejected.
+
+## 10. Folders
+
+```text
+lib/providers/    records.json  records.js (load, merge)  schema.js  contract.js  clientDoc.js
+lib/pipeline/     one file per stage
+lib/linkfinder/   multimovies.js
+providers/types/  embed-hls.js  catalogue-hls.js  linked.js
+providers/code/   one module per code provider
+providers/registry.js   runs a provider, holds no names
+```
+
+Rule: `providers/` may import `lib/`. `lib/` never imports `providers/`. This ends today's import cycles.
+
+## 11. Migration and rollback
+
+| Step | Change | Proof | Undo |
+|---|---|---|---|
+| 1 | Private-address guard | New tests, playback check | Revert commit |
+| 3 | Fixtures of 15 providers | Files exist, cleaned | Not needed |
+| 4 | Delete dead providers, Showbox alone | Suites pass | Revert commit |
+| 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
+| 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record |
+| 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
+| 8 | Ordering and favourites | Empty settings give today's order; the four cases in section 6 | Clear the order |
+| 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |
+
+**Fixtures.** This repo is public. Raw site answers and signed links stay outside git. Git gets cleaned rows:
+provider, languages, subtitles, quality, codec, header names, route, host pattern.
+NetMirror's server path fails today (202 of 202 calls, measured), so its fixture comes from existing recorded
+test data and one request on a device. `mapple` and `vaplayer` are recorded through the APK resolver code.
+A site can change by itself, so a mismatch is checked against the old engine at the same moment.
+
+**Old engine removal:** a provider's old path is deleted after its new path has played on VM, web and APK routes.
+
+## 12. Not part of this work
+
+Found in the review, left unchanged so nothing shifts during the move. Each needs its own decision.
+- VidBolt, VidRift and Nexus do not check for the right film.
+- Late checks can run past the 12 s budget, to about 30 s in the worst case (not measured).
+- A good play reported by the APK does not clear a dead-host mark.
+- `/api/restart` accepts a deleted user's login for up to 12 hours.
+- Public hosts can still be fetched through the proxy without a signed link.
