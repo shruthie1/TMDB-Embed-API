@@ -1,0 +1,3387 @@
+{
+ "atl rec RRR": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/resource/fc31f9b3465af754936a2f4786d6ff57.mp4?sig=2",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/20250610/966f46b78c651421a93c255591f8d8cd.mp4?sig=3",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/bt/efee18bf7c4f3cb3abf61bee5b4743f1.mp4?sig=4",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/resource/65a617a1dba7655d632e38f7b4c55589.mp4?sig=5",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/bt/35f3ddaa9565e9205360f827067c8e25.mp4?sig=6",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/db4190c1350ac52ed2ef6af4aad50012.mp4?sig=7",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/9cc92949103b62df1a92ead33862f0ee.mp4?sig=8",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/bt/4b9aef9a1a8181fc05b027d9073bf612.mp4?sig=9",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/20250627/fbb0938b81f9c093e989fa201f318bec.mp4?sig=10",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/20250627/0815aed3bf4743e64f9313e8ebbfa564.mp4?sig=11",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/20250627/fbb0938b81f9c093e989fa201f318bec.mp4",
+    "query": "sig=10",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 3
+   }
+  ]
+ },
+ "atl rec Dhootha S1E1": {
+  "rows": [
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/resource/4ebede49426f14afa28fe4e02d74e7ec.mp4?sig=13",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/bt/6727e5ae5ff960b3011c226bb2b403d8.mp4?sig=14",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/20250805/0bcc3c05baf00fb72762c04b0f67add4.mp4?sig=15",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/20250805/303a1d5bbdd85009228ef2dc8f77e2cf.mp4?sig=16",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/resource/24cefcdf272a95ad61f32ac1adebfb30.mp4?sig=17",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/resource/52a757c9c449978257f73169c3454a25.mp4?sig=18",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/mkvcnimas/c7bdb4ffcec1b54a92842a85f21d7464.mp4?sig=19",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/resource/f7719053da245a9f855d9915e04318de.mp4?sig=20",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=200946&type=tv&seasonId=1&episodeId=1",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/resource/52a757c9c449978257f73169c3454a25.mp4",
+    "query": "sig=18",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 2
+   }
+  ]
+ },
+ "atl rec D54": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/convert-h264/9433b16e4d3d1120e3350f905e3d513f.mp4?sig=22",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/convert-h264/e5c40ec59cc60988570bed3708aa862c.mp4?sig=23",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/bt/ca0024ad6bc875e2e8952f949479b48f.mp4?sig=24",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Kannada",
+    "title": "Atlantic · Kannada",
+    "url": "https://bcdnt.hakunaymatata.com/convert-h264/a8708d673f473147ff5ddc8fa935232f.mp4?sig=25",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Kannada"
+    ],
+    "audio": [
+     {
+      "language": "Kannada",
+      "name": "Kannada",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Kannada",
+    "title": "Atlantic · Kannada",
+    "url": "https://bcdnt.hakunaymatata.com/bt/6a924ee5ba3548fc3aecfb84bde915e9.mp4?sig=26",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [
+     "Kannada"
+    ],
+    "audio": [
+     {
+      "language": "Kannada",
+      "name": "Kannada",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Malayalam",
+    "title": "Atlantic · Malayalam",
+    "url": "https://bcdnt.hakunaymatata.com/convert-h264/adc286e903d814c48642a3e14be6aa8f.mp4?sig=27",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Malayalam"
+    ],
+    "audio": [
+     {
+      "language": "Malayalam",
+      "name": "Malayalam",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Malayalam",
+    "title": "Atlantic · Malayalam",
+    "url": "https://bcdnt.hakunaymatata.com/bt/591b9d897f66de057200585f54d84037.mp4?sig=28",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [
+     "Malayalam"
+    ],
+    "audio": [
+     {
+      "language": "Malayalam",
+      "name": "Malayalam",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Tamil",
+    "title": "Atlantic · Tamil",
+    "url": "https://bcdnt.hakunaymatata.com/convert-h264/92590e207bd4a023b3f870ae226a5098.mp4?sig=29",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Tamil"
+    ],
+    "audio": [
+     {
+      "language": "Tamil",
+      "name": "Tamil",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Tamil",
+    "title": "Atlantic · Tamil",
+    "url": "https://bcdnt.hakunaymatata.com/resource/d56474881327f5033424dade849b3136.mp4?sig=30",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Tamil"
+    ],
+    "audio": [
+     {
+      "language": "Tamil",
+      "name": "Tamil",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "hevc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Tamil",
+    "title": "Atlantic · Tamil",
+    "url": "https://bcdnt.hakunaymatata.com/bt/dd3e25c58dafb80013761e402351b856.mp4?sig=31",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [
+     "Tamil"
+    ],
+    "audio": [
+     {
+      "language": "Tamil",
+      "name": "Tamil",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 360p | Tamil",
+    "title": "Atlantic · Tamil",
+    "url": "https://bcdnt.hakunaymatata.com/onetamilmv/c688f91d5d25b19d915326cd330222e9.mp4?sig=32",
+    "provider": "atlantic",
+    "quality": "360p",
+    "container": "mp4",
+    "languages": [
+     "Tamil"
+    ],
+    "audio": [
+     {
+      "language": "Tamil",
+      "name": "Tamil",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 360,
+      "quality": "360p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/convert-h264/ee6db45c759b5ab4dbf3d738c71a2dbe.mp4?sig=33",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=1433117&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/convert-h264/ee6db45c759b5ab4dbf3d738c71a2dbe.mp4",
+    "query": "sig=33",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 1
+   }
+  ]
+ },
+ "atl built tracks": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/resource/orig1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/orig480.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/resource/ben1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "hevc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/hin720.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/tel1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | Auto | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/telhd.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "Auto",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 2
+   }
+  ]
+ },
+ "atl cached Original tag": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original (Telugu)",
+    "url": "https://bcdnt.hakunaymatata.com/resource/orig1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Original",
+      "channels": 2,
+      "codec": "aac"
+     },
+     {
+      "language": null,
+      "name": "Original",
+      "channels": 6,
+      "codec": "ac3"
+     }
+    ],
+    "selectableAudio": false,
+    "languageSource": "mp4-tag",
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/orig480.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/resource/ben1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "hevc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/hin720.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/tel1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | Auto | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/telhd.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "Auto",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/resource/orig1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   }
+  ]
+ },
+ "atl subtitles": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/resource/orig1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "atl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "te",
+      "id": "atl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Klingon",
+      "label": "Klingon",
+      "id": "atl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "atl-sub-3"
+     }
+    ],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/orig480.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "atl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "te",
+      "id": "atl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Klingon",
+      "label": "Klingon",
+      "id": "atl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "atl-sub-3"
+     }
+    ],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/resource/ben1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "hevc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "atl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "te",
+      "id": "atl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Klingon",
+      "label": "Klingon",
+      "id": "atl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "atl-sub-3"
+     }
+    ],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/hin720.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "atl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "te",
+      "id": "atl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Klingon",
+      "label": "Klingon",
+      "id": "atl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "atl-sub-3"
+     }
+    ],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/tel1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "atl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "te",
+      "id": "atl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Klingon",
+      "label": "Klingon",
+      "id": "atl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "atl-sub-3"
+     }
+    ],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | Auto | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/telhd.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "Auto",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [],
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "atl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "te",
+      "id": "atl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Klingon",
+      "label": "Klingon",
+      "id": "atl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "atl-sub-3"
+     }
+    ],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 2
+   }
+  ]
+ },
+ "atl short clip": {
+  "rows": [],
+  "notListed": false,
+  "titleMiss": true,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   }
+  ]
+ },
+ "atl no length": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/resource/orig1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/orig480.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/resource/ben1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "hevc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/hin720.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/tel1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | Auto | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/telhd.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "Auto",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 2
+   }
+  ]
+ },
+ "atl episode no runtime": {
+  "rows": [
+   {
+    "name": "Atlantic | 1080p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/resource/orig1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 480p | Original",
+    "title": "Atlantic · Original",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/orig480.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "480p",
+    "container": "mp4",
+    "languages": [],
+    "audio": [
+     {
+      "language": null,
+      "name": "Original",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 480,
+      "quality": "480p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Bengali",
+    "title": "Atlantic · Bengali",
+    "url": "https://bcdnt.hakunaymatata.com/resource/ben1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Bengali"
+    ],
+    "audio": [
+     {
+      "language": "Bengali",
+      "name": "Bengali",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "hevc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 720p | Hindi",
+    "title": "Atlantic · Hindi",
+    "url": "https://bcdnt.hakunaymatata.com/southfreak/hin720.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "720p",
+    "container": "mp4",
+    "languages": [
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "language": "Hindi",
+      "name": "Hindi",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 720,
+      "quality": "720p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | 1080p | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/tel1080.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "1080p",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [
+     {
+      "height": 1080,
+      "quality": "1080p",
+      "bandwidth": 0,
+      "codecs": null
+     }
+    ],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   },
+   {
+    "name": "Atlantic | Auto | Telugu",
+    "title": "Atlantic · Telugu",
+    "url": "https://bcdnt.hakunaymatata.com/tran-audio/telhd.mp4?sign=abc&t=1798271910",
+    "provider": "atlantic",
+    "quality": "Auto",
+    "container": "mp4",
+    "languages": [
+     "Telugu"
+    ],
+    "audio": [
+     {
+      "language": "Telugu",
+      "name": "Telugu",
+      "channels": null,
+      "codec": null
+     }
+    ],
+    "selectableAudio": false,
+    "levels": [],
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=200946&type=tv&seasonId=1&episodeId=2",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   },
+   {
+    "probeLater": 2
+   }
+  ]
+ },
+ "atl tv without episode": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": []
+ },
+ "atl 404": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl 429": {
+  "error": {
+   "message": "Atlantic API HTTP 429",
+   "status": 429,
+   "throttleScope": "provider",
+   "retryAfter": 30
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl 429 no retry-after": {
+  "error": {
+   "message": "Atlantic API HTTP 429",
+   "status": 429,
+   "throttleScope": "provider",
+   "retryAfter": 60
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl 500": {
+  "error": {
+   "message": "Atlantic API HTTP 500",
+   "status": 500
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl not json": {
+  "error": {
+   "message": "Atlantic API schema changed"
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl tracks not a list": {
+  "error": {
+   "message": "Atlantic API schema changed"
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl no tracks": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "atl file 429": {
+  "error": {
+   "message": "Atlantic file HTTP 429",
+   "status": 429,
+   "throttleScope": "provider",
+   "retryAfter": 90
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   }
+  ]
+ },
+ "atl file 403": {
+  "error": {
+   "message": "Atlantic file HTTP 403"
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   }
+  ]
+ },
+ "atl file not mp4": {
+  "error": {
+   "message": "Atlantic file not mp4"
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   }
+  ]
+ },
+ "atl file unreachable": {
+  "error": {
+   "message": "Atlantic file unreachable (socket hang up)"
+  },
+  "calls": [
+   {
+    "host": "stream.hls.lol",
+    "path": "/mbox",
+    "query": "tmdbId=579974&type=movie",
+    "headers": {
+     "Accept": "application/json"
+    },
+    "bytes": false
+   },
+   {
+    "host": "bcdnt.hakunaymatata.com",
+    "path": "/tran-audio/tel1080.mp4",
+    "query": "sign=abc&t=1798271910",
+    "headers": {
+     "Range": "bytes=0-65535"
+    },
+    "bytes": true,
+    "maxBytes": 65536
+   }
+  ]
+ },
+ "sl rec RRR": {
+  "rows": [
+   {
+    "name": "Silverline | 720p",
+    "title": "Silverline · Telugu/Hindi",
+    "url": "https://media.silverlinehub.org/movies/8ba93d94cd4d/master.m3u8?sig=36",
+    "provider": "silverline",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "tagged": true,
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": "audio_3",
+      "uri": "https://media.silverlinehub.org/movies/8ba93d94cd4d/audio_0/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": true
+     },
+     {
+      "tagged": true,
+      "language": "Hindi",
+      "languageCode": "hin",
+      "name": "audio_4",
+      "uri": "https://media.silverlinehub.org/movies/8ba93d94cd4d/audio_1/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": false
+     }
+    ],
+    "selectableAudio": true,
+    "levels": [
+     {
+      "height": 720,
+      "width": 1720,
+      "quality": "720p",
+      "bandwidth": 1243000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 860,
+      "quality": "480p",
+      "bandwidth": 440000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba93d94cd4d/master.m3u8",
+    "query": "sig=36",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl rec Dhootha S1E1": {
+  "rows": [
+   {
+    "name": "Silverline | 720p",
+    "title": "Silverline · Telugu/Hindi",
+    "url": "https://media.silverlinehub.org/series/c9dc19e36352/s01/e01/master.m3u8?sig=40",
+    "provider": "silverline",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "tagged": true,
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": "audio_3",
+      "uri": "https://media.silverlinehub.org/series/c9dc19e36352/s01/e01/audio_0/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": true
+     },
+     {
+      "tagged": true,
+      "language": "Hindi",
+      "languageCode": "hin",
+      "name": "audio_4",
+      "uri": "https://media.silverlinehub.org/series/c9dc19e36352/s01/e01/audio_1/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": false
+     }
+    ],
+    "selectableAudio": true,
+    "levels": [
+     {
+      "height": 720,
+      "width": 1720,
+      "quality": "720p",
+      "bandwidth": 1243000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 860,
+      "quality": "480p",
+      "bandwidth": 440000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=200946&type=series",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/series/c9dc19e36352/s01/e01/master.m3u8",
+    "query": "sig=40",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl rec Dhootha other id": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=111&type=series",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl 410 then fresh": {
+  "rows": [
+   {
+    "name": "Silverline | 720p",
+    "title": "Silverline · Telugu/Hindi",
+    "url": "https://media.silverlinehub.org/movies/8ba9/master.m3u8?e=new&st=sig",
+    "provider": "silverline",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "tagged": true,
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": "audio_3",
+      "uri": "https://media.silverlinehub.org/movies/8ba9/audio_0/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": true
+     },
+     {
+      "tagged": true,
+      "language": "Hindi",
+      "languageCode": "hin",
+      "name": "audio_4",
+      "uri": "https://media.silverlinehub.org/movies/8ba9/audio_1/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": false
+     }
+    ],
+    "selectableAudio": true,
+    "levels": [
+     {
+      "height": 720,
+      "width": 1720,
+      "quality": "720p",
+      "bandwidth": 1243000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 860,
+      "quality": "480p",
+      "bandwidth": 440000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=old&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=new&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/360/index.m3u8",
+    "query": "",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl 410 twice": {
+  "error": {
+   "message": "Silverline master HTTP 410",
+   "status": 410
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=old&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=old2&st=sig",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl 410 then not listed": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=old&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl RRR 8 min short": {
+  "rows": [
+   {
+    "name": "Silverline | 720p",
+    "title": "Silverline · Telugu/Hindi",
+    "url": "https://media.silverlinehub.org/movies/8ba9/master.m3u8?e=a&st=sig",
+    "provider": "silverline",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "tagged": true,
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": "audio_3",
+      "uri": "https://media.silverlinehub.org/movies/8ba9/audio_0/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": true
+     },
+     {
+      "tagged": true,
+      "language": "Hindi",
+      "languageCode": "hin",
+      "name": "audio_4",
+      "uri": "https://media.silverlinehub.org/movies/8ba9/audio_1/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": false
+     }
+    ],
+    "selectableAudio": true,
+    "levels": [
+     {
+      "height": 720,
+      "width": 1720,
+      "quality": "720p",
+      "bandwidth": 1243000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 860,
+      "quality": "480p",
+      "bandwidth": 440000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "subtitles": [],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/360/index.m3u8",
+    "query": "",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl short clip": {
+  "rows": [],
+  "notListed": false,
+  "titleMiss": true,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/360/index.m3u8",
+    "query": "",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl other film": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl no playback": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl movie subtitles": {
+  "rows": [
+   {
+    "name": "Silverline | 720p",
+    "title": "Silverline · Telugu/Hindi",
+    "url": "https://media.silverlinehub.org/movies/8ba9/master.m3u8?e=a&st=sig",
+    "provider": "silverline",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "tagged": true,
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": "audio_3",
+      "uri": "https://media.silverlinehub.org/movies/8ba9/audio_0/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": true
+     },
+     {
+      "tagged": true,
+      "language": "Hindi",
+      "languageCode": "hin",
+      "name": "audio_4",
+      "uri": "https://media.silverlinehub.org/movies/8ba9/audio_1/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": false
+     }
+    ],
+    "selectableAudio": true,
+    "levels": [
+     {
+      "height": 720,
+      "width": 1720,
+      "quality": "720p",
+      "bandwidth": 1243000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 860,
+      "quality": "480p",
+      "bandwidth": 440000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/en.srt",
+      "lang": "English",
+      "label": "English",
+      "id": "sl-sub-0"
+     },
+     {
+      "url": "https://cdn.example/te.srt",
+      "lang": "Telugu",
+      "label": "Telugu",
+      "id": "sl-sub-1"
+     },
+     {
+      "url": "https://cdn.example/x.srt",
+      "lang": "Xyz",
+      "label": "Klingon",
+      "id": "sl-sub-2"
+     },
+     {
+      "url": "https://cdn.example/n.srt",
+      "lang": "Subtitle 4",
+      "label": "Subtitle 4",
+      "id": "sl-sub-3"
+     }
+    ],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/360/index.m3u8",
+    "query": "",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl episode 1": {
+  "rows": [
+   {
+    "name": "Silverline | 720p",
+    "title": "Silverline · Telugu/Hindi",
+    "url": "https://media.silverlinehub.org/series/c9dc/s01/e01/master.m3u8?e=a&st=sig",
+    "provider": "silverline",
+    "quality": "720p",
+    "container": "hls",
+    "audioTagsOnly": true,
+    "languages": [
+     "Telugu",
+     "Hindi"
+    ],
+    "audio": [
+     {
+      "tagged": true,
+      "language": "Telugu",
+      "languageCode": "tel",
+      "name": "audio_3",
+      "uri": "https://media.silverlinehub.org/series/c9dc/s01/e01/audio_0/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": true
+     },
+     {
+      "tagged": true,
+      "language": "Hindi",
+      "languageCode": "hin",
+      "name": "audio_4",
+      "uri": "https://media.silverlinehub.org/series/c9dc/s01/e01/audio_1/index.m3u8",
+      "channels": null,
+      "codec": null,
+      "default": false
+     }
+    ],
+    "selectableAudio": true,
+    "levels": [
+     {
+      "height": 720,
+      "width": 1720,
+      "quality": "720p",
+      "bandwidth": 1243000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     },
+     {
+      "height": 360,
+      "width": 860,
+      "quality": "480p",
+      "bandwidth": 440000,
+      "codecs": "avc1.640028,mp4a.40.2"
+     }
+    ],
+    "codecs": "avc1.640028,mp4a.40.2",
+    "videoCodec": "avc",
+    "subtitles": [
+     {
+      "url": "https://cdn.example/ep.vtt",
+      "lang": "Telugu",
+      "label": "Telugu",
+      "id": "sl-sub-0"
+     }
+    ],
+    "headers": {}
+   }
+  ],
+  "notListed": false,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=200946&type=series",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/series/c9dc/s01/e01/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl episode not ready": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=200946&type=series",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl episode missing": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=200946&type=series",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl series other id": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=200946&type=series",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl page shape changed": {
+  "error": {
+   "message": "Silverline page shape changed"
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl page 404": {
+  "rows": [],
+  "notListed": true,
+  "titleMiss": false,
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl page 500": {
+  "error": {
+   "message": "Silverline page HTTP 500",
+   "status": 500
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl page 429": {
+  "error": {
+   "message": "Silverline page HTTP 429",
+   "status": 429,
+   "throttleScope": "provider",
+   "retryAfter": 45
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   }
+  ]
+ },
+ "sl master 429": {
+  "error": {
+   "message": "Silverline master HTTP 429",
+   "status": 429,
+   "throttleScope": "provider",
+   "retryAfter": 20
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl master 403": {
+  "error": {
+   "message": "Silverline master HTTP 403",
+   "status": 403
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ },
+ "sl master without variants": {
+  "error": {
+   "message": "Silverline master has no variants"
+  },
+  "calls": [
+   {
+    "host": "player.silverlinehub.org",
+    "path": "/",
+    "query": "tmdb_id=579974",
+    "headers": {
+     "Accept": "text/html",
+     "Cache-Control": "no-cache",
+     "Pragma": "no-cache"
+    },
+    "bytes": false
+   },
+   {
+    "host": "media.silverlinehub.org",
+    "path": "/movies/8ba9/master.m3u8",
+    "query": "e=a&st=sig",
+    "headers": {},
+    "bytes": false
+   }
+  ]
+ }
+}

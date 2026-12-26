@@ -11,10 +11,10 @@ test('published scheme-less GD hosts normalize to HTTPS and the next invocation 
  const calls=[];
  const read=async(url,opts={})=>{calls.push({url,opts});return url.includes('/mymovieapi')
   ?{status:200,text:'[{"fileslug":"movie-file"}]'}
-  :{status:200,text:JSON.stringify({sources:{a:'https://api.insertunit.ws/embed/imdb/'},mresult:{a:'tt39390582'}})};};
+  :{status:200,text:JSON.stringify({sources:{a:'https://vidout.pages.dev/embed/imdb/'},mresult:{a:'tt39390582'}})};};
  for(let n=0;n<2;n++){
   const links=await gd.links(html,page,context,{read});
-  assert.equal(links[0].url,'https://api.insertunit.ws/embed/imdb/tt39390582');
+  assert.equal(links[0].url,'https://vidout.pages.dev/embed/imdb/tt39390582');
  }
  assert.equal(calls.length,4);
  assert.ok(calls[0].url.startsWith('https://streams.theneozen.com/mymovieapi?'));
@@ -28,9 +28,9 @@ test('current GD host invokes the directory protocol and retains child tags and 
  const result=await resolveLinked(page,context,{provider:'gdmirror',display:'GD mirror',seedText:html,
   read:async(url)=>{calls.push(url);return url.includes('/mymovieapi')
    ?{status:200,text:'[{"fileslug":"movie-file"}]'}
-   :{status:200,text:JSON.stringify({sources:{a:'https://api.insertunit.ws/embed/imdb/'},mresult:{a:'tt39390582'}})};},
+   :{status:200,text:JSON.stringify({sources:{a:'https://vidout.pages.dev/embed/imdb/'},mresult:{a:'tt39390582'}})};},
   resolveService:async(name,ctx)=>{
-   assert.equal(name,'insertunit');assert.equal(ctx.imdbId,'tt39390582');
+   assert.equal(name,'vidout');assert.equal(ctx.imdbId,'tt39390582');
    return [{url:'https://cdn.example/real.m3u8',headers:{Referer:'https://media.example/'},audio:[{languageCode:'te',name:'Telugu 5.1',channels:'6'}]}];
   }});
  assert.equal(calls.length,2);
@@ -44,7 +44,7 @@ test('untrusted GD host fields issue no lookup; an available published fallback 
  let requests=0;
  await assert.rejects(()=>gd.links(malformed,page,context,{read:async()=>{requests++;throw new Error('must not run');}}),/host|URL/i);
  assert.equal(requests,0);
- const result=await gd.links(malformed+'link:`https://api.insertunit.ws/embed/imdb/${FinalID}`;',page,context,
+ const result=await gd.links(malformed+'link:`https://vidout.pages.dev/embed/imdb/${FinalID}`;',page,context,
   {read:async()=>{requests++;throw new Error('must not run');}});
  assert.equal(result.length,1);assert.ok(result.upstreamError);assert.equal(requests,0);
 });

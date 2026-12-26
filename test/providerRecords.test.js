@@ -13,9 +13,14 @@ const before = require('./fixtures/provider-tables-before.json');
 const plain = (v) => (v instanceof RegExp ? { $re: v.source } : Array.isArray(v) ? v.map(plain)
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
 
-test('the same 15 providers and entry functions, each with a module that exports it', () => {
-    assert.deepEqual(records.mapOf((r) => r.entry), before.functionMap);
-    for (const r of records.all()) assert.equal(typeof require(`../providers/${r.id}`)[r.entry], 'function', r.id);
+test('the same 15 providers (Atlantic and Silverline replaced Nexus and InsertUnit) and entry functions, each with a module that exports it', () => {
+    // null: a json-source record (Atlantic, Silverline) has no entry function.
+    assert.deepEqual(records.mapOf((r) => r.entry), Object.fromEntries(Object.entries(before.functionMap).filter(([, v]) => v !== null)));
+    for (const r of records.all()) {
+        // A json-source record has no code file and no entry: the engine runs it.
+        if (r.entry === null) { assert.equal(r.type, 'json-source', r.id); continue; }
+        assert.equal(typeof require(`../providers/${r.id}`)[r.entry], 'function', r.id);
+    }
 });
 
 test('routes and device-only surfaces are unchanged', () => {
@@ -51,10 +56,10 @@ test('the public list carries no config, note or key', () => {
 });
 
 test('off by config or by server flag is off in both places a client looks', () => {
-    const doc = { ...configDoc(), nexus: { enabled: false } };
+    const doc = { ...configDoc(), atlantic: { enabled: false } };
     const out = withProviders(doc, (id) => id !== 'vidrock');
     const state = Object.fromEntries(out.providers.map((p) => [p.id, p.state]));
-    assert.equal(state.nexus, 'off');
+    assert.equal(state.atlantic, 'off');
     assert.equal(state.vidrock, 'off');
     assert.equal(out.vidrock.enabled, false);
     assert.deepEqual(out.vidrock.bases, doc.vidrock.bases, 'the rest of the section stays');
@@ -101,7 +106,7 @@ test('MultiMovies servers, labels and scored providers are unchanged; each serve
     assert.deepEqual(sorted(ranking.MM_PROVIDERS), sorted(before.mmProviders));
     assert.deepEqual(sorted(ranking.SCORED), sorted(before.scored));
     const { labelOf } = require('../lib/mmhub/linkedResolver');
-    for (const id of ['multimovies', 'vidrift', 'insertunit', 'vidout']) assert.equal(labelOf(id), before.servers[id], id);
+    for (const id of ['multimovies', 'vidrift', 'vidout']) assert.equal(labelOf(id), before.servers[id], id);
 });
 
 test('language lists are unchanged', () => {

@@ -13,7 +13,7 @@ import com.chitram.app.data.Source
  * fault: wait for the connection instead of failing through every source.
  *
  * A VM row of a provider the device can also resolve (CastleTV, MultiMovies,
- * showsst, OneTouchTV, Vidrift, Insertunit, VIDOUT)
+ * showsst, OneTouchTV, Vidrift, VIDOUT, HubCloud)
  * is re-resolved on the device once, at the same position (DEVICE), before a
  * VM refresh: the VM may be the thing that failed (cooperative-APK plan).
  */

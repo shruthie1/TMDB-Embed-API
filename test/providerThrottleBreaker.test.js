@@ -63,17 +63,21 @@ test('throttleSeconds reads a provider-wide 429 and ignores other errors', () =>
     assert.equal(throttleSeconds(providerWide(Object.assign(new Error('x'), { status: 429 }))), null, 'no window, no throttle');
 });
 
-test('Nexus marks its rate limit and its own cooldown as provider-wide', async () => {
-    const nexus = require('../providers/nexus');
-    const saved = { ...nexus._deps };
-    try {
-        let reads = 0;
-        nexus._deps.catalog = async () => ({ servers: [{ name: 'Nexus', url: 'https://nexus.example/movie/579974' }] });
-        nexus._deps.read = async () => { reads++; return { status: 429, text: 'Too Many Requests', retryAfter: '600' }; };
-        await assert.rejects(() => nexus.getNexusStreams('579974'), (e) => throttleSeconds(e) === 600);
-        await assert.rejects(() => nexus.getNexusStreams('27205'), (e) => /cooldown/.test(e.message) && throttleSeconds(e) > 0);
-        assert.equal(reads, 1, 'the cooldown asks nobody upstream');
-    } finally { Object.assign(nexus._deps, saved); nexus._reset(); }
+// Nexus (deleted 2026-12-26) marked its 429 provider-wide; the json-source
+// engine does it for every record (statuses.throttled), or the breaker counts
+// a rate limit as a miss. Atlantic: request and file; Silverline: page and master.
+test('Atlantic and Silverline mark a 429 as a provider-wide throttle for Retry-After', async () => {
+    const records = require('../lib/providers/records');
+    const jsonSource = require('../providers/types/json-source');
+    const run = (id, read, ...args) => jsonSource.create(records.get(id), { deps: { read, runtimeMinutes: async () => null, cachedTags: () => undefined, probeLater: () => {} } }).legacy(...args);
+    await assert.rejects(() => run('atlantic', async () => ({ status: 429, text: 'Too Many Requests', retryAfter: '600' }), '579974', 'movie'), (e) => throttleSeconds(e) === 600);
+    const list = JSON.stringify({ tracks: [{ url: 'https://bcdnt.hakunaymatata.com/a.mp4?sign=x&t=1', quality: '1080p', lang: 'Telugu', mode: 'dub', kind: 'mp4' }] });
+    await assert.rejects(() => run('atlantic', async (u, o) => (o.bytes ? { status: 429, bytes: Buffer.alloc(0), retryAfter: '120' } : { status: 200, text: list }), '579974', 'movie'),
+        (e) => throttleSeconds(e) === 120);
+    await assert.rejects(() => run('silverline', async () => ({ status: 429, text: '', retryAfter: '600' }), '579974', 'movie'), (e) => throttleSeconds(e) === 600);
+    const page = `<script>self.__next_f.push([1,${JSON.stringify(`5:${JSON.stringify({ playback: { hls: 'https://media.silverlinehub.org/m/master.m3u8?e=1', tmdbId: '579974' } })}`)}])</script>`;
+    await assert.rejects(() => run('silverline', async (u) => (/player/.test(u) ? { status: 200, text: page } : { status: 429, text: '', retryAfter: '90' }), '579974', 'movie'),
+        (e) => throttleSeconds(e) === 90);
 });
 
 test('a throttle skips the provider for Retry-After, not the 10 min cooldown, and is not a miss', () => {

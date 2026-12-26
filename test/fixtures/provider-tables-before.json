@@ -9,12 +9,12 @@
   "multimovies": "getMultimoviesStreams",
   "vidrock": "getVidrockStreams",
   "vidrift": "getVidriftStreams",
-  "insertunit": "getInsertunitStreams",
   "vidout": "getVidoutStreams",
   "cineverse": "getCineverseStreams",
   "gdmirror": "getGdMirrorStreams",
-  "nexus": "getNexusStreams",
-  "hubcloud": "getHubcloudStreams"
+  "hubcloud": "getHubcloudStreams",
+  "atlantic": null,
+  "silverline": null
  },
  "routes": {
   "castletv": {
@@ -74,12 +74,6 @@
    "checkedAt": "2026-12-19",
    "proxyReason": "web: the media hosts need a player Referer: master, variant and segment answered 200 with Referer hdplay4u.net or hdplay4u.tv, and the master with no Referer answered 302 to google.com (VM 2026-12-23, host moved to .net); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV."
   },
-  "insertunit": {
-   "web": "proxy",
-   "apk": "direct",
-   "checkedAt": "2026-12-19",
-   "proxyReason": "web: segments bound to the User-Agent (410 with another), a browser cannot set it. APK direct: interkh.com 200 x3, 3.04 Mbit/s."
-  },
   "mapple": {
    "web": "proxy",
    "apk": "direct",
@@ -116,12 +110,6 @@
    "apk": "direct",
    "checkedAt": "2026-12-19",
    "proxyReason": "web: bcdnxw mp4 429 without Referer. APK direct: TV log 3.7-4.9 Mbit/s."
-  },
-  "nexus": {
-   "web": "proxy",
-   "apk": "direct",
-   "checkedAt": "2026-12-19",
-   "proxyReason": "web: upstream needs UA plus server headers. Dead today (rate limited, canary 670/670 fail); APK default direct with proxy fallback."
   },
   "onetouchtv": {
    "web": "proxy",
@@ -191,6 +179,30 @@
      "apk": "direct"
     }
    }
+  },
+  "atlantic": {
+   "web": "direct",
+   "apk": "direct",
+   "proxyReason": null,
+   "checkedAt": "2026-12-26",
+   "hosts": {
+    "bcdnt.hakunaymatata.com": {
+     "web": "direct",
+     "apk": "direct"
+    }
+   }
+  },
+  "silverline": {
+   "web": "direct",
+   "apk": "direct",
+   "proxyReason": null,
+   "checkedAt": "2026-12-26",
+   "hosts": {
+    "media.silverlinehub.org": {
+     "web": "direct",
+     "apk": "direct"
+    }
+   }
   }
  },
  "surfaces": {
@@ -210,11 +222,9 @@
  "servers": {
   "multimovies": "VidBolt",
   "vidrift": "Vidrift",
-  "insertunit": "Insertunit",
   "vidout": "VIDOUT",
   "gdmirror": "GD mirror",
-  "cineverse": "Cineverse",
-  "nexus": "Nexus"
+  "cineverse": "Cineverse"
  },
  "metadata": {
   "vaplayer": {},
@@ -232,10 +242,6 @@
    "providerGroup": "MultiMovies",
    "serverLabel": "Vidrift"
   },
-  "insertunit": {
-   "providerGroup": "MultiMovies",
-   "serverLabel": "Insertunit"
-  },
   "vidout": {
    "providerGroup": "MultiMovies",
    "serverLabel": "VIDOUT"
@@ -248,40 +254,40 @@
    "providerGroup": "MultiMovies",
    "serverLabel": "GD mirror"
   },
-  "nexus": {
-   "providerGroup": "MultiMovies",
-   "serverLabel": "Nexus"
-  },
   "hubcloud": {
    "providerGroup": "HubCloud",
    "serverLabel": "HubCloud"
+  },
+  "atlantic": {
+   "providerGroup": "Atlantic",
+   "serverLabel": "Atlantic"
+  },
+  "silverline": {
+   "providerGroup": "Silverline",
+   "serverLabel": "Silverline"
   }
  },
  "mmProviders": [
   "multimovies",
   "vidrift",
-  "insertunit",
   "vidout",
   "gdmirror",
-  "cineverse",
-  "nexus"
+  "cineverse"
  ],
  "scored": [
   "multimovies",
   "vidrift",
-  "insertunit",
   "vidout",
   "gdmirror",
   "cineverse",
-  "nexus",
   "hubcloud"
  ],
  "listing": [
   "castletv"
  ],
  "audioTagsOnly": [
-  "insertunit",
-  "vidout"
+  "vidout",
+  "silverline"
  ],
  "canary": {
   "excluded": [
@@ -302,18 +308,17 @@
   },
   "runtimeCheck": [
    "castletv",
-   "insertunit",
-   "vidout"
+   "vidout",
+   "atlantic",
+   "silverline"
   ],
   "mmLabels": {
    "multimovies": "Vidbolt",
    "vidrift": "Vidrift",
    "vidout": "VIDOUT",
-   "insertunit": "Insertunit",
    "hubcloud": "HubCloud",
    "gdmirror": "GD mirror",
-   "cineverse": "Cineverse",
-   "nexus": "Nexus"
+   "cineverse": "Cineverse"
   }
  },
  "heal": {
@@ -321,7 +326,6 @@
    "castletv",
    "mapple",
    "multimovies",
-   "nexus",
    "onetouchtv",
    "showsst",
    "vaplayer",
@@ -339,11 +343,9 @@
   "catalogLinked": [
    "multimovies",
    "vidrift",
-   "insertunit",
    "vidout",
    "cineverse",
-   "gdmirror",
-   "nexus"
+   "gdmirror"
   ],
   "baseField": {
    "vaplayer": "wrapperBases",
@@ -409,14 +411,6 @@
     "path": "rediscover",
     "proof": "own resolve + title proof"
    },
-   "nexus": {
-    "path": "rediscover",
-    "proof": "candidates: title proof + media byte check"
-   },
-   "insertunit": {
-    "path": "none",
-    "why": "no heal path and no candidate list; a move shows on the admin page only"
-   },
    "vidout": {
     "path": "none",
     "why": "base on a private suffix (pages.dev): a sibling is anyone's name"
@@ -424,6 +418,14 @@
    "netmirror": {
     "path": "none",
     "why": "redirect:error by design; no live test allowed (CLAUDE.md rule 5)"
+   },
+   "atlantic": {
+    "path": "none",
+    "why": "one API host and no candidate list; a move shows on the admin page only"
+   },
+   "silverline": {
+    "path": "none",
+    "why": "one player host and no candidate list; a move shows on the admin page only"
    }
   }
  },
@@ -612,21 +614,6 @@
    ],
    "prewarm": false
   },
-  "insertunit": {
-   "enabled": true,
-   "prewarm": false,
-   "hlsPatterns": [
-    "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
-    "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
-    "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
-   ],
-   "seasonsPatterns": [
-    "\\bseasons:\\s*\\[",
-    "\"seasons\"\\s*:\\s*\\["
-   ],
-   "base": "https://api.insertunit.ws",
-   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-  },
   "vidout": {
    "enabled": true,
    "prewarm": false,
@@ -704,8 +691,7 @@
      "hosts": [
       "www.moviesnexus.fun",
       "moviesnexus.fun"
-     ],
-     "extractor": "nexus"
+     ]
     }
    ],
    "titleTtlSec": 604800,
@@ -719,12 +705,6 @@
   "gdmirror": {
    "enabled": true
   },
-  "nexus": {
-   "enabled": true,
-   "candidates": [
-    "https://moviesnexus.fun"
-   ]
-  },
   "hubcloud": {
    "enabled": true,
    "prewarm": false,
@@ -733,6 +713,18 @@
    "sealSecrets": [
     "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
    ]
+  },
+  "atlantic": {
+   "enabled": true
+  },
+  "silverline": {
+   "enabled": true
+  },
+  "nexus": {
+   "enabled": false
+  },
+  "insertunit": {
+   "enabled": false
   }
  }
 }

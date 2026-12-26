@@ -29,54 +29,56 @@ class MmSelfHealingTest {
         server.dispatcher=object: Dispatcher(){override fun dispatch(r:RecordedRequest):MockResponse {
             seen+=r
             return when(r.path){
-                "/new/embed/imdb/tt8178634" -> MockResponse().setBody("sourceLink=$base/master.m3u8")
+                "/new/movie/579974" -> MockResponse().setBody("$base/master.m3u8")
                 "/master.m3u8" -> MockResponse().setBody(master)
                 else -> MockResponse().setBody("segment")
             }
         }}
-        val cfg=InsertunitConfig(base="$base/new",userAgent="Healed-UA",hlsPatterns=listOf("sourceLink=(https?://\\S+)"))
-        val row=InsertunitResolver(client,origin="https://obsolete.invalid").resolveAll("movie",579974,"tt8178634",0,0,cfg=cfg).single()
+        // Insertunit was deleted 2026-12-26: VIDOUT carries the same published endpoint and User-Agent rules.
+        val cfg=VidoutConfig(base=base,catalogue="$base/new",userAgent="Healed-UA")
+        val row=VidoutResolver(client,catalogue="https://obsolete.invalid").resolveAll("movie",579974,0,0,cfg=cfg).single()
         assertEquals(listOf("Telugu"),Hls.languages(row.audio))
         StreamInterceptor.client(client,row.headers,row.segmentToken).fetch(Request.Builder().url("$base/segment.ts").build())
         assertEquals(3,seen.size)
-        assertTrue(seen.all{it.getHeader("User-Agent")=="Healed-UA" && it.getHeader("Referer")==null})
+        assertTrue(seen.all{it.getHeader("User-Agent")=="Healed-UA"})
+        assertNull(seen[0].getHeader("Referer"))
+        assertTrue(seen.drop(1).all{it.getHeader("Referer")=="$base/"})
     }
     @Test fun fingerprintIgnoresDeliveryMetadataButTracksEndpointParserAndHeaderChanges() {
         val a=ResolveConfig()
-        assertEquals(a.fingerprint("insertunit"),a.copy(version=999,ttlSec=60,prewarm=emptySet()).fingerprint("insertunit"))
-        assertNotEquals(a.fingerprint("insertunit"),a.copy(insertunit=a.insertunit.copy(userAgent="new-UA")).fingerprint("insertunit"))
-        assertNotEquals(a.fingerprint("insertunit"),a.copy(insertunit=a.insertunit.copy(hlsPatterns=listOf("new=(.*)"))).fingerprint("insertunit"))
-        val cfg=ResolveConfig.parse("""{"insertunit":{"enabled":false,"base":"https://new.example","userAgent":"new-UA","hlsPatterns":["source=(.*)"],"budgetMs":7000},"vidout":{"catalogue":"https://catalog.example/hls"}}""")
-        assertFalse(cfg.enabled("insertunit"));assertEquals("https://new.example",cfg.insertunit.base)
-        assertEquals(listOf("source=(.*)"),cfg.insertunit.hlsPatterns)
-        assertEquals(7000L,cfg.insertunit.budgetMs)
+        assertEquals(a.fingerprint("vidout"),a.copy(version=999,ttlSec=60,prewarm=emptySet()).fingerprint("vidout"))
+        assertNotEquals(a.fingerprint("vidout"),a.copy(vidout=a.vidout.copy(userAgent="new-UA")).fingerprint("vidout"))
+        assertNotEquals(a.fingerprint("vidout"),a.copy(vidout=a.vidout.copy(catalogue="https://new.example/hls")).fingerprint("vidout"))
+        val cfg=ResolveConfig.parse("""{"vidout":{"enabled":false,"base":"https://new.example","userAgent":"new-UA","budgetMs":7000,"catalogue":"https://catalog.example/hls"}}""")
+        assertFalse(cfg.enabled("vidout"));assertEquals("https://new.example",cfg.vidout.base)
+        assertEquals(7000L,cfg.vidout.budgetMs)
         assertEquals("https://catalog.example/hls",cfg.vidout.catalogue)
     }
     @Test fun disabledProviderDoesNotServeItsCacheOrStartAnotherRequest()= runBlocking {
-        val cfg=store("""{"insertunit":{"enabled":false,"prewarm":true}}""")
+        val cfg=store("""{"vidout":{"enabled":false,"prewarm":true}}""")
         val cache=StreamCache(MemoryKeyValue()){now}
         val key=StreamCache.key("movie",579974,0,0)
-        val row=OnDeviceResolver.toSource(TaggedHls.row(master,"$base/master.m3u8","insertunit","Insertunit",emptyMap())!!,CodecSupport{_,_->true})
-        cache.putDevice(key,"insertunit","Telugu",listOf(row))
-        val od=OnDeviceResolver(null,cfg,MappleResolver(client,HostBook(MemoryKeyValue()),MemoryKeyValue()),VaplayerResolver(client,HostBook(MemoryKeyValue()),bundledWasm={ByteArray(0)}),insertunit=InsertunitResolver(client,base),cache=cache,imdbFor={_,_->"tt8178634"})
-        assertTrue(od.resolveAll("insertunit","movie",579974,0,0,CodecSupport{_,_->true}).isEmpty())
-        assertFalse(od.prewarmNames().contains("insertunit"))
-        assertTrue(InsertunitResolver(client,base).resolveAll("movie",579974,"tt8178634",0,0,cfg=InsertunitConfig(enabled=false)).isEmpty())
+        val row=OnDeviceResolver.toSource(TaggedHls.row(master,"$base/master.m3u8","vidout","VIDOUT",emptyMap())!!,CodecSupport{_,_->true})
+        cache.putDevice(key,"vidout","Telugu",listOf(row))
+        val od=OnDeviceResolver(null,cfg,MappleResolver(client,HostBook(MemoryKeyValue()),MemoryKeyValue()),VaplayerResolver(client,HostBook(MemoryKeyValue()),bundledWasm={ByteArray(0)}),vidout=VidoutResolver(client,base),cache=cache,imdbFor={_,_->"tt8178634"})
+        assertTrue(od.resolveAll("vidout","movie",579974,0,0,CodecSupport{_,_->true}).isEmpty())
+        assertFalse(od.prewarmNames().contains("vidout"))
+        assertTrue(VidoutResolver(client,base).resolveAll("movie",579974,0,0,cfg=VidoutConfig(enabled=false)).isEmpty())
         assertEquals(0,server.requestCount)
-        assertNotNull(cache.device(key,"insertunit","Telugu"))
+        assertNotNull(cache.device(key,"vidout","Telugu"))
     }
     @Test fun obsoleteLookupIsCancelledBeforeItsNextStepAndCannotOverwriteTheCache()= runBlocking {
         val seen=CopyOnWriteArrayList<String>()
         server.dispatcher=object: Dispatcher(){override fun dispatch(r:RecordedRequest):MockResponse {
             seen+=r.path.orEmpty()
             return when(r.path){
-                "/config" -> MockResponse().setBody("""{"insertunit":{"userAgent":"new-UA"}}""")
+                "/config" -> MockResponse().setBody("""{"vidout":{"userAgent":"new-UA"}}""")
                 "/old" -> MockResponse().setBody("old").setBodyDelay(3,TimeUnit.SECONDS)
                 else -> MockResponse().setBody("new")
             }
         }}
-        val store=store("""{"insertunit":{"userAgent":"old-UA"}}""")
-        val old=store.lease("insertunit")
+        val store=store("""{"vidout":{"userAgent":"old-UA"}}""")
+        val old=store.lease("vidout")
         val task=async(Dispatchers.IO+ResolveLeaseContext(store,old)) {
             client.fetch(Request.Builder().url("$base/old").build())
             client.fetch(Request.Builder().url("$base/forbidden-old-next-step").build())
@@ -85,7 +87,7 @@ class MmSelfHealingTest {
         store.refresh()
         try {task.await();fail("obsolete lookup returned")} catch(_:ObsoleteConfiguration){}
         var wrote=false;assertFalse(store.ifCurrent(old){wrote=true});assertFalse(wrote)
-        val fresh=store.lease("insertunit")
+        val fresh=store.lease("vidout")
         assertTrue(store.ifCurrent(fresh){wrote=true});assertTrue(wrote)
         withContext(ResolveLeaseContext(store,fresh)){assertEquals("new",client.fetch(Request.Builder().url("$base/new").build()).body)}
         assertEquals(listOf("/old","/config","/new"),seen.toList())

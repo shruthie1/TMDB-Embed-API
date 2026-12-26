@@ -50,18 +50,29 @@ function mischief(id) {
             g.throttleOpen('stub 429');
             throw new Error(`stub newtv-blocked=${saw}`);
         };
-        // providers/nexus.js: a learned root kept in module memory for every later call.
-        case 'nexus': return async () => { globalThis.__stubNexusLearnedRoot = cfg('nexus', 'root', null); return []; };
         default: return null;
     }
 }
 
 function install({ keep = [], mischievous = false, allowLoopback = false } = {}) {
     const shipped = require(path.join(root, 'lib/providers/records.json'));
+    const fileless = new Map();
     for (const r of shipped.providers) {
         if (keep.includes(r.id)) continue;
         const fn = (mischievous && mischief(r.id)) || (async () => []);
-        stub(`providers/${r.id}.js`, { [r.entry]: async (...a) => { await note(r.id); return fn(...a); } });
+        const stubbed = async (...a) => { await note(r.id); return fn(...a); };
+        // A record with no code file (json-source): its engine run is the stub.
+        if (!r.entry) fileless.set(r.id, stubbed);
+        else stub(`providers/${r.id}.js`, { [r.entry]: stubbed });
+    }
+    if (fileless.size) {
+        const real = require(path.join(root, 'providers/types/json-source.js'));
+        const contract = require(path.join(root, 'lib/providers/contract'));
+        stub('providers/types/json-source.js', { ...real, create(record, opts) {
+            const fn = fileless.get(record.id);
+            if (!fn) return real.create(record, opts);
+            return { legacy: fn, resolve: contract.fromLegacy(fn) };
+        } });
     }
     const realTmdb = require(path.join(root, 'utils/tmdb'));
     stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001', getDetails: async () => ({ runtime: 100, title: 'Test film' }) });

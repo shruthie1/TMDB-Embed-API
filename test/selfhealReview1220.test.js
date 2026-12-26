@@ -174,45 +174,6 @@ test('9 clientOfReport: okhttp UA or a mediaUrl body without client is apk; clie
     assert.equal(clientOfReport({ client: 'web' }, { 'user-agent': 'Mozilla/5.0' }), 'web');
 });
 
-// 11. Nexus: try each server's fallbackUrl when url gives no playlist; the
-// thrown error carries the manifest reason.
-function nexusWith(readManifest) {
-    const nexus = require('../providers/nexus');
-    const hex = (s) => Buffer.from([...Buffer.from(s, 'utf8')].map((b, i) => b ^ 'nexus-super-secret-key-999'.charCodeAt(i % 26))).toString('hex');
-    const saved = { ...nexus._deps };
-    nexus._reset();
-    Object.assign(nexus._deps, {
-        catalog: async () => ({ servers: [{ name: 'Nexus', url: 'https://www.moviesnexus.fun/movie/579974' }] }),
-        read: async (url) => {
-            if (/\/movie\/579974$/.test(url)) return { status: 200, text: '1:{"token":"t","nonce":"n","timestamp":1}' };
-            if (/\/api\/extract/.test(url)) return { status: 200, text: JSON.stringify({ servers: [
-                { name: '4K', url: hex('https://a.workers.dev/master.m3u8'), fallbackUrl: hex('https://b.workers.dev/?url=v.m3u8'), headers: {} }] }) };
-            return readManifest(url);
-        },
-    });
-    return { nexus, restore: () => { Object.assign(nexus._deps, saved); nexus._reset(); } };
-}
-const MEDIA = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg0.ts\n#EXT-X-ENDLIST\n';
-
-test('11a nexus: url answers "OK", fallbackUrl answers a playlist -> a row', async () => {
-    const seen = [];
-    const { nexus, restore } = nexusWith(async (url) => { seen.push(url); return /a\.workers/.test(url) ? { status: 200, text: 'OK' } : { status: 200, text: MEDIA }; });
-    try {
-        const rows = await nexus.getNexusStreams('579974', 'movie');
-        assert.equal(rows.length, 1);
-        assert.match(rows[0].url, /b\.workers\.dev/);
-        assert.deepEqual(seen.map((u) => new URL(u).hostname), ['a.workers.dev', 'b.workers.dev']);
-    } finally { restore(); }
-});
-
-test('11b nexus: no playlist anywhere -> the error names the manifest reason', async () => {
-    const { nexus, restore } = nexusWith(async (url) => (/a\.workers/.test(url) ? { status: 200, text: 'OK' } : { status: 500, text: '{}' }));
-    try {
-        await assert.rejects(nexus.getNexusStreams('579974', 'movie'),
-            /^Error: Nexus returned no supported media manifests \(.*format unavailable.*HTTP 500.*\)$/);
-    } finally { restore(); }
-});
-
 // 13. A byteCheck timeout is not proof of a dead row.
 test('13a dropAccount: a timeout byteCheck row stays usable; a 403 row does not', () => {
     const { createDropAccount } = require('../lib/selfheal/dropAccount');

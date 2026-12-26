@@ -85,7 +85,8 @@ test('deploy guard: the real repo lists every provider module, every record file
     }
     const { providers } = require('../lib/providers/records.json');
     for (const r of providers) {
-        assert.ok(files.has(`providers/${r.id}.js`), `record ${r.id}: providers/${r.id}.js missing`);
+        // A data-only record (entry null, e.g. json-source) has no module of its own.
+        if (r.entry !== null) assert.ok(files.has(`providers/${r.id}.js`), `record ${r.id}: providers/${r.id}.js missing`);
         if (r.type && r.type !== 'code') assert.ok(files.has(`providers/types/${r.type}.js`), `record ${r.id}: type ${r.type} missing`);
     }
     // Files reached only through a provider module.

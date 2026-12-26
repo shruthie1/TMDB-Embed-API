@@ -19,8 +19,8 @@ const R = require('../lib/routing/providerRoutes');
 
 const ROOT = path.join(__dirname, '..');
 const GENERATED = path.join(ROOT, 'lib', 'routing', 'provider-routes.generated.json');
-const PROVIDERS = ['castletv', 'cineverse', 'gdmirror', 'hubcloud', 'insertunit', 'mapple', 'multimovies', 'netmirror',
-    'nexus', 'onetouchtv', 'showsst', 'vaplayer', 'vidout', 'vidrift', 'vidrock'];
+const PROVIDERS = ['atlantic', 'castletv', 'cineverse', 'gdmirror', 'hubcloud', 'mapple', 'multimovies', 'netmirror',
+    'onetouchtv', 'showsst', 'silverline', 'vaplayer', 'vidout', 'vidrift', 'vidrock'];
 
 // BEFORE: routeFor() of the uncommitted direct-first code, captured before
 // this change (provider, host, web, apk). Every row must answer the same after.
@@ -31,8 +31,10 @@ const BEFORE = [
     // 2026-12-20 web direct with our origin as Referer (web-slow.md section 5).
     ['gdmirror', 'globalexportgoods.shop', 'direct', 'direct'],
     ['hubcloud', 'neopulse.vip', 'proxy', 'direct'],
-    ['insertunit', 'api.insertunit.ws', 'proxy', 'direct'],
-    ['insertunit', 'cdn.interkh.com', 'proxy', 'direct'],
+    // 2026-12-26: Atlantic files and Silverline media play direct with no Referer.
+    ['atlantic', 'bcdnt.hakunaymatata.com', 'direct', 'direct'],
+    ['atlantic', 'stream.hls.lol', 'direct', 'direct'],
+    ['silverline', 'media.silverlinehub.org', 'direct', 'direct'],
     ['mapple', 'proxy2.jordanblackwell.bid', 'proxy', 'direct'],
     ['multimovies', 'proxy.vidbolt.xyz', 'proxy', 'direct'],
     ['multimovies', 'dash-hls-bridge.johndoesdmc.workers.dev', 'direct', 'direct'],
@@ -43,7 +45,6 @@ const BEFORE = [
     ['multimovies', 'a.gzip.rousav.tech', 'proxy', 'direct'],
     ['multimovies', 'img.rousav.tech', 'proxy', 'direct'],
     ['netmirror', 'bcdnxw.hakunaymatata.com', 'proxy', 'direct'],
-    ['nexus', 'example.com', 'proxy', 'direct'],
     ['onetouchtv', 'devcorp.me', 'proxy', 'direct'],
     ['onetouchtv', 'te.elechnologlovin.store', 'proxy', 'direct'],
     ['showsst', 'x.surrealviews.com', 'proxy', 'direct'],

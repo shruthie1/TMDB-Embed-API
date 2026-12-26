@@ -8,7 +8,7 @@ import {
 } from '../../../lib/adminProviders';
 
 // Placeholders for "More source fields": a field each type accepts beyond the form.
-const EXTRA_EXAMPLE = { 'embed-hls': '{"notListedStatus": [404]}', 'catalogue-hls': '{"primaryFolder": "hls"}', linked: '{"budgetMs": 16000}' };
+const EXTRA_EXAMPLE = { 'embed-hls': '{"notListedStatus": [404]}', 'catalogue-hls': '{"primaryFolder": "hls"}', linked: '{"budgetMs": 16000}', 'json-source': '{"engine": 1, "output": "files"}' };
 
 const COMMON = ['label', 'group', 'order', 'favourite', 'needsProxy', 'proxyReason', 'surfaces', 'limits'];
 

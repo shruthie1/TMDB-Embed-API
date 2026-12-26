@@ -1,7 +1,7 @@
 'use strict';
 // Settings of existing providers on the admin page (owner 2026-12-26): an
 // address, path or time limit of a shipped provider can be edited, tested as a
-// draft, saved, reset to shipped and undone. Real Express app, real insertunit
+// draft, saved, reset to shipped and undone. Real Express app, real silverline
 // code, a fake upstream on 127.0.0.1 (as test/providerAdminReview.test.js).
 // Every other shipped provider module is a stub. No request leaves this process.
 const { test } = require('node:test');
@@ -28,7 +28,7 @@ const cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
 tls.setDefaultCACertificates([...tls.getCACertificates('default'), cert]);
 require('../lib/net/addressGuard')._setAllowForTests((ip) => ip === '127.0.0.1');
 // The same stubs, trust and loopback rule in each admin test's child process.
-stubs.setup({ keep: ['insertunit'], allowLoopback: true, ca: path.join(dir, 'cert.pem') });
+stubs.setup({ keep: ['silverline'], allowLoopback: true, ca: path.join(dir, 'cert.pem') });
 
 const ts = Buffer.alloc(188 * 4);
 for (let i = 0; i < 4; i++) ts[i * 188] = 0x47;
@@ -36,7 +36,10 @@ const hits = [];
 let up;
 const upstream = https.createServer({ key: fs.readFileSync(path.join(dir, 'key.pem')), cert }, (req, res) => {
     hits.push(req.url);
-    if (req.url === '/embed/imdb/tt0000001') return res.end(`<script>player({ hls: "${up}/master.m3u8" })</script>`);
+    if (req.url.startsWith('/?tmdb_id=')) {
+        const rsc = JSON.stringify(`1:${JSON.stringify({ playback: { hls: `${up}/master.m3u8`, subtitles: [] }, meta: { title: 'Test film', runtimeMin: 100 } })}`);
+        return res.end(`<script>self.__next_f.push([1,${rsc}])</script>`);
+    }
     if (req.url.startsWith('/master.m3u8')) {
         res.setHeader('content-type', 'application/vnd.apple.mpegurl');
         return res.end(['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="te",NAME="Telugu",DEFAULT=YES,URI="audio.m3u8"',
@@ -89,8 +92,16 @@ test('every shipped value passes its own check, and the list names only fields t
     }
     // Each field is read through cfg() in its provider's code, or through extractorConfig for data types.
     const src = (id) => fs.readFileSync(path.join(__dirname, '..', 'providers', `${id}.js`), 'utf8');
-    for (const id of ['castletv', 'multimovies', 'vidrift', 'vidrock', 'onetouchtv', 'showsst', 'vaplayer', 'nexus']) {
+    for (const id of ['castletv', 'multimovies', 'vidrift', 'vidrock', 'onetouchtv', 'showsst', 'vaplayer']) {
         for (const f of cf.FIELDS[id]) assert.match(src(id), new RegExp(`cfg\\(\\s*'${id}'\\s*,\\s*'${f.key}'`), `${id}.${f.key} is read with cfg()`);
+    }
+    // A json-source record has no code file: its type's fields sit in the
+    // record's source, which the engine reads on every call (records.get).
+    for (const id of ['atlantic', 'silverline']) {
+        const r = records.shippedOf(id);
+        assert.equal(r.type, 'json-source');
+        assert.deepEqual(cf.fieldsOf(id).map((f) => [f.key, f.in]), [['base', 'source']]);
+        assert.equal(cf.check(cf.fieldsOf(id)[0], cf.shippedValue(r, cf.fieldsOf(id)[0])).error, undefined);
     }
     assert.match(src('hubcloud'), /Object\.entries\(CONFIG_DEFAULTS\)\.map\(\(\[key, fallback\]\) => \[key, settings\.cfg\('hubcloud', key/);
     assert.deepEqual(Object.keys(cf.LOCKED).sort(), ['mapple', 'netmirror']);
@@ -191,57 +202,62 @@ test('a host heal made over another first address is not served over the admin a
 
 // ---- the whole flow on the real route ------------------------------------------------
 
-test('insertunit: edit its address, test the draft, save, see it served and used, reset, undo', async () => {
+test('silverline: edit its address, test the draft, save, see it served and used, reset, undo', async () => {
     const before = await served();
-    const shippedBase = JSON.parse(before).insertunit.base;
-    let p = await one('insertunit');
+    const records = require('../lib/providers/records');
+    const shippedBase = records.shippedOf('silverline').source.base;
+    // Its address is server-only (source): never in the served document.
+    const liveBase = () => records.get('silverline').source.base;
+    assert.equal(JSON.parse(before).silverline.base, undefined);
+    let p = await one('silverline');
     const field = p.settings.find((s) => s.key === 'base');
     assert.equal(field.value, shippedBase);
     assert.equal(field.edited, false);
     assert.equal(field.shipped, shippedBase);
 
     // Save without a test while on: refused.
-    let r = await admin('PATCH', '/providers/insertunit', { revision: p.revision, reason: 'site moved', changes: { config: { base: up } } });
+    let r = await admin('PATCH', '/providers/silverline', { revision: p.revision, reason: 'site moved', changes: { source: { base: up } } });
     assert.equal(r.status, 409);
     assert.equal(r.body.error, 'TEST_REQUIRED');
 
     // Draft test: passes on the new address; the live provider is unchanged.
     hits.length = 0;
-    r = await admin('POST', '/providers/test', { id: 'insertunit', changes: { config: { base: up } } });
+    r = await admin('POST', '/providers/test', { id: 'silverline', changes: { source: { base: up } } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.test.passed, true, JSON.stringify(r.body.test.steps));
-    assert.ok(hits.includes('/embed/imdb/tt0000001'), 'the draft test read the new address');
+    assert.ok(hits.some((u) => u.startsWith('/?tmdb_id=')), 'the draft test read the new address');
     assert.equal(strip(await served()), strip(before), 'a draft test changes nothing served');
-    assert.equal(require('../lib/selfheal/config').cfg('insertunit', 'base', 'x'), shippedBase, 'nor what the live provider reads');
+    assert.equal(liveBase(), shippedBase, 'nor what the live provider reads');
 
     // Save: served to apps and used by a stream request.
-    r = await admin('PATCH', '/providers/insertunit', { revision: p.revision, reason: 'site moved', changes: { config: { base: `${up}/` } } });
+    r = await admin('PATCH', '/providers/silverline', { revision: p.revision, reason: 'site moved', changes: { source: { base: `${up}/` } } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     p = r.body.provider;
-    assert.deepEqual(p.changes, { config: { base: up } }, 'stored partial, trailing / removed');
+    assert.deepEqual(p.changes, { source: { base: up } }, 'stored partial, trailing / removed');
     assert.equal(p.settings.find((s) => s.key === 'base').edited, true);
-    assert.equal(JSON.parse(await served()).insertunit.base, up);
+    assert.equal(liveBase(), up);
+    assert.equal(JSON.parse(await served()).silverline.base, undefined, 'still not served');
     hits.length = 0;
-    const streams = await (await fetch(`${base}/api/streams/insertunit/movie/579974`)).json();
-    assert.ok(hits.includes('/embed/imdb/tt0000001'), `the stream request used the new address: ${JSON.stringify(streams).slice(0, 300)}`);
+    const streams = await (await fetch(`${base}/api/streams/silverline/movie/579974`)).json();
+    assert.ok(hits.some((u) => u.startsWith('/?tmdb_id=')), `the stream request used the new address: ${JSON.stringify(streams).slice(0, 300)}`);
 
     // Reset to shipped while on: the shipped content needs its own test.
-    r = await admin('PATCH', '/providers/insertunit', { revision: p.revision, reason: 'back to shipped', changes: { config: { base: null } } });
+    r = await admin('PATCH', '/providers/silverline', { revision: p.revision, reason: 'back to shipped', changes: { source: { base: null } } });
     assert.equal(r.status, 409);
     assert.equal(r.body.error, 'TEST_REQUIRED');
-    r = await admin('PATCH', '/providers/insertunit', { revision: p.revision, reason: 'off first', changes: { state: 'off' } });
+    r = await admin('PATCH', '/providers/silverline', { revision: p.revision, reason: 'off first', changes: { state: 'off' } });
     assert.equal(r.status, 200);
-    r = await admin('PATCH', '/providers/insertunit', { revision: r.body.provider.revision, reason: 'back to shipped', changes: { config: { base: null } } });
+    r = await admin('PATCH', '/providers/silverline', { revision: r.body.provider.revision, reason: 'back to shipped', changes: { source: { base: null } } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.body.provider.changes, { state: 'off' });
-    assert.equal(JSON.parse(await served()).insertunit.base, shippedBase);
+    assert.equal(liveBase(), shippedBase);
 
     // Undo the reset: the edited address comes back (off, as it was).
-    r = await admin('POST', '/providers/insertunit/undo', { revision: r.body.provider.revision, reason: 'undo reset' });
+    r = await admin('POST', '/providers/silverline/undo', { revision: r.body.provider.revision, reason: 'undo reset' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(JSON.parse(await served()).insertunit.base, up);
+    assert.equal(liveBase(), up);
     // Undo is one step (the undo of an undo flips back): reset again, then clear the row as a fresh install has none.
-    r = await admin('POST', '/providers/insertunit/undo', { revision: r.body.provider.revision, reason: 'undo the undo' });
+    r = await admin('POST', '/providers/silverline/undo', { revision: r.body.provider.revision, reason: 'undo the undo' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.body.provider.changes, { state: 'off' });
     require('../lib/providers/records').setOverlay([]);

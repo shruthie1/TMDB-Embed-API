@@ -3,10 +3,10 @@ package com.chitram.app.resolve
 /**
  * One row from a master whose ONLY language source is its own
  * #EXT-X-MEDIA:TYPE=AUDIO LANGUAGE tags (server twin lib/media/taggedHlsRow.js).
- * Used by Insertunit and VIDOUT (MultiMovies servers, 2026-11-24).
+ * Used by VIDOUT and HubCloud (MultiMovies servers).
  *
- * - Audio: the first variant's group only. Insertunit repeats every rendition
- *   in a failover group, which would double the Audio menu.
+ * - Audio: the first variant's group only. A master that repeats every
+ *   rendition in a failover group (Insertunit did) would double the Audio menu.
  * - An untagged rendition stays unknown: its NAME is not kept, so no label is
  *   read back from it (AudioTrack.label falls back to the name).
  * - DEFAULT stays as the master says. The player picks the viewer's language

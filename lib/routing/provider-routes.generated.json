@@ -1,6 +1,18 @@
 {
   "generatedBy": "node scripts/gen-provider-routes.js (source: lib/routing/providerRoutes.js). Do not edit.",
   "routes": {
+    "atlantic": {
+      "web": "direct",
+      "apk": "direct",
+      "proxyReason": null,
+      "checkedAt": "2026-12-26",
+      "hosts": {
+        "bcdnt.hakunaymatata.com": {
+          "web": "direct",
+          "apk": "direct"
+        }
+      }
+    },
     "castletv": {
       "web": "direct",
       "apk": "direct",
@@ -48,12 +60,6 @@
       "proxyReason": "web: the media hosts need a player Referer: master, variant and segment answered 200 with Referer hdplay4u.net or hdplay4u.tv, and the master with no Referer answered 302 to google.com (VM 2026-12-23, host moved to .net); a browser cannot send that. APK direct: neopulse.vip 200 x3, not IP-bound; VM ts-proxy gave 0.18-0.4 Mbit/s on the Fire TV.",
       "checkedAt": "2026-12-19"
     },
-    "insertunit": {
-      "web": "proxy",
-      "apk": "direct",
-      "proxyReason": "web: segments bound to the User-Agent (410 with another), a browser cannot set it. APK direct: interkh.com 200 x3, 3.04 Mbit/s.",
-      "checkedAt": "2026-12-19"
-    },
     "mapple": {
       "web": "off",
       "apk": "device",
@@ -89,12 +95,6 @@
       "proxyReason": "web: bcdnxw mp4 429 without Referer. APK direct: TV log 3.7-4.9 Mbit/s.",
       "checkedAt": "2026-12-19"
     },
-    "nexus": {
-      "web": "proxy",
-      "apk": "direct",
-      "proxyReason": "web: upstream needs UA plus server headers. Dead today (rate limited, canary 670/670 fail); APK default direct with proxy fallback.",
-      "checkedAt": "2026-12-19"
-    },
     "onetouchtv": {
       "web": "proxy",
       "apk": "direct",
@@ -107,6 +107,18 @@
       "apk": "direct",
       "proxyReason": "web: surrealviews.com mp4 browser 0/13 (403). APK 13/13 direct (2026-11). 0 rows today.",
       "checkedAt": "2026-12-19"
+    },
+    "silverline": {
+      "web": "direct",
+      "apk": "direct",
+      "proxyReason": null,
+      "checkedAt": "2026-12-26",
+      "hosts": {
+        "media.silverlinehub.org": {
+          "web": "direct",
+          "apk": "direct"
+        }
+      }
     },
     "vaplayer": {
       "web": "off",

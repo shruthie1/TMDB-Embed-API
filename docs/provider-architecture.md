@@ -85,13 +85,75 @@ Health, quarantine, plays and repair tables stay as they are, keyed by the same 
 
 | Type | Kind | First users |
 |---|---|---|
-| `embed-hls` | data | insertunit |
+| `embed-hls` | data | none (insertunit, its first user, was deleted 2026-12-26) |
 | `catalogue-hls` | data | vidout |
 | `linked` | data | cineverse, gdmirror (link finder, then another provider's code) |
+| `json-source` | data, no code file | atlantic, silverline (2026-12-26) |
 | `code` | one module per provider | the other 11 |
 
-The admin form can create the three data types. A new `code` provider needs a code change.
+The admin form can create the four data types. A new `code` provider needs a code change.
 `linked` rows keep the name of the provider that really failed, so its fault is not charged to the wrong one.
+
+### json-source (owner decision 2026-12-26)
+
+A site whose answer is JSON, or JSON inside a page, is a record only: `type: "json-source"`,
+`entry: null`, and a `source`. Code: `providers/types/json-source.js` (the engine) and
+`providers/types/jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
+`custom:<id>` for shipped and admin records alike.
+
+The record states, as data:
+
+| Key | Meaning |
+|---|---|
+| `engine` | The engine version the record needs. The server has 1. A higher one: the server logs it and skips the record; admin refuses to save it. |
+| `accepts` | `{movie, tv, id}`. `id` is `tmdb` or `imdb`. A title it cannot serve sends no request. |
+| `base`, `requestUrls`, `requestHeaders` | Request templates. Placeholders `{base} {tmdb} {imdb} {season} {episode} {timestamp}`. |
+| `extract` | Where the JSON is: `{from: "json"}` (whole body), `{from: "next-rsc", startKey}` or `{from: "pattern", pattern}` (group 1 is the JSON). |
+| `pick` | Plain dotted paths: `item`, `titleId` (a different id is not listed), `episodes` (season and episode lookup). Per type paths are `{movie, tv}`. |
+| `output`, `fields`, `fileKind` | `files` (one file per audio, `fields.list` and `fields.url`) or `master` (one HLS master, `fields.url`). |
+| `subtitles` | List path, url, language and label paths, id prefix. |
+| `originalAudio` | Values that mean the original audio. Such a file is never labelled from its name, only from its own tag (ffprobe). |
+| `playbackHeaders` | Headers the player sends. `{}` means none. |
+| `statuses` | `notListed`, `throttled` (provider-wide, `retryAfter`), `expired` (the master is refetched once). |
+| `expiry` | `{param, addSec}`: `lib/urlExpiry.js` reads it for the record's `hostRoutes` hosts. No per-host code. |
+| `hooks` | Optional. `{point: name}`, names from the registry only. |
+| `budgetMs`, `stepTimeoutMs` | Optional time limits. `limits` on the record still wins. |
+
+Reused record fields: `label` (log and error words), `state`, `surfaces`, `limits`,
+`hostRoutes` (playback route per host and the expiry hosts), `checks.runtime`, `languages`.
+
+Strict schema: an unknown key, hook point or hook name is an error with its field path.
+Paths are plain dotted paths: no eval, no expressions, no loops.
+
+**Flow.** The engine alone owns fetching (`safeFetch`: https only at every hop, private
+addresses refused, size and time limits), throttling, the title and runtime checks, the language
+rules, drops, errors and the final row shape. Finding the link (`find`) and reading the host's
+file (`readHost`) are separate calls, so a later finder can hand its link to a host record.
+
+**Hook contract.** Five fixed points, each with a default that reads the record:
+
+| Point | Call | Returns | Default |
+|---|---|---|---|
+| `buildRequest` | `(ctx)`, ctx `{title, ids, source, now}` | `{url, headers}` | fills `requestUrls`, `requestHeaders` |
+| `decode` | `(text, ctx)` | text | the text unchanged |
+| `extract` | `(text, ctx)` | the JSON root, or null (not listed) | `extract.from` |
+| `pick` | `(root, ctx)` | `{links, subtitles}` or `{notListed, why}` | `pick`, `fields`, `subtitles` |
+| `label` | `(link, ctx)` | `{audioName, language, original}` | `originalAudio`, language field |
+
+A hook is plain data in, plain data out. It gets no fetch, no file system and no clock beyond
+its input. Its output is checked: a `label` hook cannot mark an original track as a language,
+and a hook's link is still fetched through `safeFetch`. Hooks are repo code registered by name
+in `jsonSourceHooks.js`. Nothing loads at run time from admin, the database or a URL. Admin can
+only choose an existing name. Today the registry is empty; Atlantic and Silverline use the
+defaults. `test/jsonSourceType.test.js` proves the point with a test-only `decode` hook.
+
+**Wrong film.** A runtime mismatch returns an empty list with a drop account: status
+`not_listed`, reason "our filter kept none of N", drop state `dropped-all`, a `policy` drop.
+It is not a breaker miss.
+
+**Old APKs.** 1.2.108 adds a served provider it does not ship when the served entry has a valid
+label (`ProviderRecords.parse`), on only when `state` is on and `surfaces.apk` is true. Rows
+come from the server, so it plays them with the row's route.
 
 ## 4. Resolver contract
 
@@ -185,10 +247,11 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 ## 7. MultiMovies split
 
 - `multimovies` is shown as VidBolt. Its key stays.
-- VidRift, VidOut, InsertUnit, GDMirror, Cineverse, Nexus and HubCloud each get their own group.
-- `lib/linkfinder/multimovies.js` keeps the page lookup. GDMirror, Cineverse and Nexus use it for each play.
+- VidRift, VidOut, GDMirror, Cineverse and HubCloud each get their own group (InsertUnit and Nexus were
+  deleted 2026-12-26).
+- `lib/linkfinder/multimovies.js` keeps the page lookup. GDMirror and Cineverse use it for each play.
   VidBolt and VidRift use it only to repair a host.
-- Each of those three is tested with TMDB and IMDb ids. If the site accepts one, the link finder is dropped for it.
+- Each of those is tested with TMDB and IMDb ids. If the site accepts one, the link finder is dropped for it.
 - Old APKs carry their own label map, so some keep the old names until they update.
 
 ## 8. What each client receives
@@ -219,7 +282,7 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   environment names provider code reads: no admin, Supabase or session values, and no `.env`.
   One test runs, at most 3 wait; a client that hangs up cancels its test. 150 s limit then SIGKILL,
   256 MB heap cap. A folder left by a killed server is removed at the next start.
-- A provider the live server holds off after a site rate limit (NetMirror cool-down, Nexus quota,
+- A provider the live server holds off after a site rate limit (NetMirror cool-down,
   a Retry-After window) is not tested: the answer is 429 `PROVIDER_HELD_OFF` with the end time.
 - Every outgoing connection a provider makes is checked at connect time (`addressGuard.installProviderGuard`):
   fetch, axios and node-fetch, redirects, and pooled http and undici sockets opened outside a provider run.
@@ -230,8 +293,6 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   right before the edit: it was `on` with that hash, it answered live (health `lastOkAt`) after that
   content was put in place and under 24 h before the edit, the edit is under 24 h old, and no test of
   that hash failed. Else it comes back off with notice `RESTORED_OFF`.
-- A Nexus root learned from the MultiMovies page is used only while the configured root is the one it
-  replaced: a root saved later by an admin wins.
 - The edit panel shows per setting: the shipped value, the edited value, a self-heal value, and reset to shipped.
   Raw JSON sits under Advanced.
 - Each row shows the address in use, the last good answer, the last error in words and the breaker.
@@ -242,7 +303,7 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 lib/providers/    records.json  records.js (load, merge)  schema.js  contract.js  clientDoc.js
 lib/pipeline/     one file per stage
 lib/linkfinder/   multimovies.js
-providers/types/  embed-hls.js  catalogue-hls.js  linked.js
+providers/types/  embed-hls.js  catalogue-hls.js  linked.js  json-source.js  jsonSourceHooks.js
 providers/code/   one module per code provider
 providers/registry.js   runs a provider, holds no names
 ```
@@ -273,7 +334,7 @@ A site can change by itself, so a mismatch is checked against the old engine at 
 ## 12. Not part of this work
 
 Found in the review, left unchanged so nothing shifts during the move. Each needs its own decision.
-- VidBolt, VidRift and Nexus do not check for the right film.
+- VidBolt and VidRift do not check for the right film.
 - Late checks can run past the 12 s budget, to about 30 s in the worst case (not measured).
 - A good play reported by the APK does not clear a dead-host mark.
 - `/api/restart` accepts a deleted user's login for up to 12 hours.

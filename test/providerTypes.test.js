@@ -140,11 +140,11 @@ test('linked: a page that lists no title-specific server is "not in its catalogu
 test('linked: failedProvider names the child service that failed', async () => {
     linked._reset();
     const deps = { read: listedPage('https://embed.link.example/m/tt0000001?key=k'), imdbOf: async () => 'tt0000001',
-        resolveLinked: async () => Object.assign([{ url: 'https://cdn.link.example/a.m3u8' }], { upstreamError: 'Some linked services failed: insertunit: insertunit: page HTTP 422 for tt1' }) };
+        resolveLinked: async () => Object.assign([{ url: 'https://cdn.link.example/a.m3u8' }], { upstreamError: 'Some linked services failed: vidout: vidout: master HTTP 404 for tt1' }) };
     const p = linked.create(linkedRecord(), { deps });
     const r = await p.resolve(ctxFor(null, { type: 'movie', tmdbId: '1' }));
     assert.equal(r.status, 'partial');
-    assert.equal(r.failedProvider, 'insertunit');
+    assert.equal(r.failedProvider, 'vidout');
     assert.equal(linked.childFailure('Demo Link: no supported playable sources in published embed (vidrift-partial, linked-page)'), 'vidrift');
     assert.equal(linked.childFailure('linked-http-403, linked-page'), null);
     linked._reset();
@@ -168,14 +168,12 @@ test('the server-only `source` never reaches the client documents', () => {
     assert.ok(!/"source"/.test(seen));
 });
 
-test('parity: insertunit and vidout give the same rows and marks on the new and the old engine', async () => {
+test('parity: vidout gives the same rows and marks on the new and the old engine', async () => {
     const tagged = require('../lib/media/taggedHlsRow');
     const tmdb = require('../utils/tmdb');
     const proof = require('../lib/selfheal/proof');
     const keep = { fetchText: tagged.fetchText, imdb: tmdb.resolveImdbId, rt: proof.runtimeMinutes, env: process.env.PROVIDER_ENGINE_LEGACY };
     const pages = {
-        'https://api.insertunit.ws/embed/imdb/tt8178634': { status: 200, text: 'hls: "https://cdn.iu.example/master.m3u8" cc: [{"url":"https://cdn.iu.example/a.vtt","name":"Eng. full - 3"}]' },
-        'https://cdn.iu.example/master.m3u8': { status: 200, text: MASTER },
         'https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls/movie/857598': { status: 200, text: 'https://cdn.vo.example/master.txt' },
         'https://cdn.vo.example/master.txt': { status: 200, text: MASTER },
     };
@@ -184,7 +182,7 @@ test('parity: insertunit and vidout give the same rows and marks on the new and 
     proof.runtimeMinutes = async () => null;
     const registry = require('../providers/registry');
     try {
-        for (const [name, fn, id] of [['insertunit', 'getInsertunitStreams', '579974'], ['vidout', 'getVidoutStreams', '857598'], ['vidout', 'getVidoutStreams', '1003598']]) {
+        for (const [name, fn, id] of [['vidout', 'getVidoutStreams', '857598'], ['vidout', 'getVidoutStreams', '1003598']]) {
             const info = { name, functionName: fn, file: `${name}.js` };
             const mod = require(`../providers/${name}`);
             const title = { type: 'movie', tmdbId: id, season: null, episode: null };

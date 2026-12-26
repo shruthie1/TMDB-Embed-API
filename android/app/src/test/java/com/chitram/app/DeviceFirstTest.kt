@@ -5,7 +5,6 @@ import com.chitram.app.data.Source
 import com.chitram.app.data.VmHealth
 import com.chitram.app.player.StartRace
 import com.chitram.app.resolve.HostBook
-import com.chitram.app.resolve.InsertunitResolver
 import com.chitram.app.resolve.MappleResolver
 import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
@@ -37,7 +36,7 @@ class DeviceFirstTest {
     private val od = OnDeviceResolver(null, ResolveConfigStore(client, "http://127.0.0.1:9/config", kv), MappleResolver(client, HostBook(kv), kv),
         VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null },
         multimovies = MultiMoviesResolver(client, origin = "http://127.0.0.1:9"), showsst = ShowsstResolver(client), onetouch = OneTouchTvResolver(client),
-        vidrift = VidriftResolver(client), insertunit = InsertunitResolver(client), vidout = VidoutResolver(client))
+        vidrift = VidriftResolver(client), vidout = VidoutResolver(client))
 
     private fun row(id: String, provider: String, lang: String, device: Boolean = true, url: String = "https://x/$id.m3u8") =
         Source(id, provider, provider, url, false, "1080p", emptyList(), listOf(lang), false, false, emptyList(), null, null, false,
@@ -47,7 +46,7 @@ class DeviceFirstTest {
 
     @Test fun everyDeviceProviderStartsWithNoVmGate() {
         assertEquals(listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER, OnDeviceResolver.MULTIMOVIES, OnDeviceResolver.SHOWSST, OnDeviceResolver.ONETOUCH,
-            OnDeviceResolver.VIDRIFT, OnDeviceResolver.INSERTUNIT, OnDeviceResolver.VIDOUT), od.names())
+            OnDeviceResolver.VIDRIFT, OnDeviceResolver.VIDOUT), od.names())
         val src = vmSource()
         assertFalse("no VM-down-only launcher left", src.contains("launchVmDownOnly") || src.contains("vmDownExtras"))
         assertTrue(src.contains("g.onDevice.names()"))
@@ -68,7 +67,7 @@ class DeviceFirstTest {
     /** (a) VM unreachable (call hangs until its timeout): a device Telugu row still starts without waiting on it. */
     @Test fun vmHangingNeverHoldsADeviceRow() = runBlocking {
         val vm = CompletableDeferred<List<Source>>() // never answers
-        val dev = async { delay(100); listOf(row("i", "Insertunit", "Telugu")) }
+        val dev = async { delay(100); listOf(row("i", "VIDOUT", "Telugu")) }
         val t0 = System.currentTimeMillis()
         val first = StartRace().firstMany(vm, listOf(dev), "Telugu")
         val ms = System.currentTimeMillis() - t0

@@ -71,8 +71,7 @@
         "hosts": [
           "www.moviesnexus.fun",
           "moviesnexus.fun"
-        ],
-        "extractor": "nexus"
+        ]
       }
     ],
     "titleTtlSec": 604800,
@@ -176,32 +175,11 @@
     "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
   },
-  "insertunit": {
-    "enabled": true,
-    "prewarm": false,
-    "hlsPatterns": [
-      "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
-      "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
-      "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
-    ],
-    "seasonsPatterns": [
-      "\\bseasons:\\s*\\[",
-      "\"seasons\"\\s*:\\s*\\["
-    ],
-    "base": "https://api.insertunit.ws",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-  },
   "gdmirror": {
     "enabled": true
   },
   "cineverse": {
     "enabled": true
-  },
-  "nexus": {
-    "enabled": true,
-    "candidates": [
-      "https://moviesnexus.fun"
-    ]
   },
   "onetouchtv": {
     "bases": [
@@ -289,6 +267,18 @@
     "budgetMs": 20000,
     "probeSegment": true,
     "prewarm": false
+  },
+  "atlantic": {
+    "enabled": true
+  },
+  "silverline": {
+    "enabled": true
+  },
+  "insertunit": {
+    "enabled": false
+  },
+  "nexus": {
+    "enabled": false
   },
   "providers": [
     {
@@ -432,26 +422,6 @@
       }
     },
     {
-      "id": "insertunit",
-      "label": "Insertunit",
-      "group": "Insertunit",
-      "order": null,
-      "state": "on",
-      "surfaces": {
-        "web": true,
-        "apk": true
-      },
-      "resolveOn": "both",
-      "needsProxy": {
-        "web": true,
-        "apk": false
-      },
-      "client": {
-        "race": true,
-        "muxedTs": false
-      }
-    },
-    {
       "id": "gdmirror",
       "label": "GD mirror",
       "group": "GD mirror",
@@ -475,26 +445,6 @@
       "id": "cineverse",
       "label": "Cineverse",
       "group": "Cineverse",
-      "order": null,
-      "state": "on",
-      "surfaces": {
-        "web": true,
-        "apk": true
-      },
-      "resolveOn": "server",
-      "needsProxy": {
-        "web": true,
-        "apk": false
-      },
-      "client": {
-        "race": true,
-        "muxedTs": false
-      }
-    },
-    {
-      "id": "nexus",
-      "label": "Nexus",
-      "group": "Nexus",
       "order": null,
       "state": "on",
       "surfaces": {
@@ -590,7 +540,47 @@
         "race": false,
         "muxedTs": false
       }
+    },
+    {
+      "id": "atlantic",
+      "label": "Atlantic",
+      "group": "Atlantic",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": false,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
+    },
+    {
+      "id": "silverline",
+      "label": "Silverline",
+      "group": "Silverline",
+      "order": null,
+      "state": "on",
+      "surfaces": {
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": false,
+        "apk": false
+      },
+      "client": {
+        "race": true,
+        "muxedTs": false
+      }
     }
   ],
-  "revision": "bcbbf9fc0e7644cf"
+  "revision": "fdd8d9c2b37e3669"
 }

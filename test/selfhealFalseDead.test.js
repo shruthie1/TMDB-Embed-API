@@ -216,26 +216,6 @@ test('C2 a 429 with Retry-After is honoured; a timeout is slow, never refused; 4
     assert.equal(q.until, Date.parse('2026-12-20T00:00:00Z'));
 });
 
-test('C3 nexus: a 1027 page parks the provider until 00:00 UTC, not 900 s', async () => {
-    const nexus = require('../providers/nexus');
-    const now = Date.parse('2026-12-19T16:51:09Z');
-    const saved = { ...nexus._deps };
-    nexus._reset();
-    Object.assign(nexus._deps, {
-        now: () => now,
-        catalog: async () => ({ servers: [{ name: 'Nexus', url: 'https://www.moviesnexus.fun/x' }] }),
-        read: async () => ({ status: 429, text: `<!DOCTYPE html>${' '.repeat(5000)}Error 1027 The owner has reached their plan limits`, retryAfter: null }),
-    });
-    try {
-        await assert.rejects(nexus.getNexusStreams('579974', 'movie'), (e) => {
-            assert.equal(e.rule, 'quota');
-            assert.equal(e.retryAfter, (Date.parse('2026-12-20T00:00:00Z') - now) / 1000);
-            assert.equal(e.throttleScope, 'provider');
-            return true;
-        });
-    } finally { Object.assign(nexus._deps, saved); nexus._reset(); }
-});
-
 test('C4 header profile: a 429 with Referer, 206 without, tries ONE alternate and learns it per host', async () => {
     const { createHeaderBook, fetchProfiled } = require('../lib/selfheal/headerProfile');
     const lines = [];

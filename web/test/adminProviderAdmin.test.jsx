@@ -191,6 +191,32 @@ describe('provider admin page', () => {
     expect(post.body.source).toMatchObject({ catalogue: 'https://catalogue.example.com/api', entryUrls: { movie: '{base}/movie/{tmdb}' }, masterHeaders: { Referer: '{base}/' } });
   });
 
+  it('create form: json-source shows its address, request and header fields, and the rest of the record as JSON', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': { ...listBody([shipped()]), types: ['embed-hls', 'catalogue-hls', 'linked', 'json-source'] },
+      'POST /api/admin/providers': json({ success: true, provider: {} }, 201),
+    });
+    renderPage();
+    await row('castletv');
+    fireEvent.click(screen.getByRole('button', { name: 'New provider' }));
+    const drawer = screen.getByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('radio', { name: /json-source/ }));
+    expect(within(drawer).getByText(/answer is JSON/)).toBeTruthy();
+    expect(within(drawer).getByDisplayValue('https://api.example.com')).toBeTruthy();
+    expect(within(drawer).getByDisplayValue('{base}/movie?tmdb={tmdb}')).toBeTruthy();
+    fireEvent.change(within(drawer).getByPlaceholderText('myembed'), { target: { value: 'newjson' } });
+    fireEvent.change(within(drawer).getByPlaceholderText('My Embed'), { target: { value: 'New Json' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create (starts off)' }));
+    await giveReason('record only', 'Create');
+    const post = calls.find((c) => c.key === 'POST /api/admin/providers');
+    expect(post.body).toMatchObject({ id: 'newjson', type: 'json-source' });
+    expect(post.body.source).toMatchObject({
+      engine: 1, accepts: { movie: true, tv: true, id: 'tmdb' }, base: 'https://api.example.com',
+      requestUrls: { movie: '{base}/movie?tmdb={tmdb}' }, requestHeaders: { Accept: 'application/json' },
+      extract: { from: 'json' }, output: 'files', fields: { list: 'files', url: 'url' },
+    });
+  });
+
   it('a shipped provider edit shows no source fields', async () => {
     stubApi({ 'GET /api/admin/providers': listBody([shipped()]) });
     renderPage();
@@ -448,7 +474,8 @@ describe('provider admin rules', () => {
   it('limit keys per kind of provider; no example names cooldownMs', () => {
     expect(limitKeys('code')).toEqual(['segmentTimeoutMs']);
     expect(limitKeys('linked')).toEqual(['budgetMs', 'stepTimeoutMs', 'segmentTimeoutMs']);
-    for (const t of ['code', 'embed-hls', 'catalogue-hls', 'linked']) {
+    expect(limitKeys('json-source')).toEqual(['budgetMs', 'stepTimeoutMs', 'segmentTimeoutMs']);
+    for (const t of ['code', 'embed-hls', 'catalogue-hls', 'linked', 'json-source']) {
       const ex = JSON.parse(limitsExample(t));
       expect(Object.keys(ex).filter((k) => k !== 'why').every((k) => limitKeys(t).includes(k))).toBe(true);
     }

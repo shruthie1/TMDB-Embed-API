@@ -159,11 +159,8 @@ test('7: one audit row that clashes in Supabase does not hold back the others', 
 // ---- finding 8 -----------------------------------------------------------------
 test('8: a label edit reaches the rows of the shipped data-type providers', async () => {
     const master = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720', 'v.m3u8', ''].join('\n');
-    const iu = require('../providers/insertunit');
     const vo = require('../providers/vidout');
-    records.applyRow({ id: 'insertunit', changes: { label: 'IURenamed' }, isCustom: false, revision: 1 });
     records.applyRow({ id: 'vidout', changes: { label: 'VORenamed' }, isCustom: false, revision: 1 });
-    assert.match(iu.rowFromMaster(master, 'https://cdn.example/m.m3u8').title, /^IURenamed/);
     assert.match(vo.rowFromMaster(master, 'https://cdn.example/m.m3u8').title, /^VORenamed/);
     // The page lookup (gdmirror's key) answers with a listed server.
     const lf = require('../lib/linkfinder/multimovies');
@@ -190,9 +187,9 @@ test('9: only limits something reads are accepted', async () => {
     assert.equal(code.ok, false, 'a code provider reads no budgetMs');
     const seg = await schema.validateChanges(records.get('netmirror'), { limits: { segmentTimeoutMs: 30000 } }, { shipped: true });
     assert.equal(seg.ok, true);
-    const cool = await schema.validateChanges(records.get('insertunit'), { limits: { cooldownMs: 1000 } }, { shipped: true });
+    const cool = await schema.validateChanges(records.get('vidout'), { limits: { cooldownMs: 1000 } }, { shipped: true });
     assert.equal(cool.ok, false, 'nothing reads cooldownMs');
-    const data = await schema.validateChanges(records.get('insertunit'), { limits: { budgetMs: 5000, stepTimeoutMs: 700 } }, { shipped: true });
+    const data = await schema.validateChanges(records.get('vidout'), { limits: { budgetMs: 5000, stepTimeoutMs: 700 } }, { shipped: true });
     assert.equal(data.ok, true);
 });
 

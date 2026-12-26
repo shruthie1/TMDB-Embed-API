@@ -77,8 +77,7 @@
           "hosts": [
             "www.moviesnexus.fun",
             "moviesnexus.fun"
-          ],
-          "extractor": "nexus"
+          ]
         }
       ],
       "titleTtlSec": 604800,
@@ -87,6 +86,18 @@
       "jsonSearchPath": "/api/search?q={q}&limit=20"
     }
   },
+  "retired": [
+    {
+      "id": "insertunit",
+      "deletedAt": "2026-12-26",
+      "why": "Owner approval 2026-12-26. 410 from datacenters, 422 on every title from VM1, Russian and English audio only, never Telugu. Installed APKs resolve it on the device and turn on a missing section, so it is served as enabled: false."
+    },
+    {
+      "id": "nexus",
+      "deletedAt": "2026-12-26",
+      "why": "Owner approval 2026-12-26. Its site failed daily (manifest format unavailable, daily quota); Atlantic serves the same file CDN (bcdnt.hakunaymatata.com) without signing."
+    }
+  ],
   "providers": [
     {
       "id": "castletv",
@@ -612,99 +623,6 @@
       }
     },
     {
-      "id": "insertunit",
-      "label": "Insertunit",
-      "group": "Insertunit",
-      "type": "embed-hls",
-      "entry": "getInsertunitStreams",
-      "state": "on",
-      "order": null,
-      "surfaces": {
-        "server": true,
-        "web": true,
-        "apk": true
-      },
-      "resolveOn": "both",
-      "needsProxy": {
-        "web": true,
-        "apk": false
-      },
-      "proxyReason": {
-        "code": "user_agent_bound",
-        "note": "web: segments bound to the User-Agent (410 with another), a browser cannot set it. APK direct: interkh.com 200 x3, 3.04 Mbit/s."
-      },
-      "routeCheckedAt": "2026-12-19",
-      "client": {
-        "race": true,
-        "muxedTs": false
-      },
-      "languages": {
-        "from": "stream",
-        "tagsOnly": true
-      },
-      "linkedPage": true,
-      "scored": true,
-      "checks": {
-        "canary": true,
-        "teluguTitles": false,
-        "runtime": true,
-        "secondTitle": null
-      },
-      "heal": {
-        "auto": [],
-        "path": "none",
-        "why": "no heal path and no candidate list; a move shows on the admin page only",
-        "servedToApk": false
-      },
-      "config": {
-        "enabled": true,
-        "prewarm": false,
-        "hlsPatterns": [
-          "\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"",
-          "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"",
-          "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""
-        ],
-        "seasonsPatterns": [
-          "\\bseasons:\\s*\\[",
-          "\"seasons\"\\s*:\\s*\\["
-        ],
-        "base": "https://api.insertunit.ws",
-        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-      },
-      "source": {
-        "pageUrls": {
-          "movie": "{base}/embed/imdb/{imdb}",
-          "tv": "{base}/embed/imdb/{imdb}"
-        },
-        "notListedStatus": [
-          404
-        ],
-        "seasons": {
-          "season": "season",
-          "episodes": "episodes",
-          "episode": "episode",
-          "url": "hls",
-          "subtitles": "cc"
-        },
-        "subtitles": {
-          "pattern": "(?:\\bcc|\"cc\")\\s*:\\s*\\[",
-          "idPrefix": "iu-cc-",
-          "languages": {
-            "рус": "Russian",
-            "русский": "Russian",
-            "укр": "Ukrainian",
-            "украинский": "Ukrainian",
-            "англ": "English",
-            "анг": "English",
-            "eng": "English",
-            "english": "English",
-            "rus": "Russian",
-            "ukr": "Ukrainian"
-          }
-        }
-      }
-    },
-    {
       "id": "gdmirror",
       "label": "GD mirror",
       "group": "GD mirror",
@@ -863,64 +781,6 @@
         },
         "linkFinderServer": "^cineverse$",
         "listedPattern": "data-code=\"(?!{tmdb}:)[^\"]+\""
-      }
-    },
-    {
-      "id": "nexus",
-      "label": "Nexus",
-      "group": "Nexus",
-      "type": "code",
-      "entry": "getNexusStreams",
-      "state": "on",
-      "order": null,
-      "surfaces": {
-        "server": true,
-        "web": true,
-        "apk": true
-      },
-      "resolveOn": "server",
-      "needsProxy": {
-        "web": true,
-        "apk": false
-      },
-      "proxyReason": {
-        "code": "referer_required",
-        "note": "web: upstream needs UA plus server headers. Dead today (rate limited, canary 670/670 fail); APK default direct with proxy fallback."
-      },
-      "routeCheckedAt": "2026-12-19",
-      "client": {
-        "race": true,
-        "muxedTs": false
-      },
-      "languages": {
-        "from": "stream",
-        "tagsOnly": false
-      },
-      "linkedPage": true,
-      "scored": true,
-      "checks": {
-        "canary": true,
-        "teluguTitles": false,
-        "runtime": false,
-        "secondTitle": null
-      },
-      "heal": {
-        "auto": [
-          "host"
-        ],
-        "path": "rediscover",
-        "proof": "candidates: title proof + media byte check",
-        "servedToApk": false
-      },
-      "config": {
-        "enabled": true,
-        "candidates": [
-          "https://moviesnexus.fun"
-        ]
-      },
-      "source": {
-        "root": "https://www.moviesnexus.fun",
-        "linkFinderServer": "^nexus$"
       }
     },
     {
@@ -1218,6 +1078,257 @@
         "budgetMs": 20000,
         "probeSegment": true,
         "prewarm": false
+      }
+    },
+    {
+      "id": "atlantic",
+      "label": "Atlantic",
+      "group": "Atlantic",
+      "type": "json-source",
+      "entry": null,
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": false,
+        "apk": false
+      },
+      "routeCheckedAt": "2026-12-26",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "hostRoutes": [
+        {
+          "host": "bcdnt.hakunaymatata.com",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "why": "2026-12-26: Atlantic files Range 0-1023 206 + ACAO * with no Referer, 429 with a Referer (laptop and VM1); links not IP-bound (laptop link 206 from VM1)."
+        }
+      ],
+      "languages": {
+        "from": "stream",
+        "tagsOnly": false
+      },
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": true,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "none",
+        "why": "one API host and no candidate list; a move shows on the admin page only",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true
+      },
+      "source": {
+        "engine": 1,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://stream.hls.lol",
+        "requestUrls": {
+          "movie": "{base}/mbox?tmdbId={tmdb}&type=movie",
+          "tv": "{base}/mbox?tmdbId={tmdb}&type=tv&seasonId={season}&episodeId={episode}"
+        },
+        "requestHeaders": {
+          "Accept": "application/json"
+        },
+        "extract": {
+          "from": "json"
+        },
+        "pick": {
+          "item": ""
+        },
+        "output": "files",
+        "fields": {
+          "list": "tracks",
+          "url": "url",
+          "quality": "quality",
+          "language": "lang",
+          "codec": "codec",
+          "kind": "kind",
+          "mode": "mode"
+        },
+        "fileKind": "mp4",
+        "subtitles": {
+          "list": "subtitles",
+          "url": [
+            "url"
+          ],
+          "languageHint": [
+            "lang"
+          ],
+          "label": [
+            "label",
+            "lang"
+          ],
+          "idPrefix": "atl-sub"
+        },
+        "originalAudio": [
+          "original"
+        ],
+        "playbackHeaders": {},
+        "statuses": {
+          "notListed": [
+            404
+          ],
+          "throttled": [
+            429
+          ],
+          "expired": []
+        },
+        "expiry": {
+          "param": "t",
+          "addSec": 10500
+        }
+      }
+    },
+    {
+      "id": "silverline",
+      "label": "Silverline",
+      "group": "Silverline",
+      "type": "json-source",
+      "entry": null,
+      "state": "on",
+      "order": null,
+      "surfaces": {
+        "server": true,
+        "web": true,
+        "apk": true
+      },
+      "resolveOn": "server",
+      "needsProxy": {
+        "web": false,
+        "apk": false
+      },
+      "routeCheckedAt": "2026-12-26",
+      "client": {
+        "race": true,
+        "muxedTs": false
+      },
+      "linkedPage": false,
+      "scored": false,
+      "hostRoutes": [
+        {
+          "host": "media.silverlinehub.org",
+          "needsProxy": {
+            "web": false,
+            "apk": false
+          },
+          "why": "2026-12-26: master 200 + ACAO * with no Referer; child playlists and segments unsigned (RRR, Dhootha S1E1)."
+        }
+      ],
+      "languages": {
+        "from": "stream",
+        "tagsOnly": true
+      },
+      "checks": {
+        "canary": true,
+        "teluguTitles": false,
+        "runtime": true,
+        "secondTitle": null
+      },
+      "heal": {
+        "auto": [],
+        "path": "none",
+        "why": "one player host and no candidate list; a move shows on the admin page only",
+        "servedToApk": false
+      },
+      "config": {
+        "enabled": true
+      },
+      "source": {
+        "engine": 1,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://player.silverlinehub.org",
+        "requestUrls": {
+          "movie": "{base}/?tmdb_id={tmdb}&_={timestamp}",
+          "tv": "{base}/?tmdb_id={tmdb}&type=series&_={timestamp}"
+        },
+        "requestHeaders": {
+          "Accept": "text/html",
+          "Cache-Control": "no-cache",
+          "Pragma": "no-cache"
+        },
+        "extract": {
+          "from": "next-rsc",
+          "startKey": {
+            "movie": "playback",
+            "tv": "initialData"
+          }
+        },
+        "pick": {
+          "item": {
+            "movie": "playback",
+            "tv": "initialData.data"
+          },
+          "titleId": {
+            "movie": "tmdbId",
+            "tv": "series.tmdb_id"
+          },
+          "episodes": {
+            "seasons": "seasons",
+            "seasonNumber": "season_number",
+            "list": "episodes",
+            "episodeNumber": "episode_number",
+            "ready": "is_ready"
+          }
+        },
+        "output": "master",
+        "fields": {
+          "url": {
+            "movie": "hls",
+            "tv": "playback.hls"
+          }
+        },
+        "subtitles": {
+          "list": "subtitles",
+          "url": [
+            "url",
+            "file",
+            "src"
+          ],
+          "language": [
+            "language",
+            "lang"
+          ],
+          "label": [
+            "label"
+          ],
+          "idPrefix": "sl-sub"
+        },
+        "playbackHeaders": {},
+        "statuses": {
+          "notListed": [
+            404
+          ],
+          "throttled": [
+            429
+          ],
+          "expired": [
+            410
+          ]
+        }
       }
     }
   ]

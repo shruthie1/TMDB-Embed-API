@@ -186,51 +186,23 @@ test('round 4 F: a host with public and private answers is reached on the public
     assert.equal(guard.isPublicAddress('::ffff:127.0.0.1'), false);
 });
 
-test('round 4 J: an admin nexus root beats the root learned from the MultiMovies page; a root learned after the save is used', async () => {
-    const lf = require.resolve('../lib/linkfinder/multimovies');
-    const realLf = require.cache[lf];
-    let moved = 'https://moved-one.example';
-    require.cache[lf] = { id: lf, filename: lf, loaded: true, exports: { server: async () => ({ status: 'listed', server: { url: `${moved}/` } }) } };
-    const nexus = require('../providers/nexus');
-    const asked = [];
-    const realRead = nexus._deps.read;
-    nexus._deps.read = async (url) => { asked.push(new URL(url).origin); throw new Error('down'); };
-    const firstAsked = async () => { asked.length = 0; await nexus.getNexusStreams('27205', 'movie').catch(() => {}); return asked[0]; };
-    try {
-        nexus._reset();
-        const shippedRoot = new URL(nexus.ROOT).origin;
-        assert.equal(await firstAsked(), shippedRoot, 'first call: the configured root');
-        assert.equal(await firstAsked(), 'https://moved-one.example', 'later calls: the learned root');
-        records.setOverlay([{ id: 'nexus', changes: { source: { root: 'https://admin-root.example' } }, isCustom: false, revision: 1, deletedAt: null }]);
-        assert.equal(await firstAsked(), 'https://admin-root.example', 'an admin root saved later beats the learned root');
-        moved = 'https://moved-two.example';
-        await firstAsked(); // the admin root fails: the page names a new root over it
-        assert.equal(await firstAsked(), 'https://moved-two.example', 'a root learned after the save is used, like a heal');
-    } finally {
-        nexus._deps.read = realRead; nexus._reset(); records.setOverlay([]);
-        if (realLf) require.cache[lf] = realLf; else delete require.cache[lf];
-    }
-});
-
-test('round 4 A: the rate limits of netmirror, multimovies, hubcloud and nexus go into a test child and come back', () => {
+test('round 4 A: the rate limits of netmirror, multimovies and hubcloud go into a test child and come back', () => {
     const throttles = require('../lib/providers/throttles');
     const later = Date.now() + 3600e3;
-    for (const f of ['../providers/multimovies', '../providers/hubcloud', '../providers/nexus']) require(f);
-    throttles.absorb({ multimovies: { until: later }, hubcloud: { 'https://hub.example': later }, nexus: { until: later },
+    for (const f of ['../providers/multimovies', '../providers/hubcloud']) require(f);
+    throttles.absorb({ multimovies: { until: later }, hubcloud: { 'https://hub.example': later },
         netmirror: { v: 1, throttle: { until: later, nextMs: 1200000, reason: 'test' }, newtv: { blockedUntil: later, reason: 'test' }, bucket: { tokens: 0, at: Date.now() } } });
     const s = throttles.snapshot();
     assert.equal(s.multimovies.until, later);
     assert.equal(s.hubcloud['https://hub.example'], later);
-    assert.equal(s.nexus.until, later);
     assert.equal(s.netmirror.throttle.until, later);
     assert.equal(s.netmirror.newtv.blockedUntil, later);
     assert.ok(s.netmirror.bucket.tokens < 1);
     assert.deepEqual(s.netmirror.cache, {}, 'cached answers stay out: a draft asks its own address');
     assert.equal(throttles.blockedUntil('netmirror'), later);
-    assert.equal(throttles.blockedUntil('nexus'), later);
     assert.equal(throttles.blockedUntil('multimovies'), 0, 'multimovies only slows VidBolt: still testable');
-    throttles.absorb({ nexus: { until: Date.now() - 1 } });
-    assert.equal(throttles.snapshot().nexus.until, later, 'the later limit is kept');
-    require('../providers/nexus')._reset(); require('../providers/hubcloud')._reset();
+    throttles.absorb({ multimovies: { until: Date.now() - 1 } });
+    assert.equal(throttles.snapshot().multimovies.until, later, 'the later limit is kept');
+    require('../providers/hubcloud')._reset();
     require('../utils/netmirrorGuard').guard.reset();
 });

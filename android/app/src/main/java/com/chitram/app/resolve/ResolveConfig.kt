@@ -127,16 +127,6 @@ data class MultiMoviesConfig(
     val resolvePath: String = "/api/resolve",
 )
 
-data class InsertunitConfig(
-    val enabled: Boolean = true,
-    val base: String = InsertunitResolver.ORIGIN,
-    val userAgent: String = InsertunitResolver.UA,
-    val budgetMs: Long = 12_000,
-    val stepTimeoutMs: Long = 6000,
-    val hlsPatterns: List<String> = listOf("\\bhls:\\s*\"(https?:\\/\\/[^\"]+)\"", "\"hls\"\\s*:\\s*\"(https?:\\/\\/[^\"]+)\"", "\\bfile:\\s*\"(https?:\\/\\/[^\"]+\\.m3u8[^\"]*)\""),
-    val seasonsPatterns: List<String> = listOf("\\bseasons:\\s*\\[", "\"seasons\"\\s*:\\s*\\["),
-)
-
 data class VidoutConfig(
     val enabled: Boolean = true,
     val base: String = VidoutResolver.ORIGIN,
@@ -194,7 +184,6 @@ data class ResolveConfig(
     val netmirror: NetmirrorConfig = NetmirrorConfig(),
     val castletv: CastleConfig = CastleConfig(),
     val multimovies: MultiMoviesConfig = MultiMoviesConfig(),
-    val insertunit: InsertunitConfig = InsertunitConfig(),
     val vidout: VidoutConfig = VidoutConfig(),
     val hubcloud: HubcloudConfig = HubcloudConfig(),
     val showsst: ShowsstConfig = ShowsstConfig(),
@@ -234,7 +223,6 @@ data class ResolveConfig(
         if (enabled("castletv")) urls += castletv.bases
         if (enabled("multimovies")) urls += multimovies.bases
         if (enabled("netmirror")) urls += netmirror.domains.take(1)
-        if (enabled("insertunit")) urls += insertunit.base
         if (enabled("vidout")) urls += vidout.base
         if (enabled("hubcloud")) urls += hubcloud.base
         if (enabled("showsst")) urls += showsst.mirrors.flatMap { listOf(it.api, it.player) }
@@ -244,12 +232,12 @@ data class ResolveConfig(
     }
 
     fun enabled(provider: String): Boolean = provider !in disabled && routes[provider] != "off" && providers[provider]?.on != false &&
-        (provider != "insertunit" || insertunit.enabled) && (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
+        (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
 
     fun fingerprint(provider: String): String {
         val section: Any = when(provider) {
             "mapple" -> mapple; "vaplayer" -> vaplayer; "netmirror" -> netmirror
-            "castletv" -> castletv; "multimovies" -> multimovies; "insertunit" -> insertunit; "vidout" -> vidout; "hubcloud" -> hubcloud; "showsst" -> showsst; "vidrift" -> vidrift; "onetouchtv" -> onetouchtv
+            "castletv" -> castletv; "multimovies" -> multimovies; "vidout" -> vidout; "hubcloud" -> hubcloud; "showsst" -> showsst; "vidrift" -> vidrift; "onetouchtv" -> onetouchtv
             else -> "builtin"
         }
         return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${routes[provider]}|$section".toByteArray())
@@ -260,9 +248,9 @@ data class ResolveConfig(
         /** Owner 2026-11-22: the Telugu workhorses that resolve on the device. */
         val DEFAULT_PREWARM = setOf("mapple", "vidrift", "multimovies", "castletv", "netmirror")
         /** Sections that may carry `prewarm` (every on-device provider). */
-        private val PREWARM_SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidrift", "showsst", "onetouchtv", "insertunit", "vidout", "hubcloud")
+        private val PREWARM_SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidrift", "showsst", "onetouchtv", "vidout", "hubcloud")
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-        private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "insertunit", "vidout", "hubcloud", "showsst", "vidrift", "onetouchtv")
+        private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidout", "hubcloud", "showsst", "vidrift", "onetouchtv")
 
         /**
          * A JSON object with at least one known provider section. A 200 such as
@@ -291,7 +279,6 @@ data class ResolveConfig(
                 multimovies = (root["multimovies"] as? JsonObject)?.let { o ->
                     MultiMoviesConfig(bases = o.hosts("bases") ?: d.multimovies.bases, resolvePath = o.path("resolvePath") ?: d.multimovies.resolvePath)
                 } ?: d.multimovies,
-                insertunit = (root["insertunit"] as? JsonObject)?.let { insertunit(it) } ?: d.insertunit,
                 vidout = (root["vidout"] as? JsonObject)?.let { vidout(it) } ?: d.vidout,
                 hubcloud = (root["hubcloud"] as? JsonObject)?.let { o ->
                     HubcloudConfig(o.bool("enabled") ?: d.hubcloud.enabled, endpoint(o,"base",d.hubcloud.base),
@@ -360,18 +347,10 @@ data class ResolveConfig(
             return ShowsstConfig(mirrors.takeIf { it.isNotEmpty() } ?: ShowsstResolver.MIRRORS)
         }
 
-        private fun patterns(o: JsonObject, key: String, fallback: List<String>): List<String> =
-            o.strings(key)?.take(8)?.filter { it.length <= 512 && runCatching { Regex(it) }.isSuccess }?.takeIf { it.isNotEmpty() } ?: fallback
         private fun endpoint(o: JsonObject, key: String, fallback: String): String = o.str(key)?.takeIf {
             runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null && u.fragment == null }.getOrDefault(false)
         }?.trimEnd('/') ?: fallback
         private fun agent(o: JsonObject, fallback: String): String = o.str("userAgent")?.takeIf { it.length <= 600 && !it.contains('\r') && !it.contains('\n') } ?: fallback
-        private fun insertunit(o: JsonObject): InsertunitConfig {
-            val d=InsertunitConfig()
-            return InsertunitConfig(o.bool("enabled") ?: d.enabled,endpoint(o,"base",d.base),agent(o,d.userAgent),
-                o.long("budgetMs")?.coerceIn(1000,60_000) ?: d.budgetMs,o.long("stepTimeoutMs")?.coerceIn(500,20_000) ?: d.stepTimeoutMs,
-                patterns(o,"hlsPatterns",d.hlsPatterns),patterns(o,"seasonsPatterns",d.seasonsPatterns))
-        }
         private fun vidout(o: JsonObject): VidoutConfig {
             val d=VidoutConfig()
             return VidoutConfig(o.bool("enabled") ?: d.enabled,endpoint(o,"base",d.base),endpoint(o,"catalogue",d.catalogue),agent(o,d.userAgent),

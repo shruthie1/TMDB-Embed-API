@@ -33,11 +33,13 @@ class ProviderRecordsTest {
     }
 
     @Test fun groupsAndLabelsMatchTheOldMap() {
-        val oldMm = mapOf("multimovies" to "VidBolt", "vidrift" to "Vidrift", "insertunit" to "Insertunit", "vidout" to "VIDOUT", "gdmirror" to "GD mirror", "cineverse" to "Cineverse", "nexus" to "Nexus")
+        val oldMm = mapOf("multimovies" to "VidBolt", "vidrift" to "Vidrift", "vidout" to "VIDOUT", "gdmirror" to "GD mirror", "cineverse" to "Cineverse")
+        // Added 2026-12-26 with their own record group and label.
+        val added = mapOf("atlantic" to "Atlantic", "silverline" to "Silverline")
         for (p in ShippedProviders.LIST.map { it.id } + "unknownone") {
             val s = row(p)!!
-            val group = if (p == "hubcloud") "HubCloud" else oldMm[p] ?: p
-            val label = if (p == "hubcloud") "HubCloud" else oldMm[p]
+            val group = if (p == "hubcloud") "HubCloud" else added[p] ?: oldMm[p] ?: p
+            val label = if (p == "hubcloud") "HubCloud" else added[p] ?: oldMm[p]
             assertEquals(p, group, ProviderFamilies.group(s))
             assertEquals(p, label, ProviderFamilies.label(s))
         }
@@ -49,14 +51,14 @@ class ProviderRecordsTest {
 
     @Test fun checkLabelsMatchTheOldNamesExceptVidBoltAndShowsSt() {
         val old = mapOf("mapple" to "Mapple", "vaplayer" to "VaPlayer", "castletv" to "CastleTV", "netmirror" to "NetMirror",
-            "showsst" to "ShowsSt", "onetouchtv" to "OneTouchTV", "vidrift" to "Vidrift", "insertunit" to "Insertunit", "vidout" to "VIDOUT", "hubcloud" to "HubCloud")
+            "showsst" to "ShowsSt", "onetouchtv" to "OneTouchTV", "vidrift" to "Vidrift", "vidout" to "VIDOUT", "hubcloud" to "HubCloud")
         for ((id, name) in old) assertEquals(name, OnDeviceResolver.displayName(id))
         assertEquals("VidBolt", OnDeviceResolver.displayName("multimovies"))
         assertEquals("someone", OnDeviceResolver.displayName("someone"))
     }
 
     @Test fun deviceTwinsAndMuxedTsMatchTheOldSets() {
-        val oldTwins = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "insertunit", "vidout", "hubcloud")
+        val oldTwins = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "vidout", "hubcloud")
         for (p in ShippedProviders.LIST.map { it.id }) {
             assertEquals(p, p in oldTwins, FailPolicy.hasDeviceTwin(p))
             assertEquals(p, p in setOf("castletv", "vidrock"), TsAudioSwap.wanted(row(p, langs = listOf("Telugu", "Tamil"))!!))

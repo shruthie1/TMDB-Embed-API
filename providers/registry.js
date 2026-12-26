@@ -12,8 +12,12 @@ const providerCache = new Map();
 // by id; it can decide ties.
 // A custom record (admin-made, data type) has no file: `custom:<id>`, built
 // from the record by its type's create() (customModule below).
+// A record with no code file: admin-made, or a shipped record of a type that
+// runs from data alone (json-source: providers/types/json-source.js).
+const FILELESS_TYPES = Object.freeze(['json-source']);
+const fileless = (id) => records.isCustom(id) || FILELESS_TYPES.includes((records.get(id) || {}).type);
 function getProviderFiles() {
-  return records.serverOrder().map((id) => (records.isCustom(id)
+  return records.serverOrder().map((id) => (fileless(id)
     ? { name: id, file: `custom:${id}`, functionName: 'legacy', custom: true }
     : { name: id, file: `${id}.js`, functionName: records.get(id).entry }));
 }
@@ -30,26 +34,29 @@ function customDeps(record) {
     imdbOf: (type, tmdbId) => require('../utils/tmdb').resolveImdbId(type, tmdbId),
     runtimeMinutes: (tmdbId) => require('../lib/selfheal/proof').runtimeMinutes(tmdbId),
     fetchPage: (url, options = {}) => safe.fetchPage(url, options),
+    read: (url, options = {}) => safe.read(url, options),
   };
 }
-const CUSTOM_TYPES = Object.freeze(['embed-hls', 'catalogue-hls', 'linked']);
+const CUSTOM_TYPES = Object.freeze(['embed-hls', 'catalogue-hls', 'linked', 'json-source']);
 /** The resolver of a data-type record ({ resolve, legacy }), built by its type. Throws on a bad record. */
 function customResolver(record, opts = {}) {
   if (!CUSTOM_TYPES.includes(record.type)) throw new Error(`${record.id}: type ${record.type} cannot run from a record`);
   // sandbox: admin patterns run in the pattern worker with a hard time limit.
   // trial: an admin test; nothing it learns or counts reaches the live provider.
-  return require(`./types/${record.type}`).create(record, { deps: opts.deps || customDeps(record), sandbox: true, trial: Boolean(opts.trial),
-    ...(opts.limits ? { limits: opts.limits } : {}) });
+  // A shipped json-source record: its patterns are the shipped ones (no worker), and it reads the live record.
+  const shipped = records.isShipped(record.id);
+  return require(`./types/${record.type}`).create(record, { deps: opts.deps || customDeps(record), sandbox: !shipped, trial: Boolean(opts.trial),
+    ...(opts.current ? { current: opts.current } : {}), ...(opts.limits ? { limits: opts.limits } : {}) });
 }
 const customCache = new Map();
 function customModule(id) {
   const record = records.get(id);
-  if (!record || !records.isCustom(id)) return null;
+  if (!record || !fileless(id)) return null;
   const hit = customCache.get(id);
   if (hit && hit.record === record) return hit.module;
   let module = null;
   try {
-    const r = customResolver(record);
+    const r = customResolver(record, records.isShipped(id) ? { current: () => records.get(id) } : {});
     module = { resolve: r.resolve, legacy: r.legacy };
   } catch (e) {
     console.error(`Failed to build custom provider ${id}:`, e.message);

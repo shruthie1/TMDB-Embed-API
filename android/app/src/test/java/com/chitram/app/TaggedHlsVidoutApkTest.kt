@@ -1,9 +1,7 @@
 package com.chitram.app
 
 import com.chitram.app.resolve.Hls
-import com.chitram.app.resolve.InsertunitResolver
 import com.chitram.app.resolve.Resolved
-import com.chitram.app.resolve.StepException
 import com.chitram.app.resolve.TaggedHls
 import com.chitram.app.resolve.VidoutResolver
 import kotlinx.coroutines.runBlocking
@@ -17,15 +15,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * APK Insertunit + VIDOUT (server twins providers/insertunit.js, providers/vidout.js),
- * on pages and masters recorded 2026-11-24 (signatures redacted). Language comes
- * only from the master's LANGUAGE tags.
+ * APK tagged masters + VIDOUT (server twins lib/media/taggedHlsRow.js,
+ * providers/vidout.js), on masters recorded 2026-11-24 (signatures redacted).
+ * Language comes only from the master's LANGUAGE tags. The Insertunit
+ * resolver tests went with Insertunit (deleted 2026-12-26); its recorded
+ * masters stay as TaggedHls fixtures.
  */
-class InsertunitVidoutApkTest {
+class TaggedHlsVidoutApkTest {
     private val s = MockWebServer()
     private val base = s.url("").toString().trimEnd('/')
     private val client = OkHttpClient()
@@ -38,18 +37,6 @@ class InsertunitVidoutApkTest {
     private fun langs(r: Resolved) = Hls.languages(r.audio).mapNotNull(com.chitram.app.data.Ranking::languageLabel)
 
     // ---- pure ------------------------------------------------------------
-
-    @Test fun moviePageGivesTheHlsMaster() {
-        val m = InsertunitResolver.masterFromPage(Fixtures.read("insertunit/rrr-page.html"), "movie", 0, 0)
-        assertTrue(m!!.startsWith("https://") && m.contains("master.m3u8"))
-    }
-
-    @Test fun tvPageGivesTheEpisodeMasterAndNullWhenAbsent() {
-        val page = Fixtures.read("insertunit/tv-page.html")
-        assertTrue(InsertunitResolver.masterFromPage(page, "tv", 1, 1)!!.startsWith("https://"))
-        assertNull(InsertunitResolver.masterFromPage(page, "tv", 99, 1))
-        assertNull(InsertunitResolver.masterFromPage("<html>no player</html>", "movie", 0, 0))
-    }
 
     @Test fun rrrMasterKeepsOneAudioGroupAndEveryTaggedLanguage() {
         val r = TaggedHls.row(rrrMaster, "https://x.test/master.m3u8", "insertunit", "Insertunit", mapOf("User-Agent" to "ua"))!!
@@ -111,44 +98,6 @@ class InsertunitVidoutApkTest {
 
     // ---- network (MockWebServer) ----------------------------------------
 
-    private fun serveInsertunit(pageCode: Int = 200, master: String = rrrMaster) {
-        s.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.getHeader("User-Agent") != InsertunitResolver.UA) return MockResponse().setResponseCode(410)
-                val p = request.path!!
-                return when {
-                    p == "/embed/imdb/tt8178634" -> if (pageCode != 200) MockResponse().setResponseCode(pageCode)
-                        else MockResponse().setBody("<script>new Playerjs({hls: \"$base/hls/master.m3u8?sig=x\", poster: \"\"})</script>")
-                    p.startsWith("/hls/master.m3u8") -> MockResponse().setBody(master)
-                    else -> MockResponse().setResponseCode(404)
-                }
-            }
-        }
-    }
-
-    @Test fun insertunitResolvesOneTeluguRowWithThePageUserAgent() = runBlocking {
-        serveInsertunit()
-        val rows = InsertunitResolver(client, origin = base).resolveAll("movie", 579974, "tt8178634", 0, 0)
-        assertEquals(1, rows.size)
-        assertTrue(langs(rows[0]).contains("Telugu"))
-        assertEquals(mapOf("User-Agent" to InsertunitResolver.UA), rows[0].headers)
-        assertEquals("insertunit", rows[0].provider)
-    }
-
-    @Test fun insertunitNotFoundIsNoRowsAndServerErrorThrows() = runBlocking {
-        serveInsertunit(pageCode = 404)
-        assertEquals(0, InsertunitResolver(client, origin = base).resolveAll("movie", 1, "tt8178634", 0, 0).size)
-        serveInsertunit(pageCode = 503)
-        try { InsertunitResolver(client, origin = base).resolveAll("movie", 1, "tt8178634", 0, 0); fail("no throw") } catch (_: StepException) {}
-    }
-
-    @Test fun insertunitNeverGuessesAnEpisodeOrAnImdbId() = runBlocking {
-        serveInsertunit()
-        assertEquals(0, InsertunitResolver(client, origin = base).resolveAll("tv", 1, "tt8178634", 0, 0).size)
-        assertEquals(0, InsertunitResolver(client, origin = base).resolveAll("movie", 1, null, 0, 0).size)
-        assertEquals(0, s.requestCount)
-    }
-
     private fun serveVidout(catalogue: Map<String, String>) {
         s.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -187,7 +136,7 @@ class InsertunitVidoutApkTest {
         val line = com.chitram.app.resolve.OnDeviceResolver.rowsSuffix(listOf(src))
         assertTrue(line, line.startsWith(" rows=1 langs=[") && line.contains("Telugu"))
         assertEquals("", com.chitram.app.resolve.OnDeviceResolver.rowsSuffix(null))
-        assertEquals("insertunit", com.chitram.app.resolve.OnDeviceResolver.nameFor("Insertunit"))
+        assertNull("a deleted provider is not resolved on the device", com.chitram.app.resolve.OnDeviceResolver.nameFor("Insertunit"))
         assertEquals("vidout", com.chitram.app.resolve.OnDeviceResolver.nameFor("vidout"))
     }
 }

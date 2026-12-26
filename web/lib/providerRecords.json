@@ -140,26 +140,6 @@
   }
  },
  {
-  "id": "insertunit",
-  "label": "Insertunit",
-  "group": "Insertunit",
-  "order": null,
-  "state": "on",
-  "surfaces": {
-   "web": true,
-   "apk": true
-  },
-  "resolveOn": "both",
-  "needsProxy": {
-   "web": true,
-   "apk": false
-  },
-  "client": {
-   "race": true,
-   "muxedTs": false
-  }
- },
- {
   "id": "gdmirror",
   "label": "GD mirror",
   "group": "GD mirror",
@@ -183,26 +163,6 @@
   "id": "cineverse",
   "label": "Cineverse",
   "group": "Cineverse",
-  "order": null,
-  "state": "on",
-  "surfaces": {
-   "web": true,
-   "apk": true
-  },
-  "resolveOn": "server",
-  "needsProxy": {
-   "web": true,
-   "apk": false
-  },
-  "client": {
-   "race": true,
-   "muxedTs": false
-  }
- },
- {
-  "id": "nexus",
-  "label": "Nexus",
-  "group": "Nexus",
   "order": null,
   "state": "on",
   "surfaces": {
@@ -296,6 +256,46 @@
   },
   "client": {
    "race": false,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "atlantic",
+  "label": "Atlantic",
+  "group": "Atlantic",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "server",
+  "needsProxy": {
+   "web": false,
+   "apk": false
+  },
+  "client": {
+   "race": true,
+   "muxedTs": false
+  }
+ },
+ {
+  "id": "silverline",
+  "label": "Silverline",
+  "group": "Silverline",
+  "order": null,
+  "state": "on",
+  "surfaces": {
+   "web": true,
+   "apk": true
+  },
+  "resolveOn": "server",
+  "needsProxy": {
+   "web": false,
+   "apk": false
+  },
+  "client": {
+   "race": true,
    "muxedTs": false
   }
  }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Every provider the phone can resolve itself (mapple, vaplayer, NetMirror,
- * CastleTV, MultiMovies, showsst, OneTouchTV, Vidrift, Insertunit, VIDOUT),
+ * CastleTV, MultiMovies, showsst, OneTouchTV, Vidrift, VIDOUT, HubCloud),
  * from the device's own (residential) IP. Owner 2026-11-24 (device-first): each
  * of them runs on every start, VM up or down; the VM is asked only for what the
  * phone cannot do (VM-required providers, hybrid audio, file language tags).
@@ -53,8 +53,7 @@ class OnDeviceResolver(
     private val onetouch: OneTouchTvResolver? = api?.let { OneTouchTvResolver(it.client) },
     /** Vidrift Orion (RRR Telugu), on every start (device-first). */
     private val vidrift: VidriftResolver? = api?.let { VidriftResolver(it.client, hosts = mapple.hostBook) },
-    /** Insertunit and VIDOUT (MultiMovies servers, tagged Telugu masters), on every start (device-first). */
-    private val insertunit: InsertunitResolver? = api?.let { InsertunitResolver(it.client) },
+    /** VIDOUT (MultiMovies server, tagged Telugu masters), on every start (device-first). Insertunit was deleted 2026-12-26. */
     private val vidout: VidoutResolver? = api?.let { VidoutResolver(it.client) },
     private val hubcloud: HubcloudResolver? = api?.let { HubcloudResolver(it.client) },
     /**
@@ -129,7 +128,7 @@ class OnDeviceResolver(
     fun names(): List<String> =
         listOf(MAPPLE, VAPLAYER) + listOfNotNull(NETMIRROR.takeIf { netmirror != null }, CASTLE.takeIf { castle != null }, MULTIMOVIES.takeIf { multimovies != null },
             SHOWSST.takeIf { showsst != null }, ONETOUCH.takeIf { onetouch != null }, VIDRIFT.takeIf { vidrift != null },
-            INSERTUNIT.takeIf { insertunit != null }, VIDOUT.takeIf { vidout != null }, HUBCLOUD.takeIf { hubcloud != null })
+            VIDOUT.takeIf { vidout != null }, HUBCLOUD.takeIf { hubcloud != null })
 
     fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null): List<Deferred<Source?>> =
         names().map { n -> scope.async(kotlinx.coroutines.Dispatchers.Default) { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
@@ -248,7 +247,7 @@ class OnDeviceResolver(
         if (!fresh && kotlin.coroutines.coroutineContext[Prewarming] == null) claimWarm(name, type, id, season, episode, preferred)?.let { w -> return awaitWarm(name, w, later) }
         if (name == MULTIMOVIES) return resolveMultiMovies(type, id, season, episode, codecs, fresh, originalLang, preferred)
         if (name == VIDRIFT) return resolveVidrift(type, id, season, episode, codecs, fresh, originalLang)
-        if (name == INSERTUNIT || name == VIDOUT || name == HUBCLOUD) return resolveTagged(name, type, id, season, episode, codecs, fresh)
+        if (name == VIDOUT || name == HUBCLOUD) return resolveTagged(name, type, id, season, episode, codecs, fresh)
         if (name == SHOWSST || name == ONETOUCH) return resolveRows(name, type, id, season, episode, codecs, fresh, title)
         if (name != NETMIRROR) return listOfNotNull(resolveOne(name, type, id, season, episode, codecs, preferred, fresh, title, later))
         val titleKey = "$type:$id:$season:$episode"
@@ -356,21 +355,18 @@ class OnDeviceResolver(
         }.orEmpty()
     }
 
-    /** Insertunit / VIDOUT: one tagged master each, bounded by its budget (server budgetMs). */
+    /** VIDOUT / HubCloud: one tagged master each, bounded by its budget (server budgetMs). */
     private suspend fun resolveTagged(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean): List<Source> {
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return emptyList()
-        if (name == INSERTUNIT && insertunit == null || name == VIDOUT && vidout == null || name == HUBCLOUD && hubcloud == null) return emptyList()
+        if (name == VIDOUT && vidout == null || name == HUBCLOUD && hubcloud == null) return emptyList()
         val cfg = cfgNow()
         if (!cfg.enabled(name)) return emptyList()
-        val budget = when (name) { INSERTUNIT -> cfg.insertunit.budgetMs; HUBCLOUD -> cfg.hubcloud.budgetMs; else -> cfg.vidout.budgetMs }
+        val budget = when (name) { HUBCLOUD -> cfg.hubcloud.budgetMs; else -> cfg.vidout.budgetMs }
         return guarded(name, titleKey) {
             var timedOut = true
             val r = withTimeoutOrNull(budget + 2_000) {
-                val out = if (name == INSERTUNIT) {
-                    val imdb = withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }
-                    insertunit!!.resolveAll(type, id, imdb, season, episode, budgetMs = budget, cfg = cfg.insertunit)
-                } else if (name == HUBCLOUD) {
+                val out = if (name == HUBCLOUD) {
                     // The id only saves a redirect here: a slow lookup must not hold the title.
                     val imdb = if (type == "tv" || type == "series") null else withTimeoutOrNull(HUBCLOUD_IMDB_WAIT_MS) {
                         try { imdbFor(type, id) } catch (error: Exception) {
@@ -441,7 +437,7 @@ class OnDeviceResolver(
         finally { if (later != null && !later.handedOff) later.deliver(null) }
 
     private suspend fun resolveOneNow(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String, fresh: Boolean, title: String?, later: MappleResolver.Later?): Source? {
-        if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == INSERTUNIT || name == VIDOUT || name == HUBCLOUD) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
+        if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == VIDOUT || name == HUBCLOUD) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return null
         var repair: RepairBook.Repair? = null
@@ -952,7 +948,6 @@ class OnDeviceResolver(
         const val SHOWSST = "showsst"
         const val ONETOUCH = "onetouchtv"
         const val VIDRIFT = "vidrift"
-        const val INSERTUNIT = "insertunit"
         const val VIDOUT = "vidout"
         const val HUBCLOUD = "hubcloud"
         const val NOTE_NOT_ON_NETMIRROR = "Not on NetMirror"
@@ -981,7 +976,6 @@ class OnDeviceResolver(
             SHOWSST -> SHOWSST
             ONETOUCH -> ONETOUCH
             VIDRIFT -> VIDRIFT
-            INSERTUNIT -> INSERTUNIT
             VIDOUT -> VIDOUT
             HUBCLOUD -> HUBCLOUD
             else -> null

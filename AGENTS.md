@@ -725,8 +725,8 @@ tables. Do not write OTT/prep/account tables for provider repairs.
   local table; local rows always win.
 - `lib/selfheal/candidates.js`: `<name>.candidates` in resolve-config, tried
   only inside a rediscover, adopted only after title proof plus a media byte
-  check. nexus lists `https://moviesnexus.fun`; vidout and insertunit have no
-  known alternative. Cineverse has no host of its own (MultiMovies hub).
+  check. No built-in provider lists candidates now (nexus, the only one, was
+  deleted 2026-12-26); vidout has no known alternative. Cineverse has no host of its own (MultiMovies hub).
 - Migration: `migrations/20261223_chitram_selfheal_history.sql`. Not applied
   anywhere yet; rollback SQL is in its header.
 
@@ -768,6 +768,47 @@ matrix: only implemented discovery contracts are marked automatic.
   The loader ignores unknown keys; clean them by hand. `.env` `FEBBOX_CLIENT_ID`/`_SECRET` are unused.
 - Only the registry's AsyncLocalStorage was Showbox code. The others (`lib/mmhub/resolveContext.js`,
   multimovies, vidrift, `utils/upstreamBase.js`, `lib/runtime/requestId.js`) serve live providers.
+
+- 2026-12-26, owner approval: **Nexus** and **InsertUnit** are deleted. Nexus (moviesnexus.fun)
+  was down daily and "manifest format unavailable" had no fix; Atlantic reaches the same MovieBox
+  files. InsertUnit served RU+EN only, 720p cap, and gave HTTP 410/422 to datacenter addresses.
+  Records keep a `retired` list: `/api/resolve-config` serves `insertunit: {enabled:false}` and
+  `nexus: {enabled:false}`, because installed APKs read a missing `insertunit` section as on and
+  would run their own InsertUnit resolver. The MultiMovies page still lists Nexus: it stays a
+  known server with no extractor, so it is not logged as new. GD mirror's InsertUnit embed now
+  gives no rows. Shared code stays: `lib/mmhub/publishedSources.js`, the bcdnt host route,
+  `lib/media/mp4AudioProbe.js`, `lib/media/taggedHlsRow.js`.
+
+## Atlantic and Silverline (2026-12-26)
+
+Both resolve on the server and play direct on web and APK. Measured 2026-12-26 from the laptop
+and VM1 (one request per step). Both are records only (`type: "json-source"`, no code file):
+the engine is `providers/types/json-source.js`, the contract is in
+`docs/provider-architecture.md` section 3. A new JSON site is a new record, through admin.
+
+- **Atlantic** (record `atlantic`): `GET https://stream.hls.lol/mbox?tmdbId=&type=movie|tv
+  [&seasonId=&episodeId=]` answers JSON `tracks[]`: one signed MP4 per audio language on
+  `bcdnt.hakunaymatata.com` (the MovieBox CDN Nexus used). RRR 10 tracks (Telugu 1080p and 480p),
+  D54 12, Dhootha S1E1 8. The API's CORS allows only atlantic.bz, so the browser cannot call it.
+- Atlantic files: Range 206, ACAO `*`, **no Referer** (a Referer gives 429). Not bound to the IP.
+  Links carry `t` = signing time and die about 3 h later; `lib/urlExpiry.js` reads bcdnt
+  `t` + 2 h 55 min (the record's `source.expiry`, for its `hostRoutes` hosts), so caches drop
+  them first.
+- The "Original" track is tagged `und`. It is never called Telugu: the row has no language until
+  ffprobe (`lib/media/languagesLater.js`) reads a real tag. Dubs take their language from the label.
+- One head read (64 KB, Range) of the best Telugu file checks the runtime against TMDB
+  (`runtimeVerdict`, 0.82 rule): a wrong film is `not_listed`, "our filter kept none of N",
+  no breaker miss.
+- **Silverline** (record `silverline`): `https://player.silverlinehub.org/?tmdb_id=<id>&_=<ts>`
+  (`&type=series` for series). The Next.js RSC records hold `playback.hls` (film) or
+  `initialData.data.seasons` (series) and the page's TMDB id (a different id is `notListed`).
+- Silverline master on `media.silverlinehub.org`: ACAO `*`, no Referer, tagged audio groups
+  (RRR `tel` default + `hin`, 720/480/360p; Dhootha S1E1 tam/tel/hin/kan/mal; D54 hin+tam only).
+  Token `e` lasts about 6 h. The first page can carry an expired token (master 410): the provider
+  reads the page once more, then stops.
+- RRR on Silverline runs 179 min against TMDB 187 min (cause unknown). The 0.82 rule passes it; a
+  600 s clip still fails. Do not tighten the rule without checking RRR.
+- A 429 from either is a provider-wide throttle (`throttleScope: 'provider'`), not a breaker miss.
 
 ## Provider records (2026-12-25)
 

@@ -18,6 +18,9 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- **Nexus and InsertUnit are deleted** (owner approval 2026-12-26; server, web, APK). Nexus was down
+  daily; InsertUnit served Russian and English only. `/api/resolve-config` (version 10) serves
+  `{"enabled":false}` for both, so installed APKs turn their own InsertUnit resolver off.
 - **The `disableUrlValidation` setting is deleted** (owner decision 2026-12-26). Nothing read it or
   `DISABLE_URL_VALIDATION`; the "Disable URL Validation" box on `/config.html` changed nothing. An
   old key left in `utils/user-config.json` is ignored.
@@ -114,6 +117,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Atlantic and Silverline providers** (server, played direct on web and APK). Atlantic lists one
+  MP4 per audio language (RRR: Telugu 1080p and 480p); the untagged "Original" track waits for ffprobe
+  and is never called Telugu. Silverline gives one HLS master with tagged audio (RRR: Telugu and
+  Hindi). Both check the runtime against TMDB. Atlantic links are dropped before their 3 h end.
+  Both are records with no code: a new site whose answer is JSON is added from the admin page.
 - **The Home banner shows what is trending now** (web and APK): TMDB's trending-today list, in
   the user's languages, Telugu first. Top 10 titles only fill empty slides. It refreshes about
   every 10 minutes while Home is open, whatever the device clock says, and keeps the last good

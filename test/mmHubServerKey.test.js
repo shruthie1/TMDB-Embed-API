@@ -15,10 +15,10 @@ const page = require('../lib/mmhub/page');
 beforeEach(() => { state._reset(); });
 
 test('canary names for the shipped server config match the MultiMovies page spelling', () => {
-    const got = Object.fromEntries(page.DEFAULTS.servers.map((e) => [e.extractor, canary.displayName(e)]));
+    const got = Object.fromEntries(page.DEFAULTS.servers.filter((e) => e.extractor).map((e) => [e.extractor, canary.displayName(e)]));
     // multimovies: the record label 'VidBolt' (accepted 2026-12-25; state.js folds case).
     assert.deepStrictEqual(got, { multimovies: 'VidBolt', vidrift: 'Vidrift', vidout: 'VIDOUT', hubcloud: 'HubCloud',
-        gdmirror: 'GD mirror', cineverse: 'Cineverse', nexus: 'Nexus' });
+        gdmirror: 'GD mirror', cineverse: 'Cineverse' });
 });
 
 test('canary then request under different case: one record, page spelling, canary verdict kept', async () => {

@@ -16,9 +16,14 @@ shipped.providers.find((r) => r.id === OFF).state = 'off';
 stub('lib/providers/records.json', shipped);
 
 const calls = {};
+const counter = (id) => async () => { calls[id] = (calls[id] || 0) + 1; return []; };
 for (const r of shipped.providers) {
-    stub(`providers/${r.id}.js`, { [r.entry]: async () => { calls[r.id] = (calls[r.id] || 0) + 1; return []; } });
+    if (r.entry !== null) stub(`providers/${r.id}.js`, { [r.entry]: counter(r.id) });
 }
+// Data-only records (entry null) run through the json-source engine: stub it.
+const jsonSource = require('../providers/types/json-source');
+const contract = require('../lib/providers/contract');
+stub('providers/types/json-source.js', { ...jsonSource, create: (rec) => { const fn = counter(rec.id); return { legacy: fn, resolve: contract.fromLegacy(fn) }; } });
 const realTmdb = require('../utils/tmdb');
 stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001' });
 
@@ -61,4 +66,5 @@ test('the all-providers route asks the others and never it', async () => {
     assert.equal(res.status, 200);
     assert.equal(calls[OFF], undefined);
     assert.ok(calls.castletv >= 1, 'an on provider ran');
+    assert.ok(calls.atlantic >= 1, 'a data-only record ran through the stubbed engine');
 });

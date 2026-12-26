@@ -106,7 +106,7 @@ export const ONE_TEST_ONLY = { netmirror: 'One test only. Repeated requests make
  * segmentTimeoutMs. `why` is free text for both.
  */
 export function limitKeys(type) {
-  return ['embed-hls', 'catalogue-hls', 'linked'].includes(type) ? ['budgetMs', 'stepTimeoutMs', 'segmentTimeoutMs'] : ['segmentTimeoutMs'];
+  return ['embed-hls', 'catalogue-hls', 'linked', 'json-source'].includes(type) ? ['budgetMs', 'stepTimeoutMs', 'segmentTimeoutMs'] : ['segmentTimeoutMs'];
 }
 export function limitsExample(type) {
   return limitKeys(type).includes('budgetMs') ? '{"budgetMs": 12000, "stepTimeoutMs": 6000, "why": "slow host"}' : '{"segmentTimeoutMs": 20000, "why": "slow segments"}';
@@ -217,6 +217,7 @@ export const TYPE_INFO = {
   'embed-hls': 'One embed page holds the playlist address. A pattern finds it in the page.',
   'catalogue-hls': 'A catalogue keyed on the TMDB id gives the playlist address directly.',
   linked: 'A page lists other servers; one of them, found by name, gives the link.',
+  'json-source': 'The answer is JSON (or JSON inside a page). The record names where the links, languages and subtitles are.',
 };
 
 /**
@@ -251,6 +252,29 @@ export const SOURCE_FIELDS = {
     { key: 'keyParam', kind: 'text', label: 'Key field', hint: 'Optional. The query field that holds {key}.', example: '' },
     { key: 'listedPattern', kind: 'pattern', label: 'Listed pattern', hint: 'Optional. Matches only when the site lists the title.', example: '' },
   ],
+  'json-source': [
+    { key: 'base', kind: 'url', label: 'Site address', required: true, hint: 'https only. Templates use it as {base}.', example: 'https://api.example.com' },
+    { key: 'requestUrls', kind: 'templates', label: 'Request', required: true, hint: 'Placeholders: {base} {tmdb} {imdb} {season} {episode} {timestamp}.',
+      example: { movie: '{base}/movie?tmdb={tmdb}', tv: '{base}/tv?tmdb={tmdb}&s={season}&e={episode}' } },
+    { key: 'requestHeaders', kind: 'headers', label: 'Request headers', hint: 'One per line, "Name: value". No Cookie or Authorization.', example: { Accept: 'application/json' } },
+    { key: 'playbackHeaders', kind: 'headers', label: 'Playback headers', hint: 'Optional. Empty means the player sends none.', example: {} },
+  ],
+};
+
+/**
+ * The rest of a new record for a type, shown in "More source fields" as JSON
+ * (lib/providers/schema.js and providers/types/json-source.js check it).
+ */
+const SOURCE_EXTRA_EXAMPLE = {
+  'json-source': {
+    engine: 1,
+    accepts: { movie: true, tv: true, id: 'tmdb' },
+    extract: { from: 'json' },
+    pick: { item: '' },
+    output: 'files',
+    fields: { list: 'files', url: 'url', quality: 'quality', language: 'lang' },
+    statuses: { notListed: [404], throttled: [429], expired: [] },
+  },
 };
 
 export const PROXY_REASON_WORDS = {
@@ -283,7 +307,10 @@ export class FormError extends Error {
   constructor(field, error) { super(error); this.name = 'FormError'; this.field = field; this.error = error; }
 }
 
-export const exampleSource = (type) => Object.fromEntries((SOURCE_FIELDS[type] || []).map((f) => [f.key, f.example]));
+export const exampleSource = (type) => ({
+  ...Object.fromEntries((SOURCE_FIELDS[type] || []).map((f) => [f.key, f.example])),
+  ...(SOURCE_EXTRA_EXAMPLE[type] || {}),
+});
 
 /**
  * The source object from form values. Empty optional fields are left out.

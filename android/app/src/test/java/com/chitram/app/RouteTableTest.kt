@@ -35,13 +35,14 @@ class RouteTableTest {
 
     /** BEFORE: the hand-written PROXY_ONLY decision (vidrock on vercetti.org only), per provider and host. */
     private val before = listOf(
+        "atlantic" to "bcdnt.hakunaymatata.com", "atlantic" to "stream.hls.lol",
         "castletv" to "img1.hscow.com", "cineverse" to "s36.velvetbloomart.shop", "cineverse" to "hazel9.grey58.top",
-        "gdmirror" to "globalexportgoods.shop", "hubcloud" to "neopulse.vip", "insertunit" to "api.insertunit.ws",
-        "insertunit" to "cdn.interkh.com", "mapple" to "proxy2.jordanblackwell.bid", "multimovies" to "proxy.vidbolt.xyz",
+        "gdmirror" to "globalexportgoods.shop", "hubcloud" to "neopulse.vip",
+        "mapple" to "proxy2.jordanblackwell.bid", "multimovies" to "proxy.vidbolt.xyz",
         "multimovies" to "dash-hls-bridge.johndoesdmc.workers.dev", "multimovies" to "dash-hls-bridge.other.workers.dev",
         "multimovies" to "gzip.rousav.tech", "multimovies" to "img.rousav.tech", "netmirror" to "bcdnxw.hakunaymatata.com",
-        "nexus" to "example.com", "onetouchtv" to "devcorp.me", "onetouchtv" to "te.elechnologlovin.store",
-        "showsst" to "x.surrealviews.com", "vaplayer" to "example.com", "vidout" to "globalexportgoods.shop",
+        "onetouchtv" to "devcorp.me", "onetouchtv" to "te.elechnologlovin.store",
+        "showsst" to "x.surrealviews.com", "silverline" to "media.silverlinehub.org", "vaplayer" to "example.com", "vidout" to "globalexportgoods.shop",
         "vidrift" to "embed.vidrift.net", "vidrift" to "hazel9.grey58.top", "vidrock" to "img1.hscow.com",
         "vidrock" to "vercetti.org", "vidrock" to "cdn.vercetti.org", "vidrock" to "evilvercetti.org",
         "unknownprov" to "example.com",
@@ -61,8 +62,8 @@ class RouteTableTest {
 
     @Test fun bakedTableIsGeneratedFromTheServerTable() {
         val t = RouteTable.BAKED
-        assertEquals(setOf("castletv", "cineverse", "gdmirror", "hubcloud", "insertunit", "mapple", "multimovies", "netmirror",
-            "nexus", "onetouchtv", "showsst", "vaplayer", "vidout", "vidrift", "vidrock"), t.providers.keys)
+        assertEquals(setOf("atlantic", "castletv", "cineverse", "gdmirror", "hubcloud", "mapple", "multimovies", "netmirror",
+            "onetouchtv", "showsst", "silverline", "vaplayer", "vidout", "vidrift", "vidrock"), t.providers.keys)
         assertEquals("device", t.providers.getValue("mapple").apk)
         assertEquals("proxy", t.apk("vidrock", "s1.vercetti.org"))
         assertEquals("direct", t.apk("multimovies", "dash-hls-bridge.john1mc.workers.dev"))

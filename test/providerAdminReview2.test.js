@@ -151,23 +151,23 @@ const [mode] = process.argv.slice(1);
 const lkg = require('./lib/mmhub/lastKnownGood');
 const records = require('./lib/providers/records');
 const title = { tmdbId: '579974', type: 'movie', season: null, episode: null };
-const row = (url) => ({ provider: 'insertunit', url, languages: ['Telugu'], audio: [{ language: 'Telugu', languageCode: 'te' }], quality: '720p' });
+const row = (url) => ({ provider: 'silverline', url, languages: ['Telugu'], audio: [{ language: 'Telugu', languageCode: 'te' }], quality: '720p' });
 const say = (o) => process.stdout.write('@@' + JSON.stringify(o));
 (async () => {
   if (mode === 'store') { lkg.remember(title, [row('https://cdn.example/hls/a/master.m3u8')]); return say({ ok: 1 }); }
   if (mode === 'store-unstamped') {
     const st = require('./utils/store').getStore();
     const now = Date.now();
-    st.lkgPut({ ...title, provider: 'insertunit', mediaIdentity: 'old-none', row: row('https://cdn.example/hls/none/master.m3u8'), expiresAt: now + 3600e3, storedAt: now });
-    st.lkgPut({ ...title, provider: 'insertunit', mediaIdentity: 'old-full', row: { ...row('https://cdn.example/hls/full/master.m3u8'), contentStamp: 'abcdef0123456789abcdef0123456789' }, expiresAt: now + 3600e3, storedAt: now });
+    st.lkgPut({ ...title, provider: 'silverline', mediaIdentity: 'old-none', row: row('https://cdn.example/hls/none/master.m3u8'), expiresAt: now + 3600e3, storedAt: now });
+    st.lkgPut({ ...title, provider: 'silverline', mediaIdentity: 'old-full', row: { ...row('https://cdn.example/hls/full/master.m3u8'), contentStamp: 'abcdef0123456789abcdef0123456789' }, expiresAt: now + 3600e3, storedAt: now });
     return say({ ok: 1 });
   }
   // a shipped change no viewer sees in the streams (as a deploy brings): routeCheckedAt, label, order, proxyReason
-  if (mode === 'deploy-cosmetic') records.applyRow({ id: 'insertunit', changes: { routeCheckedAt: '2026-12-27', label: 'IU', order: 99, proxyReason: 'x' }, isCustom: false, revision: 1 });
-  if (mode === 'deploy-content') records.applyRow({ id: 'insertunit', changes: { config: { ...(records.shippedOf('insertunit').config || {}), stepTimeoutMs: 4321 } }, isCustom: false, revision: 1 });
+  if (mode === 'deploy-cosmetic') records.applyRow({ id: 'silverline', changes: { routeCheckedAt: '2026-12-27', label: 'SL', order: 99, proxyReason: 'x' }, isCustom: false, revision: 1 });
+  if (mode === 'deploy-content') records.applyRow({ id: 'silverline', changes: { config: { ...(records.shippedOf('silverline').config || {}), stepTimeoutMs: 4321 } }, isCustom: false, revision: 1 });
   if (mode === 'offon') {
-    records.applyRow({ id: 'insertunit', changes: { state: 'off' }, isCustom: false, revision: 1 });
-    records.applyRow({ id: 'insertunit', changes: {}, isCustom: false, revision: 2 });
+    records.applyRow({ id: 'silverline', changes: { state: 'off' }, isCustom: false, revision: 1 });
+    records.applyRow({ id: 'silverline', changes: {}, isCustom: false, revision: 2 });
     return say({ ok: 1 });
   }
   const out = await lkg.serveIfMissing(title, [], { verify: async () => ({ ok: true }), runtimeMinutes: async () => null });

@@ -103,7 +103,7 @@ class V1267Test {
 
     /** The Check row exists for every on-device provider, not only NetMirror. */
     @Test fun everyCheckRowKeyIsACheckTap() {
-        OnDeviceResolver.run { listOf(MAPPLE, VAPLAYER, CASTLE, MULTIMOVIES, NETMIRROR, SHOWSST, ONETOUCH, VIDRIFT, INSERTUNIT, VIDOUT) }.forEach {
+        OnDeviceResolver.run { listOf(MAPPLE, VAPLAYER, CASTLE, MULTIMOVIES, NETMIRROR, SHOWSST, ONETOUCH, VIDRIFT, VIDOUT) }.forEach {
             assertEquals(com.chitram.app.ui.common.MenuTap.Check, com.chitram.app.ui.common.menuTap(com.chitram.app.player.MenuItem("check:$it", "Check")))
         }
     }

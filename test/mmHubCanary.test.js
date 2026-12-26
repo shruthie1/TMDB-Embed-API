@@ -226,14 +226,14 @@ test('canary: hydrate restores a persisted degraded verdict onto health', async 
 
 test('ranking: playback outcomes per server give a bounded score; degraded is flagged', () => {
     const s = store.openStore(':memory:');
-    for (let i = 0; i < 6; i++) s.recordPlayback({ tmdbId: 100 + i, type: 'movie', provider: 'insertunit', ok: true });
+    for (let i = 0; i < 6; i++) s.recordPlayback({ tmdbId: 100 + i, type: 'movie', provider: 'gdmirror', ok: true });
     for (let i = 0; i < 6; i++) s.recordPlayback({ tmdbId: 200 + i, type: 'movie', provider: 'vidout', ok: false, reason: 'x' });
-    const good = ranking.serverScore('insertunit', { store: s });
+    const good = ranking.serverScore('gdmirror', { store: s });
     const bad = ranking.serverScore('vidout', { store: s });
     assert.ok(good > 0 && good <= 0.5, String(good));
     assert.ok(bad < 0 && bad >= -0.5, String(bad));
     assert.strictEqual(ranking.serverScore('castletv', { store: s }), 0, 'not an MM server');
-    state.setCanary('GD mirror', { state: 'degraded', extractor: 'insertunit' });
-    assert.strictEqual(ranking.isDegraded('insertunit'), true);
+    state.setCanary('GD mirror', { state: 'degraded', extractor: 'gdmirror' });
+    assert.strictEqual(ranking.isDegraded('gdmirror'), true);
     assert.strictEqual(ranking.isDegraded('vidout'), false);
 });

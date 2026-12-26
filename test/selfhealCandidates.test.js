@@ -87,9 +87,7 @@ test('byte check spends the run budget; an empty budget rejects', async () => {
     } finally { proof._setDeps({}); restore(); }
 });
 
-test('built-in config: nexus lists its apex host; vidout and insertunit have none (default [])', () => {
+test('built-in config: no section lists candidates since Nexus was deleted (default [])', () => {
     const cfg = require('../routes/resolve-config.json');
-    assert.deepStrictEqual(cfg.nexus.candidates, ['https://moviesnexus.fun']);
-    assert.strictEqual(cfg.vidout.candidates, undefined);
-    assert.strictEqual(cfg.insertunit.candidates, undefined);
+    for (const [id, section] of Object.entries(cfg)) if (section && typeof section === 'object') assert.strictEqual(section.candidates, undefined, id);
 });
