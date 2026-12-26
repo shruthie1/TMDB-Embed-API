@@ -1,5 +1,5 @@
 {
-  "configVersion": 8,
+  "configVersion": 9,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",

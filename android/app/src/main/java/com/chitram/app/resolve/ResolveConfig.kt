@@ -168,7 +168,7 @@ data class TmdbAuth(val apiKey: String = "") {
 }
 
 data class ResolveConfig(
-    val version: Int = 8,
+    val version: Int = 9,
     val ttlSec: Long = 300L,
     val mapple: MappleConfig = MappleConfig(),
     val vaplayer: VaplayerConfig = VaplayerConfig(),

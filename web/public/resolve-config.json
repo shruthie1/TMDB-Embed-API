@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "ttlSec": 300,
   "mmhub": {
     "site": "https://m1.multimovies.living",
@@ -592,5 +592,5 @@
       }
     }
   ],
-  "revision": "bd92a13e2e16f5f6"
+  "revision": "1374c826dda753fc"
 }

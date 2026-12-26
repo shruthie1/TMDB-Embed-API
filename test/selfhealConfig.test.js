@@ -226,13 +226,13 @@ test('M5 remote host lists: https only, at most 10, netmirror.domains capped at 
 test('prewarm: /api/resolve-config passes boolean prewarm through (built-in v8 defaults), drops bad values', async () => {
     const shipped = path.join(__dirname, '..', 'routes', 'resolve-config.json');
     const snap = createConfig({ builtin: shipped }).snapshot();
-    assert.equal(snap.version, 8);
+    assert.equal(snap.version, 9);
     const on = Object.keys(snap).filter((k) => snap[k] && snap[k].prewarm === true).sort();
     assert.deepStrictEqual(on, ['castletv', 'mapple', 'multimovies', 'netmirror', 'vidrift']);
     for (const k of ['vaplayer', 'showsst', 'onetouchtv', 'insertunit', 'vidout']) assert.strictEqual(snap[k].prewarm, false, k);
     // The static web copy the APK falls back to carries the same flags.
     const web = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'public', 'resolve-config.json'), 'utf8'));
-    assert.equal(web.version, 8);
+    assert.equal(web.version, 9);
     assert.deepStrictEqual(web.showsst, snap.showsst, 'web fallback and VM must ship the same API/player pairs');
     for (const k of Object.keys(snap)) if (snap[k] && typeof snap[k] === 'object' && 'prewarm' in snap[k]) assert.strictEqual(web[k].prewarm, snap[k].prewarm, k);
 
@@ -269,7 +269,7 @@ test('cloud-only operator edit invalidates an older heal and next lookup uses th
  c.setCloud({version:7,mmhub:{site:'https://seed.example'}});
  c.setHeals({mmhub:{fields:{site:{value:'https://healed.example',over:'https://seed.example',verifiedAt:Date.now()}}}});
  assert.equal(c.cfg('mmhub','site',''),'https://healed.example');
- c.setCloud({version:8,mmhub:{site:'https://operator.example'}});
+ c.setCloud({version:9,mmhub:{site:'https://operator.example'}});
  assert.equal(c.snapshot().mmhub.site,'https://operator.example');assert.deepStrictEqual(drops,[['mmhub','site']]);
  assert.equal(c.cfg('mmhub','site',''),'https://operator.example');
 });
