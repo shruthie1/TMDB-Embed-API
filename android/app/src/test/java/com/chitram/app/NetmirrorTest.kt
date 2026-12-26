@@ -304,6 +304,21 @@ class NetmirrorTest {
         assertFalse(od.isOpen(OnDeviceResolver.NETMIRROR))
     }
 
+    /**
+     * Fault 1 (2026-12-26, live run 2): our own bucket ran out inside the plan (search refused before
+     * any request) and resolve threw "upstream resolution failed", a provider failure. It is a skip.
+     */
+    @Test fun aBudgetSpentInsideThePlanIsASkipNotAnUpstreamFailure() = runBlocking {
+        val r = resolver()
+        assertEquals(3, resolve(r).size)
+        val n = nmCalls()
+        // Discovery, login and ott.php are cached; the window is already past 1 call.
+        val e = runCatching { r.resolve(cfg.copy(maxCalls = 1), "movie", "Other Film", 2024, 0, 0, fresh = true) }.exceptionOrNull()
+        assertTrue("budget spent is a self-imposed skip, got $e", e is com.chitram.app.resolve.SelfImposedSkip)
+        assertTrue("${e?.message}", e?.message.orEmpty().contains("request budget spent"))
+        assertEquals("no request sent", n, nmCalls())
+    }
+
     /** Gap 13.9: 10 titles browsed past the dwell, then Play: NetMirror still has budget for Play. */
     @Test fun aBrowseStormLeavesNetmirrorBudgetForPlay() = runBlocking {
         val nm = NetmirrorResolver(redirect, now = { clock })

@@ -626,6 +626,14 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
     // An error marked titleEmpty (vidrift "orionStreams null", a multimovies
     // 429 back-off with no rows) is about this title, not the provider's
     // health: 11-24 it made 99 vidrift misses and both vidrift trips.
+    // A provider's own empty request budget (NetMirror 'netmirror-budget',
+    // e.selfImposed) is not health evidence: no breaker miss, no error count,
+    // no lastErr (APK twin: SelfImposedSkip in OnDevice.countFailure). The
+    // answer stays unknown, so it is still returned as an error outcome.
+    if (e && e.selfImposed === true) {
+      console.log(`[api] provider ${name} held back tmdbId=${ctx.tmdbId}: ${e.message}, not counted toward breaker`);
+      return { outcome: 'error', ms: null, streams: [], error: String(e.message || e).slice(0, 200) };
+    }
     const titleEmpty = !!(e && e.titleEmpty === true);
     // A provider-wide 429 with a window (Nexus, HubCloud) is back-off, not
     // a miss: skip the provider for Retry-After (lib/runtime/metrics.js).

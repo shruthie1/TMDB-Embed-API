@@ -145,6 +145,8 @@ class NetmirrorResolver(
         val base = discover(cfg)
         val out = mutableListOf<Resolved>()
         var failed = false
+        // Our own bucket refused a request inside the plan: the empty answer is a skip, not an upstream failure.
+        var held: NetmirrorSkip? = null
         val catalogs = try {
             val list = objects(json(cfg, base, "nf", "/newtv/ott.php", cache = true), "ott")
                 .mapNotNull { str(it, "value")?.takeIf { v -> Regex("[A-Za-z0-9_-]{1,24}").matches(v) } }.distinct()
@@ -226,6 +228,7 @@ class NetmirrorResolver(
                     if (e is CancellationException) throw e
                     failed = true
                     done += ott
+                    if (e is NetmirrorSkip && blockedUntil <= now()) held = held ?: e
                     android.util.Log.i("Chitram", "netmirror $ott: ${e.message}")
                     if (blockedUntil > now() || calls >= limit(cfg)) break@plan
                 }
@@ -242,7 +245,7 @@ class NetmirrorResolver(
             }
             players[cacheKey] = out.toList() to until
         }
-        if (out.isEmpty() && failed) throw if (prewarm && calls >= limit(cfg) && calls < cfg.maxCalls) PrewarmShareSpent() else StepException("netmirror", 0, "upstream resolution failed")
+        if (out.isEmpty() && failed) throw held ?: if (prewarm && calls >= limit(cfg) && calls < cfg.maxCalls) PrewarmShareSpent() else StepException("netmirror", 0, "upstream resolution failed")
         if (failed) out.map { it.copy(incomplete = true) } else out
     }
 

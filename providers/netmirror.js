@@ -112,6 +112,13 @@ const GATE_REASON = {
     NM_THROTTLED: 'netmirror-throttled',
     NEWTV_BLOCKED: 'netmirror-newtv-blocked',
 };
+// Our own empty request budget, with no rows: a skip, not a provider failure.
+// apiServer counts no breaker miss for an error marked selfImposed (APK twin:
+// NetmirrorSkip, a SelfImposedSkip). Other errors pass through unchanged.
+function markBudgetSkip(err, reason) {
+    if (reason === GATE_REASON.NM_BUDGET) err.selfImposed = true;
+    return err;
+}
 function gateError(code) {
     const e = new Error(GATE_REASON[code]);
     e.code = code;
@@ -1367,7 +1374,7 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
             if (cached.error && !cached.streams.length) {
                 // Not via the catch below: that would re-arm the backoff on
                 // every request and never let NetMirror be asked again.
-                return Promise.reject(new Error(`backing off: ${cached.error}`));
+                return Promise.reject(markBudgetSkip(new Error(`backing off: ${cached.error}`), cached.error));
             }
             const out = cached.streams;
             return cached.error ? failure(cached.error, [...out]) : out;
@@ -1545,7 +1552,7 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
                 guard.cacheSet(goodKey, streams, rowsTtl(streams));
             }
             console.log(`[NetMirror] ${tmdbId} streams ready: ${streams.length}${why || ''}`);
-            if (upstreamError && !streams.length) throw new Error(upstreamError);
+            if (upstreamError && !streams.length) throw markBudgetSkip(new Error(upstreamError), upstreamError);
             return upstreamError ? failure(upstreamError, [...streams]) : streams;
         })().finally(() => inflight.delete(key));
 

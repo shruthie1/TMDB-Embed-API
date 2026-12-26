@@ -42,6 +42,7 @@ function install(opts) {
         if (u.includes('/api/embed-tmdb/')) {
             calls.embed++;
             if (opts.embed === 429) return resp(429, 'Too Many Requests');
+            if (opts.embed === 'none') return resp(200, JSON.stringify({ ok: true, streams: [] }));
             return resp(200, JSON.stringify({ ok: true, streams: [{ url: 'https://mp4.nm/kalki/360.mp4', resolution: 360, size: 1 }] }));
         }
         if (u.includes('/checknewtv.php')) {
@@ -177,4 +178,21 @@ test('budget: an empty bucket skips newtv at once and answers embed rows + netmi
     assert.equal(calls.embed, 1, 'embed path is exempt');
     assert.equal(r.out.upstreamError, 'netmirror-budget');
     assert.equal(r.out.length, 1);
+});
+
+// Fault 1 (2026-12-26): our own empty bucket with no rows is a skip, not a
+// provider failure. The thrown error, and its replay from the rows cache,
+// carry selfImposed so apiServer counts no breaker miss.
+test('budget: an empty bucket with no rows throws a self-imposed skip, also on replay', async () => {
+    while (guard.take()) { /* drain */ }
+    const calls = install({ embed: 'none' });
+    const first = await quietly(() => getNetmirrorStreams(811943, 'movie'));
+    assert.equal(calls.newtv, 0);
+    assert.ok(first.out instanceof Error, 'no rows: thrown');
+    assert.match(first.out.message, /netmirror-budget/);
+    assert.equal(first.out.selfImposed, true, 'budget skip is marked self-imposed');
+    const second = await quietly(() => getNetmirrorStreams(811943, 'movie'));
+    assert.ok(second.out instanceof Error, 'replay: thrown');
+    assert.match(second.out.message, /netmirror-budget/);
+    assert.equal(second.out.selfImposed, true, 'replayed budget skip is marked self-imposed');
 });

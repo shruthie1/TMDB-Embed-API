@@ -111,3 +111,24 @@ test('a provider deadline is recorded as a timeout, not an empty', async () => {
     await get(2004);
     assert.equal(metrics.providerHealth.netmirror.timeout, before + 1);
 });
+
+// Fault 1 (2026-12-26): a provider's own empty request budget (NetMirror
+// 'netmirror-budget', selfImposed) is no evidence about its health: no breaker
+// miss, no error count, no lastErr. The answer stays unknown (providerErrors),
+// so the response is not cached as complete.
+test('a self-imposed skip counts no breaker miss and no error, and leaves the answer unknown', async () => {
+    plan[2101] = {
+        castletv: async () => [stream('CastleTV')],
+        netmirror: async () => { throw Object.assign(new Error('netmirror-budget'), { selfImposed: true }); },
+    };
+    const h = metrics.providerHealth.netmirror || {};
+    const before = { misses: h.consecutiveMisses || 0, error: h.error || 0, lastErr: h.lastErr };
+    const { status, d } = await get(2101, '?refresh=1');
+    assert.equal(status, 200);
+    assert.equal(calls['netmirror:2101'], 1);
+    const after = metrics.providerHealth.netmirror || {};
+    assert.equal(after.consecutiveMisses || 0, before.misses, 'no breaker miss');
+    assert.equal(after.error || 0, before.error, 'no error count');
+    assert.equal(after.lastErr, before.lastErr, 'no lastErr');
+    assert.ok((d.providerErrors || []).includes('netmirror'), 'answer stays unknown, not cached as complete');
+});
