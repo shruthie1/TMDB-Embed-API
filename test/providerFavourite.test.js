@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/netmirrorOnServer'); // NetMirror as a server fan-out member (app only since 2026-12-26)
 // Admin favourite (owner decision 2026-12-26) on the real all-providers route:
 // the server adds the favourite weight (lib/ordering/lift.js) to a favourite
 // record's rows, so installed apps get it too. Set through the live records,

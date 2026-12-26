@@ -162,13 +162,17 @@ class NetmirrorResolver(
         // time across them; a catalogue is not searched again once it matched or failed. Play stops
         // once a catalogue gives a Telugu row; a tap (Check, row pick) asks every catalogue.
         val order = catalogs.sortedBy { PLAN.indexOf(it).let { i -> if (i < 0) PLAN.size else i } }
-        val spellings = TitleMatch.spellings(title)
+        // Live 2026-12-26: search.php matches a substring of the upstream title ("Pushpa: The Rise (Telugu)"),
+        // so the shortest spelling finds every version a longer one would; longer spellings follow only on a miss.
+        // Pushpa: 8 searches before, 2 now (TMDB "Pushpa: The Rise - Part 1" is not a substring upstream).
+        val spellings = TitleMatch.spellings(title).sortedBy { it.length }
         val done = mutableSetOf<String>()
         plan@ for ((n, q) in spellings.withIndex()) {
             for (ott in order) {
                 if (ott in done) continue
                 try {
-                    val matches = search(cfg, base, ott, q, title)
+                    // Upstream titles name their language version: the Telugu one is resolved (and shown) first.
+                    val matches = search(cfg, base, ott, q, title).sortedByDescending { TELUGU_TAG.containsMatchIn(str(it, "t") ?: str(it, "title").orEmpty()) }
                     if (matches.isEmpty()) continue
                     done += ott
                     val before = out.size
@@ -211,7 +215,7 @@ class NetmirrorResolver(
                                 if (e is CancellationException) throw e
                                 failed = true
                                 android.util.Log.i("Chitram", "netmirror $ott catalog row failed: ${e.message}")
-                                if (blockedUntil > now() || calls >= limit(cfg)) throw e
+                                if (blockedUntil > now() || calls >= limit(cfg) || api == null) throw e
                             }
                         }
                     if (out.size > before && !tap) {
@@ -229,6 +233,8 @@ class NetmirrorResolver(
                     failed = true
                     done += ott
                     if (e is NetmirrorSkip && blockedUntil <= now()) held = held ?: e
+                    // The API base stopped answering (dropped in [request]): no other catalogue can answer either.
+                    if (api == null) break@plan
                     android.util.Log.i("Chitram", "netmirror $ott: ${e.message}")
                     if (blockedUntil > now() || calls >= limit(cfg)) break@plan
                 }
@@ -252,13 +258,17 @@ class NetmirrorResolver(
     /** NXDOMAIN memory, shared with the provider hosts through the same kv keys (HostBook). */
     private val dns = HostBook(kv ?: com.chitram.app.data.MemoryKeyValue(), now)
 
+    private var lastMirror: String? = null
+
     private suspend fun discover(cfg: NetmirrorConfig): String {
         if (apiUntil > now()) api?.let { return it }
         // 2026-12-19 (server utils/dohResolver.js): a mirror with no DNS record costs no call for 6 h.
         val live = cfg.domains.filterNot { dns.nxdomain(HostBook.hostOf(it)) }.ifEmpty { cfg.domains }
         if (live.size < cfg.domains.size) log("[dns] netmirror skipped ${cfg.domains.size - live.size} mirror(s) with no DNS record")
         val noName = mutableListOf<Pair<String, Boolean>>()
-        for (domain in live) {
+        // The mirror that answered last goes first, across restarts: a dead first mirror costs a call and a timeout each time.
+        val remembered = kv?.get(KV_MIRROR) ?: lastMirror
+        for (domain in live.sortedBy { if (it == remembered) 0 else 1 }) {
             try {
                 val r = request(cfg, "$domain/checknewtv.php", emptyMap())
                 val data = MappleResolver.obj(r.body) ?: continue
@@ -268,6 +278,7 @@ class NetmirrorResolver(
                 val next = url.toString().trimEnd('/')
                 if (api != next) metadata.clear()
                 api = next; apiUntil = now() + cfg.apiTtlMs
+                if (domain != remembered) { lastMirror = domain; kv?.put(KV_MIRROR, domain) }
                 // Another mirror answered, so the device is online: the ones whose name did not resolve are gone.
                 noName.forEach { (host, confirmed) -> dns.markNoName(host, confirmed) }
                 return next
@@ -369,15 +380,30 @@ class NetmirrorResolver(
         if (now() - bucketAt >= cfg.budgetWindowMs) { bucketAt = now(); calls = 0 }
         if (calls >= limit(cfg)) throw if (calls < cfg.maxCalls) PrewarmShareSpent() else NetmirrorSkip("request budget spent")
         calls++
-        val r = http.fetch(Request.Builder().url(url).header("User-Agent", UA)
-            .header("X-Requested-With", "NetmirrorNewTV v1.0").header("Cache-Control", "no-cache, no-store, must-revalidate")
-            .header("Pragma", "no-cache").header("Expires", "0").apply { headers.forEach { (k, v) -> header(k, v) } }.build())
+        val onApi = api?.let { url.startsWith("$it/") } == true
+        val r = try {
+            http.fetch(Request.Builder().url(url).header("User-Agent", UA)
+                .header("X-Requested-With", "NetmirrorNewTV v1.0").header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .header("Pragma", "no-cache").header("Expires", "0").apply { headers.forEach { (k, v) -> header(k, v) } }.build())
+        } catch (e: java.io.IOException) {
+            // The API host moved or died: forget it, so the next resolve rediscovers now, not after apiTtlMs.
+            if (onApi) dropApi("no answer (${e.javaClass.simpleName})")
+            throw e
+        }
         if (r.code == 429 || (r.code == 403 && r.body.contains("Page Not Found", true))) pause(cfg, "HTTP ${r.code}")
         if (!r.ok) throw StepException("netmirror API", r.code, "HTTP ${r.code}")
         return r
     }
 
+    private fun dropApi(why: String) {
+        log("[netmirror] API base dropped after $why; next resolve rediscovers")
+        api = null; apiUntil = 0
+    }
+
     companion object {
+        private const val KV_MIRROR = "netmirror.discovery.mirror"
+        /** "Pushpa: The Rise (Telugu)": the catalogue's Telugu language version. */
+        private val TELUGU_TAG = Regex("[(\\[]\\s*telugu\\s*[)\\]]", RegexOption.IGNORE_CASE)
         private const val KV_TOKEN = "netmirror.session.token"
         private const val KV_CREDENTIAL = "netmirror.session.otp"
         private const val KV_BASE = "netmirror.session.base"

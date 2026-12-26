@@ -59,7 +59,8 @@ const BEFORE = [
     ['vidrock', 'evilvercetti.org', 'proxy', 'direct'],
     ['unknownprov', 'example.com', 'proxy', 'direct'],
 ];
-const SURFACES_BEFORE = { mapple: [false, true], vaplayer: [false, true] }; // [web allowed, apk on-device]
+// netmirror: app only since 2026-12-26 (newtv refuses the VM, no CORS for a browser); its row routes are unchanged.
+const SURFACES_BEFORE = { mapple: [false, true], vaplayer: [false, true], netmirror: [false, true] }; // [web allowed, apk on-device]
 
 test('before/after: routeFor answers the same for all 15 providers and their hosts', () => {
     const after = BEFORE.map(([p, h]) => { const r = R.routeFor(p, `https://${h}/a.m3u8`); return [p, h, r.web, r.apk]; });

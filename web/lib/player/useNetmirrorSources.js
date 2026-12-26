@@ -3,14 +3,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listSources } from '../backend';
 import { requestKeyOf } from './seekPreviewRules';
 import { abortReason } from '../abortReason';
+import { providerOnWeb } from '../providers';
 
 // One initial lookup after playback starts, plus explicit user continuation.
 // Requests only merge rows; they never replace the current playing stream.
 export default function useNetmirrorSources({ hasStream, mediaType, tmdbId, season, episode, mergeSources }) {
+  // 2026-12-26: NetMirror resolves in the app only (newtv refuses the VM; a
+  // browser has no CORS for its login or search). While its record keeps it off
+  // the web there is no request and no Check (VideoMenu shows the group only
+  // with onCheckSources).
+  const onWeb = providerOnWeb('netmirror');
   const active = useRef(null);
   const [loading, setLoading] = useState(false);
   const check = useCallback(async () => {
-    if (!hasStream || active.current) return;
+    if (!onWeb || !hasStream || active.current) return;
     const ac = new AbortController();
     active.current = ac;
     const request = requestKeyOf(mediaType, tmdbId, season, episode);   // the rows' label
@@ -22,7 +28,7 @@ export default function useNetmirrorSources({ hasStream, mediaType, tmdbId, seas
     finally {
       if (active.current === ac) { active.current = null; setLoading(false); }
     }
-  }, [hasStream, mediaType, tmdbId, season, episode, mergeSources]);
+  }, [onWeb, hasStream, mediaType, tmdbId, season, episode, mergeSources]);
   useEffect(() => {
     setLoading(false);
     check();
@@ -31,5 +37,5 @@ export default function useNetmirrorSources({ hasStream, mediaType, tmdbId, seas
       active.current = null;
     };
   }, [check]);
-  return { check, loading };
+  return { check: onWeb ? check : null, loading };
 }

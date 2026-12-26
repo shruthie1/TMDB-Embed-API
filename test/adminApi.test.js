@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/netmirrorOnServer'); // NetMirror as a server fan-out member (app only since 2026-12-26)
 // Admin API (routes/admin.js, docs/api/admin.md): auth on every route, login
 // cookie, session secret persisted across a restart, the login limiter keyed
 // on req.ip, overview shape, SSE, and the public endpoints no longer carrying

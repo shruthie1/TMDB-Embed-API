@@ -26,10 +26,10 @@
   "order": null,
   "state": "on",
   "surfaces": {
-   "web": true,
+   "web": false,
    "apk": true
   },
-  "resolveOn": "both",
+  "resolveOn": "device",
   "needsProxy": {
    "web": true,
    "apk": false

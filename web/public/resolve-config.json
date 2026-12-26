@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "ttlSec": 300,
   "mmhub": {
     "site": "https://m1.multimovies.living",
@@ -318,10 +318,10 @@
       "order": null,
       "state": "on",
       "surfaces": {
-        "web": true,
+        "web": false,
         "apk": true
       },
-      "resolveOn": "both",
+      "resolveOn": "device",
       "needsProxy": {
         "web": true,
         "apk": false
@@ -592,5 +592,5 @@
       }
     }
   ],
-  "revision": "1374c826dda753fc"
+  "revision": "bcbbf9fc0e7644cf"
 }

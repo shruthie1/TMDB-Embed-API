@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/netmirrorOnServer'); // NetMirror as a server fan-out member (app only since 2026-12-26)
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert');
 const sv = require('../lib/media/segmentVerify');

@@ -194,6 +194,10 @@
   }
  },
  "surfaces": {
+  "netmirror": {
+   "web": "none",
+   "apk": "on-device"
+  },
   "mapple": {
    "web": "none",
    "apk": "on-device"
@@ -426,6 +430,7 @@
  "web": {
   "apkOnly": [
    "mapple",
+   "netmirror",
    "vaplayer"
   ],
   "muxedTs": [
@@ -438,7 +443,7 @@
   ]
  },
  "resolveConfig": {
-  "version": 9,
+  "version": 10,
   "ttlSec": 300,
   "mapple": {
    "enabled": true,

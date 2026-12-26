@@ -1,5 +1,5 @@
 {
-  "configVersion": 9,
+  "configVersion": 10,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",
@@ -155,10 +155,10 @@
       "order": null,
       "surfaces": {
         "server": true,
-        "web": true,
+        "web": false,
         "apk": true
       },
-      "resolveOn": "both",
+      "resolveOn": "device",
       "needsProxy": {
         "web": true,
         "apk": false

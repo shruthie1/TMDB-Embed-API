@@ -18,7 +18,7 @@ data class ProviderRecord(
 internal object ShippedProviders {
     val LIST: List<ProviderRecord> = listOf(
         ProviderRecord(id = "castletv", label = "CastleTV", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = true),
-        ProviderRecord(id = "netmirror", label = "NetMirror", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = false, muxedTs = false),
+        ProviderRecord(id = "netmirror", label = "NetMirror", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = false, muxedTs = false),
         ProviderRecord(id = "hubcloud", label = "HubCloud", group = "HubCloud", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "multimovies", label = "VidBolt", group = "VidBolt", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "vidrift", label = "Vidrift", group = "Vidrift", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),

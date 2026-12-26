@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { toSource, rankSources, sourceHeight, sourcesFromResponse } from '../lib/backend';
+import { loadLiveProviders } from '../lib/providers';
 
 // Real shapes from GET /api/streams/movie/1441228 (Irumudi), captured
 // 2026-09-21 against the Express API in this repo.
@@ -144,6 +145,12 @@ describe('sourceHeight', () => {
 
 describe('NetMirror catalog metadata and partial coverage', () => {
   const row = { provider: 'NetMirror', url: 'https://x/nf.m3u8', container: 'hls', languages: ['Hindi'], audio: [{ language: 'Hindi' }], catalogLanguages: ['Hindi', 'Telugu', 'Tamil'], selectableAudio: true };
+  it('drops NetMirror rows while the shipped record keeps it in the app only (2026-12-26)', () => {
+    expect(sourcesFromResponse({ streams: [row] })).toEqual([]);
+  });
+  // Row shaping still holds if the live record turns NetMirror back on for the web.
+  describe('with the live record on for the web', () => {
+    beforeAll(() => loadLiveProviders({ fetchImpl: async () => ({ ok: true, json: async () => ({ providers: [{ id: 'netmirror', surfaces: { web: true, apk: true } }] }) }) }));
   it('keeps catalog display languages separate from actual playable tracks', () => {
     const [source] = sourcesFromResponse({ streams: [row] });
     expect(source.catalogLanguages).toEqual(['Hindi', 'Telugu', 'Tamil']);
@@ -158,5 +165,6 @@ describe('NetMirror catalog metadata and partial coverage', () => {
     expect(partial.id).toBe(complete.id);
     const [aggregate] = sourcesFromResponse({ streams: [row], providerErrors: ['netmirror'] });
     expect(aggregate.incomplete).toBe(true);
+  });
   });
 });

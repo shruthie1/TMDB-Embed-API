@@ -298,3 +298,22 @@ test('builtInRoutesTable: the host entry keeps webReferrer for the generated tab
     assert.equal(t.cineverse.hosts['metrostrikefit.cfd'].webReferrer, 'origin');
     assert.equal(t.hubcloud.hosts, undefined);
 });
+
+// 2026-12-26: newtv refuses the VM IP (search.php 403 "Page Not Found") and the
+// embed-tmdb mirrors are gone (NXDOMAIN, reset, "OK" stub). A browser cannot run
+// NewTV either (no CORS on login/search/post, master needs a Referer). NetMirror
+// therefore resolves in the app only: no server call for any caller, no web row,
+// while state stays on so the APK's ProviderRecords.on() keeps its rows.
+test('netmirror resolves in the app only: the server never runs it, the web never shows it', () => {
+    selfhealConfig.shared._setRemote(null);
+    const records = require('../lib/providers/records');
+    const r = records.get('netmirror');
+    assert.equal(r.state, 'on', 'APK rows are kept only while state is on');
+    assert.equal(r.surfaces.apk, true);
+    assert.equal(r.surfaces.web, false);
+    assert.equal(r.resolveOn, 'device');
+    assert.equal(routesMod.surfaceAllows('netmirror', 'web'), false);
+    assert.equal(routesMod.surfaceOnDevice('netmirror'), true, 'the aggregate skips it for every caller');
+    const shipped = require('fs').readFileSync(require('path').join(__dirname, '../android/app/src/main/java/com/chitram/app/data/ShippedProviders.kt'), 'utf8');
+    assert.match(shipped, /"netmirror"[^\n]*on = true, resolveOn = "device"/);
+});

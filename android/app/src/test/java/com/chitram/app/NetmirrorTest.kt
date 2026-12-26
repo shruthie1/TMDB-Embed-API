@@ -142,6 +142,11 @@ class NetmirrorTest {
         assertEquals(1, asked.size)
         clock += HostBook.NX_TTL_MS + 1
         resolve(NetmirrorResolver(nx, now = { clock }, kv = kv), c)
+        // The mirror that answered is remembered and asked first, so a working mirror spares the dead one.
+        assertEquals("not asked while the remembered mirror answers", 1, asked.size)
+        kv.put("netmirror.discovery.mirror", "http://gone.invalid")
+        clock += HostBook.NX_TTL_MS + 1
+        resolve(NetmirrorResolver(nx, now = { clock }, kv = kv), c)
         assertEquals("asked again after 6 h", 2, asked.size)
     }
 

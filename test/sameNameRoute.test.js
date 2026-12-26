@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/netmirrorOnServer'); // NetMirror as a server fan-out member (app only since 2026-12-26)
 // Route level: same-name films over /api/streams (docs/api/streams.md).
 //
 // Leo 949229 shape, measured 2026-12-24 before the Castle fix: Castle's

@@ -84,8 +84,8 @@
       }
     },
     "netmirror": {
-      "web": "proxy",
-      "apk": "direct",
+      "web": "off",
+      "apk": "device",
       "proxyReason": "web: bcdnxw mp4 429 without Referer. APK direct: TV log 3.7-4.9 Mbit/s.",
       "checkedAt": "2026-12-19"
     },

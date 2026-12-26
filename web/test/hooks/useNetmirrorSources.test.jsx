@@ -1,10 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 vi.mock('../../lib/backend', () => ({ listSources: vi.fn() }));
+vi.mock('../../lib/providers', () => ({ providerOnWeb: vi.fn() }));
 import { listSources } from '../../lib/backend';
+import { providerOnWeb } from '../../lib/providers';
 import useNetmirrorSources from '../../lib/player/useNetmirrorSources';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve=r; }); return {promise,resolve}; };
-beforeEach(()=>vi.resetAllMocks());
+beforeEach(()=>{vi.resetAllMocks();providerOnWeb.mockReturnValue(true);});
 it('checks once initially and per explicit continuation, preserving rows during failure', async () => {
   const partial=[{id:'mp4',incomplete:true}], complete=[{id:'mp4',incomplete:false},{id:'hls'}];
   listSources.mockResolvedValueOnce(partial).mockResolvedValueOnce(null).mockResolvedValueOnce(complete);
@@ -33,4 +35,13 @@ it('waits for playback and aborts explicit continuation on unmount', async () =>
   expect(listSources).not.toHaveBeenCalled();rerender({hasStream:true});await act(async()=>{});
   act(()=>{result.current.check();});const signal=listSources.mock.calls[1][2].signal;
   unmount();expect(signal.aborted).toBe(true);await act(async()=>pending.resolve([{id:'late'}]));expect(mergeSources).not.toHaveBeenCalled();
+});
+it('asks nothing and offers no Check while the record keeps NetMirror off the web (app only, 2026-12-26)', async () => {
+  providerOnWeb.mockReturnValue(false);
+  const mergeSources=vi.fn();
+  const {result}=renderHook(()=>useNetmirrorSources({hasStream:true,mediaType:'movie',tmdbId:1,mergeSources}));
+  await act(async()=>{});
+  expect(providerOnWeb).toHaveBeenCalledWith('netmirror');
+  expect(listSources).not.toHaveBeenCalled();
+  expect(result.current.check).toBeNull();
 });

@@ -7,7 +7,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 
-const SHIPPED = { version: 9, digest: '4a764ff3c322d899' };
+const SHIPPED = { version: 10, digest: '6c7aeaf1fbe1a72a' };
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
 
