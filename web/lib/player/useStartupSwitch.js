@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { canFailOver } from './offlineRecovery';
 import { bytesFlowing, SWITCH_FLOWING_MAX_MS, SWITCH_TICK_MS } from './switchFlow';
 import { PROVEN_NO_FRAME_MS } from './startRace';
+import { deadKey } from './deadSources';
 
 // A server-side validation only proves that bytes exist from the VM. On a
 // user's device the first frame can still take 14-19s, especially when a
@@ -32,8 +33,21 @@ export const STARTUP_GIVE_UP_MS = 45000;
  * start: a NetMirror mp4 has a 7.3 MB moov at the front and shows no metadata
  * on 4g until all of it is in. Same rule as the in-player switch (switchFlow).
  */
+/**
+ * Another row to switch to: any alive row but the one playing. A row is its id
+ * (deadSources.deadKey), not its provider name: RRR 579974 (2026-12-26) had
+ * MultiMovies rows only, and two more Telugu rows of that server never counted,
+ * so this clock never fired and the stall ladder moved at 25 s. With no
+ * `currentSourceIdRef` (older callers) a row of another provider counts, as before.
+ */
+export function startupAlternate(list, { currentId = null, currentProvider = null, dead = null } = {}) {
+  return (list || []).find((s) => s?.masterUrl
+    && (currentId != null ? deadKey(s) !== currentId : s.provider !== currentProvider)
+    && !dead?.has(deadKey(s))) || null;
+}
+
 export default function useStartupSwitch({ stream, restartKey = 0, videoRef, usedRef, startedRef,
-  sourceListRef, currentSourceRef, recoverBySwitchingRef, giveUpRef = null, isProven = null, isHeld = null }) {
+  sourceListRef, currentSourceRef, currentSourceIdRef = null, deadRef = null, recoverBySwitchingRef, giveUpRef = null, isProven = null, isHeld = null }) {
   useEffect(() => {
     if (!stream) return undefined;
     const startedAt = Date.now();
@@ -51,9 +65,12 @@ export default function useStartupSwitch({ stream, restartKey = 0, videoRef, use
       if (usedRef.current || startedRef.current || !v
           || v.readyState >= 3 || !sourceListRef.current.length) return;
       const now = Date.now();
-      const other = sourceListRef.current.find(
-        s => s.masterUrl && s.provider !== currentSourceRef.current,
-      );
+      const alt = () => startupAlternate(sourceListRef.current, {
+        currentId: currentSourceIdRef?.current ?? null,
+        currentProvider: currentSourceRef.current,
+        dead: deadRef?.current || null,
+      });
+      const other = alt();
       // Held (viewer paused, play() refused): no frame is expected, so the
       // proven rule waits; the checks below are unchanged.
       if (proven && other && !isHeld?.() && canFailOver(globalThis.navigator?.onLine)) {
@@ -66,9 +83,7 @@ export default function useStartupSwitch({ stream, restartKey = 0, videoRef, use
         timer = setTimeout(check, SWITCH_TICK_MS);
         return;
       }
-      const alternate = sourceListRef.current.find(
-        s => s.masterUrl && s.provider !== currentSourceRef.current,
-      );
+      const alternate = alt();
       if (!canFailOver(globalThis.navigator?.onLine)) return;
       if (!alternate) {
         // Nothing to switch to yet: keep watching for a late row, and end the

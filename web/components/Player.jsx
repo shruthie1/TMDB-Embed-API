@@ -1719,7 +1719,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     resolve.setError({ message: `${label} didn't start, and no other server is left.` });
   };
   useStartupSwitch({ stream, videoRef, usedRef: startupFallbackUsedRef,
-    startedRef, sourceListRef, currentSourceRef, recoverBySwitchingRef, giveUpRef: startupGiveUpRef,
+    startedRef, sourceListRef, currentSourceRef, currentSourceIdRef, deadRef: deadSources, recoverBySwitchingRef, giveUpRef: startupGiveUpRef,
     isProven: () => resolve.raceVerdict(currentSourceIdRef.current) === 'proven', isHeld });
 
   // Measure viewer-visible stalls, not hls.js retries. A repeated `waiting`

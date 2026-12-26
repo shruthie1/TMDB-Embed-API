@@ -142,3 +142,49 @@ describe('useStartupSwitch gives up with no alternate', () => {
     expect(giveUp).not.toHaveBeenCalled();
   });
 });
+
+// RRR 579974, 2026-12-26 (headless, MultiMovies rows only, bcdnt blocked): the
+// 1080p Telugu row sent no bytes and the 480p Telugu and Multi Audio Telugu rows
+// of the same server were in hand, but the startup clock counted only rows of
+// ANOTHER provider. It never fired; the stall ladder moved at 25 s instead.
+// A row is its id (deadSources.deadKey), not its provider name. A dead row is
+// no alternate. APK twin: PlayerVm.checkSwitch judges every row the same way.
+describe('useStartupSwitch counts rows of the same server', () => {
+  function sameServer({ dead = new Set(), giveUp = vi.fn() } = {}) {
+    const switchTo = vi.fn();
+    const refs = {
+      videoRef: { current: document.createElement('video') },
+      usedRef: { current: false },
+      startedRef: { current: false },
+      sourceListRef: { current: [
+        { id: 'mm-1080-te', masterUrl: 'https://cdn/a.mp4', provider: 'multimovies', languages: ['Telugu'] },
+        { id: 'mm-480-te', masterUrl: 'https://cdn/b.mp4', provider: 'multimovies', languages: ['Telugu'] },
+      ] },
+      currentSourceRef: { current: 'multimovies' },
+      currentSourceIdRef: { current: 'mm-1080-te' },
+      deadRef: { current: dead },
+      recoverBySwitchingRef: { current: switchTo },
+      giveUpRef: { current: giveUp },
+    };
+    function Probe() { useStartupSwitch({ stream: { masterUrl: 'https://cdn/a.mp4' }, ...refs }); return null; }
+    render(<Probe />);
+    return { switchTo, giveUp };
+  }
+
+  it('another Telugu row of the same server: switch at 15 s', () => {
+    vi.useFakeTimers();
+    const { switchTo } = sameServer();
+    act(() => { vi.advanceTimersByTime(STARTUP_SWITCH_MS - 1); });
+    expect(switchTo).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(2); });
+    expect(switchTo).toHaveBeenCalledWith('startup timeout');
+  });
+
+  it('the other row is dead: no switch, give up at 45 s', () => {
+    vi.useFakeTimers();
+    const { switchTo, giveUp } = sameServer({ dead: new Set(['mm-480-te']) });
+    act(() => { vi.advanceTimersByTime(STARTUP_GIVE_UP_MS + 1000); });
+    expect(switchTo).not.toHaveBeenCalled();
+    expect(giveUp).toHaveBeenCalledWith('startup give-up');
+  });
+});
