@@ -73,6 +73,8 @@ let liveStarted = null;
 // `ordering` from the live document: the weights for favourites and direct
 // play (lib/player/lift.js). null until it arrives: the shipped defaults.
 let liveOrdering = null;
+// True once a live document was applied (its providers or its ordering).
+let liveLanded = false;
 
 /**
  * The shipped records with a live `providers` list laid over them. A live
@@ -108,9 +110,10 @@ export function loadLiveProviders({ fetchImpl } = {}) {
       const res = await doFetch(LIVE_URL, { signal, credentials: 'omit' });
       if (!res || !res.ok) return false;
       const doc = await res.json();
-      if (doc && doc.ordering && typeof doc.ordering === 'object') liveOrdering = doc.ordering;
+      if (doc && doc.ordering && typeof doc.ordering === 'object') { liveOrdering = doc.ordering; liveLanded = true; }
       if (!doc || !Array.isArray(doc.providers)) return false;
       current = mergeLive(doc.providers);
+      liveLanded = true;
       return true;
     } catch {
       return false;
@@ -186,9 +189,15 @@ export function orderingWeights() {
   return weightsOf(liveOrdering);
 }
 
+/** True once the live document was applied; before that every value is the shipped one. */
+export function liveListLanded() {
+  return liveLanded;
+}
+
 /** Tests: back to the shipped list, and allow a new live fetch. */
 export function _resetProviders() {
   current = SHIPPED;
   liveStarted = null;
   liveOrdering = null;
+  liveLanded = false;
 }

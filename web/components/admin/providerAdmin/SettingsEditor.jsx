@@ -2,9 +2,10 @@
 import { useMemo, useState } from 'react';
 import AdminIcon from '../AdminIcon';
 import TestView, { TitleFields } from './TestView';
+import HostRoutes from './HostRoutes';
 import { fmtRelative } from '../../../lib/adminFormat';
 import {
-  changesContent, DEFAULT_TEST_TITLE, errorText, healthLines, inUseOf, limitKeys, PROXY_REASON_WORDS, settingToForm, shippedChanges,
+  changesContent, DEFAULT_TEST_TITLE, errorText, errorWords, healthLines, inUseOf, limitKeys, PROXY_REASON_WORDS, settingToForm, shippedChanges,
   shippedToForm, titleForApi,
 } from '../../../lib/adminProviders';
 
@@ -37,7 +38,7 @@ export default function SettingsEditor({ provider: p, reasons = [], api, onSave,
   const passed = test && test.passed && test.videoBytes && testedFor === key;
   const errs = [...fieldErrors, ...((testErr && testErr.errors) || [])];
   const errFor = (prefix) => errs.filter((e) => e.field === prefix || e.field.startsWith(`${prefix}.`));
-  const ErrList = ({ prefix }) => errFor(prefix).map((e) => <p key={`${e.field}:${e.error}`} className="con-pa-err" role="alert">{e.field}: {e.error}</p>);
+  const ErrList = ({ prefix }) => errFor(prefix).map((e) => <p key={`${e.field}:${e.error}`} className="con-pa-err" role="alert">{errorWords(e, { at: prefix })}</p>);
 
   const setSetting = (k, patch) => setF((x) => ({ ...x, settings: { ...x.settings, [k]: { ...x.settings[k], ...patch } } }));
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -103,28 +104,8 @@ export default function SettingsEditor({ provider: p, reasons = [], api, onSave,
             <ErrList prefix="proxyReason" />
           </div>
         )}
-        <div className="con-pa-routes">
-          <span className="con-field-label">Per host</span>
-          {f.hostRoutes.map((e, i) => (e.fixed ? (
-            <p key={`fixed-${i}`} className="con-pa-route-fixed">
-              <span className="con-mono">{e.fixed.hostPattern ? `host pattern ${e.fixed.hostPattern}` : e.fixed.pathPattern ? 'path pattern' : e.fixed.host}</span>
-              {' '}web {e.fixed.needsProxy?.web ? 'through the VM' : 'direct'}, app {e.fixed.needsProxy?.apk ? 'through the VM' : 'direct'}. Pattern routes stay as shipped.
-            </p>
-          ) : (
-            <div key={`route-${i}`} className="con-pa-route">
-              <input className="con-input con-mono" aria-label={`Host ${i + 1}`} placeholder="cdn.example.com" value={e.host}
-                     onChange={(ev) => setF((x) => ({ ...x, hostRoutes: x.hostRoutes.map((y, j) => (j === i ? { ...y, host: ev.target.value } : y)) }))} />
-              <label className="con-pa-check"><input type="checkbox" checked={e.web} onChange={(ev) => setF((x) => ({ ...x, hostRoutes: x.hostRoutes.map((y, j) => (j === i ? { ...y, web: ev.target.checked } : y)) }))} /> Web via VM</label>
-              <label className="con-pa-check"><input type="checkbox" checked={e.apk} onChange={(ev) => setF((x) => ({ ...x, hostRoutes: x.hostRoutes.map((y, j) => (j === i ? { ...y, apk: ev.target.checked } : y)) }))} /> App via VM</label>
-              <input className="con-input" aria-label={`Reason for host ${i + 1}`} placeholder="Why, as measured" value={e.why} maxLength={300}
-                     onChange={(ev) => setF((x) => ({ ...x, hostRoutes: x.hostRoutes.map((y, j) => (j === i ? { ...y, why: ev.target.value } : y)) }))} />
-              <button type="button" className="con-btn con-btn-sm con-btn-ghost" onClick={() => setF((x) => ({ ...x, hostRoutes: x.hostRoutes.filter((_, j) => j !== i) }))}>Remove</button>
-            </div>
-          )))}
-          <button type="button" className="con-btn con-btn-sm" disabled={f.hostRoutes.length >= 20}
-                  onClick={() => setF((x) => ({ ...x, hostRoutes: [...x.hostRoutes, { host: '', web: false, apk: false, why: '', webReferrer: '', fixed: null }] }))}>Add host route</button>
-          <ErrList prefix="hostRoutes" />
-        </div>
+        <HostRoutes rows={f.hostRoutes} onChange={(rows) => setF((x) => ({ ...x, hostRoutes: rows }))} addLabel="Add host route"
+                    err={(path) => (path === 'hostRoutes' ? <ErrList prefix="hostRoutes" /> : null)} />
       </section>
 
       <section className="con-pa-sec" aria-labelledby={`${p.id}-time`}>

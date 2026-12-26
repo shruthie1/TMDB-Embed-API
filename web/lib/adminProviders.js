@@ -8,6 +8,7 @@
  * Favourites are an admin-only setting: nothing here is shown to viewers.
  */
 import { AdminAuthError, isAuthError, toLogin } from './adminApi';
+import { languageKey, languageName } from './subtitles';
 
 /** An admin API refusal, with the server's code and the fields it named. */
 export class ProviderApiError extends Error {
@@ -71,7 +72,7 @@ export function errorText(e) {
   };
   if (e instanceof ProviderApiError) {
     const w = words[e.code];
-    if (w && e.code === 'BAD_TITLE' && e.message && e.message !== e.code) return `${w} ${e.message}`;
+    if (w && ['BAD_TITLE', 'TEST_REQUIRED'].includes(e.code) && e.message && e.message !== e.code) return `${w} ${e.message}`;
     return w || (e.code ? `${e.code} (HTTP ${e.status})` : `HTTP ${e.status}`);
   }
   return e.message || String(e);
@@ -118,6 +119,7 @@ export function turnOnBlock(p) {
   if (p.state === 'on') return 'Already on.';
   const t = p.lastTest;
   if (!t) return 'Test it first: no test of this exact content yet.';
+  if (t.film !== undefined) return testGate(t, { acceptsTv: p.record?.source?.accepts?.tv, checkFresh: true });
   if (!t.passed) return 'The last test of this content failed. Fix it and test again.';
   if (!t.videoBytes) return 'The last test read no real video. Test again.';
   if (!t.fresh) return 'The last passing test is older than 24 hours. Test again.';
@@ -153,6 +155,10 @@ export function lastTestOf(p, now = Date.now(), rel = (t) => t) {
   const when = t.at ? rel(t.at, now) : '';
   if (t.passed && t.fresh) return { tone: 'ok', label: `Passed ${when}`.trim() };
   if (t.passed) return { tone: 'warn', label: `Passed ${when}, now too old`.trim() };
+  if (t.film !== undefined) {
+    const part = !t.film?.passed ? 'film' : t.series && !t.series.passed ? 'series' : null;
+    return { tone: 'bad', label: `Failed${part ? ` (${part})` : ''} ${when}`.trim() };
+  }
   const failed = (t.steps || []).find((s) => !s.ok);
   return { tone: 'bad', label: `Failed${failed ? ` at ${(STEP_NAME[failed.step] || failed.step).toLowerCase()}` : ''} ${when}`.trim() };
 }
@@ -170,8 +176,21 @@ export function sortProviders(list) {
 // ---- test steps in plain words ----------------------------------------------
 
 
-/** One test step as a sentence. */
-export function stepText(s) {
+/** A step's name; the title check of a series is about the episode. */
+export const stepName = (step, kind) => (step === 'title' && kind === 'tv' ? 'Right episode' : STEP_NAME[step] || step);
+
+// Why the title check did not run, from the server's note (lib/providers/adminTest.js).
+const TITLE_NOT_CHECKED = [
+  [/^series\b/i, 'only films are compared with the TMDB length'],
+  [/^single file\b/i, 'the link is one file, with no playlist length to compare'],
+];
+
+/**
+ * One test step as a sentence. `kind`: 'movie' or 'tv', the title tested.
+ *   stepText({ step: 'title', verdict: 'unknown', note: 'series: runtime not compared' }, { kind: 'tv' })
+ *   -> 'Not checked: only films are compared with the TMDB length.'
+ */
+export function stepText(s, { kind } = {}) {
   if (!s) return '';
   const at = s.at ? ` at ${s.at}` : '';
   const status = s.status ? ` (HTTP ${s.status})` : '';
@@ -184,7 +203,7 @@ export function stepText(s) {
     case 'master':
       if (!s.ok) return `Could not read the master playlist${at}${status}${err}.`;
       if (s.note) return `Read the link${at}: ${s.note}.`;
-      return `Read the master playlist${at}: ${s.variants ?? 0} qualit${s.variants === 1 ? 'y' : 'ies'}${s.languages?.length ? `, audio ${s.languages.join(', ')}` : ', no audio languages named'}.`;
+      return `Read the master playlist${at}: ${s.variants ?? 0} qualit${s.variants === 1 ? 'y' : 'ies'}${s.languages?.length ? `, audio ${audioLanguages(s.languages).join(', ')}` : ', no audio languages named'}.`;
     case 'variant':
       if (s.note) return `Quality playlist: ${s.note}.`;
       return s.ok
@@ -192,7 +211,12 @@ export function stepText(s) {
         : `Could not read the quality playlist${at}${status}${err || ': no segment listed'}.`;
     case 'title':
       if (s.verdict === 'mismatch') return `Wrong film: the playlist runs ${s.rowMinutes} min, TMDB says ${s.tmdbMinutes} min.`;
-      if (s.verdict === 'unknown') return `Right film not checked${s.note ? `: ${s.note}` : s.error ? `: ${s.error}` : ''}.`;
+      if (s.verdict === 'unknown') {
+        const known = s.note && TITLE_NOT_CHECKED.find(([re]) => re.test(s.note));
+        if (known) return `Not checked: ${known[1]}.`;
+        if (s.error) return `Not checked: the length could not be read (${s.error}).`;
+        return `Not checked${s.note ? `: ${s.note}` : kind === 'tv' ? ': only films are compared with the TMDB length' : ''}.`;
+      }
       return `Right film: the playlist runs ${s.rowMinutes ?? '?'} min, TMDB says ${s.tmdbMinutes ?? '?'} min.`;
     case 'segment':
       return s.video
@@ -252,30 +276,20 @@ export const SOURCE_FIELDS = {
     { key: 'keyParam', kind: 'text', label: 'Key field', hint: 'Optional. The query field that holds {key}.', example: '' },
     { key: 'listedPattern', kind: 'pattern', label: 'Listed pattern', hint: 'Optional. Matches only when the site lists the title.', example: '' },
   ],
-  'json-source': [
-    { key: 'base', kind: 'url', label: 'Site address', required: true, hint: 'https only. Templates use it as {base}.', example: 'https://api.example.com' },
-    { key: 'requestUrls', kind: 'templates', label: 'Request', required: true, hint: 'Placeholders: {base} {tmdb} {imdb} {season} {episode} {timestamp}.',
-      example: { movie: '{base}/movie?tmdb={tmdb}', tv: '{base}/tv?tmdb={tmdb}&s={season}&e={episode}' } },
-    { key: 'requestHeaders', kind: 'headers', label: 'Request headers', hint: 'One per line, "Name: value". No Cookie or Authorization.', example: { Accept: 'application/json' } },
-    { key: 'playbackHeaders', kind: 'headers', label: 'Playback headers', hint: 'Optional. Empty means the player sends none.', example: {} },
-  ],
 };
 
-/**
- * The rest of a new record for a type, shown in "More source fields" as JSON
- * (lib/providers/schema.js and providers/types/json-source.js check it).
- */
-const SOURCE_EXTRA_EXAMPLE = {
-  'json-source': {
-    engine: 1,
-    accepts: { movie: true, tv: true, id: 'tmdb' },
-    extract: { from: 'json' },
-    pick: { item: '' },
-    output: 'files',
-    fields: { list: 'files', url: 'url', quality: 'quality', language: 'lang' },
-    statuses: { notListed: [404], throttled: [429], expired: [] },
-  },
-};
+
+/** A new json-source record opens with engine 2 and one request (spec 7). */
+export const JSON_SOURCE_EXAMPLE = Object.freeze({
+  engine: 2,
+  accepts: { movie: true, tv: true, id: 'tmdb' },
+  base: 'https://api.example.com',
+  requests: [{ name: 'main', method: 'GET', url: { movie: '{base}/movie?tmdb={tmdb}', tv: '{base}/tv?tmdb={tmdb}&s={season}&e={episode}' }, headers: { Accept: 'application/json' } }],
+  pick: { item: '', titleId: 'tmdb_id' },
+  output: 'files',
+  fields: { list: 'files', url: 'url', quality: 'quality', language: 'lang' },
+  statuses: { notListed: [404], throttled: [429], expired: [] },
+});
 
 export const PROXY_REASON_WORDS = {
   referer_required: 'Needs a Referer header',
@@ -287,6 +301,7 @@ export const PROXY_REASON_WORDS = {
 
 /** Form values (all strings and booleans) from a source object. */
 export function sourceToForm(type, source = {}) {
+  if (type === 'json-source') return jsonSourceToForm(source);
   const fields = SOURCE_FIELDS[type] || [];
   const out = {};
   const rest = { ...(source || {}) };
@@ -307,10 +322,8 @@ export class FormError extends Error {
   constructor(field, error) { super(error); this.name = 'FormError'; this.field = field; this.error = error; }
 }
 
-export const exampleSource = (type) => ({
-  ...Object.fromEntries((SOURCE_FIELDS[type] || []).map((f) => [f.key, f.example])),
-  ...(SOURCE_EXTRA_EXAMPLE[type] || {}),
-});
+export const exampleSource = (type) => (type === 'json-source' ? JSON_SOURCE_EXAMPLE
+  : Object.fromEntries((SOURCE_FIELDS[type] || []).map((f) => [f.key, f.example])));
 
 /**
  * The source object from form values. Empty optional fields are left out.
@@ -318,6 +331,7 @@ export const exampleSource = (type) => ({
  * header line without a colon); the server checks everything else.
  */
 export function formToSource(type, form) {
+  if (type === 'json-source') return formToJsonSource(form);
   const out = {};
   for (const f of SOURCE_FIELDS[type] || []) {
     if (f.kind === 'templates') {
@@ -432,11 +446,188 @@ export const DEFAULT_TEST_TITLE = { tmdbId: '579974', type: 'movie', season: '',
 /** The test title for the API, or null for the server default. */
 export function titleForApi(t) {
   if (!t) return null;
+  // The untouched default goes as no title: the server then tests its default film and, for a
+  // json-source that serves series, its series test title too (docs/provider-engine-spec.md section 7).
+  if (['tmdbId', 'type', 'season', 'episode'].every((k) => String(t[k] ?? '') === String(DEFAULT_TEST_TITLE[k]))) return null;
   const out = { tmdbId: String(t.tmdbId || '').trim(), type: t.type === 'tv' ? 'tv' : 'movie' };
   if (out.type === 'tv') { out.season = Number(t.season); out.episode = Number(t.episode); }
   if (!out.tmdbId) return null;
   return out;
 }
+
+// ---- server field errors in the form's own words ------------------------------
+//
+// The server names a field by its path in the record ("source.requests.0.url.movie")
+// and words the rule for a developer ("must match ^[a-z0-9]{2,30}$"). The owner
+// reads neither: the form shows the field's own label and the rule in plain words.
+
+const TOP_WORDS = {
+  id: 'Id', label: 'Label', group: 'Group', order: 'Order', favourite: 'Favourite', surfaces: 'Runs on', state: 'State', type: 'Data type',
+  needsProxy: 'Needs the proxy', proxyReason: 'Proxy reason', limits: 'Time limits', checks: 'Length check', hostRoutes: 'Host routes',
+  source: 'Source', config: 'Settings', changes: 'Changes',
+};
+const LIMIT_WORDS = { budgetMs: 'Whole search', stepTimeoutMs: 'Each request', segmentTimeoutMs: 'Each video segment', cooldownMs: 'Wait after a failure', why: 'Why these limits' };
+const STEP_PART_WORDS = { url: 'address', name: 'name', method: 'method', headers: 'headers', body: 'body', choose: 'conditions', take: 'values to take' };
+const JS_SOURCE_WORDS = {
+  engine: 'Engine', accepts: 'What it serves', base: 'Site address', requestUrls: 'Request', requestHeaders: 'Request headers', requests: 'Steps',
+  pick: 'Pick', output: 'Answer gives', fields: 'Links', fileKind: 'File kind', originalAudio: 'Original audio words', playbackHeaders: 'Playback headers',
+  subtitles: 'Subtitles', statuses: 'Answers', expiry: 'Link expiry', secrets: 'Secrets', hooks: 'Hooks', extract: 'Answer is',
+};
+const JS_SUB_WORDS = {
+  pick: { item: 'Item path', titleId: 'Title id path', episodes: 'Episodes' },
+  fields: { list: 'List of links', each: 'Inner list in each item', url: 'Link', quality: 'Quality', language: 'Language', codec: 'Codec', kind: 'Kind',
+    mode: 'Audio mode', label: 'Label', languageValue: 'Fixed language', urlBase: 'Relative links resolve against', parent: 'From the outer item' },
+  subtitles: { list: 'Subtitle list', idPrefix: 'Id prefix', urlBase: 'Relative subtitle links resolve against' },
+  statuses: { notListed: 'Not listed (HTTP)', throttled: 'Too many requests (HTTP)', expired: 'Link expired (HTTP)' },
+  expiry: { param: 'Expiry field', addSec: 'Seconds to add' },
+  accepts: { movie: 'films', tv: 'series', id: 'Id it uses' },
+};
+const PART_WORDS = { movie: 'film', tv: 'series', web: 'web', apk: 'app', host: '', needsProxy: 'web or app route', why: 'why', webReferrer: 'referrer', note: 'note', code: '' };
+const camelWords = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+const partWord = (k) => (/^\d+$/.test(k) ? `line ${Number(k) + 1}` : PART_WORDS[k] ?? camelWords(k));
+const joinParts = (head, rest) => [head, ...rest.map(partWord).filter(Boolean)].filter(Boolean).join(', ');
+
+/**
+ * A server field path as the form names it.
+ *   fieldName('source.requests.0.url.movie', 'json-source') -> 'Step 1 address, film'
+ *   fieldName('source.pageUrls.tv', 'embed-hls')            -> 'Embed page, series'
+ *   fieldName('hostRoutes.1.host')                          -> 'Host 2'
+ */
+export function fieldName(path, type) {
+  const [top, ...rest] = String(path || '').split('.').filter((x) => x !== '');
+  if (!top) return '';
+  if (top === 'hostRoutes' && /^\d+$/.test(rest[0] || '')) return joinParts(`Host ${Number(rest[0]) + 1}`, rest.slice(1));
+  if (top === 'limits' && rest.length) return joinParts(LIMIT_WORDS[rest[0]] || camelWords(rest[0]), rest.slice(1));
+  if (top === 'proxyReason' && rest[0] === 'note') return 'Proxy note';
+  if (top !== 'source' || !rest.length) return joinParts(TOP_WORDS[top] || camelWords(top), rest);
+  const [k, ...more] = rest;
+  if (type === 'json-source' || !SOURCE_FIELDS[type]) {
+    if (k === 'requests' && /^\d+$/.test(more[0] || '')) {
+      const step = `Step ${Number(more[0]) + 1}`;
+      if (!more[1]) return step;
+      return joinParts(`${step} ${STEP_PART_WORDS[more[1]] || camelWords(more[1])}`, more.slice(2));
+    }
+    if (k === 'requestUrls' && (more[0] === 'movie' || more[0] === 'tv')) return more[0] === 'movie' ? 'Film request' : 'Series request';
+    const sub = JS_SUB_WORDS[k]?.[more[0]];
+    if (sub) return joinParts(k === 'accepts' && more[0] !== 'id' ? `Serves ${sub}` : sub, more.slice(1));
+    const head = JS_SOURCE_WORDS[k] || (SOURCE_FIELDS[type] || []).find((f) => f.key === k)?.label || camelWords(k);
+    return joinParts(head, more);
+  }
+  const fd = SOURCE_FIELDS[type].find((f) => f.key === k);
+  return joinParts(fd ? fd.label : k === 'extra' ? 'More source fields' : camelWords(k), more);
+}
+
+// Server rule texts (lib/providers/schema.js, providers/types/jsonSource2.js) in plain words.
+const PLAIN_RULES = [
+  [/^must match \^\[a-z0-9\]\{2,30\}\$$/, 'use 2 to 30 small letters (a to z) or digits, with no spaces'],
+  [/^must start with \{base\}, \{v\.<name>\} or https:\/\/$/, 'start it with {base}, a value from an earlier step, or https://'],
+  [/^must start with \{base\} or https:\/\/$/, 'start it with {base} or https://'],
+  [/^required$/, 'fill this in'],
+  [/^required: requests or requestUrls$/, 'add at least one request'],
+  [/^required: accepts\.movie is true$/, 'fill this in: this provider serves films'],
+  [/^required: accepts\.tv is true$/, 'fill this in: this provider serves series'],
+  [/^required for POST$/, 'fill this in: a POST request needs a body'],
+  [/^only with POST$/, 'only a POST request has a body'],
+  [/^unknown field$/, 'this type has no such field'],
+  [/^unknown or fixed field$/, 'this field cannot be changed'],
+  [/^a shipped provider has this id$/, 'a shipped provider uses this id: pick another'],
+  [/^one of: .*$/, 'pick one from the list'],
+  [/^needsProxy true needs a reason.*$/, 'pick why the proxy is needed'],
+  [/^web and apk, true or false$/, 'pick direct or the proxy for web and for the app'],
+  [/^does not compile: (.*)$/, 'this pattern has a mistake ($1)'],
+  [/^pattern is too slow on hostile text$/, 'this pattern can hang on some pages: make it simpler'],
+  [/^looks like a secret.*$/, 'this looks like a secret: add it under Secrets and use {secret.name} here'],
+  [/^looks like it holds a secret$/, 'this looks like a secret: add it under Secrets and use {secret.name} here'],
+  [/^this name does not resolve \(no DNS answer\)$/, 'this site name does not exist (no DNS answer)'],
+  [/^not a public address$/, 'this is a private or local address: use a public site'],
+  [/^not with engine 2: set limits\.\w+.*$/, 'engine 2 does not read this here: use Time limits'],
+  [/^a step before the last needs choose or take$/, 'a step before the last must pass a value on: fill in its conditions or values to take'],
+  [/^'GET' or 'POST'$/, 'pick GET or POST'],
+  [/^'files' or 'master'$/, 'pick files or master'],
+  [/^'tmdb' or 'imdb'$/, 'pick TMDB or IMDb'],
+  [/^unknown placeholder:? \{([^}]+)\} in template .*$/, 'there is no {$1} placeholder'],
+  [/^a dotted path of field names, like data\.items$/, 'a path of field names joined by dots, like data.items'],
+];
+
+/** A server rule text in plain words, ending with a full stop. */
+export function plainError(text) {
+  let t = String(text || '').trim();
+  for (const [re, words] of PLAIN_RULES) if (re.test(t)) { t = t.replace(re, words); break; }
+  return t && !/[.!?]$/.test(t) ? `${t}.` : t;
+}
+
+/**
+ * An error as the form shows it. Next to its field (`at` is that field's path):
+ * the part of the path below the field, then the rule. In a list (no `at`): the
+ * field's own name, then the rule.
+ *   errorWords({ field: 'id', error: 'must match ^[a-z0-9]{2,30}$' })
+ *     -> 'Id: use 2 to 30 small letters (a to z) or digits, with no spaces.'
+ *   errorWords({ field: 'source.requests.0.url.movie', error: … }, { at: 'source.requests.0.url', type: 'json-source' }) -> 'Film: start it with …'
+ */
+export function errorWords(e, { at, type } = {}) {
+  const rule = plainError(e?.error);
+  const field = String(e?.field || '');
+  // A list section (host routes) names each row the way the form does: "Host 2".
+  if (at === undefined || (at === 'hostRoutes' && field !== at)) {
+    const name = fieldName(field, type);
+    return name ? `${name}: ${rule}` : rule;
+  }
+  const below = field.startsWith(`${at}.`) ? field.slice(at.length + 1).split('.') : [];
+  const words = below.map(partWord).filter(Boolean).join(', ');
+  const head = words ? `${words[0].toUpperCase()}${words.slice(1)}: ` : '';
+  return `${head}${rule}`;
+}
+
+// ---- what a test plays --------------------------------------------------------
+
+/** The server's series test title (lib/providers/adminTest.js DEFAULT_SERIES): Dhootha S1E1, a Telugu series. */
+export const DEFAULT_SERIES_TITLE = Object.freeze({ tmdbId: '200946', type: 'tv', season: 1, episode: 1, name: 'Dhootha' });
+
+/**
+ * The titles a test with no title of its own plays, as the server picks them
+ * (adminTest.js needFor): a custom json-source plays the film unless it serves
+ * series only, and the series when it serves series. Others play the film.
+ */
+export function testParts(p) {
+  const r = p?.record || {};
+  if (p?.custom && r.type === 'json-source') {
+    const acc = (r.source && r.source.accepts) || {};
+    const series = acc.tv === true;
+    return { film: acc.movie !== false || !series, series };
+  }
+  return { film: true, series: false };
+}
+
+/** The test drawer's first line: what the test plays and what it reads. */
+export function testPlanText(p) {
+  const { film, series } = testParts(p);
+  const s = DEFAULT_SERIES_TITLE;
+  const filmWords = `the film RRR (TMDB ${DEFAULT_TEST_TITLE.tmdbId})`;
+  const seriesWords = `the series ${s.name} S${s.season}E${s.episode} (TMDB ${s.tmdbId})`;
+  const reads = 'For each it finds links and reads the playlists and one video segment. For the film it also checks the length against TMDB. It saves nothing except the result.';
+  if (film && series) return `With the title as it is, the test plays two titles through this provider: ${filmWords} and ${seriesWords}. Another title plays only that title. ${reads}`;
+  if (series) return `With the title as it is, the test plays ${seriesWords}. Another title plays only that title. ${reads}`;
+  return `The test plays one title through this provider: it finds links, reads the playlists, checks the film length and reads one video segment. It saves nothing except the result.`;
+}
+
+// ---- host routes: direct by default, the proxy only by choice --------------------
+
+/** Text of a route field ('' for none). Declared here: `txt` below is a const. */
+function routeText(v) { return v === undefined || v === null ? '' : String(v); }
+
+/** A new host route row: direct on web and in the app. */
+export const blankRoute = () => ({ host: '', web: false, apk: false, why: '', webReferrer: '', fixed: null });
+
+/** Stored host routes as form rows; a pattern entry stays as stored. */
+export const routesToForm = (list) => (Array.isArray(list) ? list : []).map((e) => (e && e.host !== undefined
+  ? { host: routeText(e.host), web: Boolean(e.needsProxy?.web), apk: Boolean(e.needsProxy?.apk), why: routeText(e.why), webReferrer: routeText(e.webReferrer), fixed: null }
+  : { fixed: e }));
+
+/** Form rows back to host routes, blank hosts left out. */
+export const formToRoutes = (rows) => (rows || []).map((e) => (e.fixed ? e.fixed : {
+  host: routeText(e.host).trim().toLowerCase(), needsProxy: { web: Boolean(e.web), apk: Boolean(e.apk) },
+  ...(routeText(e.webReferrer) ? { webReferrer: e.webReferrer } : {}), ...(routeText(e.why).trim() ? { why: routeText(e.why).trim() } : {}),
+})).filter((e) => e.host !== '' || e.hostPattern || e.pathPattern);
 
 // ---- settings of a shipped provider (lib/providers/configFields.js) -----------
 
@@ -516,7 +707,9 @@ export function changesContent(changes) {
 /** The address a provider uses now: a self-heal value first, then the saved one. */
 export function inUseOf(p) {
   const s = (p?.settings || []).find((x) => ['origins', 'endpoint', 'mirrors'].includes(x.kind));
-  if (!s) return null;
+  // A custom provider has no settings (the server lists them for shipped ones only):
+  // its address is the site address in its own source, edited in its form.
+  if (!s) return p?.custom ? sourceAddressOf(p.record) : null;
   const pickOne = (v) => (Array.isArray(v) ? (typeof v[0] === 'string' ? v[0] : v[0]?.api) : v);
   const healed = s.healed ? pickOne(s.healed.value) : null;
   const v = healed || pickOne(s.value);
@@ -524,6 +717,22 @@ export function inUseOf(p) {
   let host = String(v);
   try { host = new URL(String(v)).host; } catch { /* keep the text */ }
   return { host, healed: Boolean(healed), label: s.label };
+}
+
+/** The site address of a custom record's source as { host, healed: false, label }, or null. */
+function sourceAddressOf(record) {
+  const src = record?.source || {};
+  const v = [src.base, src.catalogue].find((x) => typeof x === 'string' && x.trim());
+  if (!v) return null;
+  let host = v.trim();
+  try { host = new URL(host).host; } catch { /* keep the text */ }
+  return { host, healed: false, label: 'Site address' };
+}
+
+/** What the "In use" cell says when no address is shown. */
+export function noAddressText(p) {
+  if (p?.custom) return 'No site address';
+  return p?.settingsLocked ? 'Fixed in code' : 'Set in code';
 }
 
 /** Health in words from what the server keeps: last good answer, last error, breaker. */
@@ -535,4 +744,425 @@ export function healthLines(p, now = Date.now(), rel = (t) => String(t)) {
   if (h.lastError && (!h.lastOkAt || h.misses > 0)) out.push(`Last error: ${h.lastError}`);
   if (h.breakerOpen && h.breakerUntil) out.push(`Skipped until ${new Date(h.breakerUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} after ${h.misses} misses`);
   return out;
+}
+
+// ---- json-source form (engine 2: docs/provider-engine-spec.md sections 2 and 7) ---------------
+//
+// The form state is plain text, booleans and lists, never JSON to type. A
+// path that may differ for film and series is a "spec": { split, both, movie, tv }.
+// Path lists (subtitle paths, original audio words) are comma-separated text.
+// `*Set` flags remember that the stored record held a key, so record -> form ->
+// record gives the same record back.
+
+export const JS_HOOK_POINTS = ['buildRequest', 'find', 'decode', 'extract', 'pick', 'label'];
+export const JS_HOOK_WORDS = {
+  buildRequest: 'Build each request', find: 'Find the answer (replaces the requests)', decode: 'Decode the answer text',
+  extract: 'Turn the answer into JSON', pick: 'Pick the links', label: 'Name the audio of the links',
+};
+/** Status checkboxes (spec 2.6). `expired` takes 400 to 499, never one of the other two. */
+export const JS_STATUS_OPTIONS = { notListed: [404, 410], throttled: [429, 503], expired: [400, 401, 403, 404, 410, 498] };
+const JS_STATUS_DEFAULT = { notListed: [404], throttled: [429], expired: [] };
+export const JS_FIELD_KEYS = { files: ['list', 'each', 'url', 'quality', 'language', 'codec', 'kind', 'mode'], master: ['list', 'url', 'language', 'label'] };
+export const JS_PARENT_KEYS = ['language', 'quality', 'codec', 'mode'];
+const JS_SUB_LISTS = ['url', 'language', 'languageHint', 'label'];
+const JS_EPISODE_KEYS = ['seasons', 'seasonNumber', 'list', 'episodeNumber', 'ready'];
+const JS_KNOWN = ['engine', 'accepts', 'base', 'requestUrls', 'requestHeaders', 'requests', 'extract', 'pick', 'output', 'fields', 'fileKind',
+  'subtitles', 'originalAudio', 'playbackHeaders', 'statuses', 'expiry', 'secrets', 'hooks'];
+export const JS_DEFAULT_PLACEHOLDERS = ['{base}', '{tmdb}', '{imdb}', '{season}', '{episode}', '{timestamp}'];
+
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const txt = (v) => (v === undefined || v === null ? '' : String(v));
+const words = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+export function specToForm(v) {
+  if (isObj(v)) return { split: true, both: '', movie: txt(v.movie), tv: txt(v.tv) };
+  return { split: false, both: txt(v), movie: '', tv: '' };
+}
+/** A spec back to a string or { movie, tv }; undefined when empty (or '' with keepBlank). */
+export function formToSpec(s, { keepBlank = false } = {}) {
+  if (!s) return keepBlank ? '' : undefined;
+  if (s.split) {
+    const movie = txt(s.movie).trim();
+    const tv = txt(s.tv).trim();
+    if (!movie && !tv) return keepBlank ? '' : undefined;
+    return { ...(movie ? { movie } : {}), ...(tv ? { tv } : {}) };
+  }
+  const b = txt(s.both).trim();
+  return b || keepBlank ? b : undefined;
+}
+
+const headersToRows = (h) => (isObj(h) ? Object.entries(h).map(([name, value]) => ({ name, value: txt(value) })) : []);
+function rowsToHeaders(rows, field) {
+  const out = {};
+  (rows || []).forEach((r, i) => {
+    const n = txt(r.name).trim();
+    const v = txt(r.value).trim();
+    if (!n && !v) return;
+    if (!n) throw new FormError(`${field}.${i}`, 'a header needs a name');
+    out[n] = v;
+  });
+  return out;
+}
+
+const urlBaseToForm = (v) => ({ kind: v === undefined ? '' : v === 'answer' ? 'answer' : 'template', template: v === undefined || v === 'answer' ? '' : txt(v) });
+const formToUrlBase = (u) => (u?.kind === 'answer' ? 'answer' : u?.kind === 'template' ? txt(u.template).trim() : undefined);
+
+function extractToForm(e) {
+  return { set: e !== undefined, from: ['next-rsc', 'pattern'].includes(e?.from) ? e.from : 'json', startKey: specToForm(e?.startKey), pattern: txt(e?.pattern) };
+}
+function formToExtract(x) {
+  if (!x) return undefined;
+  if (x.from === 'next-rsc') return { from: 'next-rsc', startKey: formToSpec(x.startKey) ?? '' };
+  if (x.from === 'pattern') return { from: 'pattern', pattern: txt(x.pattern) };
+  return x.set ? { from: 'json' } : undefined;
+}
+
+const bodyKind = (v) => (typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : 'text');
+
+/** One request step as form state. `sub`: the subtitle request (no name, choose or take). */
+export function stepToForm(s = {}, { sub = false } = {}) {
+  const x = isObj(s) ? s : {};
+  const out = {
+    methodSet: x.method !== undefined,
+    method: x.method === 'POST' ? 'POST' : 'GET',
+    url: specToForm(x.url),
+    headersSet: x.headers !== undefined,
+    headers: headersToRows(x.headers),
+    bodyType: x.body?.type === 'form' ? 'form' : 'json',
+    bodyFields: isObj(x.body?.fields) ? Object.entries(x.body.fields).map(([key, v]) => ({ key, kind: bodyKind(v), value: txt(v) })) : [],
+    extract: extractToForm(x.extract),
+  };
+  if (sub) return out;
+  return {
+    name: txt(x.name),
+    ...out,
+    choose: { on: isObj(x.choose), list: txt(x.choose?.list), where: (Array.isArray(x.choose?.where) ? x.choose.where : []).map((w) => ({ path: txt(w?.path), equals: txt(w?.equals) })) },
+    take: isObj(x.take) ? Object.entries(x.take).map(([name, path]) => ({ name, path: txt(path) })) : [],
+  };
+}
+
+/** A step from form state. `field` names the step for errors (source.requests.0). */
+export function formToStep(x, field, { sub = false } = {}) {
+  const out = {};
+  if (!sub) out.name = txt(x.name).trim();
+  if (x.methodSet || x.method === 'POST') out.method = x.method;
+  out.url = formToSpec(x.url) ?? '';
+  const h = rowsToHeaders(x.headers, `${field}.headers`);
+  if (Object.keys(h).length || x.headersSet) out.headers = h;
+  if (x.method === 'POST') {
+    const fields = {};
+    (x.bodyFields || []).forEach((b, i) => {
+      const k = txt(b.key).trim();
+      const v = txt(b.value);
+      if (!k && !v.trim()) return;
+      if (!k) throw new FormError(`${field}.body.fields.${i}`, 'a body field needs a name');
+      if (b.kind === 'number') fields[k] = v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v.trim();
+      else if (b.kind === 'boolean') fields[k] = v === 'true';
+      else fields[k] = v;
+    });
+    out.body = { type: x.bodyType === 'form' ? 'form' : 'json', fields };
+  }
+  const ex = formToExtract(x.extract);
+  if (ex) out.extract = ex;
+  if (sub) return out;
+  if (x.choose?.on) {
+    out.choose = {
+      list: txt(x.choose.list).trim(),
+      where: (x.choose.where || []).map((w) => ({ path: txt(w.path).trim(), equals: txt(w.equals).trim() })).filter((w) => w.path || w.equals),
+    };
+  }
+  const take = {};
+  (x.take || []).forEach((t, i) => {
+    const n = txt(t.name).trim();
+    const p = txt(t.path).trim();
+    if (!n && !p) return;
+    if (!n) throw new FormError(`${field}.take.${i}`, 'a value needs a name');
+    take[n] = p;
+  });
+  if (Object.keys(take).length) out.take = take;
+  return out;
+}
+
+export const blankStep = (i = 0) => stepToForm({ name: i ? `step${i + 1}` : 'main', method: 'GET' });
+
+/** The json-source `source` as form state. */
+export function jsonSourceToForm(source = {}) {
+  const s = isObj(source) ? source : {};
+  const engine = Number.isInteger(s.engine) ? s.engine : 2;
+  const p = isObj(s.pick) ? s.pick : {};
+  const f = isObj(s.fields) ? s.fields : {};
+  const sub = isObj(s.subtitles) ? s.subtitles : null;
+  const st = isObj(s.statuses) ? s.statuses : JS_STATUS_DEFAULT;
+  const hookKeys = [...new Set([...JS_HOOK_POINTS, ...Object.keys(isObj(s.hooks) ? s.hooks : {})])];
+  const mode = Array.isArray(s.requests) || (!s.requestUrls && engine >= 2) ? 'requests' : 'single';
+  return {
+    engine,
+    accepts: { movie: s.accepts?.movie !== false, tv: s.accepts?.tv !== false, id: s.accepts?.id === 'imdb' ? 'imdb' : 'tmdb' },
+    base: txt(s.base),
+    mode,
+    requests: Array.isArray(s.requests) && s.requests.length ? s.requests.map((x) => stepToForm(x)) : [blankStep(0)],
+    requestUrls: { movie: txt(s.requestUrls?.movie), tv: txt(s.requestUrls?.tv) },
+    requestHeadersSet: s.requestHeaders !== undefined,
+    requestHeaders: headersToRows(s.requestHeaders),
+    extract: extractToForm(s.extract),
+    pick: {
+      set: s.pick !== undefined,
+      itemSet: p.item !== undefined,
+      item: specToForm(p.item),
+      titleId: specToForm(p.titleId),
+      episodes: { on: isObj(p.episodes), ...Object.fromEntries(JS_EPISODE_KEYS.map((k) => [k, txt(p.episodes?.[k])])) },
+    },
+    output: s.output === 'master' ? 'master' : 'files',
+    fields: {
+      ...Object.fromEntries([...new Set([...JS_FIELD_KEYS.files, ...JS_FIELD_KEYS.master])].map((k) => [k, specToForm(f[k])])),
+      parent: Object.fromEntries(JS_PARENT_KEYS.map((k) => [k, txt(f.parent?.[k])])),
+      languageValue: txt(f.languageValue),
+      urlBase: urlBaseToForm(f.urlBase),
+    },
+    fileKind: txt(s.fileKind),
+    subtitles: {
+      on: Boolean(sub),
+      list: specToForm(sub?.list),
+      ...Object.fromEntries(JS_SUB_LISTS.map((k) => [k, Array.isArray(sub?.[k]) ? sub[k].join(', ') : ''])),
+      idPrefix: txt(sub?.idPrefix),
+      urlBase: urlBaseToForm(sub?.urlBase),
+      request: { on: isObj(sub?.request), ...stepToForm(sub?.request || {}, { sub: true }) },
+    },
+    originalAudio: Array.isArray(s.originalAudio) ? s.originalAudio.join(', ') : '',
+    playbackHeadersSet: s.playbackHeaders !== undefined,
+    playbackHeaders: headersToRows(s.playbackHeaders),
+    statuses: {
+      set: isObj(s.statuses),
+      notListed: Array.isArray(st.notListed) ? [...st.notListed] : [],
+      throttled: Array.isArray(st.throttled) ? [...st.throttled] : [],
+      expired: Array.isArray(st.expired) ? [...st.expired] : [],
+    },
+    expiry: { param: txt(s.expiry?.param), addSec: txt(s.expiry?.addSec) },
+    secrets: isObj(s.secrets) ? Object.entries(s.secrets).map(([name, ref]) => ({ name, ref: txt(ref) })) : [],
+    hooks: Object.fromEntries(hookKeys.map((k) => [k, txt(s.hooks?.[k])])),
+    rest: Object.fromEntries(Object.entries(s).filter(([k]) => !JS_KNOWN.includes(k))),
+  };
+}
+
+/** The `source` from form state. Throws a FormError for what the page can check itself. */
+export function formToJsonSource(form) {
+  const x = form;
+  const out = { engine: Number(x.engine) || 2, accepts: { movie: Boolean(x.accepts.movie), tv: Boolean(x.accepts.tv), id: x.accepts.id }, base: txt(x.base).trim() };
+  if (x.mode === 'requests') {
+    out.requests = x.requests.map((st, i) => formToStep(st, `source.requests.${i}`));
+  } else {
+    const movie = txt(x.requestUrls.movie).trim();
+    const tv = txt(x.requestUrls.tv).trim();
+    out.requestUrls = { ...(movie ? { movie } : {}), ...(tv ? { tv } : {}) };
+    const h = rowsToHeaders(x.requestHeaders, 'source.requestHeaders');
+    if (Object.keys(h).length || x.requestHeadersSet) out.requestHeaders = h;
+    const ex = formToExtract(x.extract);
+    if (ex) out.extract = ex;
+  }
+  const pick = {};
+  const item = formToSpec(x.pick.item, { keepBlank: true });
+  if (x.pick.itemSet || item !== '') pick.item = item;
+  const titleId = formToSpec(x.pick.titleId);
+  if (titleId !== undefined) pick.titleId = titleId;
+  if (x.pick.episodes.on) {
+    pick.episodes = {};
+    for (const k of JS_EPISODE_KEYS) {
+      const v = txt(x.pick.episodes[k]).trim();
+      if (v || k !== 'ready') pick.episodes[k] = v;
+    }
+  }
+  if (x.pick.set || Object.keys(pick).length) out.pick = pick;
+  out.output = x.output;
+  const fields = {};
+  for (const k of JS_FIELD_KEYS[x.output]) {
+    const v = formToSpec(x.fields[k]);
+    if (v !== undefined) fields[k] = v;
+  }
+  if (x.output === 'files') {
+    const parent = {};
+    for (const k of JS_PARENT_KEYS) { const v = txt(x.fields.parent[k]).trim(); if (v) parent[k] = v; }
+    if (Object.keys(parent).length) fields.parent = parent;
+    const lv = txt(x.fields.languageValue).trim();
+    if (lv) fields.languageValue = lv;
+  }
+  const ub = formToUrlBase(x.fields.urlBase);
+  if (ub !== undefined) fields.urlBase = ub;
+  out.fields = fields;
+  if (txt(x.fileKind).trim()) out.fileKind = txt(x.fileKind).trim();
+  if (x.subtitles.on) {
+    const sub = { list: formToSpec(x.subtitles.list) ?? '' };
+    for (const k of JS_SUB_LISTS) { const w = words(x.subtitles[k]); if (w.length) sub[k] = w; }
+    if (txt(x.subtitles.idPrefix).trim()) sub.idPrefix = txt(x.subtitles.idPrefix).trim();
+    const sb = formToUrlBase(x.subtitles.urlBase);
+    if (sb !== undefined) sub.urlBase = sb;
+    if (x.subtitles.request.on) sub.request = formToStep(x.subtitles.request, 'source.subtitles.request', { sub: true });
+    out.subtitles = sub;
+  }
+  const oa = words(x.originalAudio);
+  if (oa.length) out.originalAudio = oa;
+  const ph = rowsToHeaders(x.playbackHeaders, 'source.playbackHeaders');
+  if (Object.keys(ph).length || x.playbackHeadersSet) out.playbackHeaders = ph;
+  const st = { notListed: x.statuses.notListed, throttled: x.statuses.throttled, expired: x.statuses.expired };
+  if (x.statuses.set || JSON.stringify(st) !== JSON.stringify(JS_STATUS_DEFAULT)) out.statuses = { notListed: [...st.notListed], throttled: [...st.throttled], expired: [...st.expired] };
+  const param = txt(x.expiry.param).trim();
+  if (param) {
+    const add = txt(x.expiry.addSec).trim();
+    out.expiry = { param, ...(add ? { addSec: /^\d+$/.test(add) ? Number(add) : add } : {}) };
+  }
+  const secrets = {};
+  (x.secrets || []).forEach((r, i) => {
+    const n = txt(r.name).trim();
+    const ref = txt(r.ref).trim();
+    if (!n && !ref) return;
+    if (!n) throw new FormError(`source.secrets.${i}`, 'a secret needs a name');
+    secrets[n] = ref;
+  });
+  if (Object.keys(secrets).length) out.secrets = secrets;
+  const hooks = Object.fromEntries(Object.entries(x.hooks || {}).filter(([, v]) => txt(v).trim()));
+  if (Object.keys(hooks).length) out.hooks = hooks;
+  Object.assign(out, x.rest || {});
+  return out;
+}
+
+/** A host route of a custom record as form state (host entries only, spec 1). */
+const routeToForm = (e) => (e && e.host !== undefined
+  ? { host: txt(e.host), web: Boolean(e.needsProxy?.web), apk: Boolean(e.needsProxy?.apk), why: txt(e.why), webReferrer: txt(e.webReferrer), fixed: null }
+  : { fixed: e });
+const formToRoute = (e) => (e.fixed ? e.fixed : {
+  host: txt(e.host).trim().toLowerCase(), needsProxy: { web: Boolean(e.web), apk: Boolean(e.apk) },
+  ...(txt(e.webReferrer) ? { webReferrer: e.webReferrer } : {}), ...(txt(e.why).trim() ? { why: txt(e.why).trim() } : {}),
+});
+
+/** The json-source parts of a record (source, host routes, checks) as one form state. */
+export function jsonRecordToForm(record = {}) {
+  const r = isObj(record) ? record : {};
+  const checks = isObj(r.checks) ? r.checks : null;
+  return {
+    ...jsonSourceToForm(r.source),
+    routesSet: Array.isArray(r.hostRoutes),
+    hostRoutes: (Array.isArray(r.hostRoutes) ? r.hostRoutes : []).map(routeToForm),
+    checks: { set: Boolean(checks), runtime: checks?.runtime !== false, rest: Object.fromEntries(Object.entries(checks || {}).filter(([k]) => k !== 'runtime')) },
+  };
+}
+
+/** Form state back to { source, hostRoutes?, checks? }. */
+export function formToJsonRecord(form) {
+  const out = { source: formToJsonSource(form) };
+  const routes = (form.hostRoutes || []).map(formToRoute).filter((e) => e.host !== '' || e.hostPattern || e.pathPattern);
+  if (routes.length || form.routesSet) out.hostRoutes = routes;
+  if (form.checks?.set || form.checks?.runtime === false) out.checks = { ...(form.checks?.rest || {}), runtime: form.checks?.runtime !== false };
+  return out;
+}
+
+/** The value names `{v.name}` that steps before `at` take (all steps when `at` is omitted). */
+export function takenValues(form, at) {
+  if (!form || form.mode !== 'requests') return [];
+  return form.requests.slice(0, at === undefined ? form.requests.length : at)
+    .flatMap((s) => (s.take || []).map((t) => txt(t.name).trim()).filter(Boolean));
+}
+
+/** The placeholders a template may use here: the server's list, earlier values, and secrets where allowed. */
+export function placeholderHelp(jsonSource, form, { at, secrets = false } = {}) {
+  const list = Array.isArray(jsonSource?.placeholders) && jsonSource.placeholders.length ? jsonSource.placeholders : JS_DEFAULT_PLACEHOLDERS;
+  const base = list.map((p) => { const t = txt(p).trim(); return t.startsWith('{') ? t : `{${t}}`; });
+  const vals = takenValues(form, at).map((n) => `{v.${n}}`);
+  const sec = secrets ? (form?.secrets || []).map((r) => txt(r.name).trim()).filter(Boolean).map((n) => `{secret.${n}}`) : [];
+  return [...new Set([...base, ...vals, ...sec])];
+}
+
+/** The hook names a point offers: [{ name, about }]. A stored name the server does not list stays, marked. */
+export function hookOptions(jsonSource, point, current) {
+  const list = Array.isArray(jsonSource?.hooks?.[point]) ? jsonSource.hooks[point] : [];
+  const out = list.map((h) => (typeof h === 'string' ? { name: h, about: '' } : { name: txt(h?.name), about: txt(h?.about) })).filter((h) => h.name);
+  if (current && !out.some((h) => h.name === current)) out.push({ name: current, about: 'not registered on this server', missing: true });
+  return out;
+}
+
+/** True when a provider row from the list is stored but cannot run. */
+export const isBroken = (p) => Boolean(p && (p.broken || p.buildError));
+
+/** The broken stored rows in words, once each: [{ id, text, p }] (p: the provider row, or null). */
+export function brokenRows(list, providers = []) {
+  const out = [];
+  const seen = new Map();
+  const add = (b, p) => {
+    const id = txt(b?.id || p?.id) || '(no id)';
+    if (seen.has(id)) { if (p && !seen.get(id).p) seen.get(id).p = p; return; }
+    const row = { id, text: brokenText(b?.error, p?.type || p?.record?.type), p: p || null };
+    seen.set(id, row); out.push(row);
+  };
+  const byId = new Map((providers || []).map((p) => [p.id, p]));
+  // The server sends each broken record once, in `broken`, with its provider row (admin.js list()).
+  for (const b of Array.isArray(list) ? list : []) add(b, b?.provider || byId.get(txt(b?.id)));
+  // An older server also lists it among the providers: it goes here, once.
+  for (const p of providers || []) if (isBroken(p)) add(p.broken || { id: p.id, error: p.buildError }, p);
+  return out;
+}
+
+/**
+ * A broken record's error in the form's words: the deepest field path the
+ * server put in front, by its form name, then the rule.
+ *   'source: source.requests.0.url.movie: unknown placeholder: {nope} in …' -> 'Step 1 address, film: there is no {nope} placeholder.'
+ */
+export function brokenText(error, type) {
+  let rest = txt(error).trim() || 'invalid';
+  let path = '';
+  for (let m = rest.match(/^([a-zA-Z][\w]*(?:\.[\w]+)*): (.+)$/s); m; m = rest.match(/^([a-zA-Z][\w]*(?:\.[\w]+)*): (.+)$/s)) {
+    if (!(m[1] in TOP_WORDS) && !m[1].includes('.')) break;
+    path = m[1]; rest = m[2];
+  }
+  return path ? errorWords({ field: path, error: rest }, { type }) : plainError(rest);
+}
+
+/**
+ * Audio languages, each once, by the name a person uses: a name and its codes
+ * are one language ("Telugu", "tel", "te" -> Telugu). A word no list knows is
+ * kept as written: a language is never dropped (CLAUDE.md rule 1).
+ *   audioLanguages(['Telugu', 'Hindi', 'tel', 'hin']) -> ['Telugu', 'Hindi']
+ */
+export function audioLanguages(list) {
+  const out = [];
+  const seen = new Set();
+  for (const l of list || []) {
+    const raw = txt(l).trim();
+    if (!raw) continue;
+    const named = languageName(raw);
+    // languageName answers an unknown word in capitals: keep the owner's spelling then.
+    const name = named && named !== raw.toUpperCase() ? named : raw;
+    const key = named && named !== raw.toUpperCase() ? languageKey(raw) : raw.toLowerCase();
+    if (seen.has(key) || seen.has(name.toLowerCase())) continue;
+    seen.add(key); seen.add(name.toLowerCase());
+    out.push(name);
+  }
+  return out;
+}
+
+const TELUGU = /^(te|tel|telugu)$/i;
+export const isTelugu = (lang) => TELUGU.test(txt(lang).trim());
+
+export const PROOF_WORDS = { id: 'Right title: the answer names its id', runtime: 'Right film: the length matches TMDB', none: 'Not proved: nothing in the answer names the title' };
+
+/**
+ * Why turning on is not allowed yet for a film + series test, or null (spec 7):
+ * a fresh pass of the film test and, when the record serves series, the series
+ * test, each having read real video.
+ */
+export function testGate(t, { acceptsTv, checkFresh = false } = {}) {
+  if (!t) return 'Test it first: no test of this exact content yet.';
+  if (t.film === undefined) {
+    if (!t.passed) return 'The last test of this content failed. Fix it and test again.';
+    if (!t.videoBytes) return 'The last test read no real video. Test again.';
+    if (checkFresh && !t.fresh) return 'The last passing test is older than 24 hours. Test again.';
+    return null;
+  }
+  const needTv = acceptsTv === undefined ? t.series != null : Boolean(acceptsTv);
+  if (!t.film) return 'No film test yet. Test again with no title to run the film and the series test.';
+  if (!t.film.passed) return 'The film test failed. Fix it and test again.';
+  if (!t.film.videoBytes) return 'The film test read no real video. Test again.';
+  if (needTv && !t.series) return 'No series test: this provider serves series, so turning on needs a passing series test too.';
+  if (needTv && !t.series.passed) return 'The series test failed. Fix it and test again.';
+  if (needTv && !t.series.videoBytes) return 'The series test read no real video. Test again.';
+  if (checkFresh && !t.fresh) return 'The last passing test is older than 24 hours. Test again.';
+  return null;
 }

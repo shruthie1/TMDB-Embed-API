@@ -1,14 +1,19 @@
 'use client';
 import { fmtRelative } from '../../../lib/adminFormat';
-import { healthLines, healthOf, inUseOf, lastTestOf, stateOf, turnOnBlock } from '../../../lib/adminProviders';
+import { brokenRows, healthLines, healthOf, inUseOf, isBroken, lastTestOf, noAddressText, stateOf, turnOnBlock } from '../../../lib/adminProviders';
 import StatusBadge from '../StatusBadge';
 
 /**
  * The providers table: label, id, state, favourite switch, order, health,
  * last test and the actions. Cards on a phone (con-table-cards).
  * Every action goes through `on.*`; the page asks for the reason.
+ * `broken`: GET /providers `broken` rows. They are stored, never served, and
+ * listed here with their error (docs/provider-engine-spec.md section 1).
  */
-export default function ProviderRows({ providers, now, on }) {
+export default function ProviderRows({ providers, now, on, broken = [] }) {
+  // A broken record shows once, as a broken row, even when the server also lists it among the providers.
+  const bad = brokenRows(broken, providers);
+  const good = providers.filter((p) => !isBroken(p) && !bad.some((b) => b.id === p.id));
   return (
     <div className="con-table-wrap">
       <table className="con-table con-table-cards con-pa-table">
@@ -26,7 +31,24 @@ export default function ProviderRows({ providers, now, on }) {
           </tr>
         </thead>
         <tbody>
-          {providers.map((p) => <Row key={p.id} p={p} now={now} on={on} />)}
+          {good.map((p) => <Row key={p.id} p={p} now={now} on={on} />)}
+          {bad.map((b) => (
+            <tr key={`broken-${b.id}`} data-provider={b.id} data-state="broken">
+              <td className="con-td-title" data-label="Provider">
+                <span className="con-pa-name"><span>{b.p?.record?.label || b.id}</span><span className="con-chip">Broken</span></span>
+                <span className="con-muted con-pa-sub"><span className="con-mono">{b.id}</span> · stored but not served. Undo the last change, or fix it in the database.</span>
+              </td>
+              <td data-label="State"><StatusBadge tone="bad" label="Broken" size="sm" /></td>
+              <td data-label="Why" colSpan={5} className="con-pa-broken"><span className="con-pa-err">{b.text}</span></td>
+              <td data-label="Actions" className="con-pa-actcell">
+                <div className="con-pa-acts">
+                  {b.p && b.p.revision > 0 && on.undo && <button type="button" className="con-btn con-btn-sm con-btn-primary" onClick={() => on.undo(b.p)}>Undo last change</button>}
+                  {b.p && b.p.custom && on.remove && <button type="button" className="con-btn con-btn-sm con-btn-danger" onClick={() => on.remove(b.p)}>Delete</button>}
+                  {b.p && on.history && <button type="button" className="con-btn con-btn-sm con-btn-ghost" onClick={() => on.history(b.p)}>History</button>}
+                </div>
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -55,7 +77,7 @@ function Row({ p, now, on }) {
       </td>
       <td data-label="State"><StatusBadge tone={st.tone} label={st.label} size="sm" /></td>
       <td data-label="In use" className="con-pa-inuse">
-        {use ? <><span className="con-mono">{use.host}</span>{use.healed && <span className="con-muted con-pa-sub">set by self-heal</span>}</> : <span className="con-muted">Not editable</span>}
+        {use ? <><span className="con-mono">{use.host}</span>{use.healed && <span className="con-muted con-pa-sub">set by self-heal</span>}</> : <span className="con-muted">{noAddressText(p)}</span>}
       </td>
       <td data-label="Favourite">
         <button type="button" role="switch" aria-checked={fav} className={`con-pa-switch ${fav ? 'con-pa-switch-on' : ''}`}

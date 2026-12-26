@@ -12,7 +12,7 @@ import ProviderForm from '../../../components/admin/providerAdmin/ProviderForm';
 import SettingsEditor from '../../../components/admin/providerAdmin/SettingsEditor';
 import HistoryList from '../../../components/admin/providerAdmin/HistoryList';
 import TestView, { TitleFields } from '../../../components/admin/providerAdmin/TestView';
-import { DEFAULT_TEST_TITLE, errorText, ONE_TEST_ONLY, providerApi, sortProviders, storageWarning, titleForApi, turnOnBlock, undoNoticeText } from '../../../lib/adminProviders';
+import { DEFAULT_TEST_TITLE, errorText, ONE_TEST_ONLY, providerApi, sortProviders, storageWarning, testPlanText, titleForApi, turnOnBlock, undoNoticeText } from '../../../lib/adminProviders';
 import '../../../components/admin/providerAdmin/providerAdmin.css';
 
 /**
@@ -197,8 +197,8 @@ export default function AdminProvidersPage({ api = providerApi }) {
       >
         {!data ? (
           <div className="con-pa-skel"><Skel h={40} /><Skel h={40} /><Skel h={40} /></div>
-        ) : list.length ? (
-          <ProviderRows providers={list} now={now ?? updatedAt} on={on} />
+        ) : list.length || (data?.broken || []).length ? (
+          <ProviderRows providers={list} broken={data?.broken} now={now ?? updatedAt} on={on} />
         ) : (
           <EmptyState title="No providers." hint="The server sent an empty list." />
         )}
@@ -212,14 +212,14 @@ export default function AdminProvidersPage({ api = providerApi }) {
       >
         {drawer && noticeEl}
         {drawer?.kind === 'create' && (
-          <ProviderForm mode="create" types={data?.types || []} reasons={data?.reasons || []} api={api} onSave={saveForm} fieldErrors={fieldErrors} />
+          <ProviderForm mode="create" types={data?.types || []} reasons={data?.reasons || []} jsonSource={data?.jsonSource} api={api} onSave={saveForm} fieldErrors={fieldErrors} />
         )}
         {drawer?.kind === 'edit' && current && !current.custom && (
           <SettingsEditor key={`${current.id}:${current.revision}`} provider={current} reasons={data?.reasons || []} api={api}
                           onSave={saveForm} fieldErrors={fieldErrors} now={now ?? updatedAt ?? Date.now()} />
         )}
         {drawer?.kind === 'edit' && current && current.custom && (
-          <ProviderForm key={`${current.id}:${current.revision}`} mode="edit" provider={current} reasons={data?.reasons || []} api={api}
+          <ProviderForm key={`${current.id}:${current.revision}`} mode="edit" provider={current} reasons={data?.reasons || []} jsonSource={data?.jsonSource} api={api}
                         onSave={saveForm} fieldErrors={fieldErrors} />
         )}
         {drawer?.kind === 'test' && current && (
@@ -264,7 +264,7 @@ function TestPanel({ p, api, onTested, onTurnOn }) {
   return (
     <div className="con-pa-form">
       {ONE_TEST_ONLY[p.id] && <p className="con-pa-notice con-tone-warn" role="note"><AdminIcon name="warn" size={14} /> <span>{ONE_TEST_ONLY[p.id]}</span></p>}
-      <p className="con-pa-note">The test plays one title through this provider: it finds links, reads the playlists, checks the film length and reads one video segment. It saves nothing except the result.</p>
+      <p className="con-pa-note">{testPlanText(p)}</p>
       <TitleFields value={title} onChange={setTitle} disabled={running} />
       <div className="con-pa-actions">
         <button type="button" className="con-btn con-btn-primary" onClick={run} disabled={running || Boolean(ONE_TEST_ONLY[p.id] && (test || err))} aria-busy={running || undefined}>

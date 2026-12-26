@@ -8,7 +8,7 @@
 // Ranking.menuOrder.
 import { order, qualityStep, BAD_FULL, adminShares } from './lift';
 import { heightOf } from './trackChoices';
-import { orderingWeights, favouriteIds, providerIds, allProviders } from '../providers';
+import { orderingWeights, favouriteIds, providerIds, allProviders, liveListLanded } from '../providers';
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -29,13 +29,21 @@ export function rowFacts(s) {
 const contextNow = () => ({ favourites: favouriteIds(), admin: adminShares(allProviders()), weights: orderingWeights() });
 
 // The favourite set, admin order and weights, read once per title (freezeForTitle), so a
-// live list that lands mid-title never reorders what is playing.
+// live change never reorders what is playing. One exception: a title frozen before
+// the live list first landed holds only shipped values (no custom server, no admin
+// order). It is read again when that list lands, if nothing was ranked with it yet.
+// APK twin: Favourites.landed.
 let frozen = null;
+
+function current() {
+  if (frozen && !frozen.live && !frozen.used && liveListLanded()) frozen = { ...frozen, ctx: contextNow(), live: true };
+  return frozen;
+}
 
 /** Read the favourite set and weights for `titleKey`; a call with the same key keeps them. */
 export function freezeForTitle(titleKey) {
-  if (frozen && frozen.key === titleKey) return frozen.ctx;
-  frozen = { key: titleKey, ctx: contextNow() };
+  if (current() && frozen.key === titleKey) return frozen.ctx;
+  frozen = { key: titleKey, ctx: contextNow(), live: liveListLanded(), used: false };
   return frozen.ctx;
 }
 
@@ -44,7 +52,10 @@ export function _resetFrozen() { frozen = null; }
 
 /** The context ordering reads: the open title's frozen set, else the current records. */
 export function liftContext() {
-  return frozen ? frozen.ctx : contextNow();
+  const f = current();
+  if (!f) return contextNow();
+  f.used = true;
+  return f.ctx;
 }
 
 /** A row is a favourite when any provider id in its name is ("a+b" rows too). */

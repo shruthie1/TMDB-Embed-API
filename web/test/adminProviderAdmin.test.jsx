@@ -191,7 +191,7 @@ describe('provider admin page', () => {
     expect(post.body.source).toMatchObject({ catalogue: 'https://catalogue.example.com/api', entryUrls: { movie: '{base}/movie/{tmdb}' }, masterHeaders: { Referer: '{base}/' } });
   });
 
-  it('create form: json-source shows its address, request and header fields, and the rest of the record as JSON', async () => {
+  it('create form: json-source opens with engine 2 as real fields, with no JSON box', async () => {
     const { calls } = stubApi({
       'GET /api/admin/providers': { ...listBody([shipped()]), types: ['embed-hls', 'catalogue-hls', 'linked', 'json-source'] },
       'POST /api/admin/providers': json({ success: true, provider: {} }, 201),
@@ -204,6 +204,8 @@ describe('provider admin page', () => {
     expect(within(drawer).getByText(/answer is JSON/)).toBeTruthy();
     expect(within(drawer).getByDisplayValue('https://api.example.com')).toBeTruthy();
     expect(within(drawer).getByDisplayValue('{base}/movie?tmdb={tmdb}')).toBeTruthy();
+    expect(within(drawer).queryByText(/More source fields/)).toBeNull();
+    expect(within(drawer).queryByText(/Limits \(JSON\)/)).toBeNull();
     fireEvent.change(within(drawer).getByPlaceholderText('myembed'), { target: { value: 'newjson' } });
     fireEvent.change(within(drawer).getByPlaceholderText('My Embed'), { target: { value: 'New Json' } });
     fireEvent.click(within(drawer).getByRole('button', { name: 'Create (starts off)' }));
@@ -211,10 +213,11 @@ describe('provider admin page', () => {
     const post = calls.find((c) => c.key === 'POST /api/admin/providers');
     expect(post.body).toMatchObject({ id: 'newjson', type: 'json-source' });
     expect(post.body.source).toMatchObject({
-      engine: 1, accepts: { movie: true, tv: true, id: 'tmdb' }, base: 'https://api.example.com',
-      requestUrls: { movie: '{base}/movie?tmdb={tmdb}' }, requestHeaders: { Accept: 'application/json' },
-      extract: { from: 'json' }, output: 'files', fields: { list: 'files', url: 'url' },
+      engine: 2, accepts: { movie: true, tv: true, id: 'tmdb' }, base: 'https://api.example.com',
+      requests: [{ name: 'main', method: 'GET', url: { movie: '{base}/movie?tmdb={tmdb}' }, headers: { Accept: 'application/json' } }],
+      output: 'files', fields: { list: 'files', url: 'url' },
     });
+    expect(post.body.source.requestUrls).toBeUndefined();
   });
 
   it('a shipped provider edit shows no source fields', async () => {
@@ -241,7 +244,7 @@ describe('provider admin page', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run test' })); });
     const result = await screen.findByRole('region', { name: 'Test result' });
     expect(result.textContent).toMatch(/Found 2 playable links in 1.2 s/);
-    expect(result.textContent).toMatch(/3 qualities, audio te, hi/);
+    expect(result.textContent).toMatch(/3 qualities, audio Telugu, Hindi/);
     expect(result.textContent).toMatch(/Could not read the quality playlist at cdn.example.com\/\* \(HTTP 403\)/);
     expect(result.textContent).toMatch(/Video segment\. Not run: an earlier step failed/);
   });
@@ -423,7 +426,7 @@ describe('provider admin page', () => {
     expect(d.textContent).toMatch(/Pattern routes stay as shipped/);
     fireEvent.click(within(d).getByRole('button', { name: 'Add host route' }));
     fireEvent.change(within(d).getByLabelText('Host 2'), { target: { value: 'CDN.New.example' } });
-    fireEvent.click(within(d).getAllByLabelText(/Web via VM/).at(-1));
+    fireEvent.change(within(d).getByLabelText('Host 2, web'), { target: { value: 'proxy' } });
     fireEvent.click(within(d).getByRole('button', { name: 'Save changes' }));
     await giveReason('cdn needs referer', 'Save');
     const patch = calls.find((c) => c.key === 'PATCH /api/admin/providers/castletv');

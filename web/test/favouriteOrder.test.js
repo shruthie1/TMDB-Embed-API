@@ -49,6 +49,7 @@ describe('favourites come from the provider records', () => {
   it('read once per title: a live change does not reorder the open title, the next title sees it', async () => {
     const list = () => [row('castletv', { facts: { bad: 0, learned: 1, step: 3 } }), row('vidrock', { q: '720p', facts: { bad: 0, learned: 1, step: 2 } })];
     freezeForTitle('movie:1');
+    expect(ids(rankSources(list()))).toEqual(['castletv', 'vidrock']);
     await live([{ id: 'vidrock', favourite: true }]);
     expect(ids(rankSources(list()))).toEqual(['castletv', 'vidrock']);
     freezeForTitle('movie:1');

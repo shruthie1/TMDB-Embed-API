@@ -1,14 +1,28 @@
 'use client';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import AdminIcon from '../AdminIcon';
 import TestView, { TitleFields } from './TestView';
+import { jsonSourceFields } from './JsonSourceFields';
+import HostRoutes from './HostRoutes';
 import {
-  commonToForm, DEFAULT_TEST_TITLE, diffChanges, errorText, exampleSource, formToCommon, formToSource, limitKeys, limitsExample,
-  PROXY_REASON_WORDS, SOURCE_FIELDS, sourceToForm, titleForApi, TYPE_INFO,
+  commonToForm, DEFAULT_TEST_TITLE, diffChanges, errorText, errorWords, formToRoutes, routesToForm, exampleSource, formToCommon, formToJsonRecord, formToSource, jsonRecordToForm,
+  limitKeys, limitsExample, PROXY_REASON_WORDS, SOURCE_FIELDS, sourceToForm, titleForApi, TYPE_INFO,
 } from '../../../lib/adminProviders';
 
 // Placeholders for "More source fields": a field each type accepts beyond the form.
-const EXTRA_EXAMPLE = { 'embed-hls': '{"notListedStatus": [404]}', 'catalogue-hls': '{"primaryFolder": "hls"}', linked: '{"budgetMs": 16000}', 'json-source': '{"engine": 1, "output": "files"}' };
+const EXTRA_EXAMPLE = { 'embed-hls': '{"notListedStatus": [404]}', 'catalogue-hls': '{"primaryFolder": "hls"}', linked: '{"budgetMs": 16000}' };
+const JS = 'json-source';
+
+/** The form state of a type's source: json-source carries its host routes and checks too. */
+function sourceState(type, record, example) {
+  if (type === JS) return jsonRecordToForm(example ? { source: exampleSource(JS) } : record);
+  return sourceToForm(type, example ? exampleSource(type) : record?.source);
+}
+
+/** Limits as an object from the form's text, for the json-source number fields. */
+function limitsObject(text) {
+  try { const v = JSON.parse(text || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
 
 const COMMON = ['label', 'group', 'order', 'favourite', 'needsProxy', 'proxyReason', 'surfaces', 'limits'];
 
@@ -21,16 +35,19 @@ const COMMON = ['label', 'group', 'order', 'favourite', 'needsProxy', 'proxyReas
  * hands the payload to the page, which asks for the reason.
  * `fieldErrors` are the server's { field, error } list from the last save.
  */
-export default function ProviderForm({ mode, provider, types = [], reasons = [], api, onSave, fieldErrors = [] }) {
+export default function ProviderForm({ mode, provider, types = [], reasons = [], api, onSave, fieldErrors = [], jsonSource: jsonSourceProp = null }) {
   const uid = useId();
   const create = mode === 'create';
   const record = provider?.record || {};
-  const editable = create ? [...COMMON, 'source'] : (provider?.editable || COMMON);
+  const editable = create ? [...COMMON, 'source', 'checks', 'hostRoutes'] : (provider?.editable || COMMON);
   const custom = create || provider?.custom;
   const [type, setType] = useState(create ? (types[0] || 'embed-hls') : record.type);
   const [id, setId] = useState('');
   const [f, setF] = useState(() => commonToForm(create ? {} : record));
-  const [src, setSrc] = useState(() => sourceToForm(create ? (types[0] || 'embed-hls') : record.type, create ? exampleSource(types[0] || 'embed-hls') : record.source));
+  const [src, setSrc] = useState(() => sourceState(create ? (types[0] || 'embed-hls') : record.type, record, create));
+  const [jsonSource, setJsonSource] = useState(jsonSourceProp);
+  // Host routes of every data type, direct unless the owner picks the proxy (HostRoutes).
+  const [routes, setRoutes] = useState(() => routesToForm(create ? [] : record.hostRoutes));
   const [title, setTitle] = useState(DEFAULT_TEST_TITLE);
   const [test, setTest] = useState(null);
   const [testing, setTesting] = useState(false);
@@ -39,28 +56,50 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const setS = (k) => (e) => setSrc((x) => ({ ...x, [k]: e.target.value }));
-  const pickType = (t) => { setType(t); setSrc(sourceToForm(t, exampleSource(t))); setTest(null); };
+  const pickType = (t) => { setType(t); setSrc(sourceState(t, null, true)); setTest(null); };
+  const isJs = type === JS;
+
+  // Hook names and placeholders come from GET /providers `jsonSource` (docs/provider-engine-spec.md section 7).
+  useEffect(() => {
+    if (!isJs || jsonSource || !api?.list) return undefined;
+    let live = true;
+    api.list().then((j) => { if (live && j?.jsonSource) setJsonSource(j.jsonSource); }).catch(() => {});
+    return () => { live = false; };
+  }, [isJs, jsonSource, api]);
 
   const errs = [...fieldErrors, ...(localErr ? [localErr] : [])];
   const errFor = (field) => errs.filter((e) => e.field === field || String(e.field).startsWith(`${field}.`));
   const shown = new Set();
   // Called inline while rendering, in order, so the list below shows only the errors no field showed.
-  const fieldErr = (field) => {
-    const list = errFor(field);
+  // Each error shows once, at the first field whose path holds it. `exact`: only errors named for this path.
+  const fieldErr = (field, exact = false) => {
+    const list = (exact ? errs.filter((e) => e.field === field) : errFor(field)).filter((e) => !shown.has(e));
     list.forEach((e) => shown.add(e));
-    return list.length ? <span className="con-pa-ferr" role="alert">{list.map((e) => `${e.field}: ${e.error}`).join('. ')}</span> : null;
+    return list.length ? <span className="con-pa-ferr" role="alert">{list.map((e) => errorWords(e, { at: field, type })).join(' ')}</span> : null;
   };
 
   /** The payload: a create body, or the edit's changes. Throws a FormError. */
   function payload() {
     const common = formToCommon(f);
     const allowed = Object.fromEntries(Object.entries(common).filter(([k]) => editable.includes(k)));
+    const jr = isJs ? formToJsonRecord({ ...src, hostRoutes: routes }) : null;
+    const routesOut = formToRoutes(routes);
     if (create) {
-      return { id: id.trim(), type, ...allowed, source: formToSource(type, src) };
+      if (!isJs) return { id: id.trim(), type, ...allowed, source: formToSource(type, src), ...(routesOut.length ? { hostRoutes: routesOut } : {}) };
+      return {
+        id: id.trim(), type, ...allowed, source: jr.source,
+        ...(jr.hostRoutes?.length ? { hostRoutes: jr.hostRoutes } : {}),
+        ...(jr.checks ? { checks: { runtime: jr.checks.runtime } } : {}),
+      };
     }
     const changes = diffChanges(record, allowed);
+    if (isJs && custom) {
+      const runtime = src.checks.runtime !== false;
+      if (editable.includes('checks') && runtime !== (record.checks?.runtime !== false)) changes.checks = { runtime };
+    }
+    if (custom && editable.includes('hostRoutes') && JSON.stringify(routesOut) !== JSON.stringify(record.hostRoutes || [])) changes.hostRoutes = routesOut;
     if (custom && editable.includes('source')) {
-      const next = formToSource(type, src);
+      const next = isJs ? jr.source : formToSource(type, src);
       const cur = record.source || {};
       const delta = {};
       for (const k of new Set([...Object.keys(cur), ...Object.keys(next)])) {
@@ -200,7 +239,14 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
         </fieldset>
       )}
 
-      {custom && can('source') && (
+      {custom && can('source') && isJs && (
+        <fieldset className="con-pa-source">
+          <legend className="con-field-label">Source <span className="con-muted">(server only, never sent to apps)</span></legend>
+          {jsonSourceFields({ form: src, setForm: setSrc, jsonSource, fieldErr, showRoutes: false, canChecks: can('checks'), uid })}
+        </fieldset>
+      )}
+
+      {custom && can('source') && !isJs && (
         <fieldset className="con-pa-source">
           <legend className="con-field-label">Source <span className="con-muted">(server only, never sent to apps)</span></legend>
           {(SOURCE_FIELDS[type] || []).map((fd) => (
@@ -214,7 +260,45 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
         </fieldset>
       )}
 
-      {can('limits') && (
+      {custom && can('hostRoutes') && (
+        <fieldset className="con-pa-source" aria-label="Host routes">
+          <legend className="con-field-label">Where the video plays from</legend>
+          <HostRoutes rows={routes} onChange={setRoutes} err={fieldErr} />
+        </fieldset>
+      )}
+
+      {can('limits') && isJs && (
+        <fieldset className="con-pa-sec" aria-label="Time limits">
+          <legend className="con-field-label">Time limits</legend>
+          <div className="con-pa-grid">
+            {[['budgetMs', 'Whole search (ms)', '1000 to 20000'], ['stepTimeoutMs', 'Each request (ms)', '500 to 15000'], ['segmentTimeoutMs', 'Each video segment (ms)', '']].map(([k, label, hint]) => (
+              <label key={k} className="con-field">
+                <span className="con-field-label">{label}</span>
+                <input className="con-input" inputMode="numeric" value={limitsObject(f.limits)[k] ?? ''} placeholder="Default" aria-label={label}
+                       onChange={(e) => setF((x) => {
+                         const o = limitsObject(x.limits);
+                         const v = e.target.value.trim();
+                         if (v === '') delete o[k]; else o[k] = /^\d+$/.test(v) ? Number(v) : v;
+                         return { ...x, limits: Object.keys(o).length ? JSON.stringify(o) : '' };
+                       })} />
+                {hint && <span className="con-pa-hint">{hint}</span>}
+              </label>
+            ))}
+            <label className="con-field">
+              <span className="con-field-label">Why</span>
+              <input className="con-input" value={limitsObject(f.limits).why ?? ''} placeholder="slow host" aria-label="Why these limits"
+                     onChange={(e) => setF((x) => {
+                       const o = limitsObject(x.limits);
+                       if (e.target.value === '') delete o.why; else o.why = e.target.value;
+                       return { ...x, limits: Object.keys(o).length ? JSON.stringify(o) : '' };
+                     })} />
+            </label>
+          </div>
+          {fieldErr('limits')}
+        </fieldset>
+      )}
+
+      {can('limits') && !isJs && (
         <details className="con-pa-more">
           <summary>Limits (JSON)</summary>
           <textarea className="con-input con-pa-textarea con-mono" rows={2} value={f.limits} onChange={set('limits')} placeholder={limitsExample(type)} />
@@ -225,12 +309,13 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
 
       {unshown().length > 0 && (
         <ul className="con-pa-errs" role="alert">
-          {unshown().map((e, i) => <li key={i}>{e.field ? `${e.field}: ` : ''}{e.error}</li>)}
+          {unshown().map((e, i) => <li key={i}>{errorWords(e, { type })}</li>)}
         </ul>
       )}
 
       <div className="con-pa-testbox">
         <TitleFields value={title} onChange={setTitle} disabled={testing} />
+        {isJs && <p className="con-pa-hint">Leave the title as it is to test the film (RRR) and, when it serves series, the series test title. Another title tests only that title.</p>}
         <div className="con-pa-actions">
           <button type="button" className="con-btn" onClick={runTest} disabled={testing} aria-busy={testing || undefined}>
             <AdminIcon name="plays" size={14} /> {testing ? 'Testing…' : create ? 'Test before save' : 'Test these values'}
@@ -242,10 +327,10 @@ export default function ProviderForm({ mode, provider, types = [], reasons = [],
         {testErr && (
           <div className="con-dialog-error" role="alert">
             <AdminIcon name="bad" size={14} /> {testErr.text}
-            {testErr.errors.length > 0 && <ul className="con-pa-errs">{testErr.errors.map((e, i) => <li key={i}>{e.field}: {e.error}</li>)}</ul>}
+            {testErr.errors.length > 0 && <ul className="con-pa-errs">{testErr.errors.map((e, i) => <li key={i}>{errorWords(e, { type })}</li>)}</ul>}
           </div>
         )}
-        <TestView test={test} />
+        <TestView test={test} acceptsTv={isJs ? src.accepts.tv : undefined} />
       </div>
     </div>
   );
