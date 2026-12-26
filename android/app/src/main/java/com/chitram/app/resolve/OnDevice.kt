@@ -84,6 +84,8 @@ class OnDeviceResolver(
     private val offline: () -> Boolean = { false },
     /** The active network is metered (mobile data). Gap 3.8: no playlist warm-up then. */
     private val metered: () -> Boolean = { false },
+    /** Local path repairs (client self-heal spec 2.8): overlaid on the served mapple and vaplayer paths. */
+    private val repairs: RepairBook? = null,
     // Last: callers pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -103,6 +105,9 @@ class OnDeviceResolver(
     internal fun isOpen(name: String): Boolean = pausedUntil(name) > now()
     /** Tests: failures counted toward [name]'s breaker. */
     internal fun breakerFails(name: String): Int = breakers[name]?.fails ?: 0
+
+    /** A new local repair for [name] (RepairRunner): its breaker closes, so the next play can prove it. */
+    fun repairReady(name: String) { breakers.remove(name) }
 
     /**
      * 1.2.67: the breaker holds [name] back for this title. Every skip logs one
@@ -439,11 +444,15 @@ class OnDeviceResolver(
         if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == INSERTUNIT || name == VIDOUT || name == HUBCLOUD) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return null
+        var repair: RepairBook.Repair? = null
         return guarded(name, titleKey) {
             val all = cfgNow()
             when (name) {
                 MAPPLE -> {
-                    val cfg = all.mapple
+                    // A local path repair over the served paths (read from memory; spec 2.7, 2.8).
+                    val served = all.mapple
+                    repair = repairs?.active(MAPPLE, MappleResolver.pathValues(served), served.bases.firstOrNull(), all.deviceRepair)
+                    val cfg = repair?.let { MappleResolver.withPaths(served, it.fields) } ?: served
                     if (!cfg.enabled) return@guarded null
                     var timedOut = true
                     val r = withTimeoutOrNull(cfg.budgetMs) {
@@ -468,7 +477,9 @@ class OnDeviceResolver(
                     r
                 }
                 else -> {
-                    val cfg = all.vaplayer
+                    val served = all.vaplayer
+                    repair = repairs?.active(VAPLAYER, mapOf("vaSrcPath" to served.vaSrcPath, "generatePath" to served.generatePath), served.wrapperBases.firstOrNull(), all.deviceRepair)
+                    val cfg = repair?.let { r -> served.copy(vaSrcPath = r.fields["vaSrcPath"] ?: served.vaSrcPath, generatePath = r.fields["generatePath"] ?: served.generatePath) } ?: served
                     if (!cfg.enabled) return@guarded null
                     var timedOut = true
                     val r = withTimeoutOrNull(cfg.budgetMs) {
@@ -481,7 +492,11 @@ class OnDeviceResolver(
                     r
                 }
             }
-        }?.let { toSource(it, codecs) }
+        }?.let { r ->
+            // Rows from a repaired resolve carry the repair id: a confirmed play proves it (spec 2.5).
+            repair?.let { repairs?.resolvedOk(name) }
+            toSource(r, codecs).copy(repairId = repair?.id)
+        }
     }
 
     // ---- prewarm (prewarm.md) -------------------------------------------------
@@ -506,6 +521,8 @@ class OnDeviceResolver(
         @Volatile var note: String? = null
         /** The provider's page changed shape ([ShapeDrift]): for the event reporter; null otherwise. */
         @Volatile var drift: ShapeDrift? = null
+        /** Spec 3.2 `fail` (step, code, class) of the failure; null with rows or a clean empty. */
+        @Volatile var fail: RepairTrigger.Fail? = null
     }
 
     /** Config for a resolve: a prewarm never fetches it (the fetch goes to the VM). */
@@ -868,7 +885,7 @@ class OnDeviceResolver(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             val net = isNetwork(e)
-            out?.apply { failed = true; network = network || net || offline(); note = if (network) "No network" else "${displayName(name)} failed: ${reason(e)}" }
+            out?.apply { failed = true; network = network || net || offline(); note = if (network) "No network" else "${displayName(name)} failed: ${reason(e)}"; fail = RepairTrigger.failOf(e, network) }
             if (e is ShapeDriftException) {
                 out?.drift = e.drift
                 android.util.Log.i("Chitram", "[drift] $name ${e.drift.tmdbId} ${e.drift.host}: ${e.drift.reason} ${e.drift.fields}")

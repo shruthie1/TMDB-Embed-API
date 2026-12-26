@@ -63,9 +63,16 @@ class HostBook(private val kv: KeyValue, private val now: () -> Long = System::c
      *    releases it. Any pass clears the ledger. A new configured list starts a
      *    fresh one (the VM sent hosts it verified). Kept in [kv] (PrefsKeyValue).
      */
-    suspend fun <T> heal(name: String, configured: List<String>, builtIn: List<String> = emptyList(), probe: suspend (String) -> Probe<T>): Pair<String, T> {
+    suspend fun <T> heal(name: String, configured: List<String>, builtIn: List<String> = emptyList(),
+                         /**
+                          * The provider's path fields, hashed into the ledger's list id (client self-heal
+                          * spec 2.9): a path change starts a fresh ledger, so a repair releases a quarantine.
+                          * Empty: the list id is the host list alone, as before.
+                          */
+                         pathsId: String = "",
+                         probe: suspend (String) -> Probe<T>): Pair<String, T> {
         val all = candidates(name, configured, builtIn)
-        val led = ledger(name, configured)
+        val led = ledger(name, configured, pathsId)
         val backingOff = led != null && now() < led.next
         if (backingOff && led!!.failed >= QUARANTINE_AFTER) {
             android.util.Log.i("Chitram", "[heal] $name quarantined after ${led.failed} failed heals: skipped, next walk in ${(led.next - now()) / 60_000} min")
@@ -91,9 +98,11 @@ class HostBook(private val kv: KeyValue, private val now: () -> Long = System::c
                     if (r.remember) remember(name, base, configured)
                     if (base != configured.firstOrNull()?.trimEnd('/')) android.util.Log.i("Chitram", "heal: $name using $base")
                     noName.forEach { (host, confirmed) -> markNoName(host, confirmed) }
-                    if (led != null) {
+                    // Any pass clears the ledger, also a row kept under an older list id (a path change, spec 2.9).
+                    val row = led ?: readLedger(name)
+                    if (row != null) {
                         kv.put(ledgerKey(name), null)
-                        android.util.Log.i("Chitram", "[heal] $name verified ok via $base (was ${led.failed} failed heal(s))")
+                        android.util.Log.i("Chitram", "[heal] $name verified ok via $base (was ${row.failed} failed heal(s))")
                     }
                     return base to r.value
                 }
@@ -106,7 +115,7 @@ class HostBook(private val kv: KeyValue, private val now: () -> Long = System::c
                 }
             }
         }
-        if (!backingOff && counted > 0) recordFailedHeal(name, configured, (led?.failed ?: 0) + 1)
+        if (!backingOff && counted > 0) recordFailedHeal(name, configured, (led?.failed ?: 0) + 1, pathsId)
         throw last
     }
 
@@ -150,12 +159,12 @@ class HostBook(private val kv: KeyValue, private val now: () -> Long = System::c
         return Ledger(failed, p.getOrNull(1)?.toLongOrNull() ?: 0L, p.getOrNull(2).orEmpty())
     }
 
-    private fun ledger(name: String, configured: List<String>): Ledger? =
-        readLedger(name)?.takeIf { it.failed > 0 && it.list == listId(configured) }
+    private fun ledger(name: String, configured: List<String>, pathsId: String = ""): Ledger? =
+        readLedger(name)?.takeIf { it.failed > 0 && it.list == listId(configured, pathsId) }
 
-    private fun recordFailedHeal(name: String, configured: List<String>, failed: Int) {
+    private fun recordFailedHeal(name: String, configured: List<String>, failed: Int, pathsId: String = "") {
         val wait = healBackoffMs(failed)
-        kv.put(ledgerKey(name), "$failed|${now() + wait}|${listId(configured)}")
+        kv.put(ledgerKey(name), "$failed|${now() + wait}|${listId(configured, pathsId)}")
         if (failed >= QUARANTINE_AFTER) android.util.Log.i("Chitram", "[heal] $name quarantine after $failed failed heals: next walk in ${wait / 60_000} min")
         else android.util.Log.i("Chitram", "[heal] $name ledger fail $failed/$QUARANTINE_AFTER next=+${wait / 60_000}m")
     }
@@ -176,7 +185,8 @@ class HostBook(private val kv: KeyValue, private val now: () -> Long = System::c
         recordFailedHeal(name, configured, (ledger(name, configured)?.failed ?: 0) + 1)
     }
 
-    private fun listId(configured: List<String>) = configured.joinToString(",") { it.trimEnd('/') }.hashCode().toString(16)
+    private fun listId(configured: List<String>, pathsId: String = "") =
+        (configured.joinToString(",") { it.trimEnd('/') } + if (pathsId.isEmpty()) "" else "#$pathsId").hashCode().toString(16)
     private fun ledgerKey(name: String) = "resolve.heal.$name"
     private fun nxKey(host: String) = "resolve.nx.${host.lowercase()}"
 

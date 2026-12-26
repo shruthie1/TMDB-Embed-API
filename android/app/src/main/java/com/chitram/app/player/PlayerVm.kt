@@ -473,6 +473,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 raceRun?.takeIf { it.head.id == current?.id }?.headBytes()
                 startMeter.capped = false
                 current?.let { watchPlayed(it) }
+                // Client self-heal spec 2.3: an armed path repair may search now (off the play path).
+                g.repairRunner.gate()
                 if (!firstFrameLogged && requestedAt > 0) {
                     firstFrameLogged = true
                     val now = System.currentTimeMillis()
@@ -2081,8 +2083,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (ok) {
             g.api.reportPlayback(rep)
             if (s.onDevice != null) reportHeal(s, r)
+            reportRepair(s, r)
             return
         }
+        // A row from a repaired resolve failed in playback: one failure against the repair (spec 2.5).
+        s.repairId?.let { g.repairs.failed(s.provider.lowercase(), it) }
         sendFailure(rep)
     }
 
@@ -2116,6 +2121,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             name, outcome, ms = System.currentTimeMillis() - t0, rows = rows, note = note,
             type = r.type, tmdb = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis(),
             drops = com.chitram.app.resolve.DropBook.take(name),
+            fail = out?.fail,
         ))
     }
 
@@ -2126,6 +2132,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             name, outcome, ms = System.currentTimeMillis() - t0, rows = rows, note = note,
             type = r.type, tmdb = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis(),
             drops = com.chitram.app.resolve.DropBook.take(name),
+            fail = out.fail,
         ))
     }
 
@@ -2143,6 +2150,16 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         } ?: return
         if (!healsSent.add("$provider|$host")) return
         g.api.queueEvent(com.chitram.app.data.DeviceEvents.heal(provider, host, proofTitle = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis()))
+    }
+
+    /**
+     * Client self-heal spec 2.5: a confirmed play of a row resolved with a local path repair
+     * proves it; the first proof queues the spec 3.1 `heal` event (once per install).
+     */
+    private fun reportRepair(s: Source, r: PlayRequest) {
+        val id = s.repairId ?: return
+        val report = g.resolveConfig.current().deviceRepair.report
+        g.repairs.proven(id, r.id, report, com.chitram.app.data.DeviceEvents.newId(), System.currentTimeMillis())?.let { g.api.queueEvent(it) }
     }
 
     // ---- Offline (U8, web Player.jsx offline banner) -------------------------
@@ -3021,6 +3038,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         if (FreezeWatch.meter.phase === phaseTag) FreezeWatch.meter.phase = null
+        g.repairRunner.gate()
         saveProgress()
         try { cm?.unregisterNetworkCallback(netCallback) } catch (_: Exception) {}
         session.release()

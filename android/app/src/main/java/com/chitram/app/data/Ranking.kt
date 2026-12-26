@@ -81,6 +81,11 @@ data class Source(
     val lengthSuspect: Boolean = false,
     /** The server's facts for the weighted order; null for a device row or an older server (Lift). */
     val rankFacts: Lift.Facts? = null,
+    /**
+     * Set by OnDeviceResolver when this row came from a resolve that used a local path
+     * repair (resolve.RepairBook, client self-heal spec 2.5): its confirmed play proves it.
+     */
+    val repairId: String? = null,
 )
 
 /** Answers "can this device decode this video codec family?" null = unknown. */

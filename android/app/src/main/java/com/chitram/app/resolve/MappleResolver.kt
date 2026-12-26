@@ -65,6 +65,12 @@ open class MappleResolver(
 
     private class Session(val base: String, val jar: Jar, val requestToken: String, val at: Long, val config: MappleConfig)
 
+    /**
+     * Client self-heal (spec 2.2): called with each path failure on a live site, from the
+     * responses already fetched (no added request). [RepairRunner.onPathFailure] in the app.
+     */
+    @Volatile var onPathFailure: ((PathFailure) -> Unit)? = null
+
     /** Per-front outcomes on the device; see [FrontBook]. */
     private val book = FrontBook(kv, now)
 
@@ -129,7 +135,8 @@ open class MappleResolver(
                 // sooner): one fresh session, one retry. Only a token/session rejection
                 // qualifies; a PoW or network failure is not the session's fault. A
                 // session made in this call is not retried, so this cannot loop.
-                if (!reused || (e as? StepException)?.step != STEP_REJECTED) throw e
+                // A path miss on a reused session gets the same one fresh retry (spec 2.2: media 404/405 after one fresh session).
+                if (!reused || ((e as? StepException)?.step != STEP_REJECTED && e !is PathStepException)) throw e
                 android.util.Log.i("Chitram", "mapple: session rejected (${e.message}), re-bootstrapping")
                 val b0 = now()
                 s = session(cfg, http, mediaType, id, fresh = true).first
@@ -143,6 +150,9 @@ open class MappleResolver(
             if (e is kotlinx.coroutines.CancellationException) outcome = "cancelled"
             // A failed chain says nothing good about the session: next resolve starts clean.
             if (e !is kotlinx.coroutines.CancellationException) session = null
+            if (e is PathStepException) onPathFailure?.let { tell ->
+                runCatching { tell(PathFailure(NAME, stepOf(e), e.field, e.code, cfg.bases.firstOrNull()?.trimEnd('/').orEmpty(), mediaType, tmdbId, season, episode, pathValues(cfg), now())) }
+            }
             throw e
         } finally {
             android.util.Log.i("Chitram", timingLine(tm, now() - tm.t0, outcome, "$mediaType/$id"))
@@ -154,7 +164,8 @@ open class MappleResolver(
         val cur = session
         val configured = hosts.candidates(NAME, cfg.bases)
         if (!fresh && cur != null && now() - cur.at < cfg.sessionTtlMs && cur.base in configured && cur.config == cfg) return cur to true
-        val (b, s) = hosts.heal(NAME, cfg.bases) { candidate -> bootstrap(cfg, http, candidate, type, id) }
+        // The paths are part of the ledger's list id: a path change (a served or local repair) releases a quarantine (spec 2.9).
+        val (b, s) = hosts.heal(NAME, cfg.bases, pathsId = pathsId(cfg)) { candidate -> bootstrap(cfg, http, candidate, type, id) }
         android.util.Log.i("Chitram", "mapple: session on $b")
         session = s
         s to false
@@ -174,7 +185,13 @@ open class MappleResolver(
             .post(ByteArray(0).toRequestBody(null)).build()) }
         jar.absorb(res.headers)
         val token = obj(res.body)?.str("token")
-            ?: return HostBook.Probe.Dead(StepException("mapple session", res.code, "no requestToken (watch ${page.code}, session ${res.code}: ${res.body.take(120)})"))
+        if (token == null) {
+            val detail = "no requestToken (watch ${page.code}, session ${res.code}: ${res.body.take(120)})"
+            // The watch page answered: a path miss on a live site is not a dead host (spec 2.9, counts=false).
+            if (page.ok && RepairTrigger.classify("session", res.code, res.headers, res.body, now()) == RepairTrigger.PATH)
+                return HostBook.Probe.Dead(PathStepException("mapple session", res.code, detail, "sessionPath"), counts = false)
+            return HostBook.Probe.Dead(StepException("mapple session", res.code, detail))
+        }
         return HostBook.Probe.Ok(Session(b, jar, token, now(), cfg))
     }
 
@@ -232,6 +249,8 @@ open class MappleResolver(
         if (plan.skipped.isNotEmpty()) android.util.Log.i("Chitram", "mapple: fronts skipped to the tail: ${plan.skipped}")
         val answered = java.util.concurrent.atomic.AtomicInteger()
         val failed = java.util.concurrent.atomic.AtomicInteger()
+        val pathMiss = java.util.concurrent.atomic.AtomicInteger()
+        val pathCode = java.util.concurrent.atomic.AtomicInteger()
         fun wanted(m: Master) = Hls.languages(m.audio).any { com.chitram.app.data.Ranking.sameLanguage(it, preferred) }
         val stats = RaceStats()
         val r0 = System.currentTimeMillis() // same clock as RaceStats.fallbackAt
@@ -269,6 +288,11 @@ open class MappleResolver(
                     android.util.Log.i("Chitram", "mapple: front $front failed: ${e.message}")
                     return@raceFronts null
                 }
+                if (r is FrontResult.PathMiss) {
+                    pathMiss.incrementAndGet(); pathCode.set(r.code)
+                    android.util.Log.i("Chitram", "mapple: front $front encrypt HTTP ${r.code}: path signature")
+                    return@raceFronts null
+                }
                 answered.incrementAndGet()
                 when (r) {
                     is FrontResult.Found -> book.found(front, wanted(r.master))
@@ -289,6 +313,9 @@ open class MappleResolver(
             tm.wait = if (fb > 0) end - fb else 0
         }
         if (hit == null) {
+            // Spec 2.2: the encrypt path answered 404/405/403 JSON on 3 or more fronts: renamed, not "not listed".
+            if (pathMiss.get() >= PATH_MISS_FRONTS && answered.get() == 0)
+                throw PathStepException("mapple encrypt", pathCode.get(), "path signature on ${pathMiss.get()} fronts (HTTP ${pathCode.get()})", "encryptPath")
             if (answered.get() == 0 && failed.get() > 0) throw StepException("mapple fronts", 0, "all ${failed.get()} fronts tried failed")
             android.util.Log.i("Chitram", "mapple: no front has $type/$id")
             return null
@@ -322,6 +349,8 @@ open class MappleResolver(
         class Found(val url: String, val master: Master, val seconds: Double? = null) : FrontResult
         /** An ENDLIST playlist far shorter than the TMDB runtime (a bumper). */
         class Short(val seconds: Double) : FrontResult
+        /** The encrypt step answered with a path signature (spec 2.2): says nothing about the front. */
+        class PathMiss(val code: Int) : FrontResult
     }
 
     private suspend fun tryFront(cfg: MappleConfig, s: Session, token: String, front: String, type: String, id: String, season: Int, episode: Int, runtimeMin: Int? = null): FrontResult {
@@ -333,8 +362,9 @@ open class MappleResolver(
         // requestToken at the top level as well as the session's: without it the
         // answer is a 200 that resolves to playback-unavailable.
         val body = buildJsonObject { put("data", data); put("endpoint", cfg.encryptEndpoint); put("requestToken", s.requestToken) }.toString()
-        val enc = postJson(cfg, http, s, s.base + cfg.encryptPath, body)
-        val path = enc?.str("url") ?: return FrontResult.NotHere
+        val (encReply, enc) = postJson(cfg, http, s, s.base + cfg.encryptPath, body)
+        val path = enc?.str("url") ?: return if (RepairTrigger.classify("encrypt", encReply.code, encReply.headers, encReply.body, now()) == RepairTrigger.PATH)
+            FrontResult.PathMiss(encReply.code) else FrontResult.NotHere
         val signed = s.base + path + "&requestToken=" + enc(s.requestToken) + "&token=" + enc(token)
         val r = http.fetch(req(cfg, s.base, s.jar, signed).header("accept", "application/json").get().build())
         s.jar.absorb(r.headers)
@@ -373,10 +403,26 @@ open class MappleResolver(
             .post(json.toRequestBody(JSON)).build()) }
         s.jar.absorb(r.headers)
         val o = obj(r.body)
+        if (o?.str("token") == null && o?.get("requiresPow") == null && RepairTrigger.classify("media", r.code, r.headers, r.body, now()) == RepairTrigger.PATH)
+            throw PathStepException("mapple media-session", r.code, "HTTP ${r.code} ${r.body.take(80)}", "mediaSessionPath")
         val err = o?.str("error").orEmpty()
         if (r.code == 401 || r.code == 403 || (o?.str("token") == null && (err.contains("token", true) || err.contains("session", true))))
             throw StepException(STEP_REJECTED, r.code, "HTTP ${r.code} ${err.ifEmpty { r.body.take(80) }}")
         return o
+    }
+
+    /**
+     * Spec 2.4 sessionPath test: the watch page, then POST [cfg].sessionPath with an empty
+     * body, same headers and cookie jar as [bootstrap]. True for 200 JSON with a token.
+     */
+    internal suspend fun probeSession(cfg: MappleConfig, b: String, type: String, id: String): Boolean {
+        val http = base.newBuilder().callTimeout(maxOf(cfg.stepTimeoutMs, gateStepMs), TimeUnit.MILLISECONDS).build()
+        val jar = Jar()
+        val page = http.fetch(req(cfg, b, jar, b + cfg.watchPath.replace("{type}", type).replace("{id}", id)).get().build())
+        jar.absorb(page.headers)
+        if (!page.ok) return false
+        val res = http.fetch(req(cfg, b, jar, b + cfg.sessionPath).header("accept", "application/json").post(ByteArray(0).toRequestBody(null)).build())
+        return res.code == 200 && obj(res.body)?.str("token") != null
     }
 
     /** One gate step, timed: "[mapple] step <name> <ms>ms" (ok or not). */
@@ -387,11 +433,12 @@ open class MappleResolver(
         finally { android.util.Log.i("Chitram", "[mapple] step $name ${System.currentTimeMillis() - t0}ms${if (ok) "" else " failed"}") }
     }
 
-    private suspend fun postJson(cfg: MappleConfig, http: OkHttpClient, s: Session, url: String, json: String): JsonObject? {
+    /** The reply (status kept, spec 2.2) and its JSON object. */
+    private suspend fun postJson(cfg: MappleConfig, http: OkHttpClient, s: Session, url: String, json: String): Pair<Reply, JsonObject?> {
         val r = http.fetch(req(cfg, s.base, s.jar, url).header("content-type", "application/json")
             .post(json.toRequestBody(JSON)).build())
         s.jar.absorb(r.headers)
-        return obj(r.body)
+        return r to obj(r.body)
     }
 
     private fun req(cfg: MappleConfig, b: String, jar: Jar, url: String): Request.Builder =
@@ -418,6 +465,26 @@ open class MappleResolver(
         }
 
         const val NAME = "mapple"
+        /** Spec 2.2: encrypt path misses in one sweep that count as a rename signal. */
+        const val PATH_MISS_FRONTS = 3
+
+        /** The repairable path fields (spec 2.1) and their values. */
+        fun pathValues(cfg: MappleConfig): Map<String, String> = linkedMapOf(
+            "sessionPath" to cfg.sessionPath, "mediaSessionPath" to cfg.mediaSessionPath, "encryptPath" to cfg.encryptPath, "watchPath" to cfg.watchPath)
+
+        /** [cfg] with [paths] set (unknown keys ignored). */
+        fun withPaths(cfg: MappleConfig, paths: Map<String, String>): MappleConfig = cfg.copy(
+            sessionPath = paths["sessionPath"] ?: cfg.sessionPath, mediaSessionPath = paths["mediaSessionPath"] ?: cfg.mediaSessionPath,
+            encryptPath = paths["encryptPath"] ?: cfg.encryptPath, watchPath = paths["watchPath"] ?: cfg.watchPath)
+
+        internal fun pathsId(cfg: MappleConfig) = pathValues(cfg).values.joinToString("|")
+
+        internal fun stepOf(e: StepException): String = when {
+            e.step.endsWith("session") && !e.step.contains("media") -> "session"
+            e.step.contains("media") -> "media"
+            e.step.contains("encrypt") -> "encrypt"
+            else -> "api"
+        }
         const val KEY_FRONT = "resolve.mapple.front"
         private const val STEP_REJECTED = "mapple session rejected"
         /**

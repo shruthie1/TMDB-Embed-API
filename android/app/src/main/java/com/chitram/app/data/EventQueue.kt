@@ -163,7 +163,9 @@ object DeviceEvents {
 
     /** outcome: `ok`, `empty`, `error`, `skipped` or `timeout`. */
     fun provider(provider: String, outcome: String, ms: Long, rows: Int, note: String?, type: String?, tmdb: Long?, id: String, at: Long,
-                 drops: com.chitram.app.resolve.DropBook.Account? = null): JsonObject = buildJsonObject {
+                 drops: com.chitram.app.resolve.DropBook.Account? = null,
+                 /** Spec 3.2: where and why it failed (`step`, `code`, `cls`); older servers ignore it. */
+                 fail: com.chitram.app.resolve.RepairTrigger.Fail? = null): JsonObject = buildJsonObject {
         put("id", id); put("at", at); put("kind", "provider")
         put("provider", provider.trim().lowercase()); put("outcome", outcome)
         put("ms", ms); put("rows", rows)
@@ -172,6 +174,37 @@ object DeviceEvents {
         tmdb?.takeIf { it > 0 }?.let { put("tmdb", it) }
         // Selfheal F: what the upstream listed vs what the device kept (docs/api/events.md `drops`).
         drops?.let { put("drops", it.toJson()) }
+        fail?.takeIf { outcome == "error" && it.step in FAIL_STEPS && it.cls in FAIL_CLASSES }?.let { f ->
+            put("fail", buildJsonObject { put("step", f.step); put("code", f.code.coerceIn(0, 999)); put("cls", f.cls) })
+        }
+    }
+
+    /** Spec 3.2 sets. `other` is the server's own class for an unknown note; never sent. */
+    val FAIL_STEPS = setOf("watch", "session", "media", "encrypt", "master", "va_src", "player", "api", "generate")
+    val FAIL_CLASSES = setOf("path", "blocked", "rate", "down", "empty", "drift", "offline", "clock")
+
+    /** Spec 3.1/4.2: a path a repair may name (no query, no `..` or `//`, no long token-like segment). */
+    private val REPAIR_PATH = Regex("^/[A-Za-z0-9._/{}-]{1,80}$")
+    private val TOKENISH = Regex("[A-Za-z0-9+/=_-]{24,}")
+    fun repairPathOk(v: String): Boolean = REPAIR_PATH.matches(v) && !v.contains("..") && !v.contains("//") &&
+        v.split('/').none { TOKENISH.matches(it) }
+
+    /**
+     * A proven path repair (spec 3.1): `field: "paths"`, the repaired values and the values
+     * they replaced, and the title whose play proved it. Null when the shape is not one the
+     * server accepts (1 to 4 keys, same keys in `was`, every value a plain path, a title).
+     */
+    fun healPaths(provider: String, paths: Map<String, String>, was: Map<String, String>, proofTitle: Long, id: String, at: Long): JsonObject? {
+        if (paths.isEmpty() || paths.size > 4 || paths.keys != was.keys || proofTitle <= 0) return null
+        if (provider.trim().lowercase() == "netmirror") return null
+        if (!(paths.values + was.values).all(::repairPathOk)) return null
+        return buildJsonObject {
+            put("id", id); put("at", at); put("kind", "heal")
+            put("provider", provider.trim().lowercase()); put("field", "paths")
+            put("paths", buildJsonObject { paths.toSortedMap().forEach { (k, v) -> put(k, v) } })
+            put("was", buildJsonObject { was.toSortedMap().forEach { (k, v) -> put(k, v) } })
+            put("proofTitle", proofTitle)
+        }
     }
 
     /** A host heal hint: the https origin of [value], or null when it is not https. */

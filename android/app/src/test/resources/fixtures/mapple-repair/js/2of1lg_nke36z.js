@@ -1,0 +1,1 @@
+/*...*/&&n();let o=setTimeout(()=>r.abort(new DOMException("Playback initialization timed out","TimeoutError")),5e3);try{r.signal.throwIfAborted();let e=await w(fetch("/api/media-session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(t),signal:r.signal}),r.signal),n=null;return 429===e.status||503===e.status?e.bo/*...*/

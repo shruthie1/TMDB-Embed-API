@@ -167,6 +167,25 @@ data class TmdbAuth(val apiKey: String = "") {
     override fun toString(): String = if (present) "TmdbAuth(set)" else "TmdbAuth(none)"
 }
 
+/**
+ * Served `deviceRepair` block (client self-heal spec S5, 7.4): may this device repair a
+ * provider's paths from the site's scripts, and report a proven repair. Absent block:
+ * local repair on, reporting on, mapple only (spec DECISION 6). `enabled:false` stops
+ * attempts and drops every local repair.
+ */
+data class DeviceRepairConfig(
+    val enabled: Boolean = true,
+    val report: Boolean = true,
+    val providers: Set<String> = DEFAULT_PROVIDERS,
+) {
+    fun allows(provider: String) = enabled && provider in providers
+    companion object {
+        val DEFAULT_PROVIDERS = setOf("mapple")
+        /** Providers this build can repair; NetMirror never (CLAUDE.md rule 5). */
+        val REPAIRABLE = setOf("mapple", "vaplayer")
+    }
+}
+
 data class ResolveConfig(
     val version: Int = 9,
     val ttlSec: Long = 300L,
@@ -202,6 +221,7 @@ data class ResolveConfig(
     val ordering: Map<String, Double> = com.chitram.app.data.Lift.DEFAULTS,
     /** Provider ids the admin marked `favourite` in the served `providers` list (data/Favourites.kt). */
     val favourites: Set<String> = emptySet(),
+    val deviceRepair: DeviceRepairConfig = DeviceRepairConfig(),
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -297,6 +317,7 @@ data class ResolveConfig(
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
                 providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
+                deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,
             ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
         }
 
@@ -429,6 +450,16 @@ data class ResolveConfig(
                 sessionTtlMs = o.long("sessionTtlMs")?.coerceIn(60_000, 86_400_000) ?: d.sessionTtlMs,
                 metadataTtlMs = o.long("metadataTtlMs")?.coerceIn(60_000, 604_800_000) ?: d.metadataTtlMs,
                 playerTtlMs = o.long("playerTtlMs")?.coerceIn(0, 60_000) ?: d.playerTtlMs,
+            )
+        }
+
+        /** Each bad or missing field keeps its default; unknown or unrepairable providers are left out. */
+        private fun deviceRepair(o: JsonObject): DeviceRepairConfig {
+            val d = DeviceRepairConfig()
+            return DeviceRepairConfig(
+                enabled = o.bool("enabled") ?: d.enabled,
+                report = o.bool("report") ?: d.report,
+                providers = o.strings("providers")?.map { it.lowercase() }?.filter { it in DeviceRepairConfig.REPAIRABLE }?.toSet() ?: d.providers,
             )
         }
 

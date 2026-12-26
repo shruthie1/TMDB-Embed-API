@@ -49,7 +49,8 @@ class VaplayerResolver(
         val http = follow.newBuilder().callTimeout(cfg.stepTimeoutMs, TimeUnit.MILLISECONDS).build()
 
         // 1. va_src on the wrapper host, healed like the backend's upstreamBase.
-        val (wrapper, src) = hosts.heal(NAME, cfg.wrapperBases) { b -> vaSrc(cfg, probe, b, path) }
+        // Paths in the ledger list id (client self-heal spec 2.9): a served path fix releases a quarantine.
+        val (wrapper, src) = hosts.heal(NAME, cfg.wrapperBases, pathsId = "${cfg.vaSrcPath}|${cfg.generatePath}") { b -> vaSrc(cfg, probe, b, path) }
 
         // 2. The player page carries the single-use apiToken.
         val page = http.fetch(Request.Builder().url(src).header("User-Agent", cfg.userAgent).header("Referer", "$wrapper/").build())

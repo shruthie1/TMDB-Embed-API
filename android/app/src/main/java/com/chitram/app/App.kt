@@ -37,6 +37,9 @@ class App : Application(), ImageLoaderFactory {
     lateinit var playerPrefs: PlayerPrefs
     lateinit var resolveConfig: ResolveConfigStore
     lateinit var onDevice: OnDeviceResolver
+    /** Local path repairs and the background search that finds them (client self-heal spec 2). */
+    lateinit var repairs: com.chitram.app.resolve.RepairBook
+    lateinit var repairRunner: com.chitram.app.resolve.RepairRunner
     /** HLS playlist bodies kept in memory with the kept rows (PlaylistCache). */
     val playlists = com.chitram.app.resolve.PlaylistCache()
     /** "Refresh sources": one per title per 30 s, shared by the details page and the player. */
@@ -117,9 +120,11 @@ class App : Application(), ImageLoaderFactory {
         // Centralised routes: proxy-only hosts come from the served `routes`, else the baked table.
         com.chitram.app.player.DirectRoute.table = { resolveConfig.current().routeTable }
         val hosts = HostBook(kv)
+        repairs = com.chitram.app.resolve.RepairBook(kv)
+        val mapple = MappleResolver(api.client, hosts, kv)
         onDevice = OnDeviceResolver(
             api, resolveConfig,
-            MappleResolver(api.client, hosts, kv),
+            mapple,
             VaplayerResolver(api.client, hosts) { runCatching { assets.open("va.wasm").use { it.readBytes() } }.getOrNull() },
             // 2026-12-19: IMDb ids kept 30 days on the device; TMDB direct when the server is down.
             imdbFor = com.chitram.app.resolve.ImdbLookup(
@@ -136,7 +141,16 @@ class App : Application(), ImageLoaderFactory {
             warmPlaylists = { row, preferred -> warmPlaylists(row, preferred) },
             offline = { com.chitram.app.player.NetState.offline(cm) },
             metered = { com.chitram.app.player.NetState.metered(cm) },
+            repairs = repairs,
         )
+        repairRunner = com.chitram.app.resolve.RepairRunner(
+            appScope, repairs, api.client, kv,
+            config = { resolveConfig.current() }, refreshConfig = { resolveConfig.refresh() },
+            offline = { com.chitram.app.player.NetState.offline(cm) },
+            metered = { com.chitram.app.player.NetState.metered(cm) },
+            onTrial = { onDevice.repairReady(it) },
+        )
+        mapple.onPathFailure = repairRunner::onPathFailure
         updater = com.chitram.app.update.Updater(
             this, api.client, kv, Api.VM + com.chitram.app.update.Updater.PATH,
             currentCode = BuildConfig.VERSION_CODE, currentName = BuildConfig.VERSION_NAME,
