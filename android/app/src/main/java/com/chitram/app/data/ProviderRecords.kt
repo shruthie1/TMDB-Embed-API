@@ -39,8 +39,18 @@ object ProviderRecords {
 
     fun favourite(id: String?): Boolean = id != null && id.lowercase() in favs
 
+    /** True once a config's records were used; before that every record is the shipped one. */
+    @Volatile var loaded = false
+        private set
+
     /** Makes [records] (a parsed config's list) and its [favourites] the current ones. */
-    fun use(records: Map<String, ProviderRecord>, favourites: Set<String> = emptySet()) { byId = records; favs = favourites }
+    fun use(records: Map<String, ProviderRecord>, favourites: Set<String> = emptySet()) {
+        byId = records; favs = favourites; loaded = true
+        Favourites.landed()
+    }
+
+    /** Tests: the shipped records, as before any config was read. */
+    internal fun resetToShipped() { byId = SHIPPED; favs = emptySet(); loaded = false }
 
     /**
      * The ids of [list] whose entry has a boolean `favourite` that is true and that are in

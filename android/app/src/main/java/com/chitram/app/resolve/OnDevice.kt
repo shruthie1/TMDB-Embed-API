@@ -85,6 +85,11 @@ class OnDeviceResolver(
     private val metered: () -> Boolean = { false },
     /** Local path repairs (client self-heal spec 2.8): overlaid on the served mapple and vaplayer paths. */
     private val repairs: RepairBook? = null,
+    /**
+     * Engine 1 (json-source records with resolveOn device or both, EngineRecords.device()).
+     * Built from the app's client when an Api is given. No served device record: unused.
+     */
+    private val engine: com.chitram.app.engine.JsonSourceEngine? = null,
     // Last: callers pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -125,10 +130,29 @@ class OnDeviceResolver(
      * The providers [launch] starts, in its order: every provider with a resolver on
      * this device, VM up or down (device-first, owner 2026-11-24).
      */
-    fun names(): List<String> =
-        listOf(MAPPLE, VAPLAYER) + listOfNotNull(NETMIRROR.takeIf { netmirror != null }, CASTLE.takeIf { castle != null }, MULTIMOVIES.takeIf { multimovies != null },
+    fun names(): List<String> {
+        val built = listOf(MAPPLE, VAPLAYER) + listOfNotNull(NETMIRROR.takeIf { netmirror != null }, CASTLE.takeIf { castle != null }, MULTIMOVIES.takeIf { multimovies != null },
             SHOWSST.takeIf { showsst != null }, ONETOUCH.takeIf { onetouch != null }, VIDRIFT.takeIf { vidrift != null },
             VIDOUT.takeIf { vidout != null }, HUBCLOUD.takeIf { hubcloud != null })
+        // Engine records after the built-in resolvers; an id a built-in resolver owns stays the built-in one.
+        return if (engineOn() == null) built else built + com.chitram.app.engine.EngineRecords.device().map { it.id }.filter { it !in BUILT_IN }.distinct()
+    }
+
+    /** The engine that runs served device records: the one given, else one on the app's client. */
+    private val engineDefault: com.chitram.app.engine.JsonSourceEngine? by lazy {
+        engine ?: api?.let { a -> com.chitram.app.engine.JsonSourceEngine(a.client, com.chitram.app.engine.EngineDeps(
+            imdbOf = { t, i -> imdbFor(t, i) },
+            runtimeMinutes = { i -> runtimes.entries.firstOrNull { it.key.startsWith("movie:$i:") }?.value ?: wantFor("movie", i)?.runtimeMin },
+            now = now,
+            // Engine 2 {title}/{year}: the app's own TMDB detail answer (asked only when a template uses them).
+            titleInfo = { t, i -> titleFor(t, i)?.let { it.first to it.second?.toString() } },
+        )) }
+    }
+    private fun engineOn(): com.chitram.app.engine.JsonSourceEngine? = engineDefault
+
+    /** The served engine record [name] runs, or null for a built-in resolver (or none served). */
+    private fun engineRecord(name: String): com.chitram.app.engine.EngineRecord? =
+        if (name in BUILT_IN || engineOn() == null) null else com.chitram.app.engine.EngineRecords.device().firstOrNull { it.id == name }
 
     fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null): List<Deferred<Source?>> =
         names().map { n -> scope.async(kotlinx.coroutines.Dispatchers.Default) { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
@@ -193,6 +217,11 @@ class OnDeviceResolver(
         if (!lease.cfg.enabled(name)) return emptyList()
         val c = cache ?: return resolveAllNow(name, type, id, season, episode, codecs, preferred, fresh, title, originalLang, later)
         val key = StreamCache.key(type, id, season, episode)
+        // An edited engine record: rows kept from the old record are dropped, not shown (brief, engine 2 fixes).
+        if (!fresh && engineRecord(name) != null && c.device(key, name, preferred) != null && c.deviceFingerprint(key, name, preferred) != lease.fingerprint) {
+            android.util.Log.i("Chitram", "[cache] $name $type/$id record edited: kept rows dropped")
+            c.evictDevice(key, name)
+        }
         // Gap 10.5: a fresh resolve keeps the old rows until its own answer is known.
         if (!fresh) c.device(key, name, preferred)?.let { rows ->
             // mapple's late preferred-language row is kept in the same slot: nothing more comes.
@@ -245,6 +274,7 @@ class OnDeviceResolver(
                                       later: MappleResolver.Later?): List<Source> {
         // Play after a details-page prewarm: continue from that work, never a second fetch.
         if (!fresh && kotlin.coroutines.coroutineContext[Prewarming] == null) claimWarm(name, type, id, season, episode, preferred)?.let { w -> return awaitWarm(name, w, later) }
+        engineRecord(name)?.let { return resolveEngine(it, type, id, season, episode, codecs, fresh) }
         if (name == MULTIMOVIES) return resolveMultiMovies(type, id, season, episode, codecs, fresh, originalLang, preferred)
         if (name == VIDRIFT) return resolveVidrift(type, id, season, episode, codecs, fresh, originalLang)
         if (name == VIDOUT || name == HUBCLOUD) return resolveTagged(name, type, id, season, episode, codecs, fresh)
@@ -386,6 +416,32 @@ class OnDeviceResolver(
     }
 
     /**
+     * One engine record's rows (engine 1, json-source). The engine keeps its own budget and
+     * step limits. "Not listed" and "wrong film" are clean empties (the breaker closes);
+     * a rate limit is skipped for its Retry-After with no miss; any other failure counts.
+     */
+    private suspend fun resolveEngine(rec: com.chitram.app.engine.EngineRecord, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean): List<Source> {
+        val e = engineOn() ?: return emptyList()
+        val titleKey = "$type:$id:$season:$episode"
+        if (!fresh && skipOpen(rec.id, titleKey)) return emptyList()
+        if (!cfgNow().enabled(rec.id)) return emptyList()
+        val title = com.chitram.app.engine.EngineTitle(if (type == "movie") "movie" else "tv", id, season, episode)
+        return guarded(rec.id, titleKey) {
+            when (val r = e.resolve(rec, title)) {
+                // ENGINE 3: late rows (a later preferred-language row joins here, as mapple's Later does).
+                is com.chitram.app.engine.EngineResult.Rows -> r.rows.map { toSource(it, codecs) }
+                is com.chitram.app.engine.EngineResult.NotListed -> emptyList()
+                is com.chitram.app.engine.EngineResult.WrongFilm -> emptyList()
+                is com.chitram.app.engine.EngineResult.Failed -> {
+                    // ENGINE 3: repair (a record's declared repairable fields, as RepairBook does for mapple).
+                    if (r.throttled) throw ProviderThrottled(rec.id, r.retryAfterMs ?: 60_000L, r.message)
+                    throw StepException(rec.id, r.status ?: 0, r.message).also { ex -> r.cause?.let { ex.initCause(it) } }
+                }
+            }
+        }.orEmpty()
+    }
+
+    /**
      * showsst / OneTouchTV: every row, bounded by its budget, never throws. A
      * progressive (MP4) row stays progressive, or media3 would parse it as HLS.
      */
@@ -437,7 +493,7 @@ class OnDeviceResolver(
         finally { if (later != null && !later.handedOff) later.deliver(null) }
 
     private suspend fun resolveOneNow(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String, fresh: Boolean, title: String?, later: MappleResolver.Later?): Source? {
-        if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == VIDOUT || name == HUBCLOUD) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
+        if (name == NETMIRROR || name == MULTIMOVIES || name == SHOWSST || name == ONETOUCH || name == VIDRIFT || name == VIDOUT || name == HUBCLOUD || engineRecord(name) != null) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return null
         var repair: RepairBook.Repair? = null
@@ -950,6 +1006,8 @@ class OnDeviceResolver(
         const val VIDRIFT = "vidrift"
         const val VIDOUT = "vidout"
         const val HUBCLOUD = "hubcloud"
+        /** Ids with a built-in resolver: an engine record never takes one of them over. */
+        private val BUILT_IN = setOf(MAPPLE, VAPLAYER, CASTLE, MULTIMOVIES, NETMIRROR, SHOWSST, ONETOUCH, VIDRIFT, VIDOUT, HUBCLOUD)
         const val NOTE_NOT_ON_NETMIRROR = "Not on NetMirror"
         const val NOTE_UNAVAILABLE = "NetMirror unavailable"
         /** The provider's name on the Check row: its record label, else the name itself. */
@@ -978,7 +1036,8 @@ class OnDeviceResolver(
             VIDRIFT -> VIDRIFT
             VIDOUT -> VIDOUT
             HUBCLOUD -> HUBCLOUD
-            else -> null
+            // A served device engine record (none served: null, as before).
+            else -> provider?.lowercase()?.let { p -> com.chitram.app.engine.EngineRecords.device().firstOrNull { it.id == p }?.id }
         }
         /** ` rows=N langs=[..]` for a list of rows (the audio languages each row carries), else empty. */
         internal fun rowsSuffix(result: Any?): String {

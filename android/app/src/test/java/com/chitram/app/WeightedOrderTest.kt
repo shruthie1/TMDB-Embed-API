@@ -321,6 +321,29 @@ class WeightedOrderTest {
         assertEquals(listOf("mapple-1080p", "castletv-1080p"), rank(row("mapple", "1080p", device = "mapple"), row("castletv", "1080p", direct = true)))
     }
 
+    // A title opened before the first config was read holds only shipped records: no
+    // custom server and no admin order. Web twin: web/test/adminOrderRanking.test.js.
+    @Test fun aTitleOpenedBeforeTheConfigGetsTheAdminOrderWhenItArrives() {
+        ProviderRecords.resetToShipped()
+        Favourites.begin()
+        assertEquals(0.0, Favourites.admin("myjson"), 1e-9)
+        live(CUSTOM)
+        assertEquals(1.0, Favourites.admin("myjson"), 1e-9)
+        assertEquals(listOf("myjson-1080p", "castletv-1080p"), rank(row("castletv", "1080p"), row("myjson", "1080p")))
+    }
+
+    @Test fun rowsRankedBeforeTheConfigKeepTheirOrderForTheTitle() {
+        ProviderRecords.resetToShipped()
+        Favourites.begin()
+        assertEquals(listOf("castletv-1080p", "myjson-1080p"), rank(row("castletv", "1080p"), row("myjson", "1080p")))
+        live(CUSTOM)
+        assertEquals(listOf("castletv-1080p", "myjson-1080p"), rank(row("castletv", "1080p"), row("myjson", "1080p")))
+        Favourites.begin()
+        assertEquals(listOf("myjson-1080p", "castletv-1080p"), rank(row("castletv", "1080p"), row("myjson", "1080p")))
+    }
+
+    private val CUSTOM = """{"id":"myjson","label":"My Json","state":"on","order":1,"surfaces":{"web":true,"apk":true},"resolveOn":"server"}"""
+
     @Test fun adminOrderIsReadOncePerTitle() {
         live("""{"id":"mapple","order":1}""")
         Favourites.begin()

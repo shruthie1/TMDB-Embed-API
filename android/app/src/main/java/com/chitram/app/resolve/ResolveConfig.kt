@@ -211,6 +211,11 @@ data class ResolveConfig(
     /** Provider ids the admin marked `favourite` in the served `providers` list (data/Favourites.kt). */
     val favourites: Set<String> = emptySet(),
     val deviceRepair: DeviceRepairConfig = DeviceRepairConfig(),
+    /**
+     * Served json-source entries by id, as their JSON text (engine records). Part of the
+     * fingerprint: an edited record drops the rows and jobs the app kept for it.
+     */
+    val engineEntries: Map<String, String> = emptyMap(),
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -238,7 +243,8 @@ data class ResolveConfig(
         val section: Any = when(provider) {
             "mapple" -> mapple; "vaplayer" -> vaplayer; "netmirror" -> netmirror
             "castletv" -> castletv; "multimovies" -> multimovies; "vidout" -> vidout; "hubcloud" -> hubcloud; "showsst" -> showsst; "vidrift" -> vidrift; "onetouchtv" -> onetouchtv
-            else -> "builtin"
+            // A served engine record: its whole entry, so any edit changes the fingerprint.
+            else -> engineEntries[provider]?.let { "engine:$it" } ?: "builtin"
         }
         return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${routes[provider]}|$section".toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -303,9 +309,22 @@ data class ResolveConfig(
                 prewarmExplicit = PREWARM_SECTIONS.any { prewarmFlag(root, it) != null },
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
                 providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
+                engineEntries = engineEntries(root["providers"]),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
                 deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,
             ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
+        }
+
+        /** id -> entry JSON text for each `type: json-source` entry of the served `providers` list (first wins). */
+        private fun engineEntries(list: JsonElement?): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            for (e in (list as? kotlinx.serialization.json.JsonArray).orEmpty()) {
+                val o = e as? JsonObject ?: continue
+                if ((o["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "json-source") continue
+                val id = (o["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+                out.putIfAbsent(id, o.toString())
+            }
+            return out
         }
 
         private val TMDB_V3 = Regex("^[a-f0-9]{32}$")
@@ -554,6 +573,7 @@ class ResolveConfigStore(
             val old = current()
             mem = Copy(cfg, at, from)
             com.chitram.app.data.ProviderRecords.use(cfg.providers, cfg.favourites)
+            com.chitram.app.engine.EngineRecords.use(com.chitram.app.engine.EngineRecords.providersOf(r.body))
             com.chitram.app.data.Lift.use(cfg.ordering)
             kv.put(KEY, r.body)
             kv.put(KEY_AT, at.toString())
@@ -578,7 +598,7 @@ class ResolveConfigStore(
         val at = kv.get(KEY_AT)?.toLongOrNull() ?: 0L
         // No source recorded: written by a build that only fetched from the VM.
         val from = kv.get(KEY_FROM) ?: FROM_VM
-        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers, p.cfg.favourites); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
+        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers, p.cfg.favourites); com.chitram.app.engine.EngineRecords.use(com.chitram.app.engine.EngineRecords.providersOf(raw)); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
     }
 
     /**
