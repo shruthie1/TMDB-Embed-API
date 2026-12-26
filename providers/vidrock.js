@@ -82,6 +82,8 @@ const API_TIMEOUT_MS = 10000;
 const SUBS_BASE = 'https://sub.vdrk.site';
 const SUBS_TIMEOUT_MS = 8000;
 const SUBS_WAIT_MS = 500;
+// Room after a second byte look: the subtitles wait (SUBS_WAIT_MS) plus 1 s.
+const SECOND_LOOK_MARGIN_MS = SUBS_WAIT_MS + 1000;
 function subtitlesPath(type, id, seasonNum, episodeNum) {
     return type === 'tv' ? `/v1/tv/${id}/${seasonNum || 1}/${episodeNum || 1}` : `/v1/movie/${id}`;
 }
@@ -108,6 +110,7 @@ const MASTER_RETRY_DELAY_MS = 500;
 const _deps = {
     runtimeMinutes: (id) => require('../lib/selfheal/proof').runtimeMinutes(id),
     verifyBytes: (row) => require('../lib/media/segmentVerify').cachedVerify(row),
+    forgetBytes: (url) => require('../lib/media/segmentVerify').forgetVerify(url),
     fetchSubs: (url) => fetch(url, { signal: AbortSignal.timeout(SUBS_TIMEOUT_MS) }),
 };
 
@@ -240,6 +243,7 @@ function probeColdRows(cold, probe = tsLang.probeSegmentLanguages) {
 }
 
 async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
+    const startedAt = Date.now();
     const type = mediaType === 'tv' ? 'tv' : 'movie';
     const id = parseInt(tmdbId, 10);
     if (!id) {
@@ -346,6 +350,29 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
                 // worth the wait here: this answer is cached for 30 min.
                 let v = await bytes;
                 if (v && v.later) v = await v.later.catch(() => v);
+                // A check that ran out of time proves nothing either way, and
+                // an unmarked placeholder outranks a real row on quality alone
+                // (RRR 579974, VM 2026-12-26 14:25Z: Nova 1080p, 72 B WebP
+                // segments, above the playing Atlas). One second look, same
+                // 2.5 s cap: this answer is cached for 30 min. Still no
+                // verdict: the row stays, unmarked (never dropped on a timeout).
+                // Only with time for it before the registry's provider deadline
+                // (providers/registry.js PROVIDER_DEADLINE_MS): past that every
+                // VidRock row of this answer is lost. Skipped: row unmarked.
+                const sv = require('../lib/media/segmentVerify');
+                const left = (Number(process.env.PROVIDER_DEADLINE_MS) || 20000) - (Date.now() - startedAt);
+                const roomFor = sv.ATTEMPT_MS + SECOND_LOOK_MARGIN_MS;
+                if (v && sv.inconclusive(v) && left < roomFor) {
+                    console.log(`[vidrock] ${name}: byte check ${v.reason}, no second look (${left} ms left before the provider deadline)`);
+                } else if (v && sv.inconclusive(v)) {
+                    const first = v.reason;
+                    _deps.forgetBytes(url);
+                    v = await Promise.resolve()
+                        .then(() => _deps.verifyBytes({ url, headers: headers(), container: 'hls', provider: 'vidrock' }))
+                        .catch(() => null);
+                    if (v && v.later) v = await v.later.catch(() => v);
+                    console.log(`[vidrock] ${name}: byte check ${first}, second look: ${v ? (v.ok ? 'ok' : v.reason) : 'no verdict'}`);
+                }
                 const verdict = byteVerdict(v);
                 if (verdict === 'drop') {
                     acct.drop('placeholder', name);

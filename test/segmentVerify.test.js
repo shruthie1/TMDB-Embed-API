@@ -387,6 +387,70 @@ test('Nova: real first segment, 72 B WebP in the middle -> proven dead', async (
     assert.equal(sv.provenDead(v), true, 'sinks in rank like a dead first segment');
 });
 
+// VidRock Nova, RRR 579974 (VM, 2026-12-26 14:33Z): master 0.46 s, 360p
+// playlist (515 KB, 2223 segments) 1.23 s, first segment 1.07 s, middle 0.87 s.
+// The middle 72 B WebP is back before the 2.5 s cap; the first segment is not.
+// A timeout there must not throw away the placeholder the middle read proved.
+test('Nova: the first segment runs out of time after the middle read proved a 72 B WebP -> proven dead', async () => {
+    const f = fakeFetch({
+        'https://nova.example/m.m3u8': { body: master('v.m3u8') },
+        'https://nova.example/v.m3u8': { body: playlist(9) },
+        'https://nova.example/s0.ts': { body: pngWrappedTs(), ct: 'image/png', delayMs: 5000 },
+        'https://nova.example/s4.ts': { body: NOVA_WEBP, ct: 'image/webp', delayMs: 50 },
+    });
+    const v = await sv.verifyOne({ url: 'https://nova.example/m.m3u8', container: 'hls' }, { fetchImpl: f, attemptMs: 400 });
+    assert.deepEqual(v, { ok: false, reason: 'middle segment short 72b' });
+    assert.equal(sv.provenDead(v), true);
+});
+
+test('the first segment runs out of time and the middle read is real or not back: still a timeout', async () => {
+    for (const mid of [{ body: tsBytes(), delayMs: 50 }, { body: NOVA_WEBP, delayMs: 5000 }, { throw: 'ECONNRESET' }]) {
+        sv.clearVerifyCache();
+        const f = fakeFetch({
+            'https://t.example/v.m3u8': { body: playlist(9) },
+            'https://t.example/s0.ts': { body: tsBytes(), delayMs: 5000 },
+            'https://t.example/s4.ts': mid,
+        });
+        const v = await sv.verifyOne({ url: 'https://t.example/v.m3u8' }, { fetchImpl: f, attemptMs: 300 });
+        assert.deepEqual(v, { ok: false, reason: 'timeout' }, JSON.stringify(mid.delayMs));
+        assert.equal(sv.provenDead(v), false, 'a timeout alone never sinks or drops a row');
+    }
+});
+
+test('a first-segment network error while the middle read hangs: retried at once, not after the deadline', async () => {
+    let firstCalls = 0;
+    const base = fakeFetch({
+        'https://r.example/v.m3u8': { body: playlist(9) },
+        'https://r.example/s4.ts': { body: tsBytes(), delayMs: 5000 },
+    });
+    const f = async (url, init) => {
+        if (url === 'https://r.example/s0.ts') {
+            firstCalls++;
+            if (firstCalls === 1) throw new Error('ECONNRESET');
+            return resp(200, tsBytes());
+        }
+        return base(url, init);
+    };
+    const t = Date.now();
+    const v = await sv.verifyOne({ url: 'https://r.example/v.m3u8' }, { fetchImpl: f, attemptMs: 600, middleGraceMs: 50 });
+    assert.equal(firstCalls, 2, 'the one retry ran');
+    assert.equal(v.ok, true, JSON.stringify(v));
+    assert.ok(Date.now() - t < 400, `retried at once, took ${Date.now() - t} ms`);
+});
+
+test('a first-segment network error after the middle read proved a 72 B WebP: proven dead', async () => {
+    const base = fakeFetch({
+        'https://w.example/v.m3u8': { body: playlist(9) },
+        'https://w.example/s4.ts': { body: NOVA_WEBP, ct: 'image/webp' },
+    });
+    const f = async (url, init) => {
+        if (url === 'https://w.example/s0.ts') { await new Promise((r) => setTimeout(r, 50)); throw new Error('ECONNRESET'); }
+        return base(url, init);
+    };
+    const v = await sv.verifyOne({ url: 'https://w.example/v.m3u8' }, { fetchImpl: f, attemptMs: 600 });
+    assert.deepEqual(v, { ok: false, reason: 'middle segment short 72b' });
+});
+
 test('a good stream: middle segment real too -> ok, read in parallel with the first', async () => {
     const log = [];
     const f = fakeFetch({
