@@ -1,0 +1,28 @@
+{
+  "about": "Base64 (spec 3.5). mode std = A-Z a-z 0-9 + /, url = A-Z a-z 0-9 - _. Padding optional; when present it must bring the length (after whitespace is removed) to a multiple of 4. ASCII whitespace (space, tab, LF, CR, FF) is ignored. Any other character, or a length with remainder 1, is an error. since 2: no engine 1 Node function.",
+  "cases": [
+    {"name":"std-padded","since":2,"mode":"std","input":"aGVsbG8=","hex":"68656c6c6f"},
+    {"name":"std-unpadded","since":2,"mode":"std","input":"aGVsbG8","hex":"68656c6c6f"},
+    {"name":"std-two-pad","since":2,"mode":"std","input":"aGVsbA==","hex":"68656c6c"},
+    {"name":"std-two-pad-missing","since":2,"mode":"std","input":"aGVsbA","hex":"68656c6c"},
+    {"name":"empty","since":2,"mode":"std","input":"","hex":""},
+    {"name":"std-plus-slash","since":2,"mode":"std","input":"+/+/","hex":"fbffbf"},
+    {"name":"url-rejects-plus-slash","since":2,"mode":"url","input":"+/+/","error":true},
+    {"name":"url-dash-underscore","since":2,"mode":"url","input":"-_-_","hex":"fbffbf"},
+    {"name":"std-rejects-dash-underscore","since":2,"mode":"std","input":"-_-_","error":true,"note":"Node Buffer.from(s, \"base64\") accepts both alphabets; the grammar does not"},
+    {"name":"url-padded","since":2,"mode":"url","input":"_w==","hex":"ff"},
+    {"name":"url-unpadded","since":2,"mode":"url","input":"_w","hex":"ff"},
+    {"name":"space-inside-ignored","since":2,"mode":"std","input":"aGVs bG8=","hex":"68656c6c6f"},
+    {"name":"newline-end-ignored","since":2,"mode":"std","input":"aGVsbG8=\n","hex":"68656c6c6f"},
+    {"name":"crlf-tab-ignored","since":2,"mode":"url","input":"aGVs\r\n\tbG8","hex":"68656c6c6f"},
+    {"name":"only-whitespace","since":2,"mode":"std","input":" \t\n","hex":""},
+    {"name":"nbsp-is-error","since":2,"mode":"std","input":"aGVs bG8=","error":true,"note":"U+00A0 is not ASCII whitespace"},
+    {"name":"remainder-one","since":2,"mode":"std","input":"aGVsb","error":true},
+    {"name":"too-much-padding","since":2,"mode":"std","input":"aGVsbG8==","error":true},
+    {"name":"partial-padding","since":2,"mode":"std","input":"QQ=","error":true,"note":"Java getDecoder throws, Node accepts"},
+    {"name":"padding-in-middle","since":2,"mode":"std","input":"aGVs=bG8","error":true},
+    {"name":"star-is-error","since":2,"mode":"std","input":"aGVs*bG8","error":true},
+    {"name":"utf8-bytes","since":2,"mode":"std","input":"4pyTIMOgIGxhIG1vZGU=","hex":"e29c9320c3a0206c61206d6f6465"},
+    {"name":"zero-bytes","since":2,"mode":"url","input":"AAAA","hex":"000000"}
+  ]
+}

@@ -1,0 +1,3696 @@
+{
+  "about": "Full engine runs. record = a made-up json-source record; title = { type, tmdbId, season, episode }; now = epoch ms; runtimeMinutes = TMDB runtime (null = unknown); imdb = the IMDb id the lookup returns. answers: { url, status, headers?, text?, bytesBase64? } matched by exact url; when one url is listed more than once, the answers are used in list order. A request with no answer is a test failure. expected (written by Node engine 1, ENGINE_SHARED_WRITE=1): outcome rows | notListed | error | wrongFilm | skipped; rows = { provider, url, quality, container, languages, audio [{language, name}], subtitles [{url, lang, label}], headers }; error = { status?, throttled, retryAfterSec? }; requests = every request in order, { url, headers } with only the headers the engine set (Range included). mp4 heads are ftyp + moov/mvhd with the stated length.",
+  "cases": [
+    {
+      "name": "files-telugu-original-dub",
+      "about": "files: Original + Telugu + Hindi dub, duplicate url, hls kind and http link dropped, subtitles (http and repeat dropped). Head read on the best Telugu file.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9001",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9001",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"https://cdn.example/orig1080.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Original\",\"mode\":\"original\"},{\"url\":\"https://cdn.example/tel1080.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/hin720.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h265\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/telhd.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"HD\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/tamhls.mp4?sig=1\",\"kind\":\"hls\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/tel1080.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"http://cdn.example/kan.mp4\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Kannada\",\"mode\":\"dub\"}],\"subtitles\":[{\"url\":\"https://subs.example/en.srt\",\"label\":\"English\",\"lang\":\"en\"},{\"url\":\"http://subs.example/plain.srt\",\"label\":\"Plain\",\"lang\":\"en\"},{\"url\":\"https://subs.example/en.srt\",\"label\":\"Again\",\"lang\":\"en\"},{\"url\":\"https://subs.example/te.srt\",\"lang\":\"te\"},{\"url\":\"https://subs.example/x.srt\",\"label\":\"Klingon\",\"lang\":\"xyz\"},{\"url\":\"https://subs.example/n.srt\"}]}"
+        },
+        {
+          "url": "https://cdn.example/tel1080.mp4?sig=1",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-files",
+            "url": "https://cdn.example/orig1080.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [],
+            "audio": [
+              {
+                "language": null,
+                "name": "Original"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/en.srt",
+                "lang": "English",
+                "label": "English"
+              },
+              {
+                "url": "https://subs.example/te.srt",
+                "lang": "Telugu",
+                "label": "te"
+              },
+              {
+                "url": "https://subs.example/x.srt",
+                "lang": "Klingon",
+                "label": "Klingon"
+              },
+              {
+                "url": "https://subs.example/n.srt",
+                "lang": "Subtitle 4",
+                "label": "Subtitle 4"
+              }
+            ],
+            "headers": {}
+          },
+          {
+            "provider": "fx-files",
+            "url": "https://cdn.example/tel1080.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/en.srt",
+                "lang": "English",
+                "label": "English"
+              },
+              {
+                "url": "https://subs.example/te.srt",
+                "lang": "Telugu",
+                "label": "te"
+              },
+              {
+                "url": "https://subs.example/x.srt",
+                "lang": "Klingon",
+                "label": "Klingon"
+              },
+              {
+                "url": "https://subs.example/n.srt",
+                "lang": "Subtitle 4",
+                "label": "Subtitle 4"
+              }
+            ],
+            "headers": {}
+          },
+          {
+            "provider": "fx-files",
+            "url": "https://cdn.example/hin720.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/en.srt",
+                "lang": "English",
+                "label": "English"
+              },
+              {
+                "url": "https://subs.example/te.srt",
+                "lang": "Telugu",
+                "label": "te"
+              },
+              {
+                "url": "https://subs.example/x.srt",
+                "lang": "Klingon",
+                "label": "Klingon"
+              },
+              {
+                "url": "https://subs.example/n.srt",
+                "lang": "Subtitle 4",
+                "label": "Subtitle 4"
+              }
+            ],
+            "headers": {}
+          },
+          {
+            "provider": "fx-files",
+            "url": "https://cdn.example/telhd.mp4?sig=1",
+            "quality": "Auto",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/en.srt",
+                "lang": "English",
+                "label": "English"
+              },
+              {
+                "url": "https://subs.example/te.srt",
+                "lang": "Telugu",
+                "label": "te"
+              },
+              {
+                "url": "https://subs.example/x.srt",
+                "lang": "Klingon",
+                "label": "Klingon"
+              },
+              {
+                "url": "https://subs.example/n.srt",
+                "lang": "Subtitle 4",
+                "label": "Subtitle 4"
+              }
+            ],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9001",
+            "headers": {
+              "Accept": "application/json"
+            }
+          },
+          {
+            "url": "https://cdn.example/tel1080.mp4?sig=1",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "files-kind-filter-tv",
+      "about": "files for a tv episode: kind MP4 kept (case), mkv dropped, no kind kept; no runtime check on tv.",
+      "record": {
+        "id": "fx-kinds",
+        "label": "FxKinds",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9100",
+        "season": 2,
+        "episode": 3
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9100&s=2&e=3",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"https://cdn.example/ep-tel.mp4?sig=1\",\"kind\":\"MP4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/ep-hin-mkv.mp4?sig=1\",\"kind\":\"mkv\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/ep-orig.mp4?sig=1\",\"quality\":\"480p\",\"lang\":\"Original\",\"mode\":\"original\"}]}"
+        },
+        {
+          "url": "https://cdn.example/ep-tel.mp4?sig=1",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAW42AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-kinds",
+            "url": "https://cdn.example/ep-tel.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-kinds",
+            "url": "https://cdn.example/ep-orig.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [],
+            "audio": [
+              {
+                "language": null,
+                "name": "Original"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9100&s=2&e=3",
+            "headers": {
+              "Accept": "application/json"
+            }
+          },
+          {
+            "url": "https://cdn.example/ep-tel.mp4?sig=1",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "master-tagged-audio",
+      "about": "master: one HLS row with tel/hin/und audio tags, subtitles, playback Referer; runtime read from the smallest variant.",
+      "record": {
+        "id": "fx-master",
+        "label": "FxMaster",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [
+          {
+            "host": "media.example"
+          }
+        ],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "subtitles": {
+            "list": "stream.subs",
+            "url": [
+              "file"
+            ],
+            "language": [
+              "code"
+            ],
+            "label": [
+              "name"
+            ]
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9200",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/watch/9200",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":9200,\"stream\":{\"hls\":\"https://media.example/m/9200/master.m3u8?t=1\",\"subs\":[{\"file\":\"https://subs.example/9200-te.vtt\",\"code\":\"te\",\"name\":\"\"},{\"file\":\"https://subs.example/9200-en.vtt\",\"code\":\"eng\",\"name\":\"English CC\"}]}}}"
+        },
+        {
+          "url": "https://media.example/m/9200/master.m3u8?t=1",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"track 3\",DEFAULT=NO,LANGUAGE=\"und\",URI=\"a/und.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/m/9200/360/index.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nseg0.ts\n#EXTINF:10.0,\nseg1.ts\n#EXTINF:10.0,\nseg2.ts\n#EXTINF:10.0,\nseg3.ts\n#EXTINF:10.0,\nseg4.ts\n#EXTINF:10.0,\nseg5.ts\n#EXTINF:10.0,\nseg6.ts\n#EXTINF:10.0,\nseg7.ts\n#EXTINF:10.0,\nseg8.ts\n#EXTINF:10.0,\nseg9.ts\n#EXTINF:10.0,\nseg10.ts\n#EXTINF:10.0,\nseg11.ts\n#EXTINF:10.0,\nseg12.ts\n#EXTINF:10.0,\nseg13.ts\n#EXTINF:10.0,\nseg14.ts\n#EXTINF:10.0,\nseg15.ts\n#EXTINF:10.0,\nseg16.ts\n#EXTINF:10.0,\nseg17.ts\n#EXTINF:10.0,\nseg18.ts\n#EXTINF:10.0,\nseg19.ts\n#EXTINF:10.0,\nseg20.ts\n#EXTINF:10.0,\nseg21.ts\n#EXTINF:10.0,\nseg22.ts\n#EXTINF:10.0,\nseg23.ts\n#EXTINF:10.0,\nseg24.ts\n#EXTINF:10.0,\nseg25.ts\n#EXTINF:10.0,\nseg26.ts\n#EXTINF:10.0,\nseg27.ts\n#EXTINF:10.0,\nseg28.ts\n#EXTINF:10.0,\nseg29.ts\n#EXTINF:10.0,\nseg30.ts\n#EXTINF:10.0,\nseg31.ts\n#EXTINF:10.0,\nseg32.ts\n#EXTINF:10.0,\nseg33.ts\n#EXTINF:10.0,\nseg34.ts\n#EXTINF:10.0,\nseg35.ts\n#EXTINF:10.0,\nseg36.ts\n#EXTINF:10.0,\nseg37.ts\n#EXTINF:10.0,\nseg38.ts\n#EXTINF:10.0,\nseg39.ts\n#EXTINF:10.0,\nseg40.ts\n#EXTINF:10.0,\nseg41.ts\n#EXTINF:10.0,\nseg42.ts\n#EXTINF:10.0,\nseg43.ts\n#EXTINF:10.0,\nseg44.ts\n#EXTINF:10.0,\nseg45.ts\n#EXTINF:10.0,\nseg46.ts\n#EXTINF:10.0,\nseg47.ts\n#EXTINF:10.0,\nseg48.ts\n#EXTINF:10.0,\nseg49.ts\n#EXTINF:10.0,\nseg50.ts\n#EXTINF:10.0,\nseg51.ts\n#EXTINF:10.0,\nseg52.ts\n#EXTINF:10.0,\nseg53.ts\n#EXTINF:10.0,\nseg54.ts\n#EXTINF:10.0,\nseg55.ts\n#EXTINF:10.0,\nseg56.ts\n#EXTINF:10.0,\nseg57.ts\n#EXTINF:10.0,\nseg58.ts\n#EXTINF:10.0,\nseg59.ts\n#EXTINF:10.0,\nseg60.ts\n#EXTINF:10.0,\nseg61.ts\n#EXTINF:10.0,\nseg62.ts\n#EXTINF:10.0,\nseg63.ts\n#EXTINF:10.0,\nseg64.ts\n#EXTINF:10.0,\nseg65.ts\n#EXTINF:10.0,\nseg66.ts\n#EXTINF:10.0,\nseg67.ts\n#EXTINF:10.0,\nseg68.ts\n#EXTINF:10.0,\nseg69.ts\n#EXTINF:10.0,\nseg70.ts\n#EXTINF:10.0,\nseg71.ts\n#EXTINF:10.0,\nseg72.ts\n#EXTINF:10.0,\nseg73.ts\n#EXTINF:10.0,\nseg74.ts\n#EXTINF:10.0,\nseg75.ts\n#EXTINF:10.0,\nseg76.ts\n#EXTINF:10.0,\nseg77.ts\n#EXTINF:10.0,\nseg78.ts\n#EXTINF:10.0,\nseg79.ts\n#EXTINF:10.0,\nseg80.ts\n#EXTINF:10.0,\nseg81.ts\n#EXTINF:10.0,\nseg82.ts\n#EXTINF:10.0,\nseg83.ts\n#EXTINF:10.0,\nseg84.ts\n#EXTINF:10.0,\nseg85.ts\n#EXTINF:10.0,\nseg86.ts\n#EXTINF:10.0,\nseg87.ts\n#EXTINF:10.0,\nseg88.ts\n#EXTINF:10.0,\nseg89.ts\n#EXTINF:10.0,\nseg90.ts\n#EXTINF:10.0,\nseg91.ts\n#EXTINF:10.0,\nseg92.ts\n#EXTINF:10.0,\nseg93.ts\n#EXTINF:10.0,\nseg94.ts\n#EXTINF:10.0,\nseg95.ts\n#EXTINF:10.0,\nseg96.ts\n#EXTINF:10.0,\nseg97.ts\n#EXTINF:10.0,\nseg98.ts\n#EXTINF:10.0,\nseg99.ts\n#EXTINF:10.0,\nseg100.ts\n#EXTINF:10.0,\nseg101.ts\n#EXTINF:10.0,\nseg102.ts\n#EXTINF:10.0,\nseg103.ts\n#EXTINF:10.0,\nseg104.ts\n#EXTINF:10.0,\nseg105.ts\n#EXTINF:10.0,\nseg106.ts\n#EXTINF:10.0,\nseg107.ts\n#EXTINF:10.0,\nseg108.ts\n#EXTINF:10.0,\nseg109.ts\n#EXTINF:10.0,\nseg110.ts\n#EXTINF:10.0,\nseg111.ts\n#EXTINF:10.0,\nseg112.ts\n#EXTINF:10.0,\nseg113.ts\n#EXTINF:10.0,\nseg114.ts\n#EXTINF:10.0,\nseg115.ts\n#EXTINF:10.0,\nseg116.ts\n#EXTINF:10.0,\nseg117.ts\n#EXTINF:10.0,\nseg118.ts\n#EXTINF:10.0,\nseg119.ts\n#EXTINF:10.0,\nseg120.ts\n#EXTINF:10.0,\nseg121.ts\n#EXTINF:10.0,\nseg122.ts\n#EXTINF:10.0,\nseg123.ts\n#EXTINF:10.0,\nseg124.ts\n#EXTINF:10.0,\nseg125.ts\n#EXTINF:10.0,\nseg126.ts\n#EXTINF:10.0,\nseg127.ts\n#EXTINF:10.0,\nseg128.ts\n#EXTINF:10.0,\nseg129.ts\n#EXTINF:10.0,\nseg130.ts\n#EXTINF:10.0,\nseg131.ts\n#EXTINF:10.0,\nseg132.ts\n#EXTINF:10.0,\nseg133.ts\n#EXTINF:10.0,\nseg134.ts\n#EXTINF:10.0,\nseg135.ts\n#EXTINF:10.0,\nseg136.ts\n#EXTINF:10.0,\nseg137.ts\n#EXTINF:10.0,\nseg138.ts\n#EXTINF:10.0,\nseg139.ts\n#EXTINF:10.0,\nseg140.ts\n#EXTINF:10.0,\nseg141.ts\n#EXTINF:10.0,\nseg142.ts\n#EXTINF:10.0,\nseg143.ts\n#EXTINF:10.0,\nseg144.ts\n#EXTINF:10.0,\nseg145.ts\n#EXTINF:10.0,\nseg146.ts\n#EXTINF:10.0,\nseg147.ts\n#EXTINF:10.0,\nseg148.ts\n#EXTINF:10.0,\nseg149.ts\n#EXTINF:10.0,\nseg150.ts\n#EXTINF:10.0,\nseg151.ts\n#EXTINF:10.0,\nseg152.ts\n#EXTINF:10.0,\nseg153.ts\n#EXTINF:10.0,\nseg154.ts\n#EXTINF:10.0,\nseg155.ts\n#EXTINF:10.0,\nseg156.ts\n#EXTINF:10.0,\nseg157.ts\n#EXTINF:10.0,\nseg158.ts\n#EXTINF:10.0,\nseg159.ts\n#EXTINF:10.0,\nseg160.ts\n#EXTINF:10.0,\nseg161.ts\n#EXTINF:10.0,\nseg162.ts\n#EXTINF:10.0,\nseg163.ts\n#EXTINF:10.0,\nseg164.ts\n#EXTINF:10.0,\nseg165.ts\n#EXTINF:10.0,\nseg166.ts\n#EXTINF:10.0,\nseg167.ts\n#EXTINF:10.0,\nseg168.ts\n#EXTINF:10.0,\nseg169.ts\n#EXTINF:10.0,\nseg170.ts\n#EXTINF:10.0,\nseg171.ts\n#EXTINF:10.0,\nseg172.ts\n#EXTINF:10.0,\nseg173.ts\n#EXTINF:10.0,\nseg174.ts\n#EXTINF:10.0,\nseg175.ts\n#EXTINF:10.0,\nseg176.ts\n#EXTINF:10.0,\nseg177.ts\n#EXTINF:10.0,\nseg178.ts\n#EXTINF:10.0,\nseg179.ts\n#EXTINF:10.0,\nseg180.ts\n#EXTINF:10.0,\nseg181.ts\n#EXTINF:10.0,\nseg182.ts\n#EXTINF:10.0,\nseg183.ts\n#EXTINF:10.0,\nseg184.ts\n#EXTINF:10.0,\nseg185.ts\n#EXTINF:10.0,\nseg186.ts\n#EXTINF:10.0,\nseg187.ts\n#EXTINF:10.0,\nseg188.ts\n#EXTINF:10.0,\nseg189.ts\n#EXTINF:10.0,\nseg190.ts\n#EXTINF:10.0,\nseg191.ts\n#EXTINF:10.0,\nseg192.ts\n#EXTINF:10.0,\nseg193.ts\n#EXTINF:10.0,\nseg194.ts\n#EXTINF:10.0,\nseg195.ts\n#EXTINF:10.0,\nseg196.ts\n#EXTINF:10.0,\nseg197.ts\n#EXTINF:10.0,\nseg198.ts\n#EXTINF:10.0,\nseg199.ts\n#EXTINF:10.0,\nseg200.ts\n#EXTINF:10.0,\nseg201.ts\n#EXTINF:10.0,\nseg202.ts\n#EXTINF:10.0,\nseg203.ts\n#EXTINF:10.0,\nseg204.ts\n#EXTINF:10.0,\nseg205.ts\n#EXTINF:10.0,\nseg206.ts\n#EXTINF:10.0,\nseg207.ts\n#EXTINF:10.0,\nseg208.ts\n#EXTINF:10.0,\nseg209.ts\n#EXTINF:10.0,\nseg210.ts\n#EXTINF:10.0,\nseg211.ts\n#EXTINF:10.0,\nseg212.ts\n#EXTINF:10.0,\nseg213.ts\n#EXTINF:10.0,\nseg214.ts\n#EXTINF:10.0,\nseg215.ts\n#EXTINF:10.0,\nseg216.ts\n#EXTINF:10.0,\nseg217.ts\n#EXTINF:10.0,\nseg218.ts\n#EXTINF:10.0,\nseg219.ts\n#EXTINF:10.0,\nseg220.ts\n#EXTINF:10.0,\nseg221.ts\n#EXTINF:10.0,\nseg222.ts\n#EXTINF:10.0,\nseg223.ts\n#EXTINF:10.0,\nseg224.ts\n#EXTINF:10.0,\nseg225.ts\n#EXTINF:10.0,\nseg226.ts\n#EXTINF:10.0,\nseg227.ts\n#EXTINF:10.0,\nseg228.ts\n#EXTINF:10.0,\nseg229.ts\n#EXTINF:10.0,\nseg230.ts\n#EXTINF:10.0,\nseg231.ts\n#EXTINF:10.0,\nseg232.ts\n#EXTINF:10.0,\nseg233.ts\n#EXTINF:10.0,\nseg234.ts\n#EXTINF:10.0,\nseg235.ts\n#EXTINF:10.0,\nseg236.ts\n#EXTINF:10.0,\nseg237.ts\n#EXTINF:10.0,\nseg238.ts\n#EXTINF:10.0,\nseg239.ts\n#EXTINF:10.0,\nseg240.ts\n#EXTINF:10.0,\nseg241.ts\n#EXTINF:10.0,\nseg242.ts\n#EXTINF:10.0,\nseg243.ts\n#EXTINF:10.0,\nseg244.ts\n#EXTINF:10.0,\nseg245.ts\n#EXTINF:10.0,\nseg246.ts\n#EXTINF:10.0,\nseg247.ts\n#EXTINF:10.0,\nseg248.ts\n#EXTINF:10.0,\nseg249.ts\n#EXTINF:10.0,\nseg250.ts\n#EXTINF:10.0,\nseg251.ts\n#EXTINF:10.0,\nseg252.ts\n#EXTINF:10.0,\nseg253.ts\n#EXTINF:10.0,\nseg254.ts\n#EXTINF:10.0,\nseg255.ts\n#EXTINF:10.0,\nseg256.ts\n#EXTINF:10.0,\nseg257.ts\n#EXTINF:10.0,\nseg258.ts\n#EXTINF:10.0,\nseg259.ts\n#EXTINF:10.0,\nseg260.ts\n#EXTINF:10.0,\nseg261.ts\n#EXTINF:10.0,\nseg262.ts\n#EXTINF:10.0,\nseg263.ts\n#EXTINF:10.0,\nseg264.ts\n#EXTINF:10.0,\nseg265.ts\n#EXTINF:10.0,\nseg266.ts\n#EXTINF:10.0,\nseg267.ts\n#EXTINF:10.0,\nseg268.ts\n#EXTINF:10.0,\nseg269.ts\n#EXTINF:10.0,\nseg270.ts\n#EXTINF:10.0,\nseg271.ts\n#EXTINF:10.0,\nseg272.ts\n#EXTINF:10.0,\nseg273.ts\n#EXTINF:10.0,\nseg274.ts\n#EXTINF:10.0,\nseg275.ts\n#EXTINF:10.0,\nseg276.ts\n#EXTINF:10.0,\nseg277.ts\n#EXTINF:10.0,\nseg278.ts\n#EXTINF:10.0,\nseg279.ts\n#EXTINF:10.0,\nseg280.ts\n#EXTINF:10.0,\nseg281.ts\n#EXTINF:10.0,\nseg282.ts\n#EXTINF:10.0,\nseg283.ts\n#EXTINF:10.0,\nseg284.ts\n#EXTINF:10.0,\nseg285.ts\n#EXTINF:10.0,\nseg286.ts\n#EXTINF:10.0,\nseg287.ts\n#EXTINF:10.0,\nseg288.ts\n#EXTINF:10.0,\nseg289.ts\n#EXTINF:10.0,\nseg290.ts\n#EXTINF:10.0,\nseg291.ts\n#EXTINF:10.0,\nseg292.ts\n#EXTINF:10.0,\nseg293.ts\n#EXTINF:10.0,\nseg294.ts\n#EXTINF:10.0,\nseg295.ts\n#EXTINF:10.0,\nseg296.ts\n#EXTINF:10.0,\nseg297.ts\n#EXTINF:10.0,\nseg298.ts\n#EXTINF:10.0,\nseg299.ts\n#EXTINF:10.0,\nseg300.ts\n#EXTINF:10.0,\nseg301.ts\n#EXTINF:10.0,\nseg302.ts\n#EXTINF:10.0,\nseg303.ts\n#EXTINF:10.0,\nseg304.ts\n#EXTINF:10.0,\nseg305.ts\n#EXTINF:10.0,\nseg306.ts\n#EXTINF:10.0,\nseg307.ts\n#EXTINF:10.0,\nseg308.ts\n#EXTINF:10.0,\nseg309.ts\n#EXTINF:10.0,\nseg310.ts\n#EXTINF:10.0,\nseg311.ts\n#EXTINF:10.0,\nseg312.ts\n#EXTINF:10.0,\nseg313.ts\n#EXTINF:10.0,\nseg314.ts\n#EXTINF:10.0,\nseg315.ts\n#EXTINF:10.0,\nseg316.ts\n#EXTINF:10.0,\nseg317.ts\n#EXTINF:10.0,\nseg318.ts\n#EXTINF:10.0,\nseg319.ts\n#EXTINF:10.0,\nseg320.ts\n#EXTINF:10.0,\nseg321.ts\n#EXTINF:10.0,\nseg322.ts\n#EXTINF:10.0,\nseg323.ts\n#EXTINF:10.0,\nseg324.ts\n#EXTINF:10.0,\nseg325.ts\n#EXTINF:10.0,\nseg326.ts\n#EXTINF:10.0,\nseg327.ts\n#EXTINF:10.0,\nseg328.ts\n#EXTINF:10.0,\nseg329.ts\n#EXTINF:10.0,\nseg330.ts\n#EXTINF:10.0,\nseg331.ts\n#EXTINF:10.0,\nseg332.ts\n#EXTINF:10.0,\nseg333.ts\n#EXTINF:10.0,\nseg334.ts\n#EXTINF:10.0,\nseg335.ts\n#EXTINF:10.0,\nseg336.ts\n#EXTINF:10.0,\nseg337.ts\n#EXTINF:10.0,\nseg338.ts\n#EXTINF:10.0,\nseg339.ts\n#EXTINF:10.0,\nseg340.ts\n#EXTINF:10.0,\nseg341.ts\n#EXTINF:10.0,\nseg342.ts\n#EXTINF:10.0,\nseg343.ts\n#EXTINF:10.0,\nseg344.ts\n#EXTINF:10.0,\nseg345.ts\n#EXTINF:10.0,\nseg346.ts\n#EXTINF:10.0,\nseg347.ts\n#EXTINF:10.0,\nseg348.ts\n#EXTINF:10.0,\nseg349.ts\n#EXTINF:10.0,\nseg350.ts\n#EXTINF:10.0,\nseg351.ts\n#EXTINF:10.0,\nseg352.ts\n#EXTINF:10.0,\nseg353.ts\n#EXTINF:10.0,\nseg354.ts\n#EXTINF:10.0,\nseg355.ts\n#EXTINF:10.0,\nseg356.ts\n#EXTINF:10.0,\nseg357.ts\n#EXTINF:10.0,\nseg358.ts\n#EXTINF:10.0,\nseg359.ts\n#EXTINF:10.0,\nseg360.ts\n#EXTINF:10.0,\nseg361.ts\n#EXTINF:10.0,\nseg362.ts\n#EXTINF:10.0,\nseg363.ts\n#EXTINF:10.0,\nseg364.ts\n#EXTINF:10.0,\nseg365.ts\n#EXTINF:10.0,\nseg366.ts\n#EXTINF:10.0,\nseg367.ts\n#EXTINF:10.0,\nseg368.ts\n#EXTINF:10.0,\nseg369.ts\n#EXTINF:10.0,\nseg370.ts\n#EXTINF:10.0,\nseg371.ts\n#EXTINF:10.0,\nseg372.ts\n#EXTINF:10.0,\nseg373.ts\n#EXTINF:10.0,\nseg374.ts\n#EXTINF:10.0,\nseg375.ts\n#EXTINF:10.0,\nseg376.ts\n#EXTINF:10.0,\nseg377.ts\n#EXTINF:10.0,\nseg378.ts\n#EXTINF:10.0,\nseg379.ts\n#EXTINF:10.0,\nseg380.ts\n#EXTINF:10.0,\nseg381.ts\n#EXTINF:10.0,\nseg382.ts\n#EXTINF:10.0,\nseg383.ts\n#EXTINF:10.0,\nseg384.ts\n#EXTINF:10.0,\nseg385.ts\n#EXTINF:10.0,\nseg386.ts\n#EXTINF:10.0,\nseg387.ts\n#EXTINF:10.0,\nseg388.ts\n#EXTINF:10.0,\nseg389.ts\n#EXTINF:10.0,\nseg390.ts\n#EXTINF:10.0,\nseg391.ts\n#EXTINF:10.0,\nseg392.ts\n#EXTINF:10.0,\nseg393.ts\n#EXTINF:10.0,\nseg394.ts\n#EXTINF:10.0,\nseg395.ts\n#EXTINF:10.0,\nseg396.ts\n#EXTINF:10.0,\nseg397.ts\n#EXTINF:10.0,\nseg398.ts\n#EXTINF:10.0,\nseg399.ts\n#EXTINF:10.0,\nseg400.ts\n#EXTINF:10.0,\nseg401.ts\n#EXTINF:10.0,\nseg402.ts\n#EXTINF:10.0,\nseg403.ts\n#EXTINF:10.0,\nseg404.ts\n#EXTINF:10.0,\nseg405.ts\n#EXTINF:10.0,\nseg406.ts\n#EXTINF:10.0,\nseg407.ts\n#EXTINF:10.0,\nseg408.ts\n#EXTINF:10.0,\nseg409.ts\n#EXTINF:10.0,\nseg410.ts\n#EXTINF:10.0,\nseg411.ts\n#EXTINF:10.0,\nseg412.ts\n#EXTINF:10.0,\nseg413.ts\n#EXTINF:10.0,\nseg414.ts\n#EXTINF:10.0,\nseg415.ts\n#EXTINF:10.0,\nseg416.ts\n#EXTINF:10.0,\nseg417.ts\n#EXTINF:10.0,\nseg418.ts\n#EXTINF:10.0,\nseg419.ts\n#EXTINF:10.0,\nseg420.ts\n#EXTINF:10.0,\nseg421.ts\n#EXTINF:10.0,\nseg422.ts\n#EXTINF:10.0,\nseg423.ts\n#EXTINF:10.0,\nseg424.ts\n#EXTINF:10.0,\nseg425.ts\n#EXTINF:10.0,\nseg426.ts\n#EXTINF:10.0,\nseg427.ts\n#EXTINF:10.0,\nseg428.ts\n#EXTINF:10.0,\nseg429.ts\n#EXTINF:10.0,\nseg430.ts\n#EXTINF:10.0,\nseg431.ts\n#EXTINF:10.0,\nseg432.ts\n#EXTINF:10.0,\nseg433.ts\n#EXTINF:10.0,\nseg434.ts\n#EXTINF:10.0,\nseg435.ts\n#EXTINF:10.0,\nseg436.ts\n#EXTINF:10.0,\nseg437.ts\n#EXTINF:10.0,\nseg438.ts\n#EXTINF:10.0,\nseg439.ts\n#EXTINF:10.0,\nseg440.ts\n#EXTINF:10.0,\nseg441.ts\n#EXTINF:10.0,\nseg442.ts\n#EXTINF:10.0,\nseg443.ts\n#EXTINF:10.0,\nseg444.ts\n#EXTINF:10.0,\nseg445.ts\n#EXTINF:10.0,\nseg446.ts\n#EXTINF:10.0,\nseg447.ts\n#EXTINF:10.0,\nseg448.ts\n#EXTINF:10.0,\nseg449.ts\n#EXTINF:10.0,\nseg450.ts\n#EXTINF:10.0,\nseg451.ts\n#EXTINF:10.0,\nseg452.ts\n#EXTINF:10.0,\nseg453.ts\n#EXTINF:10.0,\nseg454.ts\n#EXTINF:10.0,\nseg455.ts\n#EXTINF:10.0,\nseg456.ts\n#EXTINF:10.0,\nseg457.ts\n#EXTINF:10.0,\nseg458.ts\n#EXTINF:10.0,\nseg459.ts\n#EXTINF:10.0,\nseg460.ts\n#EXTINF:10.0,\nseg461.ts\n#EXTINF:10.0,\nseg462.ts\n#EXTINF:10.0,\nseg463.ts\n#EXTINF:10.0,\nseg464.ts\n#EXTINF:10.0,\nseg465.ts\n#EXTINF:10.0,\nseg466.ts\n#EXTINF:10.0,\nseg467.ts\n#EXTINF:10.0,\nseg468.ts\n#EXTINF:10.0,\nseg469.ts\n#EXTINF:10.0,\nseg470.ts\n#EXTINF:10.0,\nseg471.ts\n#EXTINF:10.0,\nseg472.ts\n#EXTINF:10.0,\nseg473.ts\n#EXTINF:10.0,\nseg474.ts\n#EXTINF:10.0,\nseg475.ts\n#EXTINF:10.0,\nseg476.ts\n#EXTINF:10.0,\nseg477.ts\n#EXTINF:10.0,\nseg478.ts\n#EXTINF:10.0,\nseg479.ts\n#EXTINF:10.0,\nseg480.ts\n#EXTINF:10.0,\nseg481.ts\n#EXTINF:10.0,\nseg482.ts\n#EXTINF:10.0,\nseg483.ts\n#EXTINF:10.0,\nseg484.ts\n#EXTINF:10.0,\nseg485.ts\n#EXTINF:10.0,\nseg486.ts\n#EXTINF:10.0,\nseg487.ts\n#EXTINF:10.0,\nseg488.ts\n#EXTINF:10.0,\nseg489.ts\n#EXTINF:10.0,\nseg490.ts\n#EXTINF:10.0,\nseg491.ts\n#EXTINF:10.0,\nseg492.ts\n#EXTINF:10.0,\nseg493.ts\n#EXTINF:10.0,\nseg494.ts\n#EXTINF:10.0,\nseg495.ts\n#EXTINF:10.0,\nseg496.ts\n#EXTINF:10.0,\nseg497.ts\n#EXTINF:10.0,\nseg498.ts\n#EXTINF:10.0,\nseg499.ts\n#EXTINF:10.0,\nseg500.ts\n#EXTINF:10.0,\nseg501.ts\n#EXTINF:10.0,\nseg502.ts\n#EXTINF:10.0,\nseg503.ts\n#EXTINF:10.0,\nseg504.ts\n#EXTINF:10.0,\nseg505.ts\n#EXTINF:10.0,\nseg506.ts\n#EXTINF:10.0,\nseg507.ts\n#EXTINF:10.0,\nseg508.ts\n#EXTINF:10.0,\nseg509.ts\n#EXTINF:10.0,\nseg510.ts\n#EXTINF:10.0,\nseg511.ts\n#EXTINF:10.0,\nseg512.ts\n#EXTINF:10.0,\nseg513.ts\n#EXTINF:10.0,\nseg514.ts\n#EXTINF:10.0,\nseg515.ts\n#EXTINF:10.0,\nseg516.ts\n#EXTINF:10.0,\nseg517.ts\n#EXTINF:10.0,\nseg518.ts\n#EXTINF:10.0,\nseg519.ts\n#EXTINF:10.0,\nseg520.ts\n#EXTINF:10.0,\nseg521.ts\n#EXTINF:10.0,\nseg522.ts\n#EXTINF:10.0,\nseg523.ts\n#EXTINF:10.0,\nseg524.ts\n#EXTINF:10.0,\nseg525.ts\n#EXTINF:10.0,\nseg526.ts\n#EXTINF:10.0,\nseg527.ts\n#EXTINF:10.0,\nseg528.ts\n#EXTINF:10.0,\nseg529.ts\n#EXTINF:10.0,\nseg530.ts\n#EXTINF:10.0,\nseg531.ts\n#EXTINF:10.0,\nseg532.ts\n#EXTINF:10.0,\nseg533.ts\n#EXTINF:10.0,\nseg534.ts\n#EXTINF:10.0,\nseg535.ts\n#EXTINF:10.0,\nseg536.ts\n#EXTINF:10.0,\nseg537.ts\n#EXTINF:10.0,\nseg538.ts\n#EXTINF:10.0,\nseg539.ts\n#EXTINF:10.0,\nseg540.ts\n#EXTINF:10.0,\nseg541.ts\n#EXTINF:10.0,\nseg542.ts\n#EXTINF:10.0,\nseg543.ts\n#EXTINF:10.0,\nseg544.ts\n#EXTINF:10.0,\nseg545.ts\n#EXTINF:10.0,\nseg546.ts\n#EXTINF:10.0,\nseg547.ts\n#EXTINF:10.0,\nseg548.ts\n#EXTINF:10.0,\nseg549.ts\n#EXTINF:10.0,\nseg550.ts\n#EXTINF:10.0,\nseg551.ts\n#EXTINF:10.0,\nseg552.ts\n#EXTINF:10.0,\nseg553.ts\n#EXTINF:10.0,\nseg554.ts\n#EXTINF:10.0,\nseg555.ts\n#EXTINF:10.0,\nseg556.ts\n#EXTINF:10.0,\nseg557.ts\n#EXTINF:10.0,\nseg558.ts\n#EXTINF:10.0,\nseg559.ts\n#EXTINF:10.0,\nseg560.ts\n#EXTINF:10.0,\nseg561.ts\n#EXTINF:10.0,\nseg562.ts\n#EXTINF:10.0,\nseg563.ts\n#EXTINF:10.0,\nseg564.ts\n#EXTINF:10.0,\nseg565.ts\n#EXTINF:10.0,\nseg566.ts\n#EXTINF:10.0,\nseg567.ts\n#EXTINF:10.0,\nseg568.ts\n#EXTINF:10.0,\nseg569.ts\n#EXTINF:10.0,\nseg570.ts\n#EXTINF:10.0,\nseg571.ts\n#EXTINF:10.0,\nseg572.ts\n#EXTINF:10.0,\nseg573.ts\n#EXTINF:10.0,\nseg574.ts\n#EXTINF:10.0,\nseg575.ts\n#EXTINF:10.0,\nseg576.ts\n#EXTINF:10.0,\nseg577.ts\n#EXTINF:10.0,\nseg578.ts\n#EXTINF:10.0,\nseg579.ts\n#EXTINF:10.0,\nseg580.ts\n#EXTINF:10.0,\nseg581.ts\n#EXTINF:10.0,\nseg582.ts\n#EXTINF:10.0,\nseg583.ts\n#EXTINF:10.0,\nseg584.ts\n#EXTINF:10.0,\nseg585.ts\n#EXTINF:10.0,\nseg586.ts\n#EXTINF:10.0,\nseg587.ts\n#EXTINF:10.0,\nseg588.ts\n#EXTINF:10.0,\nseg589.ts\n#EXTINF:10.0,\nseg590.ts\n#EXTINF:10.0,\nseg591.ts\n#EXTINF:10.0,\nseg592.ts\n#EXTINF:10.0,\nseg593.ts\n#EXTINF:10.0,\nseg594.ts\n#EXTINF:10.0,\nseg595.ts\n#EXTINF:10.0,\nseg596.ts\n#EXTINF:10.0,\nseg597.ts\n#EXTINF:10.0,\nseg598.ts\n#EXTINF:10.0,\nseg599.ts\n#EXTINF:10.0,\nseg600.ts\n#EXTINF:10.0,\nseg601.ts\n#EXTINF:10.0,\nseg602.ts\n#EXTINF:10.0,\nseg603.ts\n#EXTINF:10.0,\nseg604.ts\n#EXTINF:10.0,\nseg605.ts\n#EXTINF:10.0,\nseg606.ts\n#EXTINF:10.0,\nseg607.ts\n#EXTINF:10.0,\nseg608.ts\n#EXTINF:10.0,\nseg609.ts\n#EXTINF:10.0,\nseg610.ts\n#EXTINF:10.0,\nseg611.ts\n#EXTINF:10.0,\nseg612.ts\n#EXTINF:10.0,\nseg613.ts\n#EXTINF:10.0,\nseg614.ts\n#EXTINF:10.0,\nseg615.ts\n#EXTINF:10.0,\nseg616.ts\n#EXTINF:10.0,\nseg617.ts\n#EXTINF:10.0,\nseg618.ts\n#EXTINF:10.0,\nseg619.ts\n#EXTINF:10.0,\nseg620.ts\n#EXTINF:10.0,\nseg621.ts\n#EXTINF:10.0,\nseg622.ts\n#EXTINF:10.0,\nseg623.ts\n#EXTINF:10.0,\nseg624.ts\n#EXTINF:10.0,\nseg625.ts\n#EXTINF:10.0,\nseg626.ts\n#EXTINF:10.0,\nseg627.ts\n#EXTINF:10.0,\nseg628.ts\n#EXTINF:10.0,\nseg629.ts\n#EXTINF:10.0,\nseg630.ts\n#EXTINF:10.0,\nseg631.ts\n#EXTINF:10.0,\nseg632.ts\n#EXTINF:10.0,\nseg633.ts\n#EXTINF:10.0,\nseg634.ts\n#EXTINF:10.0,\nseg635.ts\n#EXTINF:10.0,\nseg636.ts\n#EXTINF:10.0,\nseg637.ts\n#EXTINF:10.0,\nseg638.ts\n#EXTINF:10.0,\nseg639.ts\n#EXTINF:10.0,\nseg640.ts\n#EXTINF:10.0,\nseg641.ts\n#EXTINF:10.0,\nseg642.ts\n#EXTINF:10.0,\nseg643.ts\n#EXTINF:10.0,\nseg644.ts\n#EXTINF:10.0,\nseg645.ts\n#EXTINF:10.0,\nseg646.ts\n#EXTINF:10.0,\nseg647.ts\n#EXTINF:10.0,\nseg648.ts\n#EXTINF:10.0,\nseg649.ts\n#EXTINF:10.0,\nseg650.ts\n#EXTINF:10.0,\nseg651.ts\n#EXTINF:10.0,\nseg652.ts\n#EXTINF:10.0,\nseg653.ts\n#EXTINF:10.0,\nseg654.ts\n#EXTINF:10.0,\nseg655.ts\n#EXTINF:10.0,\nseg656.ts\n#EXTINF:10.0,\nseg657.ts\n#EXTINF:10.0,\nseg658.ts\n#EXTINF:10.0,\nseg659.ts\n#EXTINF:10.0,\nseg660.ts\n#EXTINF:10.0,\nseg661.ts\n#EXTINF:10.0,\nseg662.ts\n#EXTINF:10.0,\nseg663.ts\n#EXTINF:10.0,\nseg664.ts\n#EXTINF:10.0,\nseg665.ts\n#EXTINF:10.0,\nseg666.ts\n#EXTINF:10.0,\nseg667.ts\n#EXTINF:10.0,\nseg668.ts\n#EXTINF:10.0,\nseg669.ts\n#EXTINF:10.0,\nseg670.ts\n#EXTINF:10.0,\nseg671.ts\n#EXTINF:10.0,\nseg672.ts\n#EXTINF:10.0,\nseg673.ts\n#EXTINF:10.0,\nseg674.ts\n#EXTINF:10.0,\nseg675.ts\n#EXTINF:10.0,\nseg676.ts\n#EXTINF:10.0,\nseg677.ts\n#EXTINF:10.0,\nseg678.ts\n#EXTINF:10.0,\nseg679.ts\n#EXTINF:10.0,\nseg680.ts\n#EXTINF:10.0,\nseg681.ts\n#EXTINF:10.0,\nseg682.ts\n#EXTINF:10.0,\nseg683.ts\n#EXTINF:10.0,\nseg684.ts\n#EXTINF:10.0,\nseg685.ts\n#EXTINF:10.0,\nseg686.ts\n#EXTINF:10.0,\nseg687.ts\n#EXTINF:10.0,\nseg688.ts\n#EXTINF:10.0,\nseg689.ts\n#EXTINF:10.0,\nseg690.ts\n#EXTINF:10.0,\nseg691.ts\n#EXTINF:10.0,\nseg692.ts\n#EXTINF:10.0,\nseg693.ts\n#EXTINF:10.0,\nseg694.ts\n#EXTINF:10.0,\nseg695.ts\n#EXTINF:10.0,\nseg696.ts\n#EXTINF:10.0,\nseg697.ts\n#EXTINF:10.0,\nseg698.ts\n#EXTINF:10.0,\nseg699.ts\n#EXTINF:10.0,\nseg700.ts\n#EXTINF:10.0,\nseg701.ts\n#EXTINF:10.0,\nseg702.ts\n#EXTINF:10.0,\nseg703.ts\n#EXTINF:10.0,\nseg704.ts\n#EXTINF:10.0,\nseg705.ts\n#EXTINF:10.0,\nseg706.ts\n#EXTINF:10.0,\nseg707.ts\n#EXTINF:10.0,\nseg708.ts\n#EXTINF:10.0,\nseg709.ts\n#EXTINF:10.0,\nseg710.ts\n#EXTINF:10.0,\nseg711.ts\n#EXTINF:10.0,\nseg712.ts\n#EXTINF:10.0,\nseg713.ts\n#EXTINF:10.0,\nseg714.ts\n#EXTINF:10.0,\nseg715.ts\n#EXTINF:10.0,\nseg716.ts\n#EXTINF:10.0,\nseg717.ts\n#EXTINF:10.0,\nseg718.ts\n#EXTINF:10.0,\nseg719.ts\n#EXTINF:10.0,\nseg720.ts\n#EXTINF:10.0,\nseg721.ts\n#EXTINF:10.0,\nseg722.ts\n#EXTINF:10.0,\nseg723.ts\n#EXTINF:10.0,\nseg724.ts\n#EXTINF:10.0,\nseg725.ts\n#EXTINF:10.0,\nseg726.ts\n#EXTINF:10.0,\nseg727.ts\n#EXTINF:10.0,\nseg728.ts\n#EXTINF:10.0,\nseg729.ts\n#EXTINF:10.0,\nseg730.ts\n#EXTINF:10.0,\nseg731.ts\n#EXTINF:10.0,\nseg732.ts\n#EXTINF:10.0,\nseg733.ts\n#EXTINF:10.0,\nseg734.ts\n#EXTINF:10.0,\nseg735.ts\n#EXTINF:10.0,\nseg736.ts\n#EXTINF:10.0,\nseg737.ts\n#EXTINF:10.0,\nseg738.ts\n#EXTINF:10.0,\nseg739.ts\n#EXTINF:10.0,\nseg740.ts\n#EXTINF:10.0,\nseg741.ts\n#EXTINF:10.0,\nseg742.ts\n#EXTINF:10.0,\nseg743.ts\n#EXTINF:10.0,\nseg744.ts\n#EXTINF:10.0,\nseg745.ts\n#EXTINF:10.0,\nseg746.ts\n#EXTINF:10.0,\nseg747.ts\n#EXTINF:10.0,\nseg748.ts\n#EXTINF:10.0,\nseg749.ts\n#EXTINF:10.0,\nseg750.ts\n#EXTINF:10.0,\nseg751.ts\n#EXTINF:10.0,\nseg752.ts\n#EXTINF:10.0,\nseg753.ts\n#EXTINF:10.0,\nseg754.ts\n#EXTINF:10.0,\nseg755.ts\n#EXTINF:10.0,\nseg756.ts\n#EXTINF:10.0,\nseg757.ts\n#EXTINF:10.0,\nseg758.ts\n#EXTINF:10.0,\nseg759.ts\n#EXTINF:10.0,\nseg760.ts\n#EXTINF:10.0,\nseg761.ts\n#EXTINF:10.0,\nseg762.ts\n#EXTINF:10.0,\nseg763.ts\n#EXTINF:10.0,\nseg764.ts\n#EXTINF:10.0,\nseg765.ts\n#EXTINF:10.0,\nseg766.ts\n#EXTINF:10.0,\nseg767.ts\n#EXTINF:10.0,\nseg768.ts\n#EXTINF:10.0,\nseg769.ts\n#EXTINF:10.0,\nseg770.ts\n#EXTINF:10.0,\nseg771.ts\n#EXTINF:10.0,\nseg772.ts\n#EXTINF:10.0,\nseg773.ts\n#EXTINF:10.0,\nseg774.ts\n#EXTINF:10.0,\nseg775.ts\n#EXTINF:10.0,\nseg776.ts\n#EXTINF:10.0,\nseg777.ts\n#EXTINF:10.0,\nseg778.ts\n#EXTINF:10.0,\nseg779.ts\n#EXTINF:10.0,\nseg780.ts\n#EXTINF:10.0,\nseg781.ts\n#EXTINF:10.0,\nseg782.ts\n#EXTINF:10.0,\nseg783.ts\n#EXTINF:10.0,\nseg784.ts\n#EXTINF:10.0,\nseg785.ts\n#EXTINF:10.0,\nseg786.ts\n#EXTINF:10.0,\nseg787.ts\n#EXTINF:10.0,\nseg788.ts\n#EXTINF:10.0,\nseg789.ts\n#EXTINF:10.0,\nseg790.ts\n#EXTINF:10.0,\nseg791.ts\n#EXTINF:10.0,\nseg792.ts\n#EXTINF:10.0,\nseg793.ts\n#EXTINF:10.0,\nseg794.ts\n#EXTINF:10.0,\nseg795.ts\n#EXTINF:10.0,\nseg796.ts\n#EXTINF:10.0,\nseg797.ts\n#EXTINF:10.0,\nseg798.ts\n#EXTINF:10.0,\nseg799.ts\n#EXTINF:10.0,\nseg800.ts\n#EXTINF:10.0,\nseg801.ts\n#EXTINF:10.0,\nseg802.ts\n#EXTINF:10.0,\nseg803.ts\n#EXTINF:10.0,\nseg804.ts\n#EXTINF:10.0,\nseg805.ts\n#EXTINF:10.0,\nseg806.ts\n#EXTINF:10.0,\nseg807.ts\n#EXTINF:10.0,\nseg808.ts\n#EXTINF:10.0,\nseg809.ts\n#EXTINF:10.0,\nseg810.ts\n#EXTINF:10.0,\nseg811.ts\n#EXTINF:10.0,\nseg812.ts\n#EXTINF:10.0,\nseg813.ts\n#EXTINF:10.0,\nseg814.ts\n#EXTINF:10.0,\nseg815.ts\n#EXTINF:10.0,\nseg816.ts\n#EXTINF:10.0,\nseg817.ts\n#EXTINF:10.0,\nseg818.ts\n#EXTINF:10.0,\nseg819.ts\n#EXTINF:10.0,\nseg820.ts\n#EXTINF:10.0,\nseg821.ts\n#EXTINF:10.0,\nseg822.ts\n#EXTINF:10.0,\nseg823.ts\n#EXTINF:10.0,\nseg824.ts\n#EXTINF:10.0,\nseg825.ts\n#EXTINF:10.0,\nseg826.ts\n#EXTINF:10.0,\nseg827.ts\n#EXTINF:10.0,\nseg828.ts\n#EXTINF:10.0,\nseg829.ts\n#EXTINF:10.0,\nseg830.ts\n#EXTINF:10.0,\nseg831.ts\n#EXTINF:10.0,\nseg832.ts\n#EXTINF:10.0,\nseg833.ts\n#EXTINF:10.0,\nseg834.ts\n#EXTINF:10.0,\nseg835.ts\n#EXTINF:10.0,\nseg836.ts\n#EXTINF:10.0,\nseg837.ts\n#EXTINF:10.0,\nseg838.ts\n#EXTINF:10.0,\nseg839.ts\n#EXTINF:10.0,\nseg840.ts\n#EXTINF:10.0,\nseg841.ts\n#EXTINF:10.0,\nseg842.ts\n#EXTINF:10.0,\nseg843.ts\n#EXTINF:10.0,\nseg844.ts\n#EXTINF:10.0,\nseg845.ts\n#EXTINF:10.0,\nseg846.ts\n#EXTINF:10.0,\nseg847.ts\n#EXTINF:10.0,\nseg848.ts\n#EXTINF:10.0,\nseg849.ts\n#EXTINF:10.0,\nseg850.ts\n#EXTINF:10.0,\nseg851.ts\n#EXTINF:10.0,\nseg852.ts\n#EXTINF:10.0,\nseg853.ts\n#EXTINF:10.0,\nseg854.ts\n#EXTINF:10.0,\nseg855.ts\n#EXTINF:10.0,\nseg856.ts\n#EXTINF:10.0,\nseg857.ts\n#EXTINF:10.0,\nseg858.ts\n#EXTINF:10.0,\nseg859.ts\n#EXTINF:10.0,\nseg860.ts\n#EXTINF:10.0,\nseg861.ts\n#EXTINF:10.0,\nseg862.ts\n#EXTINF:10.0,\nseg863.ts\n#EXTINF:10.0,\nseg864.ts\n#EXTINF:10.0,\nseg865.ts\n#EXTINF:10.0,\nseg866.ts\n#EXTINF:10.0,\nseg867.ts\n#EXTINF:10.0,\nseg868.ts\n#EXTINF:10.0,\nseg869.ts\n#EXTINF:10.0,\nseg870.ts\n#EXTINF:10.0,\nseg871.ts\n#EXTINF:10.0,\nseg872.ts\n#EXTINF:10.0,\nseg873.ts\n#EXTINF:10.0,\nseg874.ts\n#EXTINF:10.0,\nseg875.ts\n#EXTINF:10.0,\nseg876.ts\n#EXTINF:10.0,\nseg877.ts\n#EXTINF:10.0,\nseg878.ts\n#EXTINF:10.0,\nseg879.ts\n#EXTINF:10.0,\nseg880.ts\n#EXTINF:10.0,\nseg881.ts\n#EXTINF:10.0,\nseg882.ts\n#EXTINF:10.0,\nseg883.ts\n#EXTINF:10.0,\nseg884.ts\n#EXTINF:10.0,\nseg885.ts\n#EXTINF:10.0,\nseg886.ts\n#EXTINF:10.0,\nseg887.ts\n#EXTINF:10.0,\nseg888.ts\n#EXTINF:10.0,\nseg889.ts\n#EXTINF:10.0,\nseg890.ts\n#EXTINF:10.0,\nseg891.ts\n#EXTINF:10.0,\nseg892.ts\n#EXTINF:10.0,\nseg893.ts\n#EXTINF:10.0,\nseg894.ts\n#EXTINF:10.0,\nseg895.ts\n#EXTINF:10.0,\nseg896.ts\n#EXTINF:10.0,\nseg897.ts\n#EXTINF:10.0,\nseg898.ts\n#EXTINF:10.0,\nseg899.ts\n#EXT-X-ENDLIST\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-master",
+            "url": "https://media.example/m/9200/master.m3u8?t=1",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              },
+              {
+                "language": null,
+                "name": "track 3"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/9200-te.vtt",
+                "lang": "Telugu",
+                "label": "Telugu"
+              },
+              {
+                "url": "https://subs.example/9200-en.vtt",
+                "lang": "English",
+                "label": "English CC"
+              }
+            ],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/watch/9200",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/m/9200/master.m3u8?t=1",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/m/9200/360/index.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tv-episodes-next-rsc",
+      "about": "next-rsc page, tv: season 1 episode 2 picked from the episode list; episode subtitles; master row.",
+      "record": {
+        "id": "fx-rsc",
+        "label": "FxRsc",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://player.example",
+          "requestUrls": {
+            "movie": "{base}/movie/{tmdb}",
+            "tv": "{base}/tv/{tmdb}/{season}/{episode}"
+          },
+          "extract": {
+            "from": "next-rsc",
+            "startKey": {
+              "movie": "playback",
+              "tv": "initialData"
+            }
+          },
+          "pick": {
+            "item": {
+              "movie": "playback",
+              "tv": "initialData.data"
+            },
+            "titleId": {
+              "movie": "playback.tmdbId",
+              "tv": "series.tmdb_id"
+            },
+            "episodes": {
+              "seasons": "seasons",
+              "seasonNumber": "season_number",
+              "list": "episodes",
+              "episodeNumber": "episode_number",
+              "ready": "is_ready"
+            }
+          },
+          "output": "master",
+          "fields": {
+            "url": {
+              "movie": "hls",
+              "tv": "playback.hls"
+            }
+          },
+          "subtitles": {
+            "list": {
+              "movie": "subtitles",
+              "tv": "subtitles"
+            },
+            "url": [
+              "file"
+            ],
+            "language": [
+              "language"
+            ],
+            "label": [
+              "label"
+            ],
+            "idPrefix": "rsc"
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9300",
+        "season": 1,
+        "episode": 2
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://player.example/tv/9300/1/2",
+          "status": 200,
+          "text": "<html><body><script>self.__next_f.push([1,\"5:[\\\"$\\\",\\\"$Lc\\\",null,{\\\"initialData\\\":{\\\"data\\\":{\\\"series\\\":{\\\"tmdb_id\\\":\\\"9300\\\",\\\"title\\\":\\\"Made Up\\\"},\\\"seasons\\\":[{\\\"season_number\\\":1,\\\"episodes\\\":[{\\\"episode_number\\\":1,\\\"is_ready\\\":true,\\\"playback\\\":{\\\"hls\\\":\\\"https://media.example/s/9300/e1/master.m3u8\\\"}},{\\\"episode_number\\\":2,\\\"is_ready\\\":true,\\\"playback\\\":{\\\"hls\\\":\\\"https://media.example/s/9300/e2/master.m3u8\\\"},\\\"subtitles\\\":[{\\\"file\\\":\\\"https://subs.example/e2.vtt\\\",\\\"language\\\":\\\"tel\\\",\\\"label\\\":\\\"\\\"}]},{\\\"episode_number\\\":3,\\\"is_ready\\\":false,\\\"playback\\\":{\\\"hls\\\":\\\"https://media.example/s/9300/e3/master.m3u8\\\"}}]}]}}}]\\n\"])</script></body></html>"
+        },
+        {
+          "url": "https://media.example/s/9300/e2/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"track 3\",DEFAULT=NO,LANGUAGE=\"und\",URI=\"a/und.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-rsc",
+            "url": "https://media.example/s/9300/e2/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              },
+              {
+                "language": null,
+                "name": "track 3"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/e2.vtt",
+                "lang": "Telugu",
+                "label": "Telugu"
+              }
+            ],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://player.example/tv/9300/1/2",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/s/9300/e2/master.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tv-episode-not-ready",
+      "about": "next-rsc tv: the episode is listed with is_ready false: not listed, no master read.",
+      "record": {
+        "id": "fx-rsc",
+        "label": "FxRsc",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://player.example",
+          "requestUrls": {
+            "movie": "{base}/movie/{tmdb}",
+            "tv": "{base}/tv/{tmdb}/{season}/{episode}"
+          },
+          "extract": {
+            "from": "next-rsc",
+            "startKey": {
+              "movie": "playback",
+              "tv": "initialData"
+            }
+          },
+          "pick": {
+            "item": {
+              "movie": "playback",
+              "tv": "initialData.data"
+            },
+            "titleId": {
+              "movie": "playback.tmdbId",
+              "tv": "series.tmdb_id"
+            },
+            "episodes": {
+              "seasons": "seasons",
+              "seasonNumber": "season_number",
+              "list": "episodes",
+              "episodeNumber": "episode_number",
+              "ready": "is_ready"
+            }
+          },
+          "output": "master",
+          "fields": {
+            "url": {
+              "movie": "hls",
+              "tv": "playback.hls"
+            }
+          },
+          "subtitles": {
+            "list": {
+              "movie": "subtitles",
+              "tv": "subtitles"
+            },
+            "url": [
+              "file"
+            ],
+            "language": [
+              "language"
+            ],
+            "label": [
+              "label"
+            ],
+            "idPrefix": "rsc"
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9300",
+        "season": 1,
+        "episode": 3
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://player.example/tv/9300/1/3",
+          "status": 200,
+          "text": "<html><body><script>self.__next_f.push([1,\"5:[\\\"$\\\",\\\"$Lc\\\",null,{\\\"initialData\\\":{\\\"data\\\":{\\\"series\\\":{\\\"tmdb_id\\\":\\\"9300\\\",\\\"title\\\":\\\"Made Up\\\"},\\\"seasons\\\":[{\\\"season_number\\\":1,\\\"episodes\\\":[{\\\"episode_number\\\":3,\\\"is_ready\\\":false,\\\"playback\\\":{\\\"hls\\\":\\\"https://media.example/s/9300/e3/master.m3u8\\\"}}]}]}}}]\\n\"])</script></body></html>"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://player.example/tv/9300/1/3",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "pattern-extract",
+      "about": "extract.from pattern: group 1 of the page holds the JSON; {timestamp} in the request; no runtime check.",
+      "record": {
+        "id": "fx-pattern",
+        "label": "FxPattern",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/embed/{tmdb}?ts={timestamp}"
+          },
+          "extract": {
+            "from": "pattern",
+            "pattern": "window\\.__DATA__\\s*=\\s*(\\{.*?\\});\\s*</script>"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9400",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/embed/9400?ts=1798250000",
+          "status": 200,
+          "text": "<html><script>WINDOW.__DATA__ = {\"data\":{\"tmdbId\":\"9400\",\"stream\":{\"hls\":\"https://media.example/p/9400/master.m3u8\"}}};</script></html>"
+        },
+        {
+          "url": "https://media.example/p/9400/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"track 3\",DEFAULT=NO,LANGUAGE=\"und\",URI=\"a/und.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\nv/1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\nv/360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-pattern",
+            "url": "https://media.example/p/9400/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              },
+              {
+                "language": null,
+                "name": "track 3"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/embed/9400?ts=1798250000",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/p/9400/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "imdb-accepts",
+      "about": "accepts.id imdb: the IMDb id fills the request and is compared with the page id; playback Origin header on rows and the head read.",
+      "record": {
+        "id": "fx-imdb",
+        "label": "FxImdb",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "imdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/by-imdb/{imdb}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "result",
+            "titleId": "imdb_id"
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "playbackHeaders": {
+            "Origin": "https://player.example"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9500",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 140,
+      "imdb": "tt0009500",
+      "answers": [
+        {
+          "url": "https://api.example/by-imdb/tt0009500",
+          "status": 200,
+          "text": "{\"result\":{\"imdb_id\":\"tt0009500\",\"tracks\":[{\"url\":\"https://cdn.example/imdb-tel.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"2160p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/imdb-eng.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"English\",\"mode\":\"dub\"}]}}"
+        },
+        {
+          "url": "https://cdn.example/imdb-tel.mp4?sig=1",
+          "status": 200,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACALIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-imdb",
+            "url": "https://cdn.example/imdb-tel.mp4?sig=1",
+            "quality": "2160p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Origin": "https://player.example"
+            }
+          },
+          {
+            "provider": "fx-imdb",
+            "url": "https://cdn.example/imdb-eng.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "English"
+            ],
+            "audio": [
+              {
+                "language": "English",
+                "name": "English"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Origin": "https://player.example"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/by-imdb/tt0009500",
+            "headers": {
+              "Accept": "application/json"
+            }
+          },
+          {
+            "url": "https://cdn.example/imdb-tel.mp4?sig=1",
+            "headers": {
+              "Origin": "https://player.example",
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "imdb-missing",
+      "about": "accepts.id imdb and no IMDb id: not listed, no request.",
+      "record": {
+        "id": "fx-imdb",
+        "label": "FxImdb",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "imdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/by-imdb/{imdb}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "result",
+            "titleId": "imdb_id"
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "playbackHeaders": {
+            "Origin": "https://player.example"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9501",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "notListed",
+        "requests": []
+      }
+    },
+    {
+      "name": "other-film-id",
+      "about": "the page id is another film: not listed, no media read.",
+      "record": {
+        "id": "fx-master",
+        "label": "FxMaster",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "subtitles": {
+            "list": "stream.subs",
+            "url": [
+              "file"
+            ],
+            "language": [
+              "code"
+            ],
+            "label": [
+              "name"
+            ]
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9200",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/watch/9200",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":1234,\"stream\":{\"hls\":\"https://media.example/m/1234/master.m3u8\"}}}"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/watch/9200",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "not-listed-404",
+      "about": "request 404 (statuses.notListed): not listed.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9600",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9600",
+          "status": 404,
+          "text": ""
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9600",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "throttled-429-retry-after",
+      "about": "request 429 with Retry-After 30: throttled error, retry after 30 s.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9601",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9601",
+          "status": 429,
+          "headers": {
+            "Retry-After": "30"
+          },
+          "text": ""
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "status": 429,
+          "throttled": true,
+          "retryAfterSec": 30
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9601",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "throttled-file-no-retry-after",
+      "about": "head read 429 with no Retry-After: throttled error, default 60 s.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9602",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9602",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"https://cdn.example/thr-hin.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"}]}"
+        },
+        {
+          "url": "https://cdn.example/thr-hin.mp4?sig=1",
+          "status": 429,
+          "text": ""
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "status": 429,
+          "throttled": true,
+          "retryAfterSec": 60
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9602",
+            "headers": {
+              "Accept": "application/json"
+            }
+          },
+          {
+            "url": "https://cdn.example/thr-hin.mp4?sig=1",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "server-error-500",
+      "about": "request 500: error with status 500, not throttled.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9603",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9603",
+          "status": 500,
+          "text": "oops"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "status": 500,
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9603",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shape-changed",
+      "about": "request 200 with HTML where JSON was expected: error (answer shape changed), no status.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9604",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9604",
+          "status": 200,
+          "text": "<html>maintenance</html>"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9604",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tracks-not-a-list",
+      "about": "fields.list holds an object: error (answer shape changed).",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9605",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9605",
+          "status": 200,
+          "text": "{\"tracks\":{\"a\":1}}"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9605",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "wrong-film-by-runtime",
+      "about": "file is 10 minutes, TMDB says 150: wrongFilm (rows dropped).",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9700",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9700",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"https://cdn.example/clip-tel.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"}]}"
+        },
+        {
+          "url": "https://cdn.example/clip-tel.mp4?sig=1",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAJJ8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "wrongFilm",
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9700",
+            "headers": {
+              "Accept": "application/json"
+            }
+          },
+          {
+            "url": "https://cdn.example/clip-tel.mp4?sig=1",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "expired-master-refetch",
+      "about": "master 410 (statuses.expired): the finder is read once more and its fresh link plays. The same url answers in list order.",
+      "record": {
+        "id": "fx-expire",
+        "label": "FxExpire",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": [
+              410
+            ]
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9800",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/watch/9800",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":9800,\"stream\":{\"hls\":\"https://media.example/x/9800/master.m3u8?e=old\"}}}"
+        },
+        {
+          "url": "https://media.example/x/9800/master.m3u8?e=old",
+          "status": 410,
+          "text": "Gone"
+        },
+        {
+          "url": "https://api.example/watch/9800",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":9800,\"stream\":{\"hls\":\"https://media.example/x/9800/master.m3u8?e=new\"}}}"
+        },
+        {
+          "url": "https://media.example/x/9800/master.m3u8?e=new",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"track 3\",DEFAULT=NO,LANGUAGE=\"und\",URI=\"a/und.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-expire",
+            "url": "https://media.example/x/9800/master.m3u8?e=new",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              },
+              {
+                "language": null,
+                "name": "track 3"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/watch/9800",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/x/9800/master.m3u8?e=old",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://api.example/watch/9800",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/x/9800/master.m3u8?e=new",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "engine-99-skipped",
+      "about": "source.engine 99 is newer than engine 1: the record is skipped (Node assertRunnable throws RECORD_INVALID), no request.",
+      "record": {
+        "id": "fx-future",
+        "label": "FxFuture",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 99,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9900",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "skipped",
+        "requests": []
+      }
+    },
+    {
+      "name": "tv-not-accepted",
+      "about": "accepts.tv false: a tv title is not listed with no request.",
+      "record": {
+        "id": "fx-master",
+        "label": "FxMaster",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "subtitles": {
+            "list": "stream.subs",
+            "url": [
+              "file"
+            ],
+            "language": [
+              "code"
+            ],
+            "label": [
+              "name"
+            ]
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9200",
+        "season": 1,
+        "episode": 1
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "notListed",
+        "requests": []
+      }
+    },
+    {
+      "name": "files-45-telugu-late-cut",
+      "about": "45 files, Telugu last: 40 kept (Telugu, then the first of each language, then the rest in site order); rows keep the site order. Head read on the Telugu file.",
+      "record": {
+        "id": "fx-many",
+        "label": "FxMany",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9750",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9750",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"https://cdn.example/many/00-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/01-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/02-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/03-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/04-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/05-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/06-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/07-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/08-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/09-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/10-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/11-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/12-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/13-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/14-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/15-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/16-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/17-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/18-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/19-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/20-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/21-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/22-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/23-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/24-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/25-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/26-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/27-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/28-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/29-hindi.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/30-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/31-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/32-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/33-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/34-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/35-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/36-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/37-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/38-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/39-tamil.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Tamil\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/40-english.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"English\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/41-english.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"English\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/42-english.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"English\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/43-kannada.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Kannada\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/many/44-telugu.mp4?sig=1\",\"kind\":\"mp4\",\"quality\":\"480p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"}]}"
+        },
+        {
+          "url": "https://cdn.example/many/44-telugu.mp4?sig=1",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/00-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/01-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/02-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/03-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/04-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/05-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/06-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/07-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/08-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/09-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/10-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/11-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/12-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/13-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/14-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/15-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/16-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/17-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/18-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/19-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/20-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/21-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/22-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/23-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/24-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/25-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/26-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/27-hindi.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/28-hindi.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/29-hindi.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/30-tamil.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/31-tamil.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/32-tamil.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/33-tamil.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/34-tamil.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/35-tamil.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/36-tamil.mp4?sig=1",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/40-english.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "English"
+            ],
+            "audio": [
+              {
+                "language": "English",
+                "name": "English"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/43-kannada.mp4?sig=1",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Kannada"
+            ],
+            "audio": [
+              {
+                "language": "Kannada",
+                "name": "Kannada"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx-many",
+            "url": "https://cdn.example/many/44-telugu.mp4?sig=1",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9750",
+            "headers": {
+              "Accept": "application/json"
+            }
+          },
+          {
+            "url": "https://cdn.example/many/44-telugu.mp4?sig=1",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "files-all-http",
+      "about": "files present, every link http: error, answer shape changed (not notListed).",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9751",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9751",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"http://cdn.example/a.mp4\",\"kind\":\"mp4\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"http://cdn.example/b.mp4\",\"kind\":\"mp4\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"}]}"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9751",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "files-all-wrong-kind",
+      "about": "files present, every one of another kind (hls, mkv): error, answer shape changed.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9752",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9752",
+          "status": 200,
+          "text": "{\"tracks\":[{\"url\":\"https://cdn.example/k1.mp4?sig=1\",\"kind\":\"hls\",\"quality\":\"1080p\",\"codec\":\"h264\",\"lang\":\"Telugu\",\"mode\":\"dub\"},{\"url\":\"https://cdn.example/k2.mp4?sig=1\",\"kind\":\"mkv\",\"quality\":\"720p\",\"codec\":\"h264\",\"lang\":\"Hindi\",\"mode\":\"dub\"}]}"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9752",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "master-url-http",
+      "about": "master url present but http: error, answer shape changed.",
+      "record": {
+        "id": "fx-master",
+        "label": "FxMaster",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "subtitles": {
+            "list": "stream.subs",
+            "url": [
+              "file"
+            ],
+            "language": [
+              "code"
+            ],
+            "label": [
+              "name"
+            ]
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9753",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/watch/9753",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":9753,\"stream\":{\"hls\":\"http://media.example/m/9753/master.m3u8\"}}}"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/watch/9753",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "master-url-empty",
+      "about": "master url empty string: notListed (only missing or empty is not listed).",
+      "record": {
+        "id": "fx-master",
+        "label": "FxMaster",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "stream.hls"
+          },
+          "subtitles": {
+            "list": "stream.subs",
+            "url": [
+              "file"
+            ],
+            "language": [
+              "code"
+            ],
+            "label": [
+              "name"
+            ]
+          },
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9754",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/watch/9754",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":9754,\"stream\":{\"hls\":\"\"}}}"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/watch/9754",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "files-empty-list",
+      "about": "files list present and empty: notListed.",
+      "record": {
+        "id": "fx-files",
+        "label": "FxFiles",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/files?tmdb={tmdb}",
+            "tv": "{base}/files?tmdb={tmdb}&s={season}&e={episode}"
+          },
+          "requestHeaders": {
+            "Accept": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "tracks",
+            "url": "url",
+            "quality": "quality",
+            "language": "lang",
+            "codec": "codec",
+            "kind": "kind",
+            "mode": "mode"
+          },
+          "fileKind": "mp4",
+          "subtitles": {
+            "list": "subtitles",
+            "url": [
+              "url"
+            ],
+            "languageHint": [
+              "lang"
+            ],
+            "label": [
+              "label",
+              "lang"
+            ],
+            "idPrefix": "fx-sub"
+          },
+          "originalAudio": [
+            "original"
+          ],
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9755",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files?tmdb=9755",
+          "status": 200,
+          "text": "{\"tracks\":[]}"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/files?tmdb=9755",
+            "headers": {
+              "Accept": "application/json"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

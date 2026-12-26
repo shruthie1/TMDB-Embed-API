@@ -58,8 +58,11 @@ function customModule(id) {
   try {
     const r = customResolver(record, records.isShipped(id) ? { current: () => records.get(id) } : {});
     module = { resolve: r.resolve, legacy: r.legacy };
+    records.noteBuild(id, record, null);
   } catch (e) {
     console.error(`Failed to build custom provider ${id}:`, e.message);
+    // Fix brief G1: shown in the admin list, not only logged.
+    records.noteBuild(id, record, `build failed: ${e.message}`);
   }
   customCache.set(id, { record, module });
   return module;
@@ -473,6 +476,9 @@ function createFetchFunction(providerInfo) {
 
     } catch (e) {
       if (e && e.obsolete) throw e;
+      // Known secret values never reach a log, a health record or an answer (engine 2 review B1);
+      // only this provider's own secrets are scrubbed from its error (fix brief R3).
+      require('../lib/providers/secretScrub').scrubError(e, [], { provider: providerInfo.name });
       // Rethrow. The caller records a provider failure as an 'error' and
       // does not cache it; returning [] here made every upstream outage look
       // like "this title has no streams" for PROVIDER_EMPTY_TTL_MS.

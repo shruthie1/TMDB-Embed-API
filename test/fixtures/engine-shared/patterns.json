@@ -1,0 +1,36 @@
+{
+  "about": "extract.pattern: flag i only, group1 = group 1 of the first match or null (also when the group did not take part). Text is cut as patternSandbox.cut (1 MiB). since 1: valid = engine 1 assertRunnable (JS RegExp compiles), group1 = patternFns.firstGroup; every since 1 valid pattern is also valid under the strict grammar. since 2: valid per the strict grammar (ASCII, no lookbehind, no backrefs, no inline flags or modifiers, no \\p, at most 300 chars, nested-quantifier ban), which engine 1 does not apply; group1 is null for an invalid pattern.",
+  "cases": [
+    {"name":"json-field","since":1,"pattern":"\"file\":\"([^\"]+)\"","valid":true,"text":"{\"file\":\"https://x.example/a.m3u8\"}","group1":"https://x.example/a.m3u8"},
+    {"name":"case-insensitive","since":1,"pattern":"SOURCES\\s*=\\s*(\\{[^}]*\\})","valid":true,"text":"var sources = {\"a\":1};","group1":"{\"a\":1}"},
+    {"name":"no-match","since":1,"pattern":"player\\((\\{.*?\\})\\)","valid":true,"text":"nothing here","group1":null},
+    {"name":"group-not-taken","since":1,"pattern":"a(b)?c","valid":true,"text":"ac","group1":null},
+    {"name":"empty-group","since":1,"pattern":"a()c","valid":true,"text":"ac","group1":""},
+    {"name":"lazy","since":1,"pattern":"\"url\":\"(.*?)\"","valid":true,"text":"\"url\":\"one\",\"url\":\"two\"","group1":"one"},
+    {"name":"dot-skips-newline","since":1,"pattern":"x(.+)y","valid":true,"text":"x\nqy","group1":null},
+    {"name":"dot-takes-nel","since":1,"pattern":"x(.)y","valid":true,"text":"xy","group1":"","note":"JS dot matches U+0085; Java dot does not unless UNIX_LINES"},
+    {"name":"space-class-nbsp","since":1,"pattern":"a(\\s)b","valid":true,"text":"a b","group1":" ","note":"JS \\s matches U+00A0; Java \\s does not"},
+    {"name":"digit-class-ascii","since":1,"pattern":"(\\d+)","valid":true,"text":"٣٤ 77","group1":"77"},
+    {"name":"long-s-not-folded","since":1,"pattern":"(s)","valid":true,"text":"ſ","group1":null,"note":"ASCII case folding only"},
+    {"name":"anchor-not-multiline","since":1,"pattern":"^(b)","valid":true,"text":"a\nb","group1":null},
+    {"name":"non-capturing-first","since":1,"pattern":"(?:a|b)(c)","valid":true,"text":"xbc","group1":"c"},
+    {"name":"named-group","since":1,"pattern":"(?<v>\\d+)x","valid":true,"text":"12x","group1":"12"},
+    {"name":"unicode-escape","since":1,"pattern":"(\\u0041+)","valid":true,"text":"xaab","group1":"aa"},
+    {"name":"unbalanced","since":1,"pattern":"(abc","valid":false,"text":"abc","group1":null},
+    {"name":"possessive","since":1,"pattern":"\"(a++)\"","valid":false,"text":"\"aa\"","group1":null,"note":"Java accepts possessive; JS does not"},
+    {"name":"atomic","since":1,"pattern":"(?>a)(b)","valid":false,"text":"ab","group1":null,"note":"Java accepts atomic groups; JS does not"},
+    {"name":"inline-flag","since":1,"pattern":"(?i)(a)","valid":false,"text":"a","group1":null,"note":"Java accepts (?i); JS does not"},
+    {"name":"lookbehind","since":2,"pattern":"(?<=a)(b)","valid":false,"text":"ab","group1":null},
+    {"name":"negative-lookbehind","since":2,"pattern":"(?<!a)(b)","valid":false,"text":"cb","group1":null},
+    {"name":"backref","since":2,"pattern":"(a)\\1","valid":false,"text":"aa","group1":null},
+    {"name":"named-backref","since":2,"pattern":"(?<x>a)\\k<x>","valid":false,"text":"aa","group1":null},
+    {"name":"modifier-group","since":2,"pattern":"(?i:a)(b)","valid":false,"text":"ab","group1":null,"note":"Node 24 accepts modifier groups; engine 1 allows it"},
+    {"name":"unicode-property","since":2,"pattern":"(\\p{L})","valid":false,"text":"xp{L}","group1":null,"note":"without the u flag JS reads \\p{L} as the text p{L}; Java reads a property"},
+    {"name":"non-ascii","since":2,"pattern":"(é+)","valid":false,"text":"é","group1":null},
+    {"name":"nested-plus","since":2,"pattern":"(a+)+b","valid":false,"text":"aab","group1":null},
+    {"name":"nested-star","since":2,"pattern":"(\\w+\\s?)*$","valid":false,"text":"ab cd","group1":null},
+    {"name":"length-300","since":2,"pattern":"(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)","valid":true,"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","group1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"name":"length-301","since":2,"pattern":"(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)","valid":false,"text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","group1":null},
+    {"name":"plain-ok","since":2,"pattern":"\"hls\":\"([^\"]+)\"","valid":true,"text":"{\"hls\":\"https://m.example/x.m3u8\"}","group1":"https://m.example/x.m3u8"}
+  ]
+}

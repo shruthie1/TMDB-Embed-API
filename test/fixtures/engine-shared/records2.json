@@ -1,0 +1,4883 @@
+{
+  "about": "Engine 2 record runs (docs/provider-engine-spec.md sections 2, 4, 6). Same case format as records.json, plus: since 2 and expectedFrom \"spec\" on every case (expected written by hand from the spec, not by an engine; rows the spec says are built as in engine 1 use the engine 1 row helpers). title may hold titleText and year (TMDB title and first 4 of the date; null = missing). answers[].finalUrl = the URL after redirects (default: url). expected.requests[] may hold method (when not GET) and body (exact text). requestsUnordered { from: i }: requests from index i on may come in any order (parallel master reads). outcome \"invalid\": the record fails validation; invalid { path, contains? } names the error path and a word of the message. runsOn \"device\": the case is about the app only. answers may hold 3xx answers with a Location header: the engine follows them by hand and each hop is a recorded request (method, headers and body as sent on that hop). expected.message (error outcome): the exact error text. expected.rows[].durationSec: present only when the engine marked a shorter copy (spec 6 length rule); both tests project it only when set.",
+  "cases": [
+    {
+      "name": "steps-choose-take",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "Two GET steps: choose the result whose tmdb equals {tmdb} (string compare: 9001 number vs \"9001\"), take its id as v.mid, use {v.mid} in step 2. Proof by choose on {tmdb}. Files head read on Telugu.",
+      "record": {
+        "id": "fx2-steps",
+        "label": "Fx2Steps",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "search",
+              "url": "{base}/search?q={tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "tmdb",
+                    "equals": "{tmdb}"
+                  }
+                ]
+              },
+              "take": {
+                "mid": "id"
+              }
+            },
+            {
+              "name": "sources",
+              "url": "{base}/sources/{v.mid}"
+            }
+          ],
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url",
+            "quality": "q",
+            "language": "lang"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9001",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/search?q=9001",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":3,\"tmdb\":\"1234\"},{\"id\":7,\"tmdb\":9001},{\"id\":8,\"tmdb\":\"9001\"}]}"
+        },
+        {
+          "url": "https://api.example/sources/7",
+          "status": 200,
+          "text": "{\"files\":[{\"url\":\"https://cdn.example/s/tel.mp4\",\"q\":\"1080p\",\"lang\":\"Telugu\"},{\"url\":\"https://cdn.example/s/hin.mp4\",\"q\":\"720p\",\"lang\":\"Hindi\"}]}"
+        },
+        {
+          "url": "https://cdn.example/s/tel.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-steps",
+            "url": "https://cdn.example/s/tel.mp4",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-steps",
+            "url": "https://cdn.example/s/hin.mp4",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/search?q=9001",
+            "headers": {}
+          },
+          {
+            "url": "https://api.example/sources/7",
+            "headers": {}
+          },
+          {
+            "url": "https://cdn.example/s/tel.mp4",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "post-json-body",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "POST with a JSON body: strings filled raw, number and boolean literal, keys in record order, no spaces. Engine sets Content-Type application/json.",
+      "record": {
+        "id": "fx2-postjson",
+        "label": "Fx2Postjson",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "method": "POST",
+              "url": "{base}/api/source",
+              "headers": {
+                "X-Requested-With": "XMLHttpRequest"
+              },
+              "body": {
+                "type": "json",
+                "fields": {
+                  "id": "{tmdb}",
+                  "type": "movie",
+                  "page": 1,
+                  "hd": true
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9002",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/api/source",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9002\",\"hls\":\"https://media.example/pj/9002/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/pj/9002/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-postjson",
+            "url": "https://media.example/pj/9002/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/api/source",
+            "headers": {
+              "X-Requested-With": "XMLHttpRequest",
+              "Content-Type": "application/json"
+            },
+            "method": "POST",
+            "body": "{\"id\":\"9002\",\"type\":\"movie\",\"page\":1,\"hd\":true}"
+          },
+          {
+            "url": "https://media.example/pj/9002/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "post-form-body",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "POST with a form body: keys and filled values form-encoded (space as +, \":\" as %3A, \"&\" as %26), boolean as the word true. {title} = TMDB title. Content-Type application/x-www-form-urlencoded.",
+      "record": {
+        "id": "fx2-postform",
+        "label": "Fx2Postform",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "ajax",
+              "method": "POST",
+              "url": "{base}/wp-ajax",
+              "body": {
+                "type": "form",
+                "fields": {
+                  "action": "get_sources",
+                  "id": "{tmdb}",
+                  "title": "{title}",
+                  "hd": true
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "file",
+            "quality": "label",
+            "language": "audio"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9003",
+        "season": null,
+        "episode": null,
+        "titleText": "Made Up: Part 2 & More",
+        "year": "2024"
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/wp-ajax",
+          "status": 200,
+          "text": "{\"tmdb\":9003,\"files\":[{\"file\":\"https://cdn.example/pf/tel.mp4\",\"label\":\"720p\",\"audio\":\"te\"}]}"
+        },
+        {
+          "url": "https://cdn.example/pf/tel.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-postform",
+            "url": "https://cdn.example/pf/tel.mp4",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "te"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/wp-ajax",
+            "headers": {
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            "method": "POST",
+            "body": "action=get_sources&id=9003&title=Made+Up%3A+Part+2+%26+More&hd=true"
+          },
+          {
+            "url": "https://cdn.example/pf/tel.mp4",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "each-parent-languagevalue",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "fields.each: one link per inner item; parent language/quality fill blanks; inner value wins; bare \"720\" is 720p in engine 2; languageValue te fills a blank language (also \"  \"), never a stated one and never an originalAudio link. Head read: best Telugu = blank480.",
+      "record": {
+        "id": "fx2-each",
+        "label": "Fx2Each",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/groups/{tmdb}"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "groups",
+            "each": "items",
+            "parent": {
+              "language": "lang",
+              "quality": "res"
+            },
+            "url": "src",
+            "quality": "res",
+            "language": "lang",
+            "languageValue": "te"
+          },
+          "originalAudio": [
+            "original"
+          ]
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9004",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/groups/9004",
+          "status": 200,
+          "text": "{\"tmdb\":\"9004\",\"groups\":[{\"lang\":\"Hindi\",\"res\":\"1080p\",\"items\":[{\"src\":\"https://cdn.example/e/hin1080.mp4\"},{\"src\":\"https://cdn.example/e/hin720.mp4\",\"res\":\"720\"}]},{\"lang\":\"\",\"res\":\"480p\",\"items\":[{\"src\":\"https://cdn.example/e/blank480.mp4\"},{\"src\":\"https://cdn.example/e/tam480.mp4\",\"lang\":\"Tamil\"},{\"src\":\"https://cdn.example/e/orig.mp4\",\"lang\":\"original\"}]},{\"items\":[{\"src\":\"https://cdn.example/e/none.mp4\",\"lang\":\"  \"}]}]}"
+        },
+        {
+          "url": "https://cdn.example/e/blank480.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-each",
+            "url": "https://cdn.example/e/hin1080.mp4",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-each",
+            "url": "https://cdn.example/e/hin720.mp4",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-each",
+            "url": "https://cdn.example/e/blank480.mp4",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-each",
+            "url": "https://cdn.example/e/tam480.mp4",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-each",
+            "url": "https://cdn.example/e/orig.mp4",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [],
+            "audio": [
+              {
+                "language": null,
+                "name": "Original"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-each",
+            "url": "https://cdn.example/e/none.mp4",
+            "quality": "Auto",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/groups/9004",
+            "headers": {}
+          },
+          {
+            "url": "https://cdn.example/e/blank480.mp4",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "urlbase-answer-redirect",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "urlBase answer: relative links resolve against the final URL of the last request (after its redirect, given as answers[].finalUrl). \"a.mp4\" and \"../shared/b.mp4\" resolve; an absolute https link stays as written.",
+      "record": {
+        "id": "fx2-answerbase",
+        "label": "Fx2Answerbase",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/r/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "id"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "path",
+            "language": "lang",
+            "quality": "q",
+            "urlBase": "answer"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9005",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/r/9005",
+          "finalUrl": "https://files.example/v2/9005/list.json",
+          "status": 200,
+          "text": "{\"id\":9005,\"files\":[{\"path\":\"a.mp4\",\"lang\":\"Telugu\",\"q\":\"1080p\"},{\"path\":\"../shared/b.mp4\",\"lang\":\"Hindi\",\"q\":\"720p\"},{\"path\":\"https://other.example/c.mp4\",\"lang\":\"Tamil\",\"q\":\"480p\"}]}"
+        },
+        {
+          "url": "https://files.example/v2/9005/a.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-answerbase",
+            "url": "https://files.example/v2/9005/a.mp4",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-answerbase",
+            "url": "https://files.example/v2/shared/b.mp4",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-answerbase",
+            "url": "https://other.example/c.mp4",
+            "quality": "480p",
+            "container": "mp4",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/r/9005",
+            "headers": {}
+          },
+          {
+            "url": "https://files.example/v2/9005/a.mp4",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "urlbase-template-relative",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "urlBase template {base}/media/{tmdb}/: ./ ../ //host /root resolve (3.4); an http link is dropped. Four masters with no LANGUAGE tags each take their stated language. Master reads run in parallel: requests after the first may come in any order (requestsUnordered).",
+      "record": {
+        "id": "fx2-tplbase",
+        "label": "Fx2Tplbase",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "list": "streams",
+            "url": "u",
+            "language": "lang",
+            "urlBase": "{base}/media/{tmdb}/"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9006",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9006",
+          "status": 200,
+          "text": "{\"tmdb\":9006,\"streams\":[{\"u\":\"./tel/master.m3u8\",\"lang\":\"tel\"},{\"u\":\"../9006b/hin.m3u8\",\"lang\":\"hi\"},{\"u\":\"//cdn2.example/x/eng.m3u8\",\"lang\":\"English\"},{\"u\":\"/root/tam.m3u8\",\"lang\":\"ta\"},{\"u\":\"http://plain.example/m.m3u8\",\"lang\":\"kn\"}]}"
+        },
+        {
+          "url": "https://api.example/media/9006/tel/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://api.example/media/9006b/hin.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://cdn2.example/x/eng.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://api.example/root/tam.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-tplbase",
+            "url": "https://api.example/media/9006/tel/master.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-tplbase",
+            "url": "https://api.example/media/9006b/hin.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-tplbase",
+            "url": "https://cdn2.example/x/eng.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "English"
+            ],
+            "audio": [
+              {
+                "language": "English",
+                "name": "English"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          },
+          {
+            "provider": "fx2-tplbase",
+            "url": "https://api.example/root/tam.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9006",
+            "headers": {}
+          },
+          {
+            "url": "https://api.example/media/9006/tel/master.m3u8",
+            "headers": {}
+          },
+          {
+            "url": "https://api.example/media/9006b/hin.m3u8",
+            "headers": {}
+          },
+          {
+            "url": "https://cdn2.example/x/eng.m3u8",
+            "headers": {}
+          },
+          {
+            "url": "https://api.example/root/tam.m3u8",
+            "headers": {}
+          }
+        ],
+        "requestsUnordered": {
+          "from": 1
+        }
+      }
+    },
+    {
+      "name": "masters-one-fails",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "Several masters: the duplicate URL is dropped; the 403 master is dropped (named in the log) and the other rows kept; the tagged master keeps its own tags (tel/hin) over the stated language; the untagged one takes its stated language and label.",
+      "record": {
+        "id": "fx2-masters",
+        "label": "Fx2Masters",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "list": "masters",
+            "url": "url",
+            "language": "lang",
+            "label": "name"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9007",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9007",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9007\",\"masters\":[{\"url\":\"https://media.example/ms/9007/tel.m3u8\",\"lang\":\"Kannada\",\"name\":\"Main\"},{\"url\":\"https://media.example/ms/9007/bad.m3u8\",\"lang\":\"ta\",\"name\":\"Tamil\"},{\"url\":\"https://media.example/ms/9007/hin.m3u8\",\"lang\":\"hin\",\"name\":\"Hindi dub\"},{\"url\":\"https://media.example/ms/9007/tel.m3u8\",\"lang\":\"te\",\"name\":\"Again\"}]}}"
+        },
+        {
+          "url": "https://media.example/ms/9007/tel.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/ms/9007/bad.m3u8",
+          "status": 403,
+          "text": ""
+        },
+        {
+          "url": "https://media.example/ms/9007/hin.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-masters",
+            "url": "https://media.example/ms/9007/tel.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-masters",
+            "url": "https://media.example/ms/9007/hin.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi dub"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9007",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/ms/9007/tel.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/ms/9007/bad.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/ms/9007/hin.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requestsUnordered": {
+          "from": 1
+        }
+      }
+    },
+    {
+      "name": "subtitles-request-fails",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "subtitles.request answers 500: rows kept with the subtitles of the main answer only; the failure does not count. Order: find, subtitle request, master read.",
+      "record": {
+        "id": "fx2-subfail",
+        "label": "Fx2Subfail",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          },
+          "subtitles": {
+            "list": "subs",
+            "url": [
+              "file"
+            ],
+            "label": [
+              "label"
+            ],
+            "language": [
+              "lang"
+            ],
+            "request": {
+              "url": "{base}/subs/{tmdb}"
+            }
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9008",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9008",
+          "status": 200,
+          "text": "{\"tmdb\":\"9008\",\"hls\":\"https://media.example/sf/9008/master.m3u8\",\"subs\":[{\"file\":\"https://subs.example/9008-en.vtt\",\"label\":\"English\",\"lang\":\"en\"}]}"
+        },
+        {
+          "url": "https://api.example/subs/9008",
+          "status": 500,
+          "text": "oops"
+        },
+        {
+          "url": "https://media.example/sf/9008/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-subfail",
+            "url": "https://media.example/sf/9008/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/9008-en.vtt",
+                "lang": "English",
+                "label": "English"
+              }
+            ],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9008",
+            "headers": {}
+          },
+          {
+            "url": "https://api.example/subs/9008",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/sf/9008/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "choose-no-match",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "choose: no item meets every condition (one has the id but type TV; compare is case-insensitive, so \"MOVIE\" would match): not listed, step 2 never runs.",
+      "record": {
+        "id": "fx2-nomatch",
+        "label": "Fx2Nomatch",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "search",
+              "url": "{base}/search?q={tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "tmdb",
+                    "equals": "{tmdb}"
+                  },
+                  {
+                    "path": "type",
+                    "equals": "movie"
+                  }
+                ]
+              },
+              "take": {
+                "mid": "id"
+              }
+            },
+            {
+              "name": "sources",
+              "url": "{base}/sources/{v.mid}"
+            }
+          ],
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9009",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/search?q=9009",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":1,\"tmdb\":\"9009\",\"type\":\"tv\"},{\"id\":2,\"tmdb\":\"1\",\"type\":\"MOVIE\"}]}"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/search?q=9009",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "take-missing",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "take: the chosen item has a blank id: not listed (search has no mid), step 2 never runs.",
+      "record": {
+        "id": "fx2-notake",
+        "label": "Fx2Notake",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "search",
+              "url": "{base}/search?q={tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "tmdb",
+                    "equals": "{tmdb}"
+                  }
+                ]
+              },
+              "take": {
+                "mid": "id"
+              }
+            },
+            {
+              "name": "sources",
+              "url": "{base}/sources/{v.mid}"
+            }
+          ],
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9010",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/search?q=9010",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":\" \",\"tmdb\":\"9010\"}]}"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/search?q=9010",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "links-none-usable",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "Links present but none usable (http, and a relative link with no urlBase): error, shape changed (no status), not not-listed.",
+      "record": {
+        "id": "fx2-nousable",
+        "label": "Fx2Nousable",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9011",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files/9011",
+          "status": 200,
+          "text": "{\"tmdb\":\"9011\",\"files\":[{\"url\":\"http://cdn.example/a.mp4\"},{\"url\":\"b.mp4\"}]}"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files/9011",
+            "headers": {}
+          }
+        ],
+        "message": "Fx2Nousable answer shape changed"
+      }
+    },
+    {
+      "name": "statuses-503-throttled",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "statuses.throttled includes 503: a 503 with Retry-After 120 is throttled, retry after 120 s, no count.",
+      "record": {
+        "id": "fx2-503",
+        "label": "Fx2-503",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          },
+          "statuses": {
+            "notListed": [
+              404,
+              410
+            ],
+            "throttled": [
+              429,
+              503
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9012",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files/9012",
+          "status": 503,
+          "headers": {
+            "Retry-After": "120"
+          },
+          "text": ""
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "status": 503,
+          "throttled": true,
+          "retryAfterSec": 120
+        },
+        "requests": [
+          {
+            "url": "https://api.example/files/9012",
+            "headers": {}
+          }
+        ],
+        "message": "Fx2-503 request HTTP 503"
+      }
+    },
+    {
+      "name": "pick-path-template",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "pick.item catalogue.{tmdb}.S{season}E{episode} fills to catalogue.9013.S2E5. Series: proof by titleId, no runtime check.",
+      "record": {
+        "id": "fx2-pathtpl",
+        "label": "Fx2Pathtpl",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": false,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "tv": "{base}/catalogue.json"
+          },
+          "pick": {
+            "item": "catalogue.{tmdb}.S{season}E{episode}",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9013",
+        "season": 2,
+        "episode": 5
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/catalogue.json",
+          "status": 200,
+          "text": "{\"catalogue\":{\"9013\":{\"S2E4\":{\"tmdb\":9013,\"hls\":\"https://media.example/pt/9013/s2e4.m3u8\"},\"S2E5\":{\"tmdb\":9013,\"hls\":\"https://media.example/pt/9013/s2e5.m3u8\"}}}}"
+        },
+        {
+          "url": "https://media.example/pt/9013/s2e5.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-pathtpl",
+            "url": "https://media.example/pt/9013/s2e5.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/catalogue.json",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/pt/9013/s2e5.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "title-year-templates",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "{title} and {year} from TMDB (case title.titleText, title.year). URL: encodeURIComponent (UTF-8, space %20, & %26). Header (F4, spec 9): each run of non-ASCII is percent-encoded as UTF-8, ASCII as is. Proof by titleId ({title} is not proof).",
+      "record": {
+        "id": "fx2-titleyear",
+        "label": "Fx2Titleyear",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "find",
+              "url": "{base}/find?t={title}&y={year}",
+              "headers": {
+                "X-Title": "{title}"
+              }
+            }
+          ],
+          "pick": {
+            "item": "hit",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9014",
+        "season": null,
+        "episode": null,
+        "titleText": "Café Society & Co",
+        "year": "2016"
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/find?t=Caf%C3%A9%20Society%20%26%20Co&y=2016",
+          "status": 200,
+          "text": "{\"hit\":{\"tmdb\":9014,\"hls\":\"https://media.example/ty/9014/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/ty/9014/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-titleyear",
+            "url": "https://media.example/ty/9014/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/find?t=Caf%C3%A9%20Society%20%26%20Co&y=2016",
+            "headers": {
+              "X-Title": "Caf%C3%A9 Society & Co"
+            }
+          },
+          {
+            "url": "https://media.example/ty/9014/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "title-missing",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "A template uses {year} and TMDB has no year (title.year null): not listed (why: no title|year), no request.",
+      "record": {
+        "id": "fx2-notitle",
+        "label": "Fx2Notitle",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "find",
+              "url": "{base}/find?t={title}&y={year}"
+            }
+          ],
+          "pick": {
+            "item": "hit",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9015",
+        "season": null,
+        "episode": null,
+        "titleText": "Undated",
+        "year": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "notListed",
+        "requests": []
+      }
+    },
+    {
+      "name": "engine1-with-v2-key",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "source.engine 1 with requests (a v2 key): invalid, error at source.requests \"needs engine 2\". No request.",
+      "record": {
+        "id": "fx2-v1key",
+        "label": "Fx2V1key",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requests": [
+            {
+              "name": "one",
+              "url": "{base}/x/{tmdb}"
+            }
+          ],
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9016",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.requests",
+          "contains": "needs engine 2"
+        },
+        "requests": []
+      }
+    },
+    {
+      "name": "engine2-source-budget",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "source.budgetMs is refused with engine 2 (limits.budgetMs is the only limit): invalid at source.budgetMs.",
+      "record": {
+        "id": "fx2-budget",
+        "label": "Fx2Budget",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          },
+          "budgetMs": 8000
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9017",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.budgetMs"
+        },
+        "requests": []
+      }
+    },
+    {
+      "name": "secrets-on-device",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "A record with secrets is server-only: on a device (runsOn device) it is invalid and skipped alone, no request. Node runs server-side and skips this case.",
+      "record": {
+        "id": "fx2-secret",
+        "label": "Fx2Secret",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "secrets": {
+            "apiKey": "FX_API_KEY"
+          },
+          "requests": [
+            {
+              "name": "one",
+              "url": "{base}/files/{tmdb}",
+              "headers": {
+                "X-Key": "{secret.apiKey}"
+              }
+            }
+          ],
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9018",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "runsOn": "device",
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.secrets",
+          "contains": "server"
+        },
+        "requests": []
+      }
+    },
+    {
+      "name": "engine-3-skipped",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "source.engine 3 on an engine 2 client: skipped, no request.",
+      "record": {
+        "id": "fx2-future",
+        "label": "Fx2Future",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 3,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9019",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "skipped",
+        "requests": []
+      }
+    },
+    {
+      "name": "e8-film-no-id-runtime",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "E8: the answer has no id under pick.titleId; a film falls back to the runtime proof (on here): file 150 min vs TMDB 150, rows kept.",
+      "record": {
+        "id": "fx2-noid-film",
+        "label": "Fx2NoidFilm",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url",
+            "language": "lang",
+            "quality": "q"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9020",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/files/9020",
+          "status": 200,
+          "text": "{\"files\":[{\"url\":\"https://cdn.example/noid/tel.mp4\",\"lang\":\"Telugu\",\"q\":\"1080p\"}]}"
+        },
+        {
+          "url": "https://cdn.example/noid/tel.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-noid-film",
+            "url": "https://cdn.example/noid/tel.mp4",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/files/9020",
+            "headers": {}
+          },
+          {
+            "url": "https://cdn.example/noid/tel.mp4",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "e8-series-no-id",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "E8: a series answer with no id under pick.titleId is not listed (why: no id to prove the title); no master read.",
+      "record": {
+        "id": "fx2-noid-tv",
+        "label": "Fx2NoidTv",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": false,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "tv": "{base}/ep/{tmdb}/{season}/{episode}"
+          },
+          "pick": {
+            "item": "ep",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9021",
+        "season": 1,
+        "episode": 1
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/ep/9021/1/1",
+          "status": 200,
+          "text": "{\"ep\":{\"hls\":\"https://media.example/noid/9021/master.m3u8\"}}"
+        }
+      ],
+      "expected": {
+        "outcome": "notListed",
+        "requests": [
+          {
+            "url": "https://api.example/ep/9021/1/1",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "languagevalue-unknown-invalid",
+      "since": 2,
+      "expectedFrom": "node-engine2@1da0a20",
+      "about": "fields.languageValue must be a known language: \"klingon\" is invalid at source.fields.languageValue.",
+      "record": {
+        "id": "fx2-badlang",
+        "label": "Fx2Badlang",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url",
+            "languageValue": "klingon"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9022",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.fields.languageValue"
+        },
+        "requests": []
+      }
+    },
+    {
+      "name": "redirect-post-302-becomes-get",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "A POST answered 302 goes on as a GET with no body and no Content-Type (fetch rule, Node safeFetch). Other headers go on (same origin). The hop is a recorded request.",
+      "record": {
+        "id": "fx2-post302",
+        "label": "Fx2Post302",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "method": "POST",
+              "url": "{base}/api/source",
+              "headers": {
+                "X-Requested-With": "XMLHttpRequest"
+              },
+              "body": {
+                "type": "json",
+                "fields": {
+                  "id": "{tmdb}"
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9030",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/api/source",
+          "status": 302,
+          "headers": {
+            "Location": "/api/source/9030"
+          },
+          "text": ""
+        },
+        {
+          "url": "https://api.example/api/source/9030",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9030\",\"hls\":\"https://media.example/rp/9030/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/rp/9030/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-post302",
+            "url": "https://media.example/rp/9030/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/api/source",
+            "headers": {
+              "X-Requested-With": "XMLHttpRequest",
+              "Content-Type": "application/json"
+            },
+            "method": "POST",
+            "body": "{\"id\":\"9030\"}"
+          },
+          {
+            "url": "https://api.example/api/source/9030",
+            "headers": {
+              "X-Requested-With": "XMLHttpRequest"
+            }
+          },
+          {
+            "url": "https://media.example/rp/9030/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "redirect-post-307-keeps-body",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "A POST answered 307 is sent again as the same POST with the same body and Content-Type.",
+      "record": {
+        "id": "fx2-post307",
+        "label": "Fx2Post307",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "method": "POST",
+              "url": "{base}/api/source",
+              "headers": {
+                "X-Requested-With": "XMLHttpRequest"
+              },
+              "body": {
+                "type": "form",
+                "fields": {
+                  "id": "{tmdb}",
+                  "hd": true
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9031",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/api/source",
+          "status": 307,
+          "headers": {
+            "Location": "https://api.example/api/v2/source"
+          },
+          "text": ""
+        },
+        {
+          "url": "https://api.example/api/v2/source",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9031\",\"hls\":\"https://media.example/rp/9031/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/rp/9031/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-post307",
+            "url": "https://media.example/rp/9031/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/api/source",
+            "headers": {
+              "X-Requested-With": "XMLHttpRequest",
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            "method": "POST",
+            "body": "id=9031&hd=true"
+          },
+          {
+            "url": "https://api.example/api/v2/source",
+            "headers": {
+              "X-Requested-With": "XMLHttpRequest",
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            "method": "POST",
+            "body": "id=9031&hd=true"
+          },
+          {
+            "url": "https://media.example/rp/9031/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "redirect-cross-origin-keeps-plain-headers",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "I1: a redirect to another origin drops only credential and secret headers. Referer, User-Agent and X-Requested-With go on to the new origin.",
+      "record": {
+        "id": "fx2-xorigin",
+        "label": "Fx2Xorigin",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "url": "{base}/m/{tmdb}",
+              "headers": {
+                "Referer": "https://player.example/",
+                "User-Agent": "Mozilla/5.0 Fx",
+                "X-Requested-With": "XMLHttpRequest"
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9032",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9032",
+          "status": 302,
+          "headers": {
+            "Location": "https://mirror.example/m/9032"
+          },
+          "text": ""
+        },
+        {
+          "url": "https://mirror.example/m/9032",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9032\",\"hls\":\"https://media.example/xo/9032/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/xo/9032/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-xorigin",
+            "url": "https://media.example/xo/9032/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9032",
+            "headers": {
+              "Referer": "https://player.example/",
+              "User-Agent": "Mozilla/5.0 Fx",
+              "X-Requested-With": "XMLHttpRequest"
+            }
+          },
+          {
+            "url": "https://mirror.example/m/9032",
+            "headers": {
+              "Referer": "https://player.example/",
+              "User-Agent": "Mozilla/5.0 Fx",
+              "X-Requested-With": "XMLHttpRequest"
+            }
+          },
+          {
+            "url": "https://media.example/xo/9032/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "master-untagged-audio-stated-language",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "I3 (CLAUDE.md rule 1): a master with two untagged audio renditions and a list item that says te. The row's languages is Telugu; neither track gets the language (which one is Telugu is not known), each keeps its own NAME.",
+      "record": {
+        "id": "fx2-untagged",
+        "label": "Fx2Untagged",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "list": "masters",
+            "url": "url",
+            "language": "lang"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9033",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9033",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9033\",\"masters\":[{\"url\":\"https://media.example/ua/9033/master.m3u8\",\"lang\":\"te\"}]}}"
+        },
+        {
+          "url": "https://media.example/ua/9033/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Track 1\",DEFAULT=YES,URI=\"a/1.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Track 2\",DEFAULT=NO,URI=\"a/2.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-untagged",
+            "url": "https://media.example/ua/9033/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": null,
+                "name": "Track 1"
+              },
+              {
+                "language": null,
+                "name": "Track 2"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9033",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/ua/9033/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "engine1-owned-headers-load",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "M1: an engine 1 record saved on 86b1840 with Range, Connection and Content-Type in requestHeaders still loads and runs; the headers are sent as written (Content-Type on a GET too).",
+      "record": {
+        "id": "fx1-ownedhdr",
+        "label": "Fx1Ownedhdr",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "requestHeaders": {
+            "Range": "bytes=0-",
+            "Connection": "keep-alive",
+            "Content-Type": "application/json"
+          },
+          "extract": {
+            "from": "json"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          },
+          "playbackHeaders": {},
+          "statuses": {
+            "notListed": [
+              404
+            ],
+            "throttled": [
+              429
+            ],
+            "expired": []
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9034",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/watch/9034",
+          "status": 200,
+          "text": "{\"data\":{\"tmdbId\":9034,\"hls\":\"https://media.example/oh/9034/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/oh/9034/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx1-ownedhdr",
+            "url": "https://media.example/oh/9034/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/watch/9034",
+            "headers": {
+              "Range": "bytes=0-",
+              "Connection": "keep-alive",
+              "Content-Type": "application/json"
+            }
+          },
+          {
+            "url": "https://media.example/oh/9034/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "request-url-whole-value",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "C1: a request url made of {v.u}: a {v.*} that starts an address is filled raw (spec 3.3), so the address the answer hands out is read as written (its %2F stays). The run-time guard still applies (C2).",
+      "record": {
+        "id": "fx2-vurl",
+        "label": "Fx2Vurl",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "s",
+              "url": "{base}/s/{tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "id",
+                    "equals": "{tmdb}"
+                  }
+                ]
+              },
+              "take": {
+                "u": "next"
+              }
+            },
+            {
+              "name": "g",
+              "url": "{v.u}"
+            }
+          ],
+          "pick": {
+            "item": "data"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9035",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/s/9035",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":9035,\"next\":\"https://edge.example/play/9035?t=a%2Fb\"}]}"
+        },
+        {
+          "url": "https://edge.example/play/9035?t=a%2Fb",
+          "status": 200,
+          "text": "{\"data\":{\"hls\":\"https://media.example/vu/9035/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/vu/9035/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-vurl",
+            "url": "https://media.example/vu/9035/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/s/9035",
+            "headers": {}
+          },
+          {
+            "url": "https://edge.example/play/9035?t=a%2Fb",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/vu/9035/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "pick-episodes-path-template",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "N1: pick.episodes.list eps.S{season} fills to eps.S2 on the season item. Series: proof by titleId.",
+      "record": {
+        "id": "fx2-eptpl",
+        "label": "Fx2Eptpl",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": false,
+            "tv": true,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "tv": "{base}/show/{tmdb}"
+          },
+          "pick": {
+            "item": "show",
+            "titleId": "id",
+            "episodes": {
+              "seasons": "seasons",
+              "seasonNumber": "n",
+              "list": "eps.S{season}",
+              "episodeNumber": "e"
+            }
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "tv",
+        "tmdbId": "9036",
+        "season": 2,
+        "episode": 5
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/show/9036",
+          "status": 200,
+          "text": "{\"show\":{\"id\":9036,\"seasons\":[{\"n\":1,\"eps\":{\"S1\":[{\"e\":5,\"hls\":\"https://media.example/ep/9036/s1e5.m3u8\"}]}},{\"n\":2,\"eps\":{\"S2\":[{\"e\":4,\"hls\":\"https://media.example/ep/9036/s2e4.m3u8\"},{\"e\":5,\"hls\":\"https://media.example/ep/9036/s2e5.m3u8\"}]}}]}}"
+        },
+        {
+          "url": "https://media.example/ep/9036/s2e5.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-eptpl",
+            "url": "https://media.example/ep/9036/s2e5.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/show/9036",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/ep/9036/s2e5.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "body-key-order-json",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "N2: json body keys in JS object order, which is the record's order as Node holds it: integer-like keys ascending first, then the rest as written.",
+      "record": {
+        "id": "fx2-orderjson",
+        "label": "Fx2Orderjson",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "method": "POST",
+              "url": "{base}/api/json",
+              "body": {
+                "type": "json",
+                "fields": {
+                  "2": true,
+                  "10": 1,
+                  "q": "{tmdb}"
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9037",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/api/json",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9037\",\"hls\":\"https://media.example/ko/9037/json.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/ko/9037/json.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-orderjson",
+            "url": "https://media.example/ko/9037/json.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/api/json",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "method": "POST",
+            "body": "{\"2\":true,\"10\":1,\"q\":\"9037\"}"
+          },
+          {
+            "url": "https://media.example/ko/9037/json.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "body-key-order-form",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "N2: form body keys in JS object order, which is the record's order as Node holds it: integer-like keys ascending first, then the rest as written.",
+      "record": {
+        "id": "fx2-orderform",
+        "label": "Fx2Orderform",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "method": "POST",
+              "url": "{base}/api/form",
+              "body": {
+                "type": "form",
+                "fields": {
+                  "2": true,
+                  "10": 1,
+                  "q": "{tmdb}"
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9037",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/api/form",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9037\",\"hls\":\"https://media.example/ko/9037/form.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/ko/9037/form.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Hindi\",DEFAULT=NO,LANGUAGE=\"hin\",URI=\"a/hin.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n360/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-orderform",
+            "url": "https://media.example/ko/9037/form.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu",
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              },
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/api/form",
+            "headers": {
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            "method": "POST",
+            "body": "2=true&10=1&q=9037"
+          },
+          {
+            "url": "https://media.example/ko/9037/form.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "languagevalue-titlecase-invalid",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "N3: fields.languageValue \"Klingon\" (canonicalLanguage title-cases it, knownLanguage does not know it) is refused at source.fields.languageValue.",
+      "record": {
+        "id": "fx2-klingon",
+        "label": "Fx2Klingon",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/files/{tmdb}"
+          },
+          "pick": {
+            "item": "",
+            "titleId": "tmdb"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url",
+            "languageValue": "Klingon"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9038",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.fields.languageValue"
+        },
+        "requests": []
+      }
+    },
+    {
+      "name": "urlbase-value-start",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "C1: fields.urlBase {v.dir}/: the folder address the answer gives is filled raw and relative links resolve against it (spec 3.4).",
+      "record": {
+        "id": "fx2-vbase",
+        "label": "Fx2Vbase",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "s",
+              "url": "{base}/s/{tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "id",
+                    "equals": "{tmdb}"
+                  }
+                ]
+              },
+              "take": {
+                "dir": "folder"
+              }
+            }
+          ],
+          "pick": {
+            "item": ""
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url",
+            "language": "lang",
+            "quality": "q",
+            "urlBase": "{v.dir}/"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9040",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/s/9040",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":9040,\"folder\":\"https://files.example/d/9040\"}],\"files\":[{\"url\":\"a.mp4\",\"lang\":\"Telugu\",\"q\":\"1080p\"}]}"
+        },
+        {
+          "url": "https://files.example/d/9040/a.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ACJVEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-vbase",
+            "url": "https://files.example/d/9040/a.mp4",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/s/9040",
+            "headers": {}
+          },
+          {
+            "url": "https://files.example/d/9040/a.mp4",
+            "headers": {
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "subtitles-urlbase-value-start",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "C1: subtitles.urlBase {v.dir}/: relative subtitle links resolve against the folder address the answer gives.",
+      "record": {
+        "id": "fx2-vsubbase",
+        "label": "Fx2Vsubbase",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "s",
+              "url": "{base}/s/{tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "id",
+                    "equals": "{tmdb}"
+                  }
+                ]
+              },
+              "take": {
+                "dir": "folder"
+              }
+            }
+          ],
+          "pick": {
+            "item": ""
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          },
+          "subtitles": {
+            "list": "subs",
+            "url": [
+              "file"
+            ],
+            "language": [
+              "lang"
+            ],
+            "label": [
+              "label"
+            ],
+            "urlBase": "{v.dir}/"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9041",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/s/9041",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":9041,\"folder\":\"https://subs.example/d/9041\"}],\"hls\":\"https://media.example/vs/9041/master.m3u8\",\"subs\":[{\"file\":\"te.vtt\",\"lang\":\"Telugu\",\"label\":\"Telugu\"}]}"
+        },
+        {
+          "url": "https://media.example/vs/9041/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-vsubbase",
+            "url": "https://media.example/vs/9041/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [
+              {
+                "url": "https://subs.example/d/9041/te.vtt",
+                "lang": "Telugu",
+                "label": "Telugu"
+              }
+            ],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/s/9041",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/vs/9041/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "engine1-cookie-header-invalid",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "D3: an engine 1 record with a Cookie request header is refused, on the server and on the device. Node refuses this at save (lib/providers/schema.js headers), so its engine never receives it; json-source.js create does not check header names, so the case runs on the device only.",
+      "record": {
+        "id": "fx1-cookie",
+        "label": "Fx1Cookie",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          },
+          "playbackHeaders": {},
+          "requestHeaders": {
+            "Cookie": "a=1"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9042",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.requestHeaders.Cookie"
+        },
+        "requests": []
+      },
+      "runsOn": "device"
+    },
+    {
+      "name": "engine1-authorization-playback-invalid",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "D3: an engine 1 record with an Authorization playback header is refused. Node refuses this at save (lib/providers/schema.js headers), so its engine never receives it; json-source.js create does not check header names, so the case runs on the device only.",
+      "record": {
+        "id": "fx1-auth",
+        "label": "Fx1Auth",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/watch/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdbId"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          },
+          "playbackHeaders": {
+            "Authorization": "Basic eA"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9043",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "source.playbackHeaders.Authorization"
+        },
+        "requests": []
+      },
+      "runsOn": "device"
+    },
+    {
+      "since": 2,
+      "expectedFrom": "spec",
+      "name": "request-url-whole-value-http-refused",
+      "about": "C2: a {v.u} address still passes the run-time guard: an http address from the answer is refused before it is read.",
+      "record": {
+        "id": "fx2-vhttp",
+        "label": "Fx2Vhttp",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "s",
+              "url": "{base}/s/{tmdb}",
+              "choose": {
+                "list": "results",
+                "where": [
+                  {
+                    "path": "id",
+                    "equals": "{tmdb}"
+                  }
+                ]
+              },
+              "take": {
+                "u": "next"
+              }
+            },
+            {
+              "name": "g",
+              "url": "{v.u}"
+            }
+          ],
+          "pick": {
+            "item": "data"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9036",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/s/9036",
+          "status": 200,
+          "text": "{\"results\":[{\"id\":9036,\"next\":\"http://edge.example/play/9036\"}]}"
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/s/9036",
+            "headers": {}
+          }
+        ],
+        "message": "refused address: https only (Fx2Vhttp)"
+      }
+    },
+    {
+      "since": 2,
+      "expectedFrom": "spec",
+      "name": "redirect-cross-origin-307-post-refused",
+      "about": "C3: a POST answered 307 with a Location on another origin is refused: the body is never resent to another origin (Node safeFetch.nextHop).",
+      "record": {
+        "id": "fx2-x307",
+        "label": "Fx2X307",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requests": [
+            {
+              "name": "source",
+              "method": "POST",
+              "url": "{base}/api/source",
+              "headers": {
+                "X-Requested-With": "XMLHttpRequest"
+              },
+              "body": {
+                "type": "form",
+                "fields": {
+                  "id": "{tmdb}"
+                }
+              }
+            }
+          ],
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9037",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/api/source",
+          "status": 307,
+          "headers": {
+            "Location": "https://mirror.example/api/source"
+          },
+          "text": ""
+        }
+      ],
+      "expected": {
+        "outcome": "error",
+        "error": {
+          "throttled": false
+        },
+        "requests": [
+          {
+            "url": "https://api.example/api/source",
+            "headers": {
+              "X-Requested-With": "XMLHttpRequest",
+              "Content-Type": "application/x-www-form-urlencoded"
+            },
+            "method": "POST",
+            "body": "id=9037"
+          }
+        ],
+        "message": "refused: a 307 redirect to another origin (mirror.example) would resend the request body"
+      }
+    },
+    {
+      "since": 2,
+      "expectedFrom": "spec",
+      "name": "redirect-cross-origin-drops-secret-named-headers",
+      "about": "C3: a same-origin hop keeps every header; a hop to another origin drops headers whose names look like a secret (X-Session-Id, X-Api-Token). Referer and User-Agent go on. Engine 1, which still allows these names.",
+      "record": {
+        "id": "fx2-xname",
+        "label": "Fx2Xname",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {},
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "requestHeaders": {
+            "Referer": "https://player.example/",
+            "User-Agent": "Mozilla/5.0 Fx",
+            "X-Session-Id": "abc",
+            "X-Api-Token": "t1"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "tmdb"
+          },
+          "output": "master",
+          "fields": {
+            "url": "hls"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9038",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9038",
+          "status": 302,
+          "headers": {
+            "Location": "/v2/m/9038"
+          },
+          "text": ""
+        },
+        {
+          "url": "https://api.example/v2/m/9038",
+          "status": 302,
+          "headers": {
+            "Location": "https://mirror.example/m/9038"
+          },
+          "text": ""
+        },
+        {
+          "url": "https://mirror.example/m/9038",
+          "status": 200,
+          "text": "{\"data\":{\"tmdb\":\"9038\",\"hls\":\"https://media.example/xn/9038/master.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/xn/9038/master.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Telugu\",DEFAULT=YES,LANGUAGE=\"tel\",URI=\"a/tel.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"aud\"\n1080/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-xname",
+            "url": "https://media.example/xn/9038/master.m3u8",
+            "quality": "1080p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {}
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9038",
+            "headers": {
+              "Referer": "https://player.example/",
+              "User-Agent": "Mozilla/5.0 Fx",
+              "X-Session-Id": "abc",
+              "X-Api-Token": "t1"
+            }
+          },
+          {
+            "url": "https://api.example/v2/m/9038",
+            "headers": {
+              "Referer": "https://player.example/",
+              "User-Agent": "Mozilla/5.0 Fx",
+              "X-Session-Id": "abc",
+              "X-Api-Token": "t1"
+            }
+          },
+          {
+            "url": "https://mirror.example/m/9038",
+            "headers": {
+              "Referer": "https://player.example/",
+              "User-Agent": "Mozilla/5.0 Fx"
+            }
+          },
+          {
+            "url": "https://media.example/xn/9038/master.m3u8",
+            "headers": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "length-shorter-master-kept",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "Spec 6 length rule, two levels. The Telugu master measures 6407.4 s against 163 min (0.66, Leo 949229): a shorter copy, kept with durationSec on the measured row. The Hindi row is not measured. Under the old one-level 0.82 rule the title was dropped.",
+      "record": {
+        "id": "fx2-len-short",
+        "label": "Fx2LenShort",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "list": "masters",
+            "url": "url",
+            "language": "lang"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9101",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 163,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9101",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9101\",\"masters\":[{\"url\":\"https://media.example/len/9101/hin.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/len/9101/tel.m3u8\",\"lang\":\"te\"}]}}"
+        },
+        {
+          "url": "https://media.example/len/9101/hin.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/len/9101/tel.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/len/9101/720/index.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-TARGETDURATION:4000\n#EXTINF:3200.2,\ns0.ts\n#EXTINF:3207.2,\ns1.ts\n#EXT-X-ENDLIST\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-len-short",
+            "url": "https://media.example/len/9101/hin.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-len-short",
+            "url": "https://media.example/len/9101/tel.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            },
+            "durationSec": 6407.4
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9101",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/len/9101/hin.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/len/9101/tel.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/len/9101/720/index.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requestsUnordered": {
+          "from": 1
+        }
+      }
+    },
+    {
+      "name": "length-under-floor-wrong-film",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "Spec 6 length rule: 1500.5 s against 163 min is under 40 min and under 0.6: wrong film, every row is a policy drop.",
+      "record": {
+        "id": "fx2-len-wrong",
+        "label": "Fx2LenWrong",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "list": "masters",
+            "url": "url",
+            "language": "lang"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9102",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 163,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9102",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9102\",\"masters\":[{\"url\":\"https://media.example/len/9102/tel.m3u8\",\"lang\":\"te\"}]}}"
+        },
+        {
+          "url": "https://media.example/len/9102/tel.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/len/9102/720/index.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-TARGETDURATION:4000\n#EXTINF:1000.25,\ns0.ts\n#EXTINF:500.25,\ns1.ts\n#EXT-X-ENDLIST\n"
+        }
+      ],
+      "expected": {
+        "outcome": "wrongFilm",
+        "requests": [
+          {
+            "url": "https://api.example/m/9102",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/len/9102/tel.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/len/9102/720/index.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "length-shorter-file-kept",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "Spec 6 length rule on files: the Telugu file head says 6300.5 s against 150 min (0.70): kept, durationSec on the measured file only.",
+      "record": {
+        "id": "fx2-len-file",
+        "label": "Fx2LenFile",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "files",
+          "fields": {
+            "list": "files",
+            "url": "url",
+            "quality": "q",
+            "language": "lang"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9103",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9103",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9103\",\"files\":[{\"url\":\"https://cdn.example/len/9103/hin.mp4\",\"q\":\"720p\",\"lang\":\"Hindi\"},{\"url\":\"https://cdn.example/len/9103/tel.mp4\",\"q\":\"1080p\",\"lang\":\"Telugu\"}]}}"
+        },
+        {
+          "url": "https://cdn.example/len/9103/tel.mp4",
+          "status": 206,
+          "bytesBase64": "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAB0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6ABgI1QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-len-file",
+            "url": "https://cdn.example/len/9103/hin.mp4",
+            "quality": "720p",
+            "container": "mp4",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-len-file",
+            "url": "https://cdn.example/len/9103/tel.mp4",
+            "quality": "1080p",
+            "container": "mp4",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            },
+            "durationSec": 6300.5
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9103",
+            "headers": {}
+          },
+          {
+            "url": "https://cdn.example/len/9103/tel.mp4",
+            "headers": {
+              "Referer": "https://player.example/",
+              "Range": "bytes=0-65535"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "masters-cut-telugu-first",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "Spec 4: at most 8 masters. When some must go, Telugu stays first, then one of every language, then the rest, in the site order. The tenth (Telugu) master is kept; hi6 and hi7 go. The old rule kept the first 8 and lost Telugu.",
+      "record": {
+        "id": "fx2-cut",
+        "label": "Fx2Cut",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": false
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "list": "masters",
+            "url": "url",
+            "language": "lang"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9104",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9104",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9104\",\"masters\":[{\"url\":\"https://media.example/cut/9104/hi1.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/hi2.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/ta1.m3u8\",\"lang\":\"ta\"},{\"url\":\"https://media.example/cut/9104/hi3.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/hi4.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/kn1.m3u8\",\"lang\":\"kn\"},{\"url\":\"https://media.example/cut/9104/hi5.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/hi6.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/hi7.m3u8\",\"lang\":\"hi\"},{\"url\":\"https://media.example/cut/9104/te1.m3u8\",\"lang\":\"te\"}]}}"
+        },
+        {
+          "url": "https://media.example/cut/9104/hi1.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/hi2.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/ta1.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/hi3.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/hi4.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/kn1.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/hi5.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/cut/9104/te1.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        }
+      ],
+      "expected": {
+        "outcome": "rows",
+        "rows": [
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/hi1.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/hi2.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/ta1.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Tamil"
+            ],
+            "audio": [
+              {
+                "language": "Tamil",
+                "name": "Tamil"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/hi3.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/hi4.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/kn1.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Kannada"
+            ],
+            "audio": [
+              {
+                "language": "Kannada",
+                "name": "Kannada"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/hi5.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Hindi"
+            ],
+            "audio": [
+              {
+                "language": "Hindi",
+                "name": "Hindi"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "provider": "fx2-cut",
+            "url": "https://media.example/cut/9104/te1.m3u8",
+            "quality": "720p",
+            "container": "hls",
+            "languages": [
+              "Telugu"
+            ],
+            "audio": [
+              {
+                "language": "Telugu",
+                "name": "Telugu"
+              }
+            ],
+            "subtitles": [],
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requests": [
+          {
+            "url": "https://api.example/m/9104",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/cut/9104/hi1.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/hi2.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/ta1.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/hi3.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/hi4.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/kn1.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/hi5.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          },
+          {
+            "url": "https://media.example/cut/9104/te1.m3u8",
+            "headers": {
+              "Referer": "https://player.example/"
+            }
+          }
+        ],
+        "requestsUnordered": {
+          "from": 1
+        }
+      }
+    },
+    {
+      "name": "capability-block-top-level-invalid",
+      "since": 2,
+      "expectedFrom": "spec",
+      "about": "Spec 2: capability blocks live inside source and need source.engine 3. A block at record top level is refused, not ignored.",
+      "record": {
+        "id": "fx2-cap-top",
+        "label": "Fx2CapTop",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "lengthProof": {
+          "runtime": true
+        },
+        "source": {
+          "engine": 2,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "playbackHeaders": {
+            "Referer": "https://player.example/"
+          },
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "list": "masters",
+            "url": "url"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9105",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": null,
+      "imdb": null,
+      "answers": [],
+      "expected": {
+        "outcome": "invalid",
+        "invalid": {
+          "path": "lengthProof",
+          "contains": "inside source"
+        },
+        "requests": []
+      }
+    }
+  ]
+}

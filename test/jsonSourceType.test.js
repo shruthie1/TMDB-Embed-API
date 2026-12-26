@@ -40,7 +40,7 @@ test('the right film and a not-listed title keep their contract status', async (
 test('a record that needs a newer engine is refused, with the field in the message', () => {
     const rec = JSON.parse(JSON.stringify(records.get('atlantic')));
     rec.source.engine = jsonSource.ENGINE_VERSION + 1;
-    assert.throws(() => jsonSource.create(rec, {}), /source\.engine: needs engine 2; this server has engine 1/);
+    assert.throws(() => jsonSource.create(rec, {}), new RegExp(`source\\.engine: needs engine ${jsonSource.ENGINE_VERSION + 1}; this server has engine ${jsonSource.ENGINE_VERSION}`));
 });
 
 test('accepts: a title type the record cannot serve sends no request', async () => {

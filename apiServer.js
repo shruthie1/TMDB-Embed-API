@@ -600,14 +600,15 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
       // 2026-12-26 F2) was already counted by the child's own run: no
       // breaker miss for the parent.
       const child = childOf(r);
+      const upErr = require('./lib/providers/secretScrub').scrubText(String(r.upstreamError), [], { provider: name });
       recordProviderOutcome(name, n > 0 ? 'hit' : 'error', ms, n, titleIsResolvable && !(child && n === 0), titleKey);
-      console.log(`[api] provider-partial ${name} tmdbId=${ctx.tmdbId} rows=${n} reason=${String(r.upstreamError).slice(0, 120)}${child && !n ? ` child=${child} not counted toward breaker` : ''}`);
+      console.log(`[api] provider-partial ${name} tmdbId=${ctx.tmdbId} rows=${n} reason=${upErr.slice(0, 120)}${child && !n ? ` child=${child} not counted toward breaker` : ''}`);
       if (n > 0 && !superseded) {
-        providerHitSet(ck, Object.assign([...r], { partialError: String(r.upstreamError).slice(0, 200) }),
+        providerHitSet(ck, Object.assign([...r], { partialError: upErr.slice(0, 200) }),
           PROVIDER_PARTIAL_TTL_MS);
         console.log(`[api] provider-partial-cached ${name} tmdbId=${ctx.tmdbId} rows=${n} ttl=5min`);
       }
-      return { outcome: 'partial', ms, streams: Array.isArray(r) ? r : [], error: String(r.upstreamError).slice(0, 200) };
+      return { outcome: 'partial', ms, streams: Array.isArray(r) ? r : [], error: upErr.slice(0, 200) };
     }
     // A provider's own "not in my catalogue" (r.notListed) is no evidence
     // about its health: it must not count toward the breaker.
@@ -625,6 +626,10 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
   };
   const failed = (e, t0) => {
     if (providerRevision(name) !== revision) return changed();
+    // Known secret values (env PROVIDER_SECRET_*) never reach a log, lastErr
+    // or an answer (engine 2 review B1). Scrubbed once, here, for every use below,
+    // with this provider's own secrets only (fix brief R3).
+    require('./lib/providers/secretScrub').scrubError(e, [], { provider: name });
     console.error(`[api] provider ${name} failed:`, e.message);
     // Never cached in providerEmptyCache: an error says the provider is
     // down right now, not that the title is missing. titleKey keeps one
@@ -1760,7 +1765,7 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
     if (!raw) {
       const o = await fetchProviderShared(prov, ck, { tmdbId, type, season, episode, imdbId, filters:{} },
         { titleIsResolvable: Boolean(imdbId), titleKey });
-      if (o.outcome !== 'hit' && o.outcome !== 'empty') providerError = o.error || o.outcome;
+      if (o.outcome !== 'hit' && o.outcome !== 'empty') providerError = require('./lib/providers/secretScrub').scrubText(o.error || o.outcome, [], { provider: prov.name });
       raw = o.streams;
     }
     let streams = urlExpiry.dropExpiredStreams(raw);

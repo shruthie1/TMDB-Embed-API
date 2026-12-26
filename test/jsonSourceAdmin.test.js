@@ -41,7 +41,8 @@ test.before(async () => {
     upstream = https.createServer({ key: fs.readFileSync(path.join(dir, 'key.pem')), cert }, (req, res) => {
         seen.push(`${req.method} ${req.url} referer=${req.headers.referer || '-'}`);
         const u = new URL(req.url, 'https://x');
-        if (u.pathname === '/mbox' && u.searchParams.get('tmdbId') === '579974') {
+        // 200946 S1E1: the series test (docs/provider-engine-spec.md section 7: Atlantic accepts.tv, so turning on needs it too).
+        if (u.pathname === '/mbox' && ['579974', '200946'].includes(u.searchParams.get('tmdbId'))) {
             res.setHeader('content-type', 'application/json');
             return res.end(JSON.stringify({
                 tracks: [
@@ -117,14 +118,10 @@ const createTestOn = async (record) => {
     return t;
 };
 
-test('admin cannot create a json-source provider before engine version 2', async () => {
+test('admin can create a json-source provider: engine version 2 is in', async () => {
     const schema = require('../lib/providers/schema');
-    const source = require('../lib/providers/records').shippedOf('atlantic').source;
-    const draft = { id: 'atlantic2', label: 'Atlantic', group: 'Atlantic', type: 'json-source', source };
-    const refused = await schema.validateCreate(draft);
-    assert.ok(refused.errors.some((e) => e.field === 'type'), JSON.stringify(refused.errors));
-    assert.ok(!schema.createTypes().includes('json-source'));
-    schema._openAllTypesForTests(); // the tests below exercise the closed path
+    assert.ok(schema.createTypes().includes('json-source'));
+    assert.equal(require('../providers/types/json-source').ENGINE_VERSION >= 2, true);
 });
 
 test('Atlantic from an empty store, with only its record: refused when wrong, then tested, on, rows on web and app, edited', async () => {

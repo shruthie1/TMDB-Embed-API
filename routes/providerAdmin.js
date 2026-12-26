@@ -91,9 +91,10 @@ function registerProviderAdminRoutes(router, opts = {}) {
     const answer = (res, p, status = 200) => Promise.resolve().then(p).then((v) => res.status(status).json({ success: true, ...v }))
         .catch((e) => {
             if (e && e.status) {
-                const { status: s, error, message, errors, revision, contentHash } = e;
+                const { status: s, error, message, errors, revision, contentHash, missing } = e;
                 return res.status(s).json({ success: false, error, ...(message && message !== error ? { message } : {}),
-                    ...(errors ? { errors } : {}), ...(revision !== undefined ? { revision } : {}), ...(contentHash ? { contentHash } : {}) });
+                    ...(errors ? { errors } : {}), ...(revision !== undefined ? { revision } : {}), ...(contentHash ? { contentHash } : {}),
+                    ...(Array.isArray(missing) ? { missing } : {}) });
             }
             console.error(`[admin] providers: ${e && e.stack || e}`);
             return res.status(500).json({ success: false, error: 'INTERNAL_ERROR' });

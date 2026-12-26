@@ -32,6 +32,12 @@
 //   statuses          { notListed: [404], throttled: [429], expired: [] }  expired = refetch the finder once
 //   expiry            { param, addSec }: lib/urlExpiry.js reads it for the record's hostRoutes hosts
 //   hooks             { <point>: <registered name> }
+//
+// Engine 2 (docs/provider-engine-spec.md; docs/provider-framework.md "Engine 2 record")
+// adds requests (1 to 3 steps, GET or POST), {title} {year} {v.*} {secret.*},
+// fields.each/parent/languageValue/urlBase, several masters, subtitles.request,
+// secrets and the find hook. Its validator and runtime are in jsonSource2.js.
+// A record with engine 1 runs the engine 1 code below, unchanged.
 // Reused record fields: label (row names), checks.runtime (film length check),
 // limits.budgetMs and limits.stepTimeoutMs, hostRoutes (playback route per host,
 // expiry hosts, "new host" log), state and surfaces.
@@ -43,7 +49,7 @@ const { knownLanguage, canonicalLanguage } = require('../../utils/streamSchema')
 const { fromLegacy } = require('../../lib/providers/contract');
 const { createDropAccount, attach, record: recordDrops } = require('../../lib/selfheal/dropAccount');
 
-const ENGINE_VERSION = 1;
+const ENGINE_VERSION = 2;
 const ENGINE_DEFAULTS = Object.freeze({ budgetMs: 12000, stepTimeoutMs: 10000 });
 const HEAD_BYTES = 65535;
 const TEXT_MAX = 1024 * 1024;
@@ -98,7 +104,7 @@ function objectAt(text, i0) {
 }
 
 /** At most `max` files in the site's order. When some must go, Telugu stays first, then one file of every language. */
-function keepFiles(links, max, log) {
+function keepFiles(links, max, log, noun = 'files') {
     if (links.length <= max) return links;
     const langs = new Set();
     const rank = new Map(links.map((l) => {
@@ -108,7 +114,7 @@ function keepFiles(links, max, log) {
         return [l, language === 'Telugu' ? 0 : first ? 1 : 2];
     }));
     const kept = new Set([...links].sort((a, b) => rank.get(a) - rank.get(b)).slice(0, max));
-    log(`${links.length} files, kept ${max}: Telugu, then one per language, then the rest`);
+    log(`${links.length} ${noun}, kept ${max}: Telugu, then one per language, then the rest`);
     return links.filter((l) => kept.has(l));
 }
 const shapeError = (label) => new Error(`${label} answer shape changed`);
@@ -259,6 +265,14 @@ const throttled = (label, what, res) => Object.assign(new Error(`${label} ${what
 
 const SOURCE_KEYS = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', 'requestHeaders', 'extract', 'pick', 'output', 'fields',
     'fileKind', 'subtitles', 'originalAudio', 'playbackHeaders', 'statuses', 'expiry', 'hooks', 'budgetMs', 'stepTimeoutMs']);
+// Keys that exist only in engine 2: with engine 1 each is "needs engine 2".
+const V2_SOURCE_KEYS = Object.freeze(['requests', 'secrets']);
+const V2_FIELD_KEYS = Object.freeze({ files: ['each', 'parent', 'languageValue', 'urlBase'], master: ['list', 'language', 'label', 'urlBase', 'languageValue'] });
+const V2_SUBTITLE_KEYS = Object.freeze(['request', 'urlBase']);
+const LIMIT_RANGE = Object.freeze({ budgetMs: [1000, 20000], stepTimeoutMs: [500, 15000] });
+const clampLimit = (k, v) => Math.min(LIMIT_RANGE[k][1], Math.max(LIMIT_RANGE[k][0], v));
+const engineOf = (source) => (isObjAny(source) && Number.isInteger(source.engine) && source.engine >= 2 ? 2 : 1);
+function isObjAny(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 const REQUIRED = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', 'output', 'fields']);
 const PATH = /^(?:[A-Za-z0-9_$-]{1,40})(?:\.[A-Za-z0-9_$-]{1,40}){0,7}$/;
 const FIELD_KEYS = { files: ['list', 'url', 'quality', 'language', 'codec', 'kind', 'mode'], master: ['url'] };
@@ -270,10 +284,13 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
  */
 function checkSource(c, source, { partial = false } = {}) {
     if (!isObj(source)) return c.err('source', 'must be an object');
+    if (engineOf(source) >= 2) return require('./jsonSource2').checkSourceV2(c, source, { partial });
     const f = (k) => `source.${k}`;
+    const needs2 = (field) => c.err(field, 'needs engine 2');
     const keysOnly = (field, v, allowed) => { for (const k of Object.keys(v)) if (!allowed.includes(k)) c.err(`${field}.${k}`, 'unknown field'); };
     const path = (field, v, { blank = false } = {}) => {
         if (blank && v === '') return;
+        if (typeof v === 'string' && v.includes('{')) return needs2(field);
         if (typeof v !== 'string' || FORBIDDEN.has(v) || !PATH.test(v) || v.split('.').some((k) => FORBIDDEN.has(k))) c.err(field, 'a dotted path of field names, like data.items');
     };
     const pathSpec = (field, v, opts) => {
@@ -289,6 +306,7 @@ function checkSource(c, source, { partial = false } = {}) {
     };
     for (const [k, v] of Object.entries(source)) {
         const field = f(k);
+        if (V2_SOURCE_KEYS.includes(k)) { needs2(field); continue; }
         if (!SOURCE_KEYS.includes(k)) { c.err(field, 'unknown field'); continue; }
         if (v === null && partial) continue;
         switch (k) {
@@ -337,7 +355,7 @@ function checkSource(c, source, { partial = false } = {}) {
             case 'fields': {
                 if (!isObj(v)) { c.err(field, 'an object'); break; }
                 const out = source.output === 'master' ? 'master' : 'files';
-                keysOnly(field, v, FIELD_KEYS[out]);
+                for (const k2 of Object.keys(v)) if (!FIELD_KEYS[out].includes(k2)) c.err(`${field}.${k2}`, V2_FIELD_KEYS[out].includes(k2) ? 'needs engine 2' : 'unknown field');
                 for (const [fk, fv] of Object.entries(v)) if (FIELD_KEYS[out].includes(fk)) pathSpec(`${field}.${fk}`, fv);
                 if (v.url === undefined) c.err(`${field}.url`, 'required');
                 if (out === 'files' && v.list === undefined) c.err(`${field}.list`, 'required');
@@ -346,7 +364,7 @@ function checkSource(c, source, { partial = false } = {}) {
             case 'fileKind': if (typeof v !== 'string' || !/^[a-z0-9]{1,10}$/.test(v)) c.err(field, 'a short word, like mp4'); break;
             case 'subtitles':
                 if (!isObj(v)) { c.err(field, 'an object'); break; }
-                keysOnly(field, v, ['list', 'url', 'language', 'languageHint', 'label', 'idPrefix']);
+                for (const k2 of Object.keys(v)) if (!['list', 'url', 'language', 'languageHint', 'label', 'idPrefix'].includes(k2)) c.err(`${field}.${k2}`, V2_SUBTITLE_KEYS.includes(k2) ? 'needs engine 2' : 'unknown field');
                 if (v.list === undefined) c.err(`${field}.list`, 'required'); else pathSpec(`${field}.list`, v.list);
                 for (const pk of ['url', 'language', 'languageHint', 'label']) if (v[pk] !== undefined) paths(`${field}.${pk}`, v[pk]);
                 if (v.idPrefix !== undefined && (typeof v.idPrefix !== 'string' || !/^[a-z0-9-]{1,20}$/.test(v.idPrefix))) c.err(`${field}.idPrefix`, 'up to 20 of a-z 0-9 -');
@@ -368,7 +386,8 @@ function checkSource(c, source, { partial = false } = {}) {
             case 'hooks':
                 if (!isObj(v)) { c.err(field, 'an object { point: name }'); break; }
                 for (const [hk, hv] of Object.entries(v)) {
-                    if (!hooks.POINTS.includes(hk)) c.err(`${field}.${hk}`, `unknown hook point; points: ${hooks.POINTS.join(', ')}`);
+                    if (hooks.POINTS.includes(hk) && !hooks.V1_POINTS.includes(hk)) needs2(`${field}.${hk}`);
+                    else if (!hooks.POINTS.includes(hk)) c.err(`${field}.${hk}`, `unknown hook point; points: ${hooks.V1_POINTS.join(', ')}`);
                     else if (typeof hv !== 'string' || !hooks.get(hk, hv)) c.err(`${field}.${hk}`, `unknown hook; registered: ${hooks.names(hk).join(', ') || 'none'}`);
                 }
                 break;
@@ -394,14 +413,31 @@ function assertRunnable(record) {
         pattern: (field, v) => { try { new RegExp(v, 'i'); } catch (e) { errors.push(`${field}: ${e.message}`); } },
     };
     checkSource(c, record.source || {});
+    if (engineOf(record.source) >= 2) require('./jsonSource2').checkRecordV2(c, record);
     if (errors.length) throw Object.assign(new Error(`${record.id}: ${errors.join('; ')}`), { code: 'RECORD_INVALID' });
 }
 
 // ---- the engine -----------------------------------------------------------------
 
 const defaultDeps = () => ({
-    read: (url, opts) => require('../../lib/providers/safeFetch').read(url, opts),
+    read: (url, opts) => {
+        const sf = require('../../lib/providers/safeFetch');
+        // Engine 2 only: a POST through a reader that cannot send a body would
+        // go out as a bodiless request. Refused until safeFetch.read sends one.
+        if (opts && opts.method && opts.method !== 'GET' && !sf.read.acceptsBody) {
+            return Promise.reject(new Error('POST needs a reader that sends a body'));
+        }
+        return sf.read(url, opts);
+    },
     imdbOf: (type, tmdbId) => require('../../utils/tmdb').resolveImdbId(type, tmdbId),
+    // Engine 2: {title} {year}. TMDB title (film) or name (series), first 4 of the date.
+    titleInfo: async (type, tmdbId) => {
+        const d = await require('../../utils/tmdb').getDetails(type === 'movie' ? 'movie' : 'tv', tmdbId);
+        if (!d) return null;
+        return { title: (type === 'movie' ? d.title : d.name) || null, year: String((type === 'movie' ? d.release_date : d.first_air_date) || '').slice(0, 4) || null };
+    },
+    // Engine 2: source.secrets values, from env PROVIDER_SECRET_<REF>. Never logged.
+    secret: (ref) => process.env[`PROVIDER_SECRET_${ref}`] || null,
     runtimeMinutes: (tmdbId) => require('../../lib/selfheal/proof').runtimeMinutes(tmdbId),
     cachedTags: (url) => require('../../lib/media/mp4AudioProbe').cachedAudioTracks(url),
     probeLater: (id, tmdbId, cold) => require('../../lib/media/languagesLater').later(id, tmdbId, async () => {
@@ -442,8 +478,9 @@ function create(record, opts = {}) {
         const rec = current();
         if (rec !== record) assertRunnable(rec);
         const source = rec.source;
-        const lim = { ...ENGINE_DEFAULTS, ...(Number.isFinite(source.budgetMs) ? { budgetMs: source.budgetMs } : {}),
-            ...(Number.isFinite(source.stepTimeoutMs) ? { stepTimeoutMs: source.stepTimeoutMs } : {}),
+        // Engine 1 keeps source.budgetMs / stepTimeoutMs, clamped like limits (docs/provider-engine-spec.md section 1).
+        const lim = { ...ENGINE_DEFAULTS, ...(Number.isFinite(source.budgetMs) ? { budgetMs: clampLimit('budgetMs', source.budgetMs) } : {}),
+            ...(Number.isFinite(source.stepTimeoutMs) ? { stepTimeoutMs: clampLimit('stepTimeoutMs', source.stepTimeoutMs) } : {}),
             ...require('../../lib/providers/records').runLimits(rec), ...(opts.limits || {}) };
         const d = deps();
         const signal = AbortSignal.timeout(lim.budgetMs);
@@ -578,7 +615,12 @@ function create(record, opts = {}) {
     }
 
     /** The older form: an array with marks, or a throw. */
+    let engine2 = null;
     async function legacy(tmdbId, mediaType = 'movie', season = null, episode = null) {
+        if (engineOf(current().source) >= 2) {
+            engine2 = engine2 || require('./jsonSource2').createV2({ record, current, deps, opts, patternKey });
+            return engine2.legacy(tmdbId, mediaType, season, episode);
+        }
         const type = mediaType === 'movie' ? 'movie' : 'tv';
         const accepts = current().source.accepts || {};
         if (!accepts[type]) return Object.assign([], { notListed: true });
@@ -601,4 +643,8 @@ function create(record, opts = {}) {
     return { resolve, legacy, find, readHost, setup };
 }
 
-module.exports = { create, checkSource, assertRunnable, at, rscText, objectAt, subtitlesOf, shapeTags, ENGINE_VERSION, ENGINE_DEFAULTS, DEFAULTS };
+// Shared with jsonSource2.js (engine 2). Not a public interface.
+const _internal = { at, pathFor, firstOf, httpsUrl, httpsLink, rscText, objectAt, shapeError, subtitlesOf, shapeTags, fileRow, heightOf, throttled,
+    FORBIDDEN, PATH, HEAD_BYTES, TEXT_MAX, FILES_MAX, keepFiles, DEFAULT_STATUSES, LIMIT_RANGE, clampLimit, engineOf, isObj, defaultDeps };
+
+module.exports = { create, checkSource, assertRunnable, at, rscText, objectAt, subtitlesOf, shapeTags, ENGINE_VERSION, ENGINE_DEFAULTS, DEFAULTS, _internal };

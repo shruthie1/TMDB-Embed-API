@@ -1,0 +1,27 @@
+{
+  "about": "Dates. Integer JSON number or digit-only string = epoch SECONDS (result epochMs). ISO-8601: YYYY-MM-DD, or YYYY-MM-DDTHH:MM[:SS[.fff]] followed by Z, +HH:MM, -HH:MM, or nothing (= UTC). Calendar dates must exist. Anything else is null. since 2: spec has no date rule yet; these follow CONTRACT.md.",
+  "cases": [
+    {"name":"epoch-number","since":2,"input":1798250000,"epochMs":1798250000000},
+    {"name":"epoch-string","since":2,"input":"1798250000","epochMs":1798250000000},
+    {"name":"epoch-zero","since":2,"input":0,"epochMs":0},
+    {"name":"epoch-exponent","since":2,"input":1e9,"epochMs":1000000000000,"note":"JSON 1e9 is an integer"},
+    {"name":"epoch-fraction","since":2,"input":1798250000.5,"epochMs":null},
+    {"name":"epoch-string-spaces","since":2,"input":" 1798250000 ","epochMs":null},
+    {"name":"epoch-string-negative","since":2,"input":"-1","epochMs":null},
+    {"name":"date-only","since":2,"input":"2026-12-26","epochMs":1798243200000},
+    {"name":"date-z","since":2,"input":"2026-12-26T10:20:30Z","epochMs":1798280430000},
+    {"name":"date-millis","since":2,"input":"2026-12-26T10:20:30.123Z","epochMs":1798280430123},
+    {"name":"no-zone-is-utc","since":2,"input":"2026-12-26T10:20:30","epochMs":1798280430000,"note":"JS Date.parse reads this as local time"},
+    {"name":"no-seconds-offset","since":2,"input":"2026-12-26T10:20+05:30","epochMs":1798260600000},
+    {"name":"negative-offset","since":2,"input":"2026-12-26T10:20:30-08:00","epochMs":1798309230000},
+    {"name":"offset-no-colon","since":2,"input":"2026-12-26T10:20:30+0530","epochMs":null},
+    {"name":"date-with-z","since":2,"input":"2026-12-26Z","epochMs":null},
+    {"name":"month-13","since":2,"input":"2026-13-01","epochMs":null},
+    {"name":"feb-30","since":2,"input":"2026-02-30","epochMs":null},
+    {"name":"slash-date","since":2,"input":"26/12/2026","epochMs":null},
+    {"name":"english-date","since":2,"input":"Dec 26, 2026","epochMs":null,"note":"JS Date.parse accepts this"},
+    {"name":"empty-string","since":2,"input":"","epochMs":null},
+    {"name":"json-null","since":2,"input":null,"epochMs":null},
+    {"name":"json-true","since":2,"input":true,"epochMs":null}
+  ]
+}

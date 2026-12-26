@@ -103,7 +103,7 @@ Heal modes, set in the record: `host`, `key`, `path`, `redirect-move`, `catalogu
 4. Turn on after a real play passes.
 5. Edit, turn off, delete and undo. History keeps every change.
 
-Creating this type in admin stays closed until engine version 2.
+Admin creates this type with engine 2.
 
 ## 7. Server and app
 
@@ -111,7 +111,7 @@ Creating this type in admin stays closed until engine version 2.
 - Older apps show the id of a new server. Rows should carry the label to fix that.
 - An id never changes. A deleted server stays in a `retired` list, served as off. Otherwise 1.2.108 keeps using its built-in copy.
 - 1.2.108 finds 11 servers with its own code. A moved server keeps its old settings section served.
-- Records with `resolveOn: device` or `both` need the Kotlin engine, in one app update.
+- Records with `resolveOn: device` or `both` run in the Kotlin engine (`android/app/src/main/java/com/chitram/app/engine/`).
 - Node and Kotlin share one set of saved answers and expected rows. Known differences to settle first: base64, dates, numbers, addresses, patterns.
 - Rows the app finds itself must also follow the admin order.
 
@@ -158,3 +158,93 @@ These parts stay outside the flow:
 
 Prowlarr runs 589 sites from definitions, and about 63 more need code. Expect some servers to need a hook.
 Ideas only: several of these projects are GPL, so no code is copied.
+
+## 10. Engine 2 record
+
+Engine 2 is built. Full rules: [provider-engine-spec.md](provider-engine-spec.md).
+
+A record with `source.engine: 2` runs in `providers/types/jsonSource2.js`. A record with `engine: 1` runs the engine 1 code, unchanged. An engine 2 key in an engine 1 record fails with `<path>: needs engine 2`.
+
+| Part | What it states |
+|---|---|
+| `requests` | 1 to 3 steps, in order. Each: `name`, `method` (GET or POST), `url`, `headers`, `body` (json or form, POST only), `extract`, `choose`, `take`. Not with `requestUrls` |
+| `choose` | The first item of a list where every condition holds. Text compare, trimmed, case ignored. No match: not listed |
+| `take` | Values from the chosen item, used later as `{v.<name>}` |
+| Placeholders | `{base}` `{tmdb}` `{imdb}` `{season}` `{episode}` `{timestamp}` `{title}` `{year}` `{v.<name>}` `{secret.<name>}`. Filled in addresses, headers and bodies |
+| `pick` paths | May hold `{season}` `{episode}` `{tmdb}` `{imdb}` inside a name, like `catalogue.{tmdb}.S{season}E{episode}` |
+| `fields` | Files: `each` (inner list), `parent`, `languageValue`, `urlBase`. Masters: `list`, `language`, `label`, `urlBase`: up to 8 masters, each with its own language, cut as files are |
+| `subtitles.request` | One more request for subtitles. Its failure keeps every row |
+| `secrets` | Up to 3 names, each an env reference `PROVIDER_SECRET_<REF>`. Server only |
+| `hooks` | `buildRequest`, `find`, `decode`, `extract`, `pick`, `label` (whole list). `ctx.request` allows 6 calls per title |
+| `statuses` | `notListed` only 404 and 410. `throttled` only 429 and 503. `expired` 400 to 499, apart from both |
+| Time limits | `limits.budgetMs` and `limits.stepTimeoutMs` only. `source.budgetMs` is refused |
+
+Rules the record cannot change:
+- Proof. A film needs `pick.titleId`, a `choose` on `{tmdb}` or `{imdb}`, or the runtime check. A series needs one of the first two. A title match is not proof. Rows carry `proof`.
+- Links there but none usable is "answer shape changed". Only no links is "not listed".
+- Files up to 40, masters up to 8. A cut keeps Telugu first, then one per language, and logs it.
+- Length, films: under 0.6 of the TMDB runtime (or 40 min) is the wrong film. 0.6 to 0.82 is a shorter copy: kept, marked with `durationSec`, never dropped by the engine.
+- Capability blocks live inside `source` (engine 3). At record top level they are refused.
+- Hook names say what the hook does, never a site.
+- A master with its own audio tags keeps them. An untagged master takes the stated language.
+- Patterns: ASCII, no lookbehind, no back-references, no `\p{`, no inline flags.
+
+Measured on 12 site shapes with made-up answers: 10 run from a record (2 with a registered hook), 2 need engine 3. Engine 1 ran 2.
+
+## 11. Engine 3: one flow, opt-in capabilities
+
+Engine 3 is designed, not built. A record turns a capability on by writing its block inside `source`, with `source.engine: 3`. No block, no capability. Every capability is named for what it does; no capability, hook, route or table takes a site name. The "always" column cannot be turned off (also in [provider-engine-spec.md](provider-engine-spec.md), section 10). Byte transforms (decrypt, sealed page, work proof) stay code hooks, named by method.
+
+A block holds settings only: names, numbers, paths, patterns, templates. Every block also takes `on: server | device | both` (default `both`), because the server and the app differ today for some servers.
+
+| # | Capability | Settings (opt-in) | Always, cannot be turned off | Failure rule |
+|---|---|---|---|---|
+| 1 | `gate` | `accepts`, `episodeRequired` (default true), `coolDown` | | skip = not listed, no count |
+| 2 | `ids` | `imdb`, `titleYear`, `otherNames`, `absoluteEpisode`; each `required` or `optional` with `fallback` template; `waitMs` 0..4000 | | missing required id = not listed; optional uses the fallback |
+| 3 | `hosts` | `list` (16), `pairs`, `walk`, `followMove` {sameNamePattern}, `relays` (4), `badHostMs`, `rediscover` | address guard on every hop | all dead = broken, counts |
+| 4 | `session` | `steps` (1..2 with `take`), `cookies`, `ttlSec` 60..21600, `shareInFlight`, `perMediaHost`, `proofHook` | | refused = broken; 429 = throttled |
+| 5 | `find` | mode `address` / `steps` (1..4) / `titleSearch` {spellings, otherNames, seasonWord} / `catalogueLink` {site, serverPattern, learnKey} / `catalogueFile` {extraFolders}; `perItem` (one request per list item, 24 max); `seasonAsItem` | secrets only to listed origins | no match = not listed; bad shape = shape changed |
+| 6 | `decode` | `hook` (a code hook named by method), `secretRef`, `field` | 1 MB cap | hook crash counts |
+| 7 | `pick` | engine 2 `pick`, `fields`; `notHereWhen`, `retryWhen`, `dropWhen`, `dropCodecs`; `sourceKey` {pattern, unwrapQuery, fallback host+path} | cut of files (40) and masters (8 in engine 2) keeps Telugu first, then one per language, logged | usable links none = shape changed |
+| 8 | `pageProof` | `idOnPage`, `idCrossCheck`, `sameTitle` {minScore, yearSlack}, `tieBreak`, `listedMarker`, `seasonName` | | proven wrong = drop with reason |
+| 9 | `sources` | `mode` all / inTurn / hedge {afterMs} / race {betterWaitMs, maxMs} / phased {stepMs, reserveMs}; `askEach` {listPath or list, plain, max 16}; `learnOrder`; `sourceCoolDown` | one source failing = partial, named | |
+| 10 | `media` | `retry` {on, times}, `initCodecProbe`, `fingerprintDedupe`, `route` mpdToHls / inlinePlaylist / demuxMuxedTs, `routeHosts`, `headerProfiles`, `requestProfile` | row keeps the headers that worked | read fails = that source partial |
+| 11 | `lengthProof` | `runtime` | two levels on Node and Kotlin: under 0.6 or 40 min = wrong film, drop; 0.6 to 0.82 = shorter copy, kept with `durationSec` | unknown length = keep |
+| 12 | `languages` | `stated` hint / trusted, `languageValue`, `oneClaimWins` {language}, `mpdPlan`, `fromFirstSegment` {respectClaimDrop, ignoreBareEnglish}, `perFileTracks`, `defaultTrackOnly`, `noClaims`, `catalogueNote`, `tagsOnly` | no invented language for an original link; no language dropped without a stated reason | conflict = keep row, language unknown |
+| 13 | `verify` | `firstSegment` {dead: sink / dropSource}, `deadAudio`, `disguised`, `emptyMaster` | slow is not dead; 401, 403, 429 and timeouts are unknown, never dead; reads use the row's own headers | dead = sink or drop, in drop account |
+| 14 | `finish` | `fileLanguages` {probe ts / mp4, when now / later}, `subtitles` {request, waitMs, parallel} | merge by `sourceKey` unites languages, audio and subtitles, and never merges rows whose headers differ; a subtitle answer after `waitMs` is patched into the saved answer, else the answer is marked partial | subtitle failure keeps rows, no count |
+| 15 | `late` | `lateRows` {askMs, keepMs, maxTitles}, `preferredLater` {language, maxMs}, `lastGood` {on404Ms} | late rows pass steps 8 to 14 like phase rows; the late store and partial heal work for any record id | late failure = nothing added, no count |
+
+Around the flow:
+- `delegate` {childBy: the child record's `hosts` and `platformNames`, `directoryPage`, `chargeChild`}.
+  Always: the child's `languages`, `languageSource`, `audio`, `subtitles` and headers pass through as
+  built. The parent adds provider, label and group only. A parent partial that came from a child heals
+  when the child heals.
+- `heal` {modes: host, key, path, headerProfile, redirectMove, catalogue; `device` {repairableFields, rules}}.
+- `throttle` {statuses, scope server / source / host, `reportChallenge`}. A challenge page is reported as
+  blocked. The engine never tries to pass it.
+- `playback` (device and VM route): `appendToken`, `carrySignature` {hosts}, `rewriteMpdLanguage`,
+  `unwrapImageSegments`, `swapTsAudio`, `expiry` {param, pattern}. A record that uses `playback` or device
+  `fileLanguages` carries `minAppVersion`. Older apps get the row through the VM route, never as a broken
+  direct row.
+- Engine rule: a call that began under older settings returns `obsolete`.
+
+Server matrix. A word is the setting value; `-` is off; `dev:` means the device side differs (`on` value). CT castletv, HC hubcloud, MM multimovies, VB the host protocol MM runs (not its own record), VF vidrift, VR vidrock, OT onetouchtv, SS showsst, MA mapple, VA vaplayer, VO vidout, GD gdmirror, CV cineverse. NetMirror stays outside the engine.
+
+| Server | gate, ids | hosts | session | find | pageProof | decode | sources | media | lengthProof | languages | verify | finish | late, other |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| CT | episodeRequired false; title, otherNames | list | steps (key) | titleSearch, steps 4, perItem, seasonAsItem | sameTitle, tieBreak | decrypt | all | demuxMuxedTs | - | perFileTracks, defaultTrackOnly, catalogueNote, fromFirstSegment | - | ts later | swapTsAudio |
+| HC | imdb optional, fallback tmdb, waitMs 1500 | followMove, relays, badHostMs | - | address | idOnPage | sealedPage (+proofHook) | inTurn; dev: all | retry reset x3 | runtime | tagsOnly | - | - | secrets (device-served) |
+| MM | - | list, rediscover | via VB | address | - | - | phased, sourceCoolDown | mpdToHls, mp4 head, headerProfiles | - | hint, oneClaimWins, mpdPlan, fromFirstSegment | firstSegment, deadAudio, disguised, emptyMaster | ts now | lateRows; carrySignature, rewriteMpdLanguage |
+| VB | - | list | steps (page token, server list) | - | - | - | askEach | - | - | - | - | - | inside MM |
+| VF | - | walk | - | address | - | pageJson | all over bases | relays | - | oneClaimWins | emptyMaster | subtitles | page Referer, requestProfile |
+| VR | episodeRequired false | list | - | address | - | decrypt | all | retry 403 | runtime | hint, fromFirstSegment | firstSegment | ts later, subtitles 500 | secrets |
+| OT | episodeRequired false; title, imdb, absoluteEpisode | pairs | - | titleSearch, seasonWord | sameTitle, idCrossCheck, seasonName | decrypt | inTurn | retry transport x2 | - | noClaims | - | subtitles | lastGood; key device-served |
+| SS | episodeRequired false | pairs, walk | - | address | - | - | hedge, learnOrder | inlinePlaylist, mp4 head | - | - | firstSegment dropSource | mp4 later, subtitles 500 | reportChallenge |
+| MA | - | list | steps, cookies, ttl, shareInFlight, proofHook | steps | - | - | race, askEach 13 fronts, sourceCoolDown | initCodecProbe, emptyMaster | - | noClaims | emptyMaster | dev: mp4 | dev: preferredLater; device repair |
+| VA | imdb | list | perMediaHost | address, steps | - | moduleDecrypt | all | fingerprintDedupe | - | - | - | dev: mp4 | appendToken, unwrapImageSegments, key heal |
+| VO | - | list | - | catalogueFile | - | - | inTurn then all | - | runtime | - | - | - | master headers |
+| GD | imdb | list | - | catalogueLink, learnKey | idOnPage, listedMarker | - | - | - | runtime (child) | - | - | - | delegate, directoryPage |
+| CV | - | list | - | catalogueLink | listedMarker | - | - | - | - | - | - | - | delegate |
+
+Not covered by a capability: the byte transforms above (code hooks); two pipeline rules after the flow, `shareLanguagesBySameFile` and `orderGate`; the app's prewarm and start race; env overrides in code servers until each server moves. A server with no film proof of its own moves with `lengthProof.runtime` on, and every row that changes is listed and approved before the move.

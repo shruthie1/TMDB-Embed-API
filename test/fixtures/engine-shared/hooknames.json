@@ -1,0 +1,25 @@
+{
+  "about": "Hook name rule (docs/provider-engine-spec.md, hooks). A hook name says what the hook does, never which site uses it. ok false: the registry refuses the name. ids: the record ids a name may not hold (shipped and retired, 4 characters or more count). Node providers/types/jsonSourceHooks.nameProblem, app SourceSpec.hookNameProblem.",
+  "ids": ["castletv", "netmirror", "hubcloud", "multimovies", "vidrift", "vidrock", "vidout", "gdmirror", "cineverse", "onetouchtv", "showsst", "mapple", "vaplayer", "atlantic", "silverline", "insertunit", "nexus"],
+  "cases": [
+    { "name": "method-aes-cbc", "hook": "decrypt.aesCbc", "ok": true },
+    { "name": "method-aes-gcm", "hook": "decrypt.aesGcm", "ok": true },
+    { "name": "method-module", "hook": "decrypt.module", "ok": true },
+    { "name": "method-sealed-page", "hook": "sealedPage", "ok": true },
+    { "name": "method-compute-proof", "hook": "computeProof", "ok": true },
+    { "name": "method-find-key", "hook": "findKey", "ok": true },
+    { "name": "test-name-hyphen", "hook": "test-shape-gcm", "ok": true },
+    { "name": "id-prefix", "hook": "vidrockDecrypt", "ok": false },
+    { "name": "id-after-dot", "hook": "decrypt.castletv", "ok": false },
+    { "name": "id-any-case", "hook": "HubCloudPage", "ok": false },
+    { "name": "id-split-by-hyphen", "hook": "multi-movies-key", "ok": false },
+    { "name": "retired-id", "hook": "insertUnitFind", "ok": false },
+    { "name": "host-shape", "hook": "player.example.com", "ok": false },
+    { "name": "host-shape-other-end", "hook": "api.newsite.io", "ok": false },
+    { "name": "empty", "hook": "", "ok": false },
+    { "name": "slash", "hook": "decrypt/aes", "ok": false },
+    { "name": "starts-with-digit", "hook": "2step", "ok": false },
+    { "name": "too-long", "hook": "decryptAesCbcWithAKeyFromThePageAndMore12", "ok": false },
+    { "name": "id-inside-word", "hook": "nexusless", "ok": false }
+  ]
+}

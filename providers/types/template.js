@@ -7,6 +7,11 @@
 //   {timestamp} (json-source only: Unix seconds now, a cache-buster) via `allowed`
 // An unknown placeholder is an error when the record is loaded, so a typo in
 // an admin's draft fails its test instead of fetching a wrong address.
+//
+// json-source engine 2 (docs/provider-engine-spec.md section 3.3) adds {title} {year}
+// {v.<name>} (a value taken from an earlier answer) and {secret.<name>} (a
+// server-only key). scanV2 and fillV2 below handle them; the older functions
+// keep their behaviour for every other type.
 
 const PLACEHOLDERS = Object.freeze(['base', 'tmdb', 'imdb', 'season', 'episode', 'key']);
 const JSON_SOURCE_PLACEHOLDERS = Object.freeze([...PLACEHOLDERS, 'timestamp']);
@@ -51,4 +56,59 @@ function fillPattern(pattern, values = {}) {
     return fill(pattern, values, escapeRe, true);
 }
 
-module.exports = { PLACEHOLDERS, JSON_SOURCE_PLACEHOLDERS, placeholders, check, fill, fillPattern };
+// ---- json-source engine 2 -------------------------------------------------------
+
+const V2_BUILTINS = Object.freeze([...JSON_SOURCE_PLACEHOLDERS.filter((n) => n !== 'key'), 'title', 'year']);
+const V2_NAME = /^[a-z][a-zA-Z0-9]{0,19}$/;
+
+/**
+ * The placeholder names an engine 2 template uses, e.g. ['base', 'v.dir'].
+ * opts: { builtins (allowed built-in names), values (allowed v.* names),
+ * secrets (allowed secret.* names) }. Throws on an unknown or malformed one.
+ */
+function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [] } = {}) {
+    if (typeof t !== 'string' || !t) throw new Error('template must be a non-empty string');
+    if (/[{}]/.test(t.replace(TOKEN, ''))) throw new Error(`a lone { or } in template ${t}`);
+    const out = [];
+    for (const m of t.matchAll(TOKEN)) {
+        const name = m[1];
+        const dot = name.indexOf('.');
+        const ok = dot < 0 ? builtins.includes(name)
+            : name.startsWith('v.') ? V2_NAME.test(name.slice(2)) && values.includes(name.slice(2))
+                : name.startsWith('secret.') ? V2_NAME.test(name.slice(7)) && secrets.includes(name.slice(7)) : false;
+        if (!ok) {
+            const why = name.startsWith('v.') ? 'no earlier step takes this value' : name.startsWith('secret.') ? 'not named in source.secrets' : 'unknown placeholder';
+            throw new Error(`${why}: {${name}} in template ${t}`);
+        }
+        if (!out.includes(name)) out.push(name);
+    }
+    return out;
+}
+
+/**
+ * Fills an engine 2 template. lookup(name) gives a value; blank throws code
+ * TEMPLATE_VALUE with .placeholder. mode:
+ *   'url'  {base} raw (trailing / cut); a {v.*} that starts the template raw
+ *          (it is an address taken from an answer); every other value
+ *          encodeURIComponent
+ *   'raw'  values as text (headers, JSON bodies, form values before encoding)
+ *   'path' a pick path segment: a value holding '.' throws code PATH_VALUE
+ */
+function fillV2(t, lookup, mode = 'url') {
+    return t.replace(TOKEN, (_m, name, offset) => {
+        const v = lookup(name);
+        if (blank(v) || (typeof v === 'string' && !v.trim())) {
+            throw Object.assign(new Error(`template needs {${name}}: ${t}`), { code: 'TEMPLATE_VALUE', placeholder: name });
+        }
+        const text = name === 'base' ? String(v).replace(/\/+$/, '') : String(v);
+        if (mode === 'path') {
+            if (text.includes('.')) throw Object.assign(new Error(`{${name}} holds a dot`), { code: 'PATH_VALUE', placeholder: name });
+            return text;
+        }
+        if (mode === 'raw' || name === 'base') return text;
+        if (offset === 0 && name.startsWith('v.')) return text;
+        return encodeURIComponent(text);
+    });
+}
+
+module.exports = { PLACEHOLDERS, JSON_SOURCE_PLACEHOLDERS, placeholders, check, fill, fillPattern, V2_BUILTINS, scanV2, fillV2 };

@@ -1,0 +1,30 @@
+{
+  "about": "Address rule of engine 1 (json-source.js httpsUrl): WHATWG URL parse, scheme https only, no user and no password. href = Node new URL(input).href when ok. httpsLink keeps the input as written when ok. since 1: checked with assertRunnable (source.base) and subtitlesOf.",
+  "cases": [
+    {"name":"plain","since":1,"input":"https://a.example/p","ok":true,"href":"https://a.example/p"},
+    {"name":"upper-host","since":1,"input":"https://A.Example/P","ok":true,"href":"https://a.example/P"},
+    {"name":"no-path","since":1,"input":"https://a.example","ok":true,"href":"https://a.example/"},
+    {"name":"upper-scheme","since":1,"input":"HTTPS://a.example/","ok":true,"href":"https://a.example/"},
+    {"name":"http","since":1,"input":"http://a.example/","ok":false},
+    {"name":"userinfo","since":1,"input":"https://user:pw@a.example/","ok":false},
+    {"name":"user-only","since":1,"input":"https://user@a.example/","ok":false},
+    {"name":"backslashes","since":1,"input":"https:\\\\a.example\\p\\q","ok":true,"href":"https://a.example/p/q"},
+    {"name":"space-in-path","since":1,"input":"https://a.example/a b","ok":true,"href":"https://a.example/a%20b"},
+    {"name":"space-in-query","since":1,"input":"https://a.example?q=a b","ok":true,"href":"https://a.example/?q=a%20b"},
+    {"name":"outer-spaces","since":1,"input":"  https://a.example/x  ","ok":true,"href":"https://a.example/x"},
+    {"name":"tab-inside","since":1,"input":"https://a.ex\tample/p","ok":true,"href":"https://a.example/p"},
+    {"name":"idn","since":1,"input":"https://bücher.example/","ok":true,"href":"https://xn--bcher-kva.example/"},
+    {"name":"default-port","since":1,"input":"https://a.example:443/x","ok":true,"href":"https://a.example/x"},
+    {"name":"other-port","since":1,"input":"https://a.example:8443/x","ok":true,"href":"https://a.example:8443/x"},
+    {"name":"dot-dot","since":1,"input":"https://a.example/a/../b","ok":true,"href":"https://a.example/b"},
+    {"name":"bad-percent","since":1,"input":"https://a.example/%zz","ok":true,"href":"https://a.example/%zz"},
+    {"name":"fragment","since":1,"input":"https://a.example/p#t=10","ok":true,"href":"https://a.example/p#t=10"},
+    {"name":"hex-ip","since":1,"input":"https://0x7f.0.0.1/","ok":true,"href":"https://127.0.0.1/"},
+    {"name":"protocol-relative","since":1,"input":"//a.example/","ok":false},
+    {"name":"scheme-only","since":1,"input":"https://","ok":false},
+    {"name":"javascript","since":1,"input":"javascript:alert(1)","ok":false},
+    {"name":"space-in-host","since":1,"input":"https://a .example/","ok":false},
+    {"name":"ipv6","since":1,"input":"https://[::1]:8443/","ok":true,"href":"https://[::1]:8443/"},
+    {"name":"single-slash","since":1,"input":"https:a.example/p","ok":true,"href":"https://a.example/p"}
+  ]
+}

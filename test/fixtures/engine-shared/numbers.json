@@ -1,0 +1,29 @@
+{
+  "about": "Integers. A JSON number that is an integer with magnitude below 2^53 (1.0, 1e3 and -0 count). A string matching /^-?[0-9]{1,15}$/ (ASCII digits). Anything else is null. since 2: no engine 1 Node function.",
+  "cases": [
+    {"name":"plain","since":2,"input":42,"int":42},
+    {"name":"negative","since":2,"input":-7,"int":-7},
+    {"name":"one-point-zero","since":2,"input":1.0,"int":1,"note":"kotlinx keeps the text 1.0"},
+    {"name":"exponent","since":2,"input":1e3,"int":1000},
+    {"name":"exponent-upper","since":2,"input":1E2,"int":100},
+    {"name":"minus-zero","since":2,"input":-0,"int":0},
+    {"name":"fraction","since":2,"input":1.5,"int":null},
+    {"name":"max-safe","since":2,"input":9007199254740991,"int":9007199254740991},
+    {"name":"too-big","since":2,"input":1e16,"int":null},
+    {"name":"string","since":2,"input":"42","int":42},
+    {"name":"string-negative","since":2,"input":"-42","int":-42},
+    {"name":"string-leading-zero","since":2,"input":"042","int":42},
+    {"name":"string-plus","since":2,"input":"+42","int":null},
+    {"name":"string-space","since":2,"input":" 42","int":null},
+    {"name":"string-decimal","since":2,"input":"1.0","int":null},
+    {"name":"string-exponent","since":2,"input":"1e3","int":null},
+    {"name":"string-15-digits","since":2,"input":"123456789012345","int":123456789012345},
+    {"name":"string-16-digits","since":2,"input":"1234567890123456","int":null},
+    {"name":"string-arabic-digits","since":2,"input":"٤٢","int":null},
+    {"name":"empty-string","since":2,"input":"","int":null},
+    {"name":"json-true","since":2,"input":true,"int":null},
+    {"name":"json-null","since":2,"input":null,"int":null},
+    {"name":"json-array","since":2,"input":[1],"int":null},
+    {"name":"json-object","since":2,"input":{"a":1},"int":null}
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "about": "Dotted paths (engine 1 json-source.js PATH plus FORBIDDEN keys). valid = the path grammar (^[A-Za-z0-9_$-]{1,40}$ segments, up to 8, no __proto__/prototype/constructor). value = at(object, path), computed whether or not the path is valid: own keys only, a digit segment indexes an array, \"\" is the object itself. No `value` key = missing; \"value\": null = the key holds null. A case with \"kotlin\": \"missing\" records engine 1 Node behaviour that the spec (3.1) changes; Kotlin follows the spec there.",
+  "cases": [
+    {"name":"simple","since":1,"path":"data.items","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}]},
+    {"name":"array-index","since":1,"path":"data.items.1.url","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":"https://a.example/2"},
+    {"name":"array-index-out","since":1,"path":"data.items.5.url","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}}},
+    {"name":"array-leading-zero","since":1,"path":"list.01","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}}},
+    {"name":"array-negative","since":1,"path":"list.-1","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}}},
+    {"name":"object-digit-key","since":1,"path":"data.0","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":"zero-key"},
+    {"name":"null-value","since":1,"path":"data.n","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":null},
+    {"name":"through-null","since":1,"path":"data.n.x","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}}},
+    {"name":"dollar-key","since":1,"path":"data.$x","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":1},
+    {"name":"dash-key","since":1,"path":"data.a-b","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":2},
+    {"name":"empty-path","since":1,"path":"","valid":false,"object":{"a":1},"value":{"a":1}},
+    {"name":"eight-segments","since":1,"path":"deep.a.b.c.d.e.f.g","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":{"h":"eight"}},
+    {"name":"nine-segments","since":1,"path":"deep.a.b.c.d.e.f.g.h","valid":false,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":"eight"},
+    {"name":"segment-41","since":1,"path":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","valid":false,"object":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":1},"value":1},
+    {"name":"double-dot","since":1,"path":"data..items","valid":false,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}}},
+    {"name":"space-key","since":1,"path":"a b","valid":false,"object":{"a b":1},"value":1},
+    {"name":"non-ascii-key","since":1,"path":"ñ","valid":false,"object":{"ñ":1},"value":1},
+    {"name":"proto-own-key","since":1,"path":"__proto__","valid":false,"object":{"__proto__":{"x":1}}},
+    {"name":"proto-inside","since":1,"path":"a.__proto__.x","valid":false,"object":{"a":{"__proto__":{"x":1}}}},
+    {"name":"constructor-own-key","since":1,"path":"constructor","valid":false,"object":{"constructor":"c"}},
+    {"name":"prototype-key","since":1,"path":"prototype","valid":false,"object":{"prototype":1}},
+    {"name":"inherited-tostring","since":1,"path":"toString","valid":true,"object":{}},
+    {"name":"string-not-indexed","since":1,"path":"s.0","valid":true,"object":{"s":"abc"}},
+    {"name":"array-length","since":1,"path":"list.length","valid":true,"object":{"data":{"0":"zero-key","items":[{"url":"https://a.example/1"},{"url":"https://a.example/2"}],"n":null,"$x":1,"a-b":2},"list":[10,20,30],"deep":{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"eight"}}}}}}}}},"value":3,"kotlin":"missing","note":"engine 1 at() returns the array length; spec 3.1 says missing (docs/provider-engine-spec.md section 9)"}
+  ]
+}
