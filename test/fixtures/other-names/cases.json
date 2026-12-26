@@ -1,0 +1,524 @@
+{
+  "about": "Shared cases for the server other-name rule (utils/titleMatch.js otherNames over utils/tmdb.js slimAlternatives; providers/castletv.js matchByOtherNames) and the APK (resolve/TitleMatch.kt otherNames, findExact; CastleResolver). Generated from the server code on 2026-12-26; expectations are the server answers. Ramayana 656908 TMDB facts fetched 2026-12-26. Rows: publishTime is epoch ms (castleYear).",
+  "otherNames": [
+    {
+      "name": "Ramayana 656908, TMDB 2026-12-26",
+      "tmdb": {
+        "title": "Ramayana: Rise of a Legend",
+        "original_title": "रामायणम्",
+        "original_language": "hi",
+        "production_countries": [
+          {
+            "iso_3166_1": "IN",
+            "name": "India"
+          },
+          {
+            "iso_3166_1": "GB",
+            "name": "United Kingdom"
+          }
+        ],
+        "origin_country": [
+          "IN"
+        ],
+        "alternative_titles": {
+          "titles": [
+            {
+              "iso_3166_1": "IN",
+              "title": "ராமாயணம்",
+              "type": "Tamil"
+            },
+            {
+              "iso_3166_1": "US",
+              "title": "Namit Malhotra's Ramayana: Rise of a Legend",
+              "type": "marketing title"
+            },
+            {
+              "iso_3166_1": "US",
+              "title": "Ramayana",
+              "type": "working title"
+            },
+            {
+              "iso_3166_1": "TH",
+              "title": "รามายณะ: ปฐมบทแห่งตำนาน",
+              "type": ""
+            },
+            {
+              "iso_3166_1": "CN",
+              "title": "罗摩衍那：王子传奇",
+              "type": ""
+            },
+            {
+              "iso_3166_1": "IN",
+              "title": "Ramayana: Part One",
+              "type": "working title"
+            },
+            {
+              "iso_3166_1": "IN",
+              "title": "Namit Malhotra's Ramayana",
+              "type": "marketing title"
+            },
+            {
+              "iso_3166_1": "RU",
+              "title": "Рамаяна: Восхождение легенды",
+              "type": ""
+            }
+          ]
+        }
+      },
+      "expect": [
+        "Ramayana: Part One",
+        "Namit Malhotra's Ramayana",
+        "Namit Malhotra's Ramayana: Rise of a Legend"
+      ]
+    },
+    {
+      "name": "A Star in the Sky 1322273: romanised name only in alternatives, abbreviation dropped",
+      "tmdb": {
+        "title": "A STAR IN THE SKY",
+        "original_title": "ఆకాశం లో ఒక తార",
+        "original_language": "te",
+        "alternative_titles": {
+          "titles": [
+            {
+              "title": "AOT"
+            },
+            {
+              "title": "ആകാശത്തിൽ ഒരു താരകം"
+            },
+            {
+              "title": "Aakasam Lo Oka Tara"
+            },
+            {
+              "title": "Aakasamlo Oka Tara"
+            },
+            {
+              "title": "Two Names"
+            },
+            {
+              "title": "Three Names"
+            },
+            {
+              "title": "Four Names"
+            }
+          ]
+        }
+      },
+      "expect": [
+        "Aakasam Lo Oka Tara",
+        "Two Names",
+        "Three Names"
+      ]
+    },
+    {
+      "name": "home country before foreign translations, before the cap",
+      "tmdb": {
+        "title": "A STAR IN THE SKY",
+        "original_title": "ఆకాశం లో ఒక తార",
+        "original_language": "te",
+        "production_countries": [
+          {
+            "iso_3166_1": "IN",
+            "name": "India"
+          }
+        ],
+        "alternative_titles": {
+          "titles": [
+            {
+              "title": "Une Etoile Dans Le Ciel",
+              "iso_3166_1": "FR"
+            },
+            {
+              "title": "Ein Stern Am Himmel",
+              "iso_3166_1": "DE"
+            },
+            {
+              "title": "Una Estrella En El Cielo",
+              "iso_3166_1": "ES"
+            },
+            {
+              "title": "Aakasam Lo Oka Tara",
+              "iso_3166_1": "IN"
+            }
+          ]
+        }
+      },
+      "expect": [
+        "Aakasam Lo Oka Tara",
+        "Une Etoile Dans Le Ciel",
+        "Ein Stern Am Himmel"
+      ]
+    },
+    {
+      "name": "origin_country counts as home; no country ranks between home and foreign",
+      "tmdb": {
+        "name": "Some Show",
+        "original_name": "Oka Pedda Katha",
+        "original_language": "te",
+        "origin_country": [
+          "IN"
+        ],
+        "alternative_titles": {
+          "titles": [
+            {
+              "title": "Foreign Name One",
+              "iso_3166_1": "US"
+            },
+            {
+              "title": "No Country Name"
+            },
+            {
+              "title": "Home Country Name",
+              "iso_3166_1": "in"
+            }
+          ]
+        }
+      },
+      "expect": [
+        "Oka Pedda Katha",
+        "Home Country Name",
+        "No Country Name"
+      ]
+    },
+    {
+      "name": "English film: no other names",
+      "tmdb": {
+        "title": "Leo",
+        "original_title": "Leo",
+        "original_language": "en",
+        "alternative_titles": {
+          "titles": [
+            {
+              "title": "Leo The Lizard"
+            }
+          ]
+        }
+      },
+      "expect": []
+    },
+    {
+      "name": "Leo 949229: Tamil script original dropped, same-as-title dropped",
+      "tmdb": {
+        "title": "Leo",
+        "original_title": "லியோ",
+        "original_language": "ta",
+        "production_countries": [
+          {
+            "iso_3166_1": "IN",
+            "name": "India"
+          }
+        ],
+        "alternative_titles": {
+          "titles": [
+            {
+              "title": "LEO",
+              "iso_3166_1": "IN"
+            },
+            {
+              "title": "Leo: Bloody Sweet",
+              "iso_3166_1": "IN"
+            }
+          ]
+        }
+      },
+      "expect": [
+        "Leo: Bloody Sweet"
+      ]
+    },
+    {
+      "name": "a name with a symbol outside the TMDB Latin set is dropped",
+      "tmdb": {
+        "title": "Half",
+        "original_title": "Half",
+        "original_language": "hi",
+        "alternative_titles": {
+          "titles": [
+            {
+              "title": "Ek Aur Aadha ½"
+            },
+            {
+              "title": "Ek Aur Aadha"
+            }
+          ]
+        }
+      },
+      "expect": [
+        "Ek Aur Aadha"
+      ]
+    },
+    {
+      "name": "no details",
+      "tmdb": null,
+      "expect": []
+    }
+  ],
+  "exact": [
+    {
+      "name": "Ramayana other names never pull another Ramayana film",
+      "names": [
+        "Ramayana: Part One",
+        "Namit Malhotra's Ramayana",
+        "Namit Malhotra's Ramayana: Rise of a Legend"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "epic",
+          "title": "Ramayana: The Epic",
+          "publishTime": 1275350400000
+        },
+        {
+          "id": "rise",
+          "title": "Ramayana: Rise of a Legend",
+          "publishTime": 1780272000000
+        },
+        {
+          "id": "amish",
+          "title": "Legends of the Ramayana with Amish",
+          "publishTime": 1748736000000
+        },
+        {
+          "id": "rama",
+          "title": "Ramayana: The Legend of Prince Rama",
+          "publishTime": 738892800000
+        },
+        {
+          "id": "inti",
+          "title": "Intinti Ramayanam",
+          "publishTime": 1685577600000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "exact year",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "a",
+          "title": "Aakasam Lo Oka Tara",
+          "publishTime": 1780272000000
+        }
+      ],
+      "expect": {
+        "name": "Aakasam Lo Oka Tara",
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "name": "row with no year",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "b",
+          "title": "Aakasam Lo Oka Tara"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "year far off",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "c",
+          "title": "Aakasam Lo Oka Tara",
+          "publishTime": 1306886400000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "no TMDB year, no lookup",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": null,
+      "rows": [
+        {
+          "id": "a",
+          "title": "Aakasam Lo Oka Tara",
+          "publishTime": 1780272000000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "one year off",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "d",
+          "title": "Aakasam Lo Oka Tara",
+          "publishTime": 1748736000000
+        }
+      ],
+      "expect": {
+        "name": "Aakasam Lo Oka Tara",
+        "ids": [
+          "d"
+        ]
+      }
+    },
+    {
+      "name": "exact year before one off",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "off",
+          "title": "Aakasam Lo Oka Tara",
+          "publishTime": 1748736000000
+        },
+        {
+          "id": "hit",
+          "title": "Aakasam Lo Oka Tara",
+          "publishTime": 1780272000000
+        }
+      ],
+      "expect": {
+        "name": "Aakasam Lo Oka Tara",
+        "ids": [
+          "hit"
+        ]
+      }
+    },
+    {
+      "name": "no article pass",
+      "names": [
+        "The Warden"
+      ],
+      "year": 2023,
+      "rows": [
+        {
+          "id": "w",
+          "title": "Warden",
+          "publishTime": 1685577600000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "no sequel-suffix pass",
+      "names": [
+        "Pushpa Raj"
+      ],
+      "year": 2021,
+      "rows": [
+        {
+          "id": "p2",
+          "title": "Pushpa Raj 2",
+          "publishTime": 1654041600000
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "joined words",
+      "names": [
+        "Aakasam Lo Oka Tara"
+      ],
+      "year": 2026,
+      "rows": [
+        {
+          "id": "j",
+          "title": "AakasamLo Oka Tara",
+          "publishTime": 1780272000000
+        }
+      ],
+      "expect": {
+        "name": "Aakasam Lo Oka Tara",
+        "ids": [
+          "j"
+        ]
+      }
+    },
+    {
+      "name": "vowel-loose and language tag",
+      "names": [
+        "Baahubali Prarambham"
+      ],
+      "year": 2015,
+      "rows": [
+        {
+          "id": "x",
+          "title": "Bahubali Prarambham (Telugu)",
+          "publishTime": 1433116800000
+        }
+      ],
+      "expect": {
+        "name": "Baahubali Prarambham",
+        "ids": [
+          "x"
+        ]
+      }
+    },
+    {
+      "name": "first name with a match wins",
+      "names": [
+        "First Long Name",
+        "Second Long Name"
+      ],
+      "year": 2020,
+      "rows": [
+        {
+          "id": "s",
+          "title": "Second Long Name",
+          "publishTime": 1590969600000
+        },
+        {
+          "id": "f",
+          "title": "First Long Name",
+          "publishTime": 1590969600000
+        }
+      ],
+      "expect": {
+        "name": "First Long Name",
+        "ids": [
+          "f"
+        ]
+      }
+    },
+    {
+      "name": "two same-name rows both come back for evidence",
+      "names": [
+        "Leo Das Story"
+      ],
+      "year": 2023,
+      "rows": [
+        {
+          "id": "l1",
+          "title": "Leo Das Story",
+          "publishTime": 1685577600000
+        },
+        {
+          "id": "l2",
+          "title": "Leo Das Story",
+          "publishTime": 1685577600000
+        }
+      ],
+      "expect": {
+        "name": "Leo Das Story",
+        "ids": [
+          "l1",
+          "l2"
+        ]
+      }
+    }
+  ]
+}

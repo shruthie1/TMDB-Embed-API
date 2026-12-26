@@ -60,3 +60,19 @@ test('no mvhd length (zero timescale) or moov at the end: durationSec null', asy
     const last = buildTestMp4({ moovLast: true, timescale: 1000, duration: 5000, tracks: [{ handler: 'soun', lang: 'tel' }] });
     assert.deepStrictEqual(await mp4InfoOf(reader(last).read), { lang: null, durationSec: null });
 });
+
+// The same vectors drive the app's port (android Mp4AudioLangTest.kt), so web
+// and app read one file the same way.
+test('shared vectors (fixtures/multimovies/mp4-lang-vectors.json): built bytes and results match', async () => {
+    const crypto = require('crypto');
+    const { vectors } = require('./fixtures/multimovies/mp4-lang-vectors.json');
+    assert.ok(vectors.length >= 8);
+    for (const v of vectors) {
+        const buf = buildTestMp4(v.build);
+        assert.equal(crypto.createHash('sha256').update(buf).digest('hex'), v.sha256, v.name);
+        const { read, reads } = reader(buf);
+        assert.deepStrictEqual(await mp4InfoOf(read), { lang: v.lang, durationSec: v.durationSec }, v.name);
+        assert.equal(reads.length, v.reads, v.name);
+        if (v.maxRangeBytes) for (const [s, e] of reads) assert.ok(e - s < v.maxRangeBytes, v.name);
+    }
+});

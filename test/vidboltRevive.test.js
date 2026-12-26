@@ -208,11 +208,12 @@ test('mp4 Telugu claims proven by their sound track (mdhd tel) all keep Telugu: 
     for (const c of calls.filter((x) => /bcdnt\.example/.test(x.url))) assert.equal(c.headers.Referer, undefined);
 });
 
-test('mp4 Telugu claim whose header does not say tel keeps today\'s rule and its label', async (t) => {
+test('mp4 Telugu claim whose header says another language never wins and drops Telugu; the proven one keeps it', async (t) => {
     const mm = setup(t, ['atlas']);
     const serve = rangeServe({
-        // One proven, one tagged Tamil: not proof either way, so the title
-        // stays on the fallback rule (the present labels), never a new drop.
+        // te1080 header tel (proven), te1080b header tam (contradicted): before
+        // 2026-12-26 the tam file won as the last listed claim and the proven
+        // one lost Telugu. Every row stays.
         'https://bcdnt.example/cms/te1080.mp4': buildTestMp4({ tracks: [{ handler: 'vide', lang: 'tel' }, { handler: 'soun', lang: 'tel' }] }),
         'https://bcdnt.example/bt/te1080b.mp4': buildTestMp4({ tracks: [{ handler: 'vide', lang: 'tam' }, { handler: 'soun', lang: 'tam' }] }),
         'https://bcdnt.example/cms/hi1080.mp4': buildTestMp4({ tracks: [{ handler: 'soun', lang: 'hin' }] }),
@@ -224,10 +225,111 @@ test('mp4 Telugu claim whose header does not say tel keeps today\'s rule and its
     });
     const rows = await mm.getMultimoviesStreams('1737774', 'movie');
     assert.equal(rows.length, 3, 'never dropped');
-    const plan = mm.mpdLanguagePlan([twoTe.sources], new Map());
-    for (const src of twoTe.sources) {
-        const d = plan.sources.get(mm.masterKey(src.url));
-        const row = rows.find((r) => r.url === src.url);
-        assert.deepEqual(row.languages, d.drop ? [] : [d.language], src.url);
-    }
+    assert.deepEqual(rows.find((r) => r.url === MP4_TE_1080).languages, ['Telugu']);
+    assert.deepEqual(rows.find((r) => r.url === MP4_TE_1080B).languages, []);
+    assert.deepEqual(rows.find((r) => r.url === MP4_HI_1080).languages, ['Hindi']);
 });
+
+// The coordinator's case 2 (2026-12-26): a file whose own header proves
+// another language must not win "last listed Telugu" over an unproven claim.
+test('mpdLanguagePlan fallback: a claim whose header says tam never wins over an unproven Telugu claim, in either order', () => {
+    const mm = require('../providers/multimovies');
+    const hls = { url: 'https://proxy.vidbolt.test/m/teA?f=.m3u8', kind: 'hls', quality: '720p', language: 'Telugu' };
+    const tam = { url: MP4_TE_1080, kind: 'mp4', quality: '1080p', language: 'Telugu' };
+    const ev = new Map([[mm.masterKey(tam.url), { ok: true, lang: 'tam', header: 'mp4' }]]);
+    for (const lists of [[[hls, tam]], [[tam, hls]], [[hls], [tam]], [[tam], [hls]]]) {
+        const plan = mm.mpdLanguagePlan(lists, ev);
+        const name = lists.map((l) => l.map((x) => x.kind).join('+')).join(' | ');
+        assert.equal(plan.fallback, true, name);
+        assert.deepEqual([plan.sources.get(mm.masterKey(hls.url)).drop, plan.sources.get(mm.masterKey(hls.url)).language], [false, 'Telugu'], name);
+        const d = plan.sources.get(mm.masterKey(tam.url));
+        assert.deepEqual([d.drop, d.language, d.reason], [true, null, 'mpd'], name);
+    }
+    // Alone, a tam-header claim keeps today's label: nothing to choose between.
+    const alone = mm.mpdLanguagePlan([[tam]], ev);
+    assert.equal(alone.sources.get(mm.masterKey(tam.url)).language, 'Telugu');
+    // eng is no evidence (Vikram's Tamil MPD said eng): the old rule holds.
+    const eng = mm.mpdLanguagePlan([[tam, hls]], new Map([[mm.masterKey(tam.url), { ok: true, lang: 'eng', header: 'mp4' }]]));
+    assert.equal(eng.sources.get(mm.masterKey(tam.url)).drop, true, 'hls listed last wins');
+    const eng2 = mm.mpdLanguagePlan([[hls, tam]], new Map([[mm.masterKey(tam.url), { ok: true, lang: 'eng', header: 'mp4' }]]));
+    assert.equal(eng2.sources.get(mm.masterKey(tam.url)).drop, false, 'eng file listed last wins, as before');
+});
+
+// 2026-12-26, Dhootha S1E1 (200946), live check 12. The atlas mp4 files
+// (1080p, 720p, 360p) were "header tel - proven", but two VidBolt HLS Telugu
+// claims had no MPD, so the title fell back to "last listed Telugu wins".
+// When the HLS answer was the first to list two claims, a VidBolt row won and
+// the three proven files lost Telugu (languages [], ranked 49+). On another
+// run (Leo 949229) atlas came first and they kept it. A label proven by the
+// file's own sound track never drops, in either order; an unproven claim keeps
+// the old rule.
+const HLS_TE_A = 'https://proxy.vidbolt.test/m/teA?f=.m3u8';
+const HLS_TE_B = 'https://proxy.vidbolt.test/m/teB?f=.m3u8';
+const MP4_TE_720 = 'https://bcdnt.example/cms/te720.mp4?sign=e&t=1';
+const proven = { server: 'atlas', noReferrer: true, sources: [
+    { url: MP4_TE_1080, kind: 'mp4', quality: '1080p', language: 'Telugu' },
+    { url: MP4_TE_720, kind: 'mp4', quality: '720p', language: 'Telugu' },
+    { url: MP4_TE_480, kind: 'mp4', quality: '480p', language: 'Telugu' }] };
+const twoHls = { server: 'vega', sources: [
+    { url: HLS_TE_A, kind: 'hls', quality: '720p', language: 'Telugu' },
+    { url: HLS_TE_B, kind: 'hls', quality: '720p', language: 'Telugu' }] };
+
+test('mpdLanguagePlan fallback: a header-proven Telugu file keeps Telugu whichever answer lists first', () => {
+    const mm = require('../providers/multimovies');
+    const evidence = new Map(proven.sources.map((s) => [mm.masterKey(s.url), { ok: true, lang: 'tel' }]));
+    const orders = {
+        'HLS answer first': [twoHls.sources, proven.sources],
+        'atlas answer first': [proven.sources, twoHls.sources],
+        'one answer, HLS last': [[...proven.sources, ...twoHls.sources]],
+        'one answer, HLS first': [[...twoHls.sources, ...proven.sources]],
+    };
+    for (const [name, lists] of Object.entries(orders)) {
+        const plan = mm.mpdLanguagePlan(lists, evidence);
+        assert.equal(plan.fallback, true, name);
+        for (const s of proven.sources) {
+            const d = plan.sources.get(mm.masterKey(s.url));
+            assert.equal(d.drop, false, `${name}: ${s.quality} proven, never dropped`);
+            assert.equal(d.language, 'Telugu', `${name}: ${s.quality}`);
+        }
+        // The unproven HLS claims keep the old rule: only the winner, if any, stands.
+        const winner = mm.teluguClaimWinner(lists);
+        for (const s of twoHls.sources) {
+            const k = mm.masterKey(s.url);
+            assert.equal(plan.sources.get(k).drop, winner !== k, `${name}: ${s.url}`);
+        }
+    }
+    // Without proof the old rule is unchanged: HLS first -> its last claim wins, the files drop.
+    const bare = mm.mpdLanguagePlan([twoHls.sources, proven.sources], new Map());
+    for (const s of proven.sources) assert.equal(bare.sources.get(mm.masterKey(s.url)).drop, true);
+});
+
+for (const hlsFirst of [true, false]) {
+    test(`header-proven Telugu mp4 rows keep Telugu when the ${hlsFirst ? 'HLS' : 'atlas'} answer lands first`, async (t) => {
+        const mm = setup(t, ['atlas', 'vega']);
+        const tel = buildTestMp4({ tracks: [{ handler: 'vide', lang: 'tel', pad: 100000 }, { handler: 'soun', lang: 'tel' }] });
+        const serve = rangeServe({
+            'https://bcdnt.example/cms/te1080.mp4': tel,
+            'https://bcdnt.example/cms/te720.mp4': tel,
+            'https://bcdnt.example/bt/te480.mp4': tel,
+        });
+        const later = (v) => new Promise((r) => setTimeout(() => r(v), 150));
+        stubFetch(t, (u, o) => {
+            if (/\/api\/resolve/.test(u)) {
+                if (only(u) === 'vega') return hlsFirst ? new Response(body(twoHls), { status: 200 }) : later(new Response(body(twoHls), { status: 200 }));
+                if (only(u) === 'atlas') return hlsFirst ? later(new Response(body(proven), { status: 200 })) : new Response(body(proven), { status: 200 });
+                return later(new Response(body({ server: 'atlas', sources: [] }), { status: 200 }));
+            }
+            if (/vidbolt\.xyz\/movie\//.test(u)) return '<html></html>';
+            if (u === HLS_TE_A || u === HLS_TE_B) return MEDIA_TEXT;
+            if (u === 'https://proxy.vidbolt.test/s/seg0.mp4') return new Response(TS, { status: 206 });
+            return serve(u, o);
+        });
+        const rows = await mm.getMultimoviesStreams(hlsFirst ? '200946' : '200947', 'tv', 1, 1);
+        for (const s of proven.sources) {
+            const row = rows.find((r) => r.url === s.url);
+            assert.ok(row, `${s.quality} row missing: ${JSON.stringify(rows.map((r) => r.url))}`);
+            assert.deepEqual(row.languages, ['Telugu'], s.quality);
+            assert.equal(row.audio[0] && row.audio[0].language, 'Telugu', s.quality);
+        }
+    });
+}

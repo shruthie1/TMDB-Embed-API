@@ -1,0 +1,35 @@
+{
+  "note": "Shared by test/teluguPlanShared.test.js (providers/multimovies.js mpdLanguagePlan) and the app TeluguPlanSharedTest.kt (MultiMoviesResolver.mpdLanguagePlan). lists: answers in arrival order, by source id. evidence: id -> the code its own mp4 header states. expect: id -> the language its row carries (null: no language, the Telugu claim dropped). mp4 url https://bcdnt.example/<id>.mp4?sign=x, hls url https://proxy.vidbolt.test/m/<id>?f=.m3u8.",
+  "sources": {
+    "A": { "kind": "mp4", "quality": "1080p", "language": "Telugu" },
+    "B": { "kind": "mp4", "quality": "480p", "language": "Telugu" },
+    "C": { "kind": "hls", "quality": "720p", "language": "Telugu" },
+    "D": { "kind": "hls", "quality": "720p", "language": "Telugu" },
+    "E": { "kind": "mp4", "quality": "720p", "language": "Telugu" },
+    "H": { "kind": "mp4", "quality": "1080p", "language": "Hindi" }
+  },
+  "cases": [
+    { "name": "review 110 fault 3: the tam file leaves the answer's order; A, last open claim of the first answer listing two, keeps Telugu (as at b2f8b37)",
+      "lists": [["A", "B"], ["C"]], "evidence": { "B": "tam" }, "expect": { "A": "Telugu", "B": null, "C": null } },
+    { "name": "fault 3 with the other answer an mp4 file",
+      "lists": [["A", "B"], ["E"]], "evidence": { "B": "tam" }, "expect": { "A": "Telugu", "B": null, "E": null } },
+    { "name": "fault 3, tam file listed first: the later open claim wins",
+      "lists": [["B", "C"], ["D"]], "evidence": { "B": "tam" }, "expect": { "B": null, "C": "Telugu", "D": null } },
+    { "name": "review W: [[A tam, B open], [C open]]: B wins",
+      "lists": [["A", "B"], ["C"]], "evidence": { "A": "tam" }, "expect": { "A": null, "B": "Telugu", "C": null } },
+    { "name": "review Y: one answer [HLS, tam file]: the HLS claim keeps Telugu",
+      "lists": [["C", "A"]], "evidence": { "A": "tam" }, "expect": { "C": "Telugu", "A": null } },
+    { "name": "review Z: answers [HLS] and [tam file] apart: the HLS claim keeps Telugu",
+      "lists": [["C"], ["A"]], "evidence": { "A": "kan" }, "expect": { "C": "Telugu", "A": null } },
+    { "name": "a tam file alone keeps its label: nothing to choose between",
+      "lists": [["A"]], "evidence": { "A": "tam" }, "expect": { "A": "Telugu" } },
+    { "name": "a proven file and an open claim never listed together: the proven one only",
+      "lists": [["A"], ["C"]], "evidence": { "A": "tel" }, "expect": { "A": "Telugu", "C": null } },
+    { "name": "two open claims never listed together: none (unknown over wrong)",
+      "lists": [["C"], ["D"]], "evidence": {}, "expect": { "C": null, "D": null } },
+    { "name": "no header: the last listed Telugu wins, its mp4 quality twin keeps it, other languages untouched",
+      "lists": [["C", "A", "H", "B"]], "evidence": {}, "expect": { "C": null, "A": "Telugu", "B": "Telugu", "H": "Hindi" } },
+    { "name": "a mal file listed last: the last open claim of that answer wins, its quality twin keeps Telugu too",
+      "lists": [["A", "E", "B"]], "evidence": { "B": "mal" }, "expect": { "A": "Telugu", "E": "Telugu", "B": null } }
+  ]
+}

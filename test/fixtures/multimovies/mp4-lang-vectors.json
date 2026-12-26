@@ -1,0 +1,230 @@
+{
+  "note": "Shared by test/mp4AudioLang.test.js and the app Mp4AudioLangTest.kt. Each vector is built with test/fixtures/multimovies/mp4Fixture.js (Kotlin: the same builder, checked by sha256); lang/durationSec are lib/mmhub/mp4AudioLang.js mp4InfoOf results.",
+  "vectors": [
+    {
+      "name": "faststart, video trak padded first",
+      "build": {
+        "tracks": [
+          {
+            "handler": "vide",
+            "lang": "tel",
+            "pad": 200000
+          },
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "fcb5970c5c5062c5408b5594735660c45c0ec1721602128855a4088cf7074860",
+      "size": 500540,
+      "lang": "tel",
+      "durationSec": null,
+      "maxReads": 2,
+      "maxRangeBytes": 70000,
+      "reads": 2
+    },
+    {
+      "name": "video trak language is not the audio",
+      "build": {
+        "tracks": [
+          {
+            "handler": "vide",
+            "lang": "tel"
+          },
+          {
+            "handler": "soun",
+            "lang": "tam"
+          }
+        ]
+      },
+      "sha256": "8a05314e0c28b78f13982987d3672ec27a3c3679561a9912301343924b3f33b7",
+      "size": 300540,
+      "lang": "tam",
+      "durationSec": null,
+      "reads": 1
+    },
+    {
+      "name": "moov after mdat: no answer",
+      "build": {
+        "moovLast": true,
+        "tracks": [
+          {
+            "handler": "vide",
+            "lang": "tel"
+          },
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "d3f7b1309fcfe7e9ec99968d5049827b5329d5ecf8bcad8558f0706b27fbccb5",
+      "size": 300540,
+      "lang": null,
+      "durationSec": null,
+      "reads": 1
+    },
+    {
+      "name": "two sound traks, different languages: no answer",
+      "build": {
+        "tracks": [
+          {
+            "handler": "vide",
+            "lang": "und"
+          },
+          {
+            "handler": "soun",
+            "lang": "tel"
+          },
+          {
+            "handler": "soun",
+            "lang": "tam"
+          }
+        ]
+      },
+      "sha256": "b24359cffd7e5166303f9dda1f0489f7c28cdca3440b8f42b8efe06a5b070766",
+      "size": 300736,
+      "lang": null,
+      "durationSec": null,
+      "reads": 1
+    },
+    {
+      "name": "mvhd v0 length (Leo 6407.5 s)",
+      "build": {
+        "timescale": 1000,
+        "duration": 6407456,
+        "tracks": [
+          {
+            "handler": "vide",
+            "lang": "eng"
+          },
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "0189c9ffc1b740dbaf05d985af4a6b6b45fb76cc1ef6c70f51165ee20cd2ce0f",
+      "size": 300540,
+      "lang": "tel",
+      "durationSec": 6407.5,
+      "maxReads": 2,
+      "maxRangeBytes": 70000,
+      "reads": 1
+    },
+    {
+      "name": "mvhd v1 length",
+      "build": {
+        "mvhdV1": true,
+        "timescale": 90000,
+        "duration": 871812000,
+        "tracks": [
+          {
+            "handler": "soun",
+            "lang": "kan"
+          }
+        ]
+      },
+      "sha256": "030ea98065d76af4b38bd415cb9b68d958fd241d78578920d952d857e8365ad7",
+      "size": 300356,
+      "lang": "kan",
+      "durationSec": 9686.8,
+      "reads": 1
+    },
+    {
+      "name": "zero mvhd: no length",
+      "build": {
+        "tracks": [
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "d33b7bd21f7f787973aa61e8c16e6181c2a9cf3edee865af01bc5e11da2c38ca",
+      "size": 300344,
+      "lang": "tel",
+      "durationSec": null,
+      "reads": 1
+    },
+    {
+      "name": "moov at the end with mvhd: nothing",
+      "build": {
+        "moovLast": true,
+        "timescale": 1000,
+        "duration": 5000,
+        "tracks": [
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "a99aa112051b944306ff1db170672772f26b94d59c42124c4eaa9f6764c4d049",
+      "size": 300344,
+      "lang": null,
+      "durationSec": null,
+      "reads": 1
+    },
+    {
+      "name": "hostile moov: 2000 empty boxes past the head, then a tel sound trak: reads capped, no answer",
+      "build": {
+        "freeBoxes": 2000,
+        "freePad": 70000,
+        "tracks": [
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "8845624261c69c114444e85d4d10c8843cded23ce8583047739bf19181a63698",
+      "size": 386352,
+      "lang": null,
+      "durationSec": null,
+      "reads": 12
+    },
+    {
+      "name": "six traks past the head: every one read, within the read cap",
+      "build": {
+        "tracks": [
+          {
+            "handler": "vide",
+            "lang": "und",
+            "pad": 70000
+          },
+          {
+            "handler": "vide",
+            "lang": "und",
+            "pad": 70000
+          },
+          {
+            "handler": "vide",
+            "lang": "und",
+            "pad": 70000
+          },
+          {
+            "handler": "vide",
+            "lang": "und",
+            "pad": 70000
+          },
+          {
+            "handler": "vide",
+            "lang": "und",
+            "pad": 70000
+          },
+          {
+            "handler": "soun",
+            "lang": "tel"
+          }
+        ]
+      },
+      "sha256": "4f1e6b4ae6f3654a07da05538032790a04aee432f3b09da34cb956ad0f4d8bcc",
+      "size": 651324,
+      "lang": "tel",
+      "durationSec": null,
+      "reads": 6
+    }
+  ]
+}

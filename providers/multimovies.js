@@ -359,16 +359,22 @@ const TELUGU = 'Telugu';
 // ranking); Jailer's two "Malayalam" sources are both Malayalam (ml 1.00).
 // `lists`: each answer's sources, in answer order. Returns the winning
 // masterKey, or null when there is one claim or none (nothing to drop).
+// `out(key)`: a claim its own header contradicts. It never wins, but it keeps
+// its place in the listing: an answer that lists it beside another claim
+// still orders them, and the last claim in it that is not out wins. Review
+// of app 1.2.110, fault 3: [[A 1080p, B 480p tam], [C]] lost Telugu on all
+// three rows when B was taken out first; A, as at b2f8b37, keeps it.
 // Pure, exported.
-function teluguClaimWinner(lists) {
+function teluguClaimWinner(lists, out = () => false) {
     const claims = (list) => [...new Set((list || [])
         .filter((s) => s && s.url && sourceLanguage(s) === TELUGU)
         .map((s) => masterKey(s.url)))];
-    const all = new Set((lists || []).flatMap(claims));
+    const all = new Set((lists || []).flatMap(claims).filter((k) => !out(k)));
     if (all.size < 2) return null;
     for (const list of lists) {
         const keys = claims(list);
-        if (keys.length >= 2) return keys[keys.length - 1];
+        const open = keys.filter((k) => !out(k));
+        if (keys.length >= 2 && open.length) return open[open.length - 1];
     }
     return '';
 }
@@ -445,8 +451,17 @@ function mp4Siblings(lists, winner) {
 //  - Listed Telugu with any other or no tag: Telugu dropped, unverified.
 //  - A listed language that a tam/kan/hin/mal tag contradicts: the tag.
 //  - `eng`, `und`, no tag: the label stands.
-// Fallback (any MPD failed, or a Telugu claim has no MPD): the old rule,
-// "last listed wins" (teluguClaimWinner), for the whole title.
+// Fallback (any MPD failed, or a Telugu claim has no MPD or only an mp4
+// header that is not tel): the old rule, "last listed wins"
+// (teluguClaimWinner), for the whole title, with two exceptions by the
+// claim's own tag (MPD or mp4 header):
+//  - tel/te (proven): never drops, whatever the listing order.
+//  - tam/kan/hin/mal (contradicted): never wins; it drops Telugu when another
+//    Telugu claim exists. MPD tags of these codes matched speech ID 4 of 4
+//    (telugu-rule-check.md); `eng` (0 of 1) and `und` are no evidence.
+// The row stays in every case; only its Telugu label is at stake.
+const provenTelugu = (e) => Boolean(e && e.ok && MPD_EVIDENCE[e.lang] === TELUGU);
+const contradictsTelugu = (e) => Boolean(e && e.ok && MPD_EVIDENCE[e.lang] && MPD_EVIDENCE[e.lang] !== TELUGU);
 function mpdLanguagePlan(lists, mpd) {
     const sources = new Map();
     for (const src of (lists || []).flat()) {
@@ -457,18 +472,30 @@ function mpdLanguagePlan(lists, mpd) {
     const keys = [...sources.keys()];
     const claims = keys.filter((k) => sources.get(k).listed === TELUGU).length;
     const failed = keys.filter((k) => mpd.has(k) && !mpd.get(k).ok);
-    const unsigned = keys.filter((k) => sources.get(k).listed === TELUGU && !mpd.has(k));
+    // An mp4 header that is not tel is no MPD: the title stays on the fallback.
+    const unsigned = keys.filter((k) => sources.get(k).listed === TELUGU
+        && (!mpd.has(k) || (mpd.get(k).header === 'mp4' && !provenTelugu(mpd.get(k)))));
     if (failed.length || unsigned.length) {
-        const winner = teluguClaimWinner(lists);
-        const siblings = mp4Siblings(lists, winner);
+        // Dhootha 200946, 2026-12-26: three header-proven mp4 files lost Telugu
+        // to a later VidBolt HLS claim. Proven claims never drop; contradicted
+        // claims never win; only the unproven follow "last listed wins".
+        const proven = (k) => provenTelugu(mpd.get(k));
+        const contradicted = (k) => sources.get(k).listed === TELUGU && contradictsTelugu(mpd.get(k));
+        const open = (lists || []).map((l) => (l || []).filter((x) => !(x && x.url && contradicted(masterKey(x.url)))));
+        const winner = teluguClaimWinner(lists, contradicted);
+        const siblings = mp4Siblings(open, winner);
+        const others = keys.filter((k) => sources.get(k).listed === TELUGU && !contradicted(k)).length;
         for (const [k, s] of sources) {
-            if (s.listed === TELUGU && winner !== null && winner !== k && !siblings.has(k)) {
+            if (s.listed !== TELUGU || proven(k)) continue;
+            if (contradicted(k) && others > 0) {
+                Object.assign(s, { language: null, drop: true, reason: 'mpd', mpd: mpd.get(k).lang });
+            } else if (!contradicted(k) && winner !== null && winner !== k && !siblings.has(k)) {
                 Object.assign(s, { language: null, drop: true, reason: 'duplicate' });
             }
         }
         const why = [failed.length ? `mpd failed ${failed.map((k) => `${k}(${mpd.get(k).error})`).join(',')}` : '',
             unsigned.length ? `no mpd for Telugu claim ${unsigned.join(',')}` : ''].filter(Boolean).join('; ');
-        return { fallback: true, why, claims, tel: 0, fixed: 0, sources };
+        return { fallback: true, why, claims, tel: 0, fixed: 0, sources, winner };
     }
     let tel = 0;
     let fixed = 0;
@@ -1195,8 +1222,9 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         const { lang, durationSec } = await mp4InfoOf(read);
         if (durationSec > 0) lengths.set(masterKey(src.url), { sec: durationSec, source: 'mp4-mvhd' });
         const evidence = lang ? MPD_EVIDENCE[lang] || null : null;
-        console.log(`[multimovies] mp4-lang ${tmdbId} ${hostOf(src.url) || '?'} ${src.quality || '?'} listed Telugu: header ${lang || '-'}${evidence === TELUGU ? ' - proven' : ' - not proof, label unchanged'}`);
-        return evidence === TELUGU ? { ok: true, lang } : null;
+        console.log(`[multimovies] mp4-lang ${tmdbId} ${hostOf(src.url) || '?'} ${src.quality || '?'} listed Telugu: header ${lang || '-'}`
+            + (evidence === TELUGU ? ' - proven' : evidence ? ` - contradicts (${evidence}), never wins` : ' - not proof, label unchanged'));
+        return evidence ? { ok: true, lang, header: 'mp4' } : null;
     };
     const startEvidence = (src, k, late = false) => {
         if (mpds.has(k) || jobs.has(k)) return;
@@ -1215,11 +1243,15 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         const plan = mpdLanguagePlan(lists, got);
         if (plan.fallback) {
             console.log(`[multimovies] mpd-lang fallback for ${tmdbId}: ${plan.why} - last listed Telugu wins`);
-            const winner = teluguClaimWinner(lists);
+            const { winner } = plan;
             for (const [k, d] of plan.sources) {
-                if (d.drop) {
+                if (d.drop && d.reason === 'mpd') {
+                    console.log(`[multimovies] telugu-claim dropped for ${tmdbId}: ${k} listed Telugu, its own header says ${d.mpd}`);
+                } else if (d.drop) {
                     console.log(`[multimovies] telugu-claim dropped for ${tmdbId}: ${k} listed Telugu, `
                         + (winner ? `kept ${winner} (listed later)` : 'claims never listed together - none kept'));
+                } else if (d.listed === TELUGU && winner !== null && winner !== k && provenTelugu(got.get(k))) {
+                    console.log(`[multimovies] telugu-claim kept for ${tmdbId}: ${k} proven tel by its own header`);
                 }
             }
         } else {
@@ -1381,7 +1413,7 @@ async function getMultimoviesStreams(tmdbId, mediaType = 'movie', seasonNum = nu
         if (plan.fallback && base.claims > 0) {
             for (const src of lateSources) {
                 const d = plan.sources.get(masterKey(src.url));
-                if (d && d.listed === TELUGU && !d.drop) Object.assign(d, { language: null, drop: true, reason: 'duplicate' });
+                if (d && d.listed === TELUGU && !d.drop && !provenTelugu(got.get(masterKey(src.url)))) Object.assign(d, { language: null, drop: true, reason: 'duplicate' });
             }
         }
         return plan;

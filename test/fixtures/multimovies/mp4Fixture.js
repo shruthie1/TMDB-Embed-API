@@ -27,9 +27,16 @@ function mvhd({ timescale = 0, duration = 0, mvhdV1 = false } = {}) {
     else { b.writeUInt32BE(timescale, 12); b.writeUInt32BE(duration, 16); }
     return box('mvhd', b);
 }
-function buildTestMp4({ tracks, moovLast = false, timescale, duration, mvhdV1 }) {
+// { freeBoxes, freePad }: a 'free' box of freePad bytes, then freeBoxes empty
+// 'free' boxes, between mvhd and the traks (a hostile moov: each box past
+// the head costs one read).
+function freeRun(freeBoxes = 0, freePad = 0) {
+    if (!freeBoxes && !freePad) return [];
+    return [box('free', Buffer.alloc(freePad)), ...Array.from({ length: freeBoxes }, () => box('free'))];
+}
+function buildTestMp4({ tracks, moovLast = false, timescale, duration, mvhdV1, freeBoxes, freePad }) {
     const ftyp = box('ftyp', Buffer.from('isom\0\0\x02\0isomavc1', 'latin1'));
-    const moov = box('moov', mvhd({ timescale, duration, mvhdV1 }), ...tracks.map(trak));
+    const moov = box('moov', mvhd({ timescale, duration, mvhdV1 }), ...freeRun(freeBoxes, freePad), ...tracks.map(trak));
     const mdat = box('mdat', Buffer.alloc(300000));
     return moovLast ? Buffer.concat([ftyp, mdat, moov]) : Buffer.concat([ftyp, moov, mdat]);
 }
