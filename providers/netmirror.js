@@ -740,7 +740,8 @@ async function masterMatchesTitle(masterUrl, wantedId, referer, seen) {
         for (const raw of body.split(/\r?\n/)) {
             const line = raw.trim();
             if (!line || line.startsWith('#')) continue;
-            const m = line.match(/files\/(\d+)/);
+            // The whole path segment: Prime Video ids mix letters and digits ("0QH32UG7...").
+            const m = line.match(/files\/([^/?#\s]+)/);
             if (m) videoIds.add(m[1]);
         }
         if (!videoIds.size) return true;

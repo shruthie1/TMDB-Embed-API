@@ -80,3 +80,28 @@ test('network failure and non-master bodies fail open', async () => {
     assert.equal(await masterMatchesTitle('https://x/m.m3u8', 'ANY', ''), true, 'thrown fetch fails open');
   } finally { global.fetch = real; }
 });
+
+// Prime Video ids are letters and digits and often start with a digit
+// ("0QH32UG7NRSFRGZT78NFD6KED7", APK live run 2026-12-26). `files\/(\d+)`
+// read only the leading "0", so the title's own master was called a decoy,
+// rejected, and the 10 min cool-down stopped every later NetMirror title.
+const PV_MASTER = `#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",LANGUAGE="tel",NAME="[1] Telugu",DEFAULT=YES,URI="https://s14.freecdn2.top/files/0QH32UG7NRSFRGZT78NFD6KED7/a/0/0.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO="aac",RESOLUTION=1920x800
+https://s14.freecdn2.top/files/0QH32UG7NRSFRGZT78NFD6KED7/1080p/1080p.m3u8?in=abc::ni
+`;
+
+test('a Prime Video master serving its own letters-and-digits id is accepted', async () => {
+  const restore = stubFetch(PV_MASTER);
+  try {
+    assert.equal(await masterMatchesTitle('https://x/m.m3u8', '0QH32UG7NRSFRGZT78NFD6KED7', 'https://r/'), true);
+  } finally { restore(); }
+});
+
+test('the shared clip is still rejected for a letters-and-digits id', async () => {
+  const restore = stubFetch(DECOY_MASTER);
+  try {
+    assert.equal(await masterMatchesTitle('https://x/m.m3u8', '0QH32UG7NRSFRGZT78NFD6KED7', 'https://r/'), false);
+  } finally { restore(); }
+});

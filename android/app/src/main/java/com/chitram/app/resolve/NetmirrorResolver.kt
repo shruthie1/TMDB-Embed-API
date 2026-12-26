@@ -392,7 +392,8 @@ class NetmirrorResolver(
         const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0 /OS.GatuNewTV v1.0"
         fun masterMatchesTitle(text: String, id: String): Boolean {
             val ids = text.lines().map(String::trim).filter { it.isNotBlank() && !it.startsWith('#') }
-                .mapNotNull { Regex("files/(\\d+)").find(it)?.groupValues?.get(1) }.toSet()
+                // The whole path segment: Prime Video ids mix letters and digits ("0QH32UG7...").
+                .mapNotNull { Regex("files/([^/?#\\s]+)").find(it)?.groupValues?.get(1) }.toSet()
             return ids.isEmpty() || id in ids
         }
         private fun str(o: JsonObject, key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
