@@ -128,7 +128,7 @@ Body `{provider, field}` as `application/json` (else 415 `JSON_REQUIRED`). Resto
 
 - `GET /api/admin/health`: the former public `/api/health` body (breakers, heal ledger, MultiMovies servers, memory, store, process errors).
 - `GET /api/admin/status`: the former public `/api/status` body (verdict, health, heal per provider).
-- `GET /api/metrics` now needs the session.
+- `GET /api/metrics` and `GET /api/debug/env` are deleted (2026-12-26). `GET /api/admin/status` carries the same counters (`metrics`).
 
 Public `/api/health` is `{ok, service, time, uptimeS}`. Public `/api/status` keeps `success`, `providerCheckTmdbId`, slim `metrics`, `endpoints` and `providers[{name,enabled}]`.
 

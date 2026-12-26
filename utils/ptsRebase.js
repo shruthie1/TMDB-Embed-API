@@ -106,7 +106,7 @@ function offsetFor(videoPts, audioPts) {
  * self-consistent across segment boundaries; `-output_ts_offset` then shifts
  * that whole preserved timeline by a constant. Stream copy, never a re-encode.
  */
-// Failed shifts since start, read by /api/status and /api/metrics. The fallback
+// Failed shifts since start, read by /api/admin/status. The fallback
 // below is silent to the viewer (bad sync, not an error), so this and the
 // "[pts-rebase] FAILED" log line are the only trace that it happened.
 const stats = { failures: 0, lastFailureAt: null, lastFailureReason: null };

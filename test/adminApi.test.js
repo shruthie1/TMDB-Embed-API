@@ -66,7 +66,6 @@ test('every admin route answers 401 JSON, no-store, without a session', async ()
     }
     const forged = await fetch(`${base}/api/admin/overview`, { headers: { cookie: 'session=eyJ1IjoiYWRtaW4iLCJleHAiOjk5OTk5OTk5OTk5OTl9.forged' } });
     assert.equal(forged.status, 401);
-    assert.equal((await fetch(`${base}/api/metrics`)).status, 401, '/api/metrics is admin only');
 });
 
 test('login sets an HttpOnly SameSite=Lax cookie that opens the admin API; Secure behind https', async () => {

@@ -18,6 +18,9 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- **`GET /api/metrics` and `GET /api/debug/env` are deleted** (owner decision 2026-12-26). Both
+  were admin only and nothing called them: one curl test in 14 days of VM logs, and none for
+  `/api/debug/env`. `/api/admin/status` carries the same counters.
 - **`GET` and `POST /api/capabilities` are deleted** (owner decision 2026-12-26). No web or APK
   code called them; the VM logs from 2026-12-12 to 2026-12-25 show two curl tests only. The web
   rewrite and the service-worker entry go with them. `?capabilities=1` on `/api/streams` still

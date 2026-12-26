@@ -3,7 +3,6 @@ const express = require('express');
 const cors = require('cors');
 const compression = require('compression');
 const { compressFilter } = require('./proxy/playlistCompression');
-const os = require('os');
 const { config, saveConfigPatch, OVERRIDE_PATH } = require('./utils/config');
 const { requireAuth, getSession } = require('./utils/auth');
 const { registerAuthRoutes } = require('./routes/auth');
@@ -224,33 +223,6 @@ app.get('/api/search', async (req, res) => {
   }
 });
 
-// Metrics endpoint. Admin only: no client reads it, and it carries config
-// detail. The admin API (routes/admin.js) has the richer view.
-app.get('/api/metrics', requireAuth, (req,res) => {
-  res.set('Cache-Control', 'no-store');
-  res.json({
-    uptimeSeconds: Math.round((Date.now()-metrics.startTime)/1000),
-    requestsTotal: metrics.requestsTotal,
-    streamRequests: metrics.streamRequests,
-    providerCalls: metrics.providerCalls,
-    streamsReturned: metrics.streamsReturned,
-    tmdbToImdbLookups: metrics.tmdbToImdbLookups,
-    lastRequestAt: metrics.lastRequestAt,
-    // Hybrid audio segments served UNSHIFTED because ffmpeg could not rebase
-    // them (utils/ptsRebase.js; log prefix "[pts-rebase] FAILED").
-    ptsRebase: require('./utils/ptsRebase').stats,
-    memoryMB: Math.round(process.memoryUsage().rss/1024/1024),
-    loadAvg: os.loadavg ? os.loadavg() : [],
-    nodeVersion: process.version,
-    configDefaults: {
-      region: config.defaultRegion,
-      providers: config.defaultProviders,
-      minQualities: config.minQualities ? Object.keys(config.minQualities).length : 0,
-      excludeCodecs: config.excludeCodecs ? Object.keys(config.excludeCodecs).filter(k=>config.excludeCodecs[k]).length : 0
-    }
-  });
-});
-
 // Consolidated status (metrics + providers + endpoints)
 // Consolidated status, public. Keeps the fields its readers use: the legacy
 // panel (public/index.js: success, metrics, providerCheckTmdbId, endpoints,
@@ -442,15 +414,6 @@ require('./routes/events').registerEventRoutes(app, {
 
 app.get('/api/providers', (req,res) => {
   res.json({ success: true, providers: listProviders() });
-});
-
-// Debug environment/config endpoint (do not expose publicly in production)
-app.get('/api/debug/env', requireAuth, (req,res) => {
-  res.json({
-    port: config.port,
-    defaultProviders: config.defaultProviders,
-    nodeVersion: process.version
-  });
 });
 
 // Single provider info
@@ -1818,7 +1781,6 @@ if (require.main === module) {
     }
     console.log('Endpoints:');
     console.log('  GET  /api/health');
-    console.log('  GET  /api/metrics');
     console.log('  GET  /api/providers');
     console.log('  GET  /api/streams/:type/:id');
     console.log('  POST /api/streams/:type/:id');
