@@ -175,6 +175,7 @@ test('Leo: the other film sorts below every row not known wrong, across language
 test('Naa Wife Missing: no same-name film, short copies keep their Telugu rows on top, no flag', async () => {
     const { d, rows } = await get(1793054);
     assert.strictEqual('sameNameFilm' in d, false);
+    assert.strictEqual(d.sameNameState, 'none');
     assert.ok(rows[0].startsWith('CastleTV:Telugu') || rows[0].startsWith('castletv:Telugu') || rows[0].startsWith('multimovies:Telugu'), rows.join(' | '));
     assert.ok(d.streams.every((s) => s.lengthSuspect === undefined));
     assert.ok(d.streams.some((s) => s.durationSec === 5964));
@@ -184,25 +185,29 @@ test('Naa Wife Missing: no same-name film, short copies keep their Telugu rows o
     assert.ok(!calls.netmirror.includes('1793054'), 'a right-film Castle Telugu demux still skips NetMirror');
 });
 
-test('TMDB late: the answer does not wait for it and carries no flag', async (t) => {
+test('TMDB late: the answer waits up to the request budget, then goes out marked pending (strict for every client)', async (t) => {
     const lines = [];
     const log = console.log;
     console.log = (...a) => { lines.push(a.join(' ')); log(...a); };
     t.after(() => { console.log = log; });
     const { d, ms } = await get(949230);
-    assert.strictEqual('sameNameFilm' in d, false);
-    assert.ok(d.streams.every((s) => s.lengthSuspect === undefined));
-    assert.ok(ms < 4000, `answer took ${ms} ms`);
-    assert.ok(lines.some((l) => /\[same-name\] late tmdbId=949230/.test(l)));
+    assert.strictEqual(d.sameNameFilm, true, 'apps 1.2.107/1.2.108 read only sameNameFilm');
+    assert.strictEqual(d.sameNameState, 'pending');
+    assert.ok(d.streams.every((s) => s.lengthSuspect === undefined), 'no row is called another film without evidence');
+    assert.ok(d.streams.some((s) => s.provider === 'castletv' && (s.languages || []).includes('Telugu') && s.durationSec === 6407),
+        'the short Telugu row stays with its language and length');
+    assert.ok(ms < 6000 + 1500, `answer took ${ms} ms (budget 6000)`);
+    assert.ok(lines.some((l) => /\[same-name\] pending tmdbId=949230/.test(l)));
 });
 
-test('TMDB down: no flag, never a false, one log line', async (t) => {
+test('TMDB down: marked failed (strict), never a false, one failure log line', async (t) => {
     const lines = [];
     const log = console.log;
     console.log = (...a) => { lines.push(a.join(' ')); log(...a); };
     t.after(() => { console.log = log; });
     const { d } = await get(949231);
-    assert.strictEqual('sameNameFilm' in d, false);
+    assert.strictEqual(d.sameNameFilm, true);
+    assert.strictEqual(d.sameNameState, 'failed');
     assert.ok(d.streams.every((s) => s.lengthSuspect === undefined));
     assert.strictEqual(lines.filter((l) => /\[same-name\] tmdb lookup failed for movie:949231/.test(l)).length, 1);
 });

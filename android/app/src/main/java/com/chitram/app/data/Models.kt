@@ -208,8 +208,10 @@ data class StreamsResponse(
     val providerErrors: List<kotlinx.serialization.json.JsonElement> = emptyList(),
     /** Provider-specific responses may include usable rows plus an incomplete/error reason. */
     val providerError: String? = null,
-    /** Another film with this name exists within a year: the length rule is strict (PlayPolicy.strictLength). */
+    /** Another film with this name exists within a year, or the lookup has not answered: the length rule is strict (PlayPolicy.strictLength). */
     val sameNameFilm: Boolean = false,
+    /** The server's same-name lookup: "found", "none", "pending" or "failed" (PlayPolicy.sameNameOf). Null on tv and older answers. */
+    val sameNameState: String? = null,
 ) {
     /**
      * A9: the VM sent only the ready rows (`partial`, PRIMARY_PROVIDERS) or a

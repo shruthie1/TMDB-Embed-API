@@ -4,15 +4,27 @@ Contract for the web player and the APK. All three fields are optional. New opti
 
 Code: `lib/media/filmIdentity.js`, `lib/media/rowLength.js`, `lib/media/lengthStore.js`, `apiServer.js` (`sortStreamsCanonically`, `sameNameField`).
 
-## Top-level field: `sameNameFilm`
+## Top-level fields: `sameNameState` and `sameNameFilm`
 
-`GET /api/streams/:type/:tmdbId` carries `"sameNameFilm": true` when TMDB lists another film with the same normalised title or original title, released within 1 year.
+`GET /api/streams/movie/:tmdbId` carries `sameNameState`, the state of the same-name lookup (TMDB lists another film with the same normalised title or original title, released within 1 year):
 
-- Absent means "not known to have a namesake". The server never sends `false`.
-- The lookup starts with the request and runs beside the providers. The answer never waits for it.
-- TMDB late or down: the field is absent and the server logs one `[same-name]` line.
+| `sameNameState` | Meaning | `sameNameFilm` |
+|---|---|---|
+| `found` | another film has this name | `true` |
+| `none` | the lookup finished: no such film | absent |
+| `pending` | the lookup was still running when the answer left | `true` |
+| `failed` | the lookup failed (retried after 10 minutes) | `true` |
+
+- A shorter copy (0.6 to 0.82 of the TMDB runtime) plays as a shorter version only on `none`. Every other state is strict (one level, 0.82).
+- Apps 1.2.107 and 1.2.108 read only `sameNameFilm`, so it is `true` on every state but `none`. The server never sends `false`.
+- The lookup starts with the request. The answer waits for it, at most until `REQUEST_BUDGET_MS` from the request start (log `[same-name] waited Nms`). After one answer waited the whole budget for a run, later answers do not wait for that run again.
+- `pending` and `failed` log one `[same-name]` line per answer. Rows are never dropped and keep their languages in every state. `lengthSuspect` needs a finished lookup.
+- Web and app: a later answer that says `none` clears an earlier strict state. No server answer (web browser-side rows, app VM paused or unreachable) counts as `failed` for a film. Before the first answer the app holds a shorter verdict, with no note, until an answer settles it.
+- A memo (cached) answer waits at most `SAME_NAME_MEMO_WAIT_MS` (300 ms) for a lookup that has to run again, then goes out `pending`.
+- Web and app keep a `pending` or `failed` answer 60 s only (`UNSETTLED_CACHE_TTL_MS`, `StreamCache.UNSETTLED_TTL_MS`). The next Play asks again: a memo hit, no new provider runs.
+- A "runtime mismatch (Nm vs Mm)" report for a film in the shorter band (0.6 to 0.82) is not stored when the state is not `found` (`filmIdentity.unsettledRefusal`, `/api/playback-report` and `/api/events`). It covers apps 1.2.107 and 1.2.108, which send the same text. On `found`, below 0.6 and for episodes the report still sinks the row.
 - Cache: 6 hours, failures 10 minutes.
-- Films only. The per-provider route `/api/streams/:provider/...` does not carry it.
+- Films only: tv answers carry neither field. The per-provider route `/api/streams/:provider/...` does not carry them.
 
 ## Row field: `durationSec`
 

@@ -115,7 +115,10 @@ class StreamCache(
     fun putVm(title: String, full: Boolean, resp: StreamsResponse) {
         if (resp.streams.isEmpty()) return
         val expiry = resp.streams.flatMap { listOfNotNull(it.url, it.directUrl) }.mapNotNull { UrlExpiry.at(it, now()) }.minOrNull()
-        put(title, if (full) VM_FULL else VM, rows = emptyList(), vm = resp, expiry = expiry)
+        // An unsettled same-name lookup ("pending", "failed") is kept [UNSETTLED_TTL_MS] only: the next
+        // Play asks the VM again (a memo hit there) and gets the settled state. No timer, no extra request.
+        val unsettled = resp.sameNameState == "pending" || resp.sameNameState == "failed"
+        put(title, if (full) VM_FULL else VM, rows = emptyList(), vm = resp, expiry = expiry, ttlMs = if (unsettled) UNSETTLED_TTL_MS else TTL_MS)
     }
 
     /** A row from this provider failed in playback: drop its rows for this title (every language). */
@@ -229,6 +232,8 @@ class StreamCache(
         const val TTL_MS = 30 * 60 * 1000L
         /** A partial answer's rows are reused this long (coordinator 2026-11-22: 5 min). */
         const val PARTIAL_TTL_MS = 5 * 60 * 1000L
+        /** A VM answer whose same-name lookup was unsettled (web UNSETTLED_CACHE_TTL_MS). */
+        const val UNSETTLED_TTL_MS = 60 * 1000L
         const val MAX_TITLES = 50
         /** One background thread for deferred writes, in order. */
         private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "chitram-streamcache").apply { isDaemon = true } }

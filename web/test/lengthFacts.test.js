@@ -175,7 +175,7 @@ describe('wiring (Player.jsx, useResolve.js, backend.js)', () => {
 
   it('the answer carries sameNameFilm into useResolve from both answers', () => {
     expect(backend).toMatch(/onDone\?\.\(\{ \.\.\.sources\[0\], sources, \.\.\.answerFacts\(d\) \}\)/);
-    expect(backend).toMatch(/onMore\(more, answerFacts\(full\)\)/);
+    expect(backend).toMatch(/const facts = answerFacts\(full\);\s*if \(more\.length \|\| facts\.sameNameFilm \|\| facts\.sameNameState === 'none'\) onMore\(more, facts\)/);
     expect(backend).toMatch(/sources = preferFullLength\(sources, runtimeMin\)/);
     expect(hook).toMatch(/sameNameFilm,/);
     expect(hook).toMatch(/sinkLengthSuspect\(merged\)/);

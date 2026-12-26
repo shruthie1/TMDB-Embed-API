@@ -361,6 +361,12 @@ app.post('/api/playback-report', eventsRateLimit, (req, res) => {
     console.log(`[learn] playback-report dropped: per-IP daily cap (${r.type}/${r.tmdbId} provider=${r.provider})`);
     return res.json({ ok: true, stored: false });
   }
+  // A shorter copy refused only because the same-name lookup was unsettled is
+  // no proof against the file: not stored, nothing evicted (filmIdentity.unsettledRefusal).
+  if (filmIdentity.unsettledRefusal(r)) {
+    console.log(`[learn] playback-report unsettled ${r.type}/${r.tmdbId} provider=${r.provider} reason="${String(r.reason).slice(0, 60)}" - same-name state ${filmIdentity.state(r.type, r.tmdbId)}, not stored`);
+    return res.json({ ok: true, stored: false });
+  }
   try {
     const store = getStore();
     store.recordPlayback(r);
@@ -915,14 +921,34 @@ function vidrockLanguagesFromCastle(streams, tmdbId) {
 // row not known to be wrong, across language groups. Its Telugu label is
 // worth nothing here. Never dropped. Otherwise durationSec orders rows only
 // inside their language group (rowLength.lengthTiers, films only).
-// Top-level `sameNameFilm: true` when the TMDB lookup has settled with a
-// namesake; absent otherwise (false, unknown, late or failed). Never waited on.
+//
+// Films carry `sameNameState` (filmIdentity.state): 'found', 'none',
+// 'pending' (still running when the answer left) or 'failed'. A shorter copy
+// (0.6 to 0.82) may play as a shorter version only on 'none'. Apps 1.2.107
+// and 1.2.108 read only `sameNameFilm`, so it is true on every state but
+// 'none': strict until no namesake is known (review 2026-12-26, engine2c F1:
+// a late lookup sent no flag, and both clients played Leo's 6407 s namesake
+// file as "Shorter version"). The answer waits for the lookup inside the
+// request budget (settleSameName).
 function sameNameField(type, tmdbId, { log = false } = {}) {
-  const info = filmIdentity.peek(type, tmdbId);
-  if (log && info === undefined && filmIdentity.pending(type, tmdbId)) {
-    console.log(`[same-name] late tmdbId=${tmdbId} - flag omitted from this answer`);
+  const state = filmIdentity.state(type, tmdbId);
+  if (!state) return {};
+  if (log && (state === 'pending' || state === 'failed')) {
+    console.log(`[same-name] ${state} tmdbId=${tmdbId} - answer marked ${state}, strict for every client`);
   }
-  return info && info.sameNameFilm ? { sameNameFilm: true } : {};
+  return state === 'none' ? { sameNameState: state } : { sameNameFilm: true, sameNameState: state };
+}
+// Waits for the same-name lookup, at most until REQUEST_BUDGET_MS from the
+// request start. Logs the added wait.
+// A memo answer is ready at once: it waits for a lookup that has to run
+// again (a failed entry expired, an evicted one) at most this long, then goes
+// out 'pending' (strict). Fresh answers wait up to the request budget.
+const SAME_NAME_MEMO_WAIT_MS = Number(process.env.SAME_NAME_MEMO_WAIT_MS) || 300;
+async function settleSameName(type, tmdbId, reqT0, cap = Infinity) {
+  const left = Math.min(cap, REQUEST_BUDGET_MS - (Date.now() - reqT0));
+  const { state, waitedMs } = await filmIdentity.settle(type, tmdbId, left);
+  if (waitedMs > 0) console.log(`[same-name] waited ${waitedMs}ms tmdbId=${tmdbId} state=${state} at=+${Date.now() - reqT0}ms`);
+  return state;
 }
 // Only `on` reaches viewers (lib/providers/records.js): a row of a provider
 // that is off or testing is never served, from the memo, a late answer or
@@ -1037,15 +1063,16 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       // The memo holds the order from when it was built. Re-rank on every
       // read so a playback report that landed since takes effect now, not
       // after STREAMS_MEMO_MS.
-      filmIdentity.start(type, tmdbId);
+      await settleSameName(type, tmdbId, reqT0, SAME_NAME_MEMO_WAIT_MS);
       const ranked = sortStreamsCanonically(cached.streams.filter(servedByRecord), { tmdbId, type, season, episode });
       warmTeluguPlaylists(ranked, tmdbId);
-      const { sameNameFilm: _stale, ...rest } = cached;
+      const { sameNameFilm: _stale, sameNameState: _staleState, ...rest } = cached;
       return res.json({ ...rest, streams: ranked, cached: true, ...sameNameField(type, tmdbId) });
     }
     metrics.memoMisses = (metrics.memoMisses || 0) + 1;
     // Same-name films (lib/media/filmIdentity.js): TMDB, cached 6 h, runs
-    // beside the providers. The answer never waits for it (see sameNameField).
+    // beside the providers. The answer waits for it inside the request
+    // budget (settleSameName, before the final ranking).
     filmIdentity.start(type, tmdbId);
     const tmdbType = type === 'movie' ? 'movie' : 'tv';
     const imdbId = await resolveImdbId(tmdbType, tmdbId); if (imdbId) metrics.tmdbToImdbLookups++;
@@ -1593,6 +1620,9 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       console.warn(`[lkg] serve failed ${tmdbId}: ${e.message}`);
     }
     streams = streams.filter(servedByRecord);
+    // The ranking below marks rows lengthSuspect from the same-name lookup:
+    // wait for it here (never past the request budget).
+    await settleSameName(type, tmdbId, reqT0);
     // Byte checks the providers ran themselves (multimovies segment check)
     // count toward their host; then rows on a host proven dead lately, with
     // no check of their own, sink in their language group (lib/media/deadHosts).

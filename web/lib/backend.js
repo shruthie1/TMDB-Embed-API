@@ -134,10 +134,22 @@ export function isPartialAnswer(d) {
     || (Array.isArray(d?.providerErrors) && d.providerErrors.length > 0)
     || (Array.isArray(d?.streams) && d.streams.some((s) => s?.incomplete));
 }
+// An answer whose same-name lookup was unsettled ('pending', 'failed') is
+// kept this long only: the next Play after it asks the server again (a memo
+// hit there, no new provider runs), which then has the settled state. No
+// timer and no extra request: only the next ask is affected.
+export const UNSETTLED_CACHE_TTL_MS = 60 * 1000;
+const unsettled = (d) => d?.sameNameState === 'pending' || d?.sameNameState === 'failed';
 function cacheGet(key) { return getSlot(key, VM_SLOT); }
 function cachePut(key, d, slot = VM_SLOT) {
   try {
     if (!hasRows(d)) return;
+    if (!isPartialAnswer(d) && unsettled(d)) {
+      if (putSlot(key, slot, d, undefined, { maxTtlMs: UNSETTLED_CACHE_TTL_MS })) {
+        console.info(`[cache] put ${key}#${slot} same-name ${d.sameNameState} ttl=${UNSETTLED_CACHE_TTL_MS / 1000}s`);
+      }
+      return;
+    }
     if (!isPartialAnswer(d)) { putSlot(key, slot, d); return; }
     const kept = peekSlot(key, slot);
     if (kept && !isPartialAnswer(kept)) { console.info(`[cache] keep-complete ${key}#${slot} partial-ignored`); return; }
@@ -498,9 +510,17 @@ export function sinkLengthSuspect(list) {
   return [...list.filter((s) => !s?.lengthSuspect), ...list.filter((s) => s?.lengthSuspect)];
 }
 
-/** Answer-level facts: sameNameFilm (another film of this name within a year). */
+/**
+ * Answer-level facts. `sameNameState` (server lib/media/filmIdentity.js state):
+ * 'found', 'none', 'pending' or 'failed'. Only 'none' lets a shorter copy play
+ * as a shorter version: every other state is strict (`sameNameFilm` true),
+ * with or without the old field. An answer without the state (tv, an answer
+ * kept from before 2026-12-26) keeps the old reading of `sameNameFilm`.
+ */
+const STRICT_STATES = ['found', 'pending', 'failed'];
 export function answerFacts(d) {
-  return { sameNameFilm: d?.sameNameFilm === true };
+  const state = typeof d?.sameNameState === 'string' ? d.sameNameState : null;
+  return { sameNameFilm: d?.sameNameFilm === true || STRICT_STATES.includes(state), ...(state ? { sameNameState: state } : {}) };
 }
 
 export function sourcesFromResponse(d) {
@@ -600,8 +620,12 @@ export function resolveLive(type, id, {
   // The VM failed or had nothing: rows the browser can resolve itself
   // (lib/oneTouchClient.js) before the failure reaches the viewer. Rows come
   // in the server's shape, so they map exactly like server rows.
-  const failOrFallback = (err) => {
+  // `answer`: the server's answer when it came with no row; none when the
+  // server did not answer. A film with no answer has no same-name lookup:
+  // 'failed', strict (only 'none' lets a shorter copy play as shorter).
+  const failOrFallback = (err, answer = null) => {
     if (typeof clientFallback !== 'function') { onFail?.(err); return; }
+    const facts = answer ? answerFacts(answer) : type === 'movie' ? answerFacts({ sameNameState: 'failed' }) : {};
     emit({ type: 'wave-start', providers: ['browser-side providers'] });
     Promise.resolve()
       .then(() => clientFallback(type, id, { season, episode, signal: ac.signal }))
@@ -610,7 +634,7 @@ export function resolveLive(type, id, {
         const sources = sourcesFromResponse({ streams: Array.isArray(rows) ? rows : [] });
         if (!sources.length) { onFail?.(err); return; }
         for (const p of new Set(sources.map((s) => s.provider))) emit({ type: 'extract-ok', provider: p, ms: 0 });
-        onDone?.({ ...sources[0], sources });
+        onDone?.({ ...sources[0], sources, ...facts });
       })
       .catch(() => { if (!ac.signal.aborted) onFail?.(err); });
   };
@@ -683,7 +707,7 @@ export function resolveLive(type, id, {
 
       settled = true;
       stopProbe();
-      if (!sources.length) { failOrFallback(new Error('No playable source found.')); return; }
+      if (!sources.length) { failOrFallback(new Error('No playable source found.'), d); return; }
       onDone?.({ ...sources[0], sources, ...answerFacts(d) });
       // A partial answer went out while slower providers were still running
       // (backend PRIMARY_PROVIDERS). Ask once more for the complete list; the
@@ -699,9 +723,11 @@ export function resolveLive(type, id, {
           .then((full) => {
             if (ac.signal.aborted) return;
             const more = sourcesFromResponse(full);
-            // sameNameFilm may come only with the full answer: passed on
-            // even when it adds no row.
-            if (more.length || answerFacts(full).sameNameFilm) onMore(more, answerFacts(full));
+            // sameNameFilm may come only with the full answer, and a full
+            // answer may settle an earlier 'pending' or 'failed' ('none'):
+            // passed on even when it adds no row.
+            const facts = answerFacts(full);
+            if (more.length || facts.sameNameFilm || facts.sameNameState === 'none') onMore(more, facts);
           })
           .catch(() => { /* the first list stands */ })
           .finally(() => { if (!ac.signal.aborted) onMorePending?.(false); });

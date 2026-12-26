@@ -3,6 +3,7 @@
 package com.chitram.app.player
 
 import android.app.Application
+import com.chitram.app.player.PlayPolicy.SameName
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -282,8 +283,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var refreshedOnce = false
     /** Per play: the "Shorter version" note was shown (PlayPolicy.lengthVerdict). */
     private var shorterNoted = false
-    /** Per title: the server said another film has this name (StreamsResponse.sameNameFilm); may come with ?full=1. */
-    private var sameNameFilm = false
+    /**
+     * Per title: the server's same-name lookup (StreamsResponse sameNameFilm / sameNameState,
+     * PlayPolicy.SameName). UNKNOWN until an answer; may settle with ?full=1.
+     */
+    private var sameName = SameName.UNKNOWN
     /** Per play: rows a shorter version was left for (PlayPolicy.shorterExit). */
     private val leftShort = HashSet<String>()
     /** Per play: one failure of one row (provider + file) is reported once (web createReportOnce). */
@@ -676,7 +680,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         stopPreviews()
         saveProgress()
         dropOtherList(r)
-        if (request?.id != r.id || request?.type != r.type) { selectedAudioLanguage = null; sameNameFilm = false }
+        if (request?.id != r.id || request?.type != r.type) { selectedAudioLanguage = null; sameName = SameName.UNKNOWN }
         request = r
         // The admin's favourite servers (provider records) are read once per title: a live change never reorders what is playing.
         com.chitram.app.data.Favourites.begin()
@@ -804,11 +808,14 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 // Off Main: the StreamCache read, and building and ranking every row (SourceJoin: TV froze 3 s here).
                 val resp = withContext(Dispatchers.IO) { g.api.streams(r.type, r.id, r.season, r.episode, refresh) }
                 wantsFull.set(resp.wantsFull)
-                if (resp.sameNameFilm) noteSameNameFilm(r)
+                noteSameName(r, PlayPolicy.sameNameOf(resp.sameNameFilm, resp.sameNameState))
                 withContext(Dispatchers.Default) { Ranking.fromResponse(resp, preferred, g.codecs, pin, manual = manualPin) }
             }
             vmJob = vm
-            if (vm == null) android.util.Log.i("Chitram", "[vm] paused: starting from device rows only")
+            if (vm == null) {
+                android.util.Log.i("Chitram", "[vm] paused: starting from device rows only")
+                noteSameName(r, SameName.STRICT, "vm paused")
+            }
             // The remembered provider's job: the start waits for it at most StartRace.PIN_WAIT_MS (LastPlayed).
             val pinnedJobs = if (keep || keepProvider != null || saved == null) emptyList()
                 else device.zip(names).filter { (_, n) -> n.equals(saved.provider, ignoreCase = true) }.map { it.first }
@@ -817,7 +824,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val backendError = first.backendError
             if (!first.backendPending) {
                 endCheck(LoadingModel.CHECK_SERVER, backend.size)
-                if (vm != null && backendError != null) android.util.Log.i("Chitram", "[route] vm unreachable, device only")
+                if (vm != null && backendError != null) {
+                    android.util.Log.i("Chitram", "[route] vm unreachable, device only")
+                    noteSameName(r, SameName.STRICT, "vm unreachable")
+                }
                 StartRace.vmRequiredLines(backend).forEach { android.util.Log.i("Chitram", it) }
             }
             // Same provider from both sides: the VM row shows, the device row waits as its twin.
@@ -919,7 +929,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         if (request != r) return
         endCheck(LoadingModel.CHECK_SERVER, rows?.size ?: 0)
-        if (rows == null) { android.util.Log.i("Chitram", "[route] vm unreachable, device only"); return }
+        if (rows == null) {
+            android.util.Log.i("Chitram", "[route] vm unreachable, device only")
+            noteSameName(r, SameName.STRICT, "vm unreachable")
+            return
+        }
         // Device-first: a VM row that repeats a device row already shown is dropped (no duplicate).
         // Dedupe and merge run off Main (joinSources), against the newest list.
         val (kept, dropped, _, merged) = joinSources(r) { list ->
@@ -964,7 +978,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val more = withContext(Dispatchers.IO) { g.api.streamsFull(r.type, r.id, r.season, r.episode) }
             if (request != r) return@launch
             if (more == null) { android.util.Log.i("Chitram", "[vm] full follow-up gave nothing; first list stands"); return@launch }
-            if (more.sameNameFilm) noteSameNameFilm(r)
+            noteSameName(r, PlayPolicy.sameNameOf(more.sameNameFilm, more.sameNameState))
             val (updated, before) = joinSources(r) { list ->
                 Ranking.mergeMoreLanguages(list, more, preferred, g.codecs, pin, manualPin, r.runtimeMin).let { (l, u) -> l to (u to list.size) }
             } ?: return@launch
@@ -1624,7 +1638,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (pick.rows.isEmpty()) { android.util.Log.i("Chitram", "[race] hedge none (${pick.why}): ${head.provider} plays"); return }
         val movie = r.type != "tv"
         var h: RowRace.Hedge? = null
-        h = RowRace.Hedge(viewModelScope, head, pick.rows, r.runtimeMin, movie, strict = PlayPolicy.strictLength(sameNameFilm, pickedByHand = false),
+        h = RowRace.Hedge(viewModelScope, head, pick.rows, r.runtimeMin, movie, strict = PlayPolicy.strictLength(sameName == SameName.STRICT, pickedByHand = false),
             headBytesNow = { current?.id == head.id && (headBytesSeen || RowRace.mp4HasBytes(current?.progressive == true, player.totalBufferedDuration)) },
             probe = { s -> raceProbe(s) },
             onResult = { m -> if (raceRun === h) noteRace(m) },
@@ -1898,7 +1912,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val r = request ?: return
         if (!landed || judged || runtimeDone || phase != Phase.Playing) return
         val d = player.duration
-        when (PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != "tv", strict = strictNow(s))) {
+        // UNKNOWN also while no answer has settled the same-name lookup: a shorter copy waits
+        // here, with no note and no confirmation, and is judged on the next tick after it.
+        when (judgeNow(s, r, d)) {
             PlayPolicy.Runtime.UNKNOWN -> if ((r.runtimeMin ?: 0) <= 0) {
                 // TMDB has no runtime, so the check can never pass: a row that has
                 // played PLAYED_MS since landing is reported good (events.md item 2).
@@ -1938,28 +1954,36 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (landed || judged || runtimeDone || framedThisPlay || phase != Phase.Playing) return
         val d = player.duration
         if (!PlayPolicy.judgeBeforeFrame(d, player.isCurrentMediaItemDynamic)) return
-        val v = PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != "tv", strict = strictNow(s))
-        // A shorter version with a known full-length row of its language leaves before it shows.
+        val v = judgeNow(s, r, d)
+        // A shorter version with a known full-length row of its language leaves before it shows,
+        // also while the same-name lookup is unanswered (v UNKNOWN): the full row is right either way.
         // leaveShorter starts the next row (play() resets its checks): nothing is written after it.
-        if (v == PlayPolicy.Runtime.SHORTER) { leaveShorter(s, r, d); return }
+        if (v == PlayPolicy.Runtime.SHORTER || (v == PlayPolicy.Runtime.UNKNOWN &&
+                PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != "tv") == PlayPolicy.Runtime.SHORTER)) { leaveShorter(s, r, d); return }
         if (v != PlayPolicy.Runtime.MISMATCH) return
         runtimeDone = true
         android.util.Log.i("Chitram", "[runtime] ${s.provider}: judged before the first frame, ${System.currentTimeMillis() - playStartedAt}ms after play")
         rejectShort(s, r, d)
     }
 
-    /** sameNameFilm (server), except on the row the viewer picked by hand (PlayPolicy.strictLength). */
-    private fun strictNow(s: Source) = PlayPolicy.strictLength(sameNameFilm, pickedByHand = s.id == manualPickId)
+    /** The length verdict under the title's same-name state, except on the row the viewer picked by hand. */
+    private fun judgeNow(s: Source, r: PlayRequest, d: Long) =
+        PlayPolicy.judgeLength(r.runtimeMin, d, movie = r.type != "tv", sameName = sameName, pickedByHand = s.id == manualPickId)
 
     /**
-     * The answer says another film has this name. From now on the rule is strict; a
-     * shorter row already playing is judged again, unless the viewer picked it, and is
-     * rejected and reported as a runtime mismatch, as before.
+     * An answer (or no answer: [why]) about another film with this name. STRICT from now on:
+     * a shorter row already accepted is judged again, unless the viewer picked it, and is
+     * rejected and reported as a runtime mismatch, as before. A shorter row still waiting
+     * (UNKNOWN) is judged by [checkRuntime] on its next tick, under the new state.
      */
-    private fun noteSameNameFilm(r: PlayRequest) {
-        if (request != r || sameNameFilm) return
-        sameNameFilm = true
-        android.util.Log.i("Chitram", "[runtime] sameNameFilm: strict length rule for ${r.type}/${r.id}")
+    private fun noteSameName(r: PlayRequest, answer: SameName?, why: String? = null) {
+        if (request != r) return
+        val before = sameName
+        sameName = PlayPolicy.nextSameName(before, answer)
+        if (sameName == before) return
+        android.util.Log.i("Chitram", "[runtime] same-name ${before.name.lowercase()} -> ${sameName.name.lowercase()}${why?.let { " ($it)" } ?: ""}: " +
+            "${if (sameName == SameName.STRICT) "strict" else "two-level"} length rule for ${r.type}/${r.id}")
+        if (sameName != SameName.STRICT) return
         val s = current ?: return
         if (!runtimeDone || phase != Phase.Playing || s.id == manualPickId) return
         val d = player.duration

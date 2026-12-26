@@ -109,17 +109,18 @@ class LengthFactsTest {
     }
 
     @Test fun bothChecksAreStrictOnSameNameFilmUnlessPickedByHand() {
-        assertTrue(src.contains("private fun strictNow(s: Source) = PlayPolicy.strictLength(sameNameFilm, pickedByHand = s.id == manualPickId)"))
-        assertTrue(fn("checkRuntime").contains("PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != \"tv\", strict = strictNow(s))"))
-        assertTrue(fn("checkLengthEarly").contains("PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != \"tv\", strict = strictNow(s))"))
+        // The title's same-name state (SameNameStateTest), never strict on the viewer's own pick.
+        assertTrue(fn("judgeNow").contains("PlayPolicy.judgeLength(r.runtimeMin, d, movie = r.type != \"tv\", sameName = sameName, pickedByHand = s.id == manualPickId)"))
+        assertTrue(fn("checkRuntime").contains("when (judgeNow(s, r, d))"))
+        assertTrue(fn("checkLengthEarly").contains("val v = judgeNow(s, r, d)"))
     }
 
     @Test fun aLateSameNameFilmRejudgesTheShorterRowNowPlaying() {
-        val f = fn("noteSameNameFilm")
+        val f = fn("noteSameName")
         assertTrue(f.contains("s.id == manualPickId) return"))
         assertTrue(f.contains("rejectShort(s, r, d)"))
-        assertTrue(src.contains("if (resp.sameNameFilm) noteSameNameFilm(r)"))
-        assertTrue(src.contains("if (more.sameNameFilm) noteSameNameFilm(r)"))
+        assertTrue(src.contains("noteSameName(r, PlayPolicy.sameNameOf(resp.sameNameFilm, resp.sameNameState))"))
+        assertTrue(src.contains("noteSameName(r, PlayPolicy.sameNameOf(more.sameNameFilm, more.sameNameState))"))
     }
 
     @Test fun aShorterRowLeavesOnlyThroughShorterExitWithNoReport() {

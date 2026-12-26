@@ -12,6 +12,7 @@ import { streamFromRow } from './directRoute';
 import { clearSegments } from './segmentCache';
 import { hedgeRows, runHedge, raceMark, clearRaceMarks } from './startRace';
 import { requestKeyOf, keepRequest, playableFor } from './seekPreviewRules';
+import { nextSameNameFilm } from './lengthFacts';
 
 // The VM failed or found nothing: OneTouchTV resolved in this browser. Rows a
 // details-page prewarm already kept (30 min) cost no request; a prewarm still
@@ -86,9 +87,10 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   freezeForTitle(requestKey);
   const loadedFor = useRef(null);   // the request the last load() ran for
   const [stream, setStream] = useState(null);
-  // The server says another film has this name (answer sameNameFilm). It may
-  // come only with the ?full=1 answer; once true it holds for the title
-  // (lib/player/lengthFacts.js strictLength).
+  // The server says another film has this name, or its lookup has not
+  // answered (answer sameNameFilm / sameNameState). It may come only with the
+  // ?full=1 answer; a later 'none' clears it (lib/player/lengthFacts.js
+  // nextSameNameFilm, strictLength).
   const [sameNameFilm, setSameNameFilm] = useState(false);
   const [sources, setSources] = useState([]);
   const [currentSource, setCurrentSource] = useState(null);
@@ -249,7 +251,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
         } else if (plan?.why && ctx?.enabled) {
           try { console.info(`[race] hedge none why=${plan.why}`); } catch { /* log only */ }
         }
-        if (d.sameNameFilm) setSameNameFilm(true);
+        setSameNameFilm((prev) => nextSameNameFilm(prev, d));
         // `done` carries everything validated so far, including on a cache hit
         // where no per-provider events fire at all. Merge, do not replace.
         if (Array.isArray(d.sources) && d.sources.length) {
@@ -272,7 +274,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
       // non-Telugu row plays is switched to once by the player
       // (lib/player/lateTelugu.js, Player.jsx), not by this hook.
       onMore: (more, facts = {}) => {
-        if (facts.sameNameFilm) setSameNameFilm(true);
+        setSameNameFilm((prev) => nextSameNameFilm(prev, facts));
         setSources(prev => {
           const merged = [...prev];
           // toSource mints ids by index in EACH answer, so the full list

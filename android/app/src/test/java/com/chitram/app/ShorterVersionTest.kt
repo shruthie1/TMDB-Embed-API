@@ -93,7 +93,8 @@ class ShorterVersionTest {
     }
 
     @Test fun bothChecksUseTheTwoLevelRuleByTitleType() {
-        assertTrue(fn("checkRuntime").contains("PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != \"tv\""))
+        assertTrue(fn("judgeNow").contains("PlayPolicy.judgeLength(r.runtimeMin, d, movie = r.type != \"tv\""))
+        assertTrue(fn("checkRuntime").contains("when (judgeNow(s, r, d))"))
         assertTrue(fn("checkRuntime").contains("playShorter(s, r.runtimeMin!!, d)"))
         assertTrue(fn("checkLengthEarly").contains("PlayPolicy.lengthVerdict(r.runtimeMin, d, movie = r.type != \"tv\""))
     }

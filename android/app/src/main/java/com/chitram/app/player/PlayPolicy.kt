@@ -70,6 +70,35 @@ object PlayPolicy {
     /** The strict one-level rule applies: sameNameFilm, and not the viewer's own pick. */
     fun strictLength(sameNameFilm: Boolean, pickedByHand: Boolean): Boolean = sameNameFilm && !pickedByHand
 
+    // ---- Same-name lookup state (server sameNameState, 2026-12-26) --------------
+    //
+    // A shorter copy (0.6 to 0.82) plays as a shorter version only once an answer says
+    // no film with this name exists ("none"). "found", "pending" and "failed" are strict.
+    // Before any answer the title is UNKNOWN: a shorter verdict waits, with no note and no
+    // confirmation, until an answer settles it. No answer from the VM counts as failed.
+
+    enum class SameName { UNKNOWN, NONE, STRICT }
+
+    /** One answer's information: STRICT, NONE, or null (tv, or an answer without the state). */
+    fun sameNameOf(sameNameFilm: Boolean, state: String?): SameName? = when {
+        sameNameFilm || state == "found" || state == "pending" || state == "failed" -> SameName.STRICT
+        state == "none" -> SameName.NONE
+        else -> null
+    }
+
+    /** The title's state after an answer (web lengthFacts.nextSameNameFilm). An answer without the state reads as before: NONE. */
+    fun nextSameName(prev: SameName, answer: SameName?): SameName =
+        answer ?: if (prev == SameName.UNKNOWN) SameName.NONE else prev
+
+    /**
+     * [lengthVerdict] under the title's state. UNKNOWN: a shorter copy waits ([Runtime.UNKNOWN]).
+     * The viewer's own pick is never held or judged strictly.
+     */
+    fun judgeLength(runtimeMin: Int?, durationMs: Long, movie: Boolean, sameName: SameName, pickedByHand: Boolean): Runtime {
+        val v = lengthVerdict(runtimeMin, durationMs, movie, strict = strictLength(sameName == SameName.STRICT, pickedByHand))
+        return if (v == Runtime.SHORTER && sameName == SameName.UNKNOWN && !pickedByHand) Runtime.UNKNOWN else v
+    }
+
     /** The row's durationSec reaches 0.82 of the runtime. */
     fun fullLengthKnown(s: Source, runtimeMin: Int?): Boolean {
         val d = s.durationSec ?: return false

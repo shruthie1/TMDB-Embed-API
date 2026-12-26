@@ -3,7 +3,10 @@ import { RUNTIME_MIN_RATIO } from './runtimeCheck';
 
 // What the server knows about a film's length (2026-12-24, APK PlayPolicy):
 //   answer `sameNameFilm: true` another film with the same name exists within a
-//                               year; a shorter copy may be that film.
+//                               year, or the lookup has not answered
+//                               (`sameNameState` 'pending' or 'failed'): a
+//                               shorter copy may be that film. 'none' only:
+//                               a shorter copy plays as a shorter version.
 //   row `durationSec`           the row's measured length; unknown when absent.
 //   row `lengthSuspect: true`   sinks below every row (backend.js rankSources).
 // Unknown lengths change nothing.
@@ -28,6 +31,17 @@ export function knownShort(s, runtimeMin) {
 export function shareLanguage(a, b) {
   const mine = new Set((a?.languages || []).map(langKey).filter(Boolean));
   return (b?.languages || []).map(langKey).some((l) => l && mine.has(l));
+}
+
+/**
+ * The title's sameNameFilm after an answer (backend answerFacts). Strict facts
+ * ('found', 'pending', 'failed') set it; 'none' clears it, so a later answer
+ * settles an earlier unknown; an answer with neither keeps it.
+ */
+export function nextSameNameFilm(prev, facts = {}) {
+  if (facts?.sameNameFilm === true) return true;
+  if (facts?.sameNameState === 'none') return false;
+  return Boolean(prev);
 }
 
 /** The strict one-level rule applies: sameNameFilm, and not the viewer's own pick. */
