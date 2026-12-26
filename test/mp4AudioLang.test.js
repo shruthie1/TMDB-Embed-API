@@ -5,7 +5,8 @@
 // trak first, then the sound trak; mdhd lang "tel" on the sound track.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { audioLangOfMp4 } = require('../lib/mmhub/mp4AudioLang');
+const { mp4InfoOf } = require('../lib/mmhub/mp4AudioLang');
+const audioLangOfMp4 = async (read) => (await mp4InfoOf(read)).lang;
 const { buildTestMp4 } = require('./fixtures/multimovies/mp4Fixture');
 
 function reader(buf) {
@@ -45,7 +46,6 @@ test('not an mp4, or a read that fails: null', async () => {
 // The film length from mvhd, read from the same bytes (no extra range).
 // Leo 949229, 2026-12-24: the three VidBolt "Telugu" bcdnt files state
 // 6407.4 s - Netflix's animated Leo, not Vijay's (9686.8 s Kannada file).
-const { mp4InfoOf } = require('../lib/mmhub/mp4AudioLang');
 test('mvhd length comes with the language, in the same reads (v0 and v1)', async () => {
     const v0 = buildTestMp4({ timescale: 1000, duration: 6407456, tracks: [{ handler: 'vide', lang: 'eng' }, { handler: 'soun', lang: 'tel' }] });
     const r0 = reader(v0);
