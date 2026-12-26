@@ -82,7 +82,6 @@ const BYPASS_PATH_PREFIXES = [
   '/api/health',
   '/api/playback',
   '/api/vm',
-  '/api/lab',
   '/api/cron',
   '/m3u8-proxy',       // Express playlist relay
   '/ts-proxy',         // Express segment relay
@@ -92,7 +91,6 @@ const BYPASS_PATH_PREFIXES = [
   '/castle-demux',
   '/stats',            // operator pages (cookie-gated)
   '/providers',
-  '/lab',
 ];
 
 /* Media containers and segment/manifest extensions, matched on the path. */
