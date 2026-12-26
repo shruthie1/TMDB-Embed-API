@@ -10,11 +10,26 @@ object Favourites {
     @Volatile var active: Set<String> = emptySet()
         private set
 
-    /** Snapshot of the records' favourites that are on for the APK. */
-    fun begin() { active = ProviderRecords.all().filter { it.on && ProviderRecords.favourite(it.id) }.map { it.id }.toSet() }
+    /**
+     * Admin order shares by provider id ([Lift.adminShares]) of the same records, read
+     * with [active]. The server lifts its own rows by admin order; a row found on the
+     * device never passed through it, so the device adds the same lift (review 2026-12-26).
+     */
+    @Volatile var adminShares: Map<String, Double> = emptyMap()
+        private set
 
-    /** Tests. */
-    internal fun set(ids: Set<String>) { active = ids.map { it.lowercase() }.toSet() }
+    /** Snapshot of the records' favourites that are on for the APK, and their admin order. */
+    fun begin() {
+        val all = ProviderRecords.all()
+        active = all.filter { it.on && ProviderRecords.favourite(it.id) }.map { it.id }.toSet()
+        adminShares = Lift.adminShares(all)
+    }
+
+    /** Tests. Also forgets the admin order. */
+    internal fun set(ids: Set<String>) { active = ids.map { it.lowercase() }.toSet(); adminShares = emptyMap() }
+
+    /** The admin order share of [provider] in this title's snapshot; 0 when it has no order. */
+    fun admin(provider: String?): Double = provider?.let { adminShares[it.lowercase()] } ?: 0.0
 
     fun of(provider: String?): Boolean = provider != null && provider.lowercase() in active
 }

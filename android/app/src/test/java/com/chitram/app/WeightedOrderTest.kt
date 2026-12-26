@@ -289,4 +289,42 @@ class WeightedOrderTest {
         val rows = Ranking.rank(listOf(row("castletv", "720p"), row("multimovies", "1080p")), "Telugu")
         assertEquals("multimovies-1080p", ids(PlayPolicy.ordered(rows, emptySet(), "Telugu", 1080)).first())
     }
+
+    // ---- Admin order reaches rows found on the device (review 2026-12-26) -----
+    // The server lifts its own rows by admin order; a device row (Mapple, NetMirror)
+    // never passed through it. The device adds the same admin lift: favourite +
+    // direct + admin, as test/fixtures/order-cases.json says. Web twin:
+    // web/test/favouriteOrder.test.js "admin order".
+
+    @Test fun adminOrderLiftsADeviceRow() {
+        live("""{"id":"mapple","order":1}""")
+        Favourites.begin()
+        assertEquals(1.0, Favourites.admin("mapple"), 1e-9)
+        assertEquals(0.0, Favourites.admin("castletv"), 1e-9)
+        // Same language, quality and direct play: the top admin order goes first.
+        assertEquals(listOf("mapple-1080p", "castletv-1080p"), rank(row("castletv", "1080p", direct = true), row("mapple", "1080p", device = "mapple")))
+        // Two quality steps lower: the better picture still plays first (section 6 table).
+        assertEquals(listOf("castletv-1080p", "mapple-480p"), rank(row("castletv", "1080p", direct = true), row("mapple", "480p", device = "mapple")))
+        // Never above playable Telugu.
+        assertEquals("castletv-720p", rank(row("castletv", "720p", direct = true), row("mapple", "1080p", listOf("Hindi"), device = "mapple")).first())
+    }
+
+    @Test fun adminLiftIsTheServersShareFirstFullLastLeast() {
+        live("""{"id":"castletv","order":2},{"id":"mapple","order":1},{"id":"vidrift","order":3}""")
+        Favourites.begin()
+        assertEquals(1.0, Favourites.admin("mapple"), 1e-9)
+        assertEquals(2.0 / 3, Favourites.admin("castletv"), 1e-9)
+        assertEquals(1.0 / 3, Favourites.admin("vidrift"), 1e-9)
+        assertEquals(Lift.weights.getValue("direct") + Lift.weights.getValue("admin") * 2.0 / 3,
+            Ranking.deviceLift(row("castletv", "1080p", direct = true)), 1e-9)
+        // A lower admin order does not pass a higher one.
+        assertEquals(listOf("mapple-1080p", "castletv-1080p"), rank(row("mapple", "1080p", device = "mapple"), row("castletv", "1080p", direct = true)))
+    }
+
+    @Test fun adminOrderIsReadOncePerTitle() {
+        live("""{"id":"mapple","order":1}""")
+        Favourites.begin()
+        live("""{"id":"castletv","order":1}""")
+        assertEquals(listOf("mapple-1080p", "castletv-1080p"), rank(row("castletv", "1080p", direct = true), row("mapple", "1080p", device = "mapple")))
+    }
 }

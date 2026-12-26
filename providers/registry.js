@@ -168,6 +168,9 @@ function noteUpstream(providerInfo, module, outcome, ctx, err = null, { notListe
   const u = module && module.UPSTREAM;
   if (!u) return;
   if (outcome === 'ok') { upstream.noteOk(u.name); keys.noteKeyOk(u.name); return; }
+  // A failing child (err.failedProvider, linked providers) is not this
+  // provider's host failing: no host streak, no rediscover.
+  if (outcome === 'fail' && err && err.failedProvider && err.failedProvider !== providerInfo.name) return;
   // Soak 1 (2026-11-22 09:12:54Z): a provider error marked titleEmpty (the
   // host answered, its page parsed, the title has no rows: vidrift
   // orionStreams null, VidBolt 2xx with no source) is an empty, not a fail.
@@ -449,7 +452,8 @@ function createFetchFunction(providerInfo) {
       // rows the marker must survive normalisation so the caller does not
       // cache an incomplete answer.
       if (result.upstreamError && result.length === 0) {
-        throw Object.assign(new Error(String(result.upstreamError)), result.titleEmpty === true ? { titleEmpty: true } : {});
+        throw Object.assign(new Error(String(result.upstreamError)), result.titleEmpty === true ? { titleEmpty: true } : {},
+          result.failedProvider ? { failedProvider: result.failedProvider } : {});
       }
 
       // Add provider name if not present, then normalise to the canonical
@@ -457,6 +461,9 @@ function createFetchFunction(providerInfo) {
       // is shaped identically regardless of what that provider emits.
       const out = normaliseStreams(result.map(s => ({ ...s, provider: s.provider || providerInfo.name })));
       if (result.upstreamError) out.upstreamError = result.upstreamError;
+      // The failing child a linked provider named (gdmirror, cineverse):
+      // apiServer charges the child, not this provider.
+      if (result.failedProvider) out.failedProvider = result.failedProvider;
       if (result.drops) out.drops = result.drops;
       if (droppedAll) out.droppedAll = true;
       // `notListed`: the provider's catalogue answered that it lacks this

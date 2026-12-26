@@ -78,6 +78,16 @@ object Lift {
         return out
     }
 
+    /**
+     * Admin order as a share of the `admin` weight, by provider id: the first gets 1,
+     * the last 1/n, no order none. The server's lib/ordering/lift.js adminLifts
+     * divided by the weight (web: web/lib/player/lift.js adminShares).
+     */
+    fun adminShares(records: Collection<ProviderRecord>): Map<String, Double> {
+        val ordered = records.filter { it.order != null }.sortedBy { it.order!! }
+        return ordered.mapIndexed { i, r -> r.id to (ordered.size - i).toDouble() / ordered.size }.toMap()
+    }
+
     /** Weights of the live resolve-config `ordering`, else the shipped defaults. Swapped whole. */
     @Volatile var weights: Map<String, Double> = emptyMap()
         get() = field.ifEmpty { DEFAULTS }

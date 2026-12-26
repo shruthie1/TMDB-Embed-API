@@ -58,3 +58,14 @@ export function order(items, weights, extra = null) {
   });
   return out;
 }
+
+/**
+ * Admin order as a share of the `admin` weight, by provider id: the first gets
+ * 1, the last 1/n, no order none. The server's adminLifts divided by the
+ * weight; the device multiplies it back (weightedOrder rowLift).
+ */
+export function adminShares(list) {
+  const ordered = (Array.isArray(list) ? list : []).filter((r) => r && typeof r.order === 'number' && Number.isFinite(r.order))
+    .sort((a, b) => a.order - b.order);
+  return new Map(ordered.map((r, i) => [r.id, (ordered.length - i) / ordered.length]));
+}

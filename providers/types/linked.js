@@ -42,9 +42,21 @@ function childFailure(text, selfId = null) {
     return null;
 }
 
-/** A contract result with the failing child named (only when a child failed). */
+// The parent's own faults in a linked error text (lib/mmhub/linkedResolver.js):
+// its embed page or a sub-page answered badly, its directory, the walk ran
+// out, or the MultiMovies page (its link finder) was unreachable.
+const OWN_FAULT = /(?:^|[\s(,])(?:linked-http-\d+|linked-page|directory-partial|discovery-incomplete|runtime-mismatch)(?=[,)]|$)|catalog lookup unavailable/;
+
+/** Pure: true when a linked error text names a fault of the parent itself. */
+function ownFault(text) { return OWN_FAULT.test(String(text || '')); }
+
+/**
+ * A contract result with the failing child named, only when a child is the
+ * whole cause. A parent fault beside it keeps the failure on the parent.
+ */
 function withFailedProvider(r, selfId) {
     if (!r || r.failedProvider || !['partial', 'broken', 'blocked', 'throttled'].includes(r.status)) return r;
+    if (ownFault(r.reason)) return r;
     const child = childFailure(r.reason, selfId);
     if (child) r.failedProvider = child;
     return r;
@@ -196,4 +208,4 @@ function create(record, opts = {}) {
     return { resolve, legacy };
 }
 
-module.exports = { create, childFailure, withFailedProvider, linkFacts, ENGINE_DEFAULTS, _reset() { generation++; } };
+module.exports = { create, childFailure, ownFault, withFailedProvider, linkFacts, ENGINE_DEFAULTS, _reset() { generation++; } };

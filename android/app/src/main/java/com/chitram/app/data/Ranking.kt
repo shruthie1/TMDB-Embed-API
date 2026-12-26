@@ -450,7 +450,7 @@ object Ranking {
 
     /**
      * Today's order (the sort below), then the weighted order on top (Lift,
-     * docs/provider-architecture.md section 6): favourite and direct-here lift move a
+     * docs/provider-architecture.md section 6): favourite, admin order and direct-here lift move a
      * row up inside its group while the lift covers the cost. Group: every key the sort
      * puts above the server's order (lengthSuspect, unsupported, Telugu or not, and
      * langRankOrder outside Telugu). With no favourite and every row direct (or every
@@ -481,9 +481,16 @@ object Ranking {
     fun directHere(s: Source): Boolean =
         (s.onDevice != null || !s.directUrl.isNullOrEmpty() || s.proxyUrl != null) && ProviderRecords.get(s.provider)?.needsProxy != true
 
-    /** Favourite weight if the row's provider is a favourite, plus direct weight if it plays direct here. */
-    fun deviceLift(s: Source, w: Map<String, Double> = Lift.weights, favourites: Set<String> = Favourites.active): Double =
-        (if (s.provider.lowercase() in favourites) w.getValue("favourite") else 0.0) + (if (directHere(s)) w.getValue("direct") else 0.0)
+    /**
+     * Favourite weight if the row's provider is a favourite, plus its admin order share
+     * of the admin weight ([Favourites.adminShares]), plus direct weight if it plays
+     * direct here. Web twin: weightedOrder.js rowLift.
+     */
+    fun deviceLift(s: Source, w: Map<String, Double> = Lift.weights, favourites: Set<String> = Favourites.active,
+                   admin: Map<String, Double> = Favourites.adminShares): Double =
+        (if (s.provider.lowercase() in favourites) w.getValue("favourite") else 0.0) +
+            (admin[s.provider.lowercase()] ?: 0.0) * w.getValue("admin") +
+            (if (directHere(s)) w.getValue("direct") else 0.0)
 
     /** The row's facts: the server's, else the step from its height. A refused row is known bad. */
     fun facts(s: Source): Lift.Facts {
@@ -494,7 +501,8 @@ object Ranking {
     private fun lifted(base: List<Source>, group: (Int) -> Any, extra: (Int, Int) -> Double): List<Source> {
         val w = Lift.weights
         val fav = Favourites.active
-        val items = base.indices.map { i -> Lift.Item(group(i), deviceLift(base[i], w, fav), facts(base[i])) }
+        val admin = Favourites.adminShares
+        val items = base.indices.map { i -> Lift.Item(group(i), deviceLift(base[i], w, fav, admin), facts(base[i])) }
         if (items.all { it.lift == items[0].lift }) return base
         return Lift.order(items, w, extra).map { base[it] }
     }

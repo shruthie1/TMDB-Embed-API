@@ -1,12 +1,14 @@
 // The device half of the weighted order (docs/provider-architecture.md
-// section 6). The server already applied admin order; this adds the favourite
-// lift (an admin setting: `favourite` on the provider record, owner
-// 2026-12-26) and the direct lift for a row that plays direct in THIS browser
-// (route.web `direct` with a direct URL: toSource webDirectUrl). APK twin:
-// Ranking.rank and Ranking.menuOrder.
-import { order, qualityStep, BAD_FULL } from './lift';
+// section 6). This adds the favourite lift (an admin setting: `favourite` on
+// the provider record, owner 2026-12-26), the admin order lift (`order` on the
+// record) and the direct lift for a row that plays direct in THIS browser
+// (route.web `direct` with a direct URL: toSource webDirectUrl). The server
+// lifts its own rows by admin order too; a row made in the browser (OneTouch)
+// never passed through it (review 2026-12-26). APK twin: Ranking.rank and
+// Ranking.menuOrder.
+import { order, qualityStep, BAD_FULL, adminShares } from './lift';
 import { heightOf } from './trackChoices';
-import { orderingWeights, favouriteIds, providerIds } from '../providers';
+import { orderingWeights, favouriteIds, providerIds, allProviders } from '../providers';
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -24,14 +26,16 @@ export function rowFacts(s) {
   return facts;
 }
 
-// The favourite set and weights, read once per title (freezeForTitle), so a
+const contextNow = () => ({ favourites: favouriteIds(), admin: adminShares(allProviders()), weights: orderingWeights() });
+
+// The favourite set, admin order and weights, read once per title (freezeForTitle), so a
 // live list that lands mid-title never reorders what is playing.
 let frozen = null;
 
 /** Read the favourite set and weights for `titleKey`; a call with the same key keeps them. */
 export function freezeForTitle(titleKey) {
   if (frozen && frozen.key === titleKey) return frozen.ctx;
-  frozen = { key: titleKey, ctx: { favourites: favouriteIds(), weights: orderingWeights() } };
+  frozen = { key: titleKey, ctx: contextNow() };
   return frozen.ctx;
 }
 
@@ -40,16 +44,22 @@ export function _resetFrozen() { frozen = null; }
 
 /** The context ordering reads: the open title's frozen set, else the current records. */
 export function liftContext() {
-  return frozen ? frozen.ctx : { favourites: favouriteIds(), weights: orderingWeights() };
+  return frozen ? frozen.ctx : contextNow();
 }
 
 /** A row is a favourite when any provider id in its name is ("a+b" rows too). */
 export const isFavouriteRow = (s, favourites) => Boolean(s && favourites.size && providerIds(s.provider).some((id) => favourites.has(id)));
 
-/** Favourite weight if its provider is a favourite, plus direct weight if it plays direct here. */
+/**
+ * Favourite weight if its provider is a favourite, plus the admin share of the
+ * admin weight (the row's exact provider id, as the server reads it), plus
+ * direct weight if it plays direct here.
+ */
 export function rowLift(s, ctx = liftContext()) {
   if (!s) return 0;
+  const admin = ctx.admin ? ctx.admin.get(String(s.provider || '').toLowerCase()) || 0 : 0;
   return (isFavouriteRow(s, ctx.favourites) ? ctx.weights.favourite : 0)
+    + admin * ctx.weights.admin
     + (s.webDirectUrl ? ctx.weights.direct : 0);
 }
 

@@ -195,3 +195,41 @@ describe('server menu order (orderMenuChoices)', () => {
     expect(orderMenuChoices(videoChoices(sources)).map((c) => c.source.provider)).toEqual(['vidrock', 'castletv', 'nexus']);
   });
 });
+
+// Review 2026-12-26: the server lifts its own rows by admin order; a row made
+// in this browser (OneTouch) never passed through it. The browser adds the same
+// admin lift: favourite + direct + admin (test/fixtures/order-cases.json).
+// APK twin: WeightedOrderTest "adminOrderLiftsADeviceRow".
+describe('admin order reaches rows found in the browser', () => {
+  const deviceRow = (provider, q = '1080p', langs = ['Telugu']) => row(provider, { q, langs, direct: true });
+
+  it('the top admin order goes first at equal quality; two steps lower it stays below; never above Telugu', async () => {
+    await live([{ id: 'onetouchtv', order: 1 }]);
+    _resetFrozen();
+    expect(liftContext().admin.get('onetouchtv')).toBe(1);
+    expect(ids(rankSources([row('castletv', { direct: true }), deviceRow('onetouchtv')]))).toEqual(['onetouchtv', 'castletv']);
+    expect(ids(rankSources([row('castletv', { direct: true }), deviceRow('onetouchtv', '480p')]))).toEqual(['castletv', 'onetouchtv']);
+    expect(ids(rankSources([row('castletv', { q: '720p', direct: true }), deviceRow('onetouchtv', '1080p', ['Hindi'])]))[0]).toBe('castletv');
+  });
+
+  it('same share as the server: first full, last least, no order none', async () => {
+    const lift = await import('../../lib/ordering/lift.js');
+    const list = [{ id: 'castletv', order: 2 }, { id: 'onetouchtv', order: 1 }, { id: 'vidrift', order: 3 }];
+    await live(list);
+    _resetFrozen();
+    const server = lift.default.adminLifts(list, DEFAULTS);
+    for (const id of ['castletv', 'onetouchtv', 'vidrift', 'mapple']) {
+      expect(liftContext().admin.get(id) || 0).toBeCloseTo(server.get(id) || 0, 9);
+    }
+  });
+
+  it('read once per title', async () => {
+    await live([{ id: 'onetouchtv', order: 1 }]);
+    _resetFrozen();
+    freezeForTitle('movie:7');
+    _resetProviders();
+    await live([{ id: 'castletv', order: 1 }]);
+    freezeForTitle('movie:7');
+    expect(ids(rankSources([row('castletv', { direct: true }), deviceRow('onetouchtv')]))).toEqual(['onetouchtv', 'castletv']);
+  });
+});

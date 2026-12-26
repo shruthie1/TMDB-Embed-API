@@ -571,6 +571,8 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
   const running = providerInflight.get(ck);
   if (running && running.configRevision === revision) return running;
   const changed = () => ({ outcome: 'error', ms: null, streams: [], error: 'provider configuration changed during lookup' });
+  // The child a linked provider named as the cause of its failure, or null.
+  const childOf = (x) => (x && typeof x.failedProvider === 'string' && x.failedProvider && x.failedProvider !== name ? x.failedProvider : null);
   // How a run ended: counted, cached and logged. Also used for a run that ends
   // after its probation cut.
   // `late` also names the cache entry seen when the run began: a full entry
@@ -594,8 +596,12 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
     // PROVIDER_PARTIAL_TTL_MS only: the full TTL would hide the missing row
     // (often the Telugu one) for 30 min after a blip that lasted seconds.
     if (r && r.upstreamError) {
-      recordProviderOutcome(name, n > 0 ? 'hit' : 'error', ms, n, titleIsResolvable, titleKey);
-      console.log(`[api] provider-partial ${name} tmdbId=${ctx.tmdbId} rows=${n} reason=${String(r.upstreamError).slice(0, 120)}`);
+      // A failing child (gdmirror/cineverse running vidrift, review
+      // 2026-12-26 F2) was already counted by the child's own run: no
+      // breaker miss for the parent.
+      const child = childOf(r);
+      recordProviderOutcome(name, n > 0 ? 'hit' : 'error', ms, n, titleIsResolvable && !(child && n === 0), titleKey);
+      console.log(`[api] provider-partial ${name} tmdbId=${ctx.tmdbId} rows=${n} reason=${String(r.upstreamError).slice(0, 120)}${child && !n ? ` child=${child} not counted toward breaker` : ''}`);
       if (n > 0 && !superseded) {
         providerHitSet(ck, Object.assign([...r], { partialError: String(r.upstreamError).slice(0, 200) }),
           PROVIDER_PARTIAL_TTL_MS);
@@ -632,6 +638,16 @@ function fetchProviderShared(prov, ck, ctx, { titleIsResolvable, titleKey }) {
     // answer stays unknown, so it is still returned as an error outcome.
     if (e && e.selfImposed === true) {
       console.log(`[api] provider ${name} held back tmdbId=${ctx.tmdbId}: ${e.message}, not counted toward breaker`);
+      return { outcome: 'error', ms: null, streams: [], error: String(e.message || e).slice(0, 200) };
+    }
+    // A linked provider whose child failed (e.failedProvider, set by
+    // providers/types/linked.js): the child's own run already counted it.
+    // No breaker miss, no throttle, no lastErr for the parent; its own page
+    // and link-finder faults carry no failedProvider and still count.
+    const child = childOf(e);
+    if (child) {
+      recordProviderOutcome(name, 'error', Date.now()-t0, 0, false, titleKey);
+      console.log(`[api] provider ${name} child ${child} failed tmdbId=${ctx.tmdbId}: counted against ${child}, not toward ${name}'s breaker`);
       return { outcome: 'error', ms: null, streams: [], error: String(e.message || e).slice(0, 200) };
     }
     const titleEmpty = !!(e && e.titleEmpty === true);
