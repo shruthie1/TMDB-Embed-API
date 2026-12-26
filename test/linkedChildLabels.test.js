@@ -54,3 +54,9 @@ test('a child row keeps its languages, audio, source and flags through GD mirror
     assert.deepEqual(served.get('https://cdn.example/vf-muxed.m3u8').languages, ['Telugu']);
     assert.deepEqual(served.get('https://cdn.example/mm-name.m3u8').languages, ['Telugu']);
 });
+
+test('a child row with an empty language list is still read from its coded audio track', () => {
+    const { taggedChild } = require('../lib/mmhub/linkedResolver');
+    const row = taggedChild({ url: 'https://cdn.example/coded.m3u8', languages: [], audio: [{ languageCode: 'te' }] }, 'gdmirror', 'GD mirror');
+    assert.deepEqual(row.languages, ['Telugu']);
+});
