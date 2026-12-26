@@ -15,9 +15,9 @@ function stub(fronts) {
         const u = new URL(String(url));
         const headers = { get: () => null, getSetCookie: () => [] };
         const res = (o, raw) => ({ ok: true, status: 200, headers, json: async () => o, text: async () => (raw ?? JSON.stringify(o)) });
-        if (u.pathname === '/api/ui/session') return res({ token: 'RT' });
+        if (u.pathname === '/api/ui/bootstrap') return res({ token: 'RT' });
         if (u.pathname === '/api/media-session') return res({ token: 'ST' });
-        if (u.pathname === '/api/encrypt') {
+        if (u.pathname === '/api/media/prepare') {
             const src = JSON.parse(opts.body).data.source;
             let mode = fronts[src];
             if (mode && typeof mode === 'object') {

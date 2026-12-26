@@ -446,9 +446,9 @@
     "https://mapple.fun"
    ],
    "watchPath": "/watch/{type}/{id}",
-   "sessionPath": "/api/ui/session",
+   "sessionPath": "/api/ui/bootstrap",
    "mediaSessionPath": "/api/media-session",
-   "encryptPath": "/api/encrypt",
+   "encryptPath": "/api/media/prepare",
    "encryptEndpoint": "stream-encrypted",
    "fronts": [
     "s25",

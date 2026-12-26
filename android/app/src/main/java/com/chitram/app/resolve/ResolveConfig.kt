@@ -35,9 +35,9 @@ data class MappleConfig(
     val enabled: Boolean = true,
     val bases: List<String> = listOf("https://mapple.fun"),
     val watchPath: String = "/watch/{type}/{id}",
-    val sessionPath: String = "/api/ui/session",
+    val sessionPath: String = "/api/ui/bootstrap",
     val mediaSessionPath: String = "/api/media-session",
-    val encryptPath: String = "/api/encrypt",
+    val encryptPath: String = "/api/media/prepare",
     val encryptEndpoint: String = "stream-encrypted",
     val fronts: List<String> = listOf("s25", "mapple", "s2", "s28", "s27", "s10", "s19", "s4", "s12", "s6", "s7", "s8", "s16"),
     /** The site player's own per-front timeouts; other fronts get defaultFrontTimeoutMs. */

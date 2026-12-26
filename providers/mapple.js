@@ -9,14 +9,14 @@
 // THE CHAIN (all four steps are required; skipping any returns a 200 with an
 // unusable body, which is what made this look like a fingerprint gate):
 //   1. GET  /watch/<type>/<id>      -> sets _mapple_site cookies
-//   2. POST /api/request-token      -> requestToken
+//   2. POST /api/ui/bootstrap       -> requestToken
 //   3. POST /api/playback-init      -> streamToken, sometimes behind a PoW
-//   4. POST /api/encrypt            -> a signed path, then GET it for the m3u8
+//   4. POST /api/media/prepare      -> a signed path, then GET it for the m3u8
 //
 // TRAPS, each one measured the hard way:
 //   - The key is `mediaId`, NOT `tmdbId`. A wrong key returns 400
 //     "Unsupported encryption request".
-//   - `requestToken` must be at the TOP LEVEL of the /api/encrypt body as well
+//   - `requestToken` must be at the TOP LEVEL of the /api/media/prepare body as well
 //     as inside `data`. Omitting the top-level copy still returns 200, but the
 //     blob it hands back resolves to `playback-unavailable`.
 //   - The PoW nonce is nested under `pow:{challengeId, nonce}` and sent as a
@@ -45,8 +45,12 @@ const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
 // /_next/static chunks): /api/request-token -> /api/ui/session and
 // /api/playback-init -> /api/media-session. The old init path answered 401
 // "Invalid request token", so mapple returned 0 on every title (14/14 bench).
-const REQUEST_TOKEN_PATH = process.env.MAPPLE_REQUEST_TOKEN_PATH || '/api/ui/session';
+// Renamed again by 2026-12-26: /api/ui/session answers 403 "Forbidden"; the
+// page POSTs /api/ui/bootstrap for the token and /api/media/prepare (same
+// body as the old /api/encrypt) for the signed path.
+const REQUEST_TOKEN_PATH = process.env.MAPPLE_REQUEST_TOKEN_PATH || '/api/ui/bootstrap';
 const PLAYBACK_INIT_PATH = process.env.MAPPLE_PLAYBACK_INIT_PATH || '/api/media-session';
+const ENCRYPT_PATH = process.env.MAPPLE_ENCRYPT_PATH || '/api/media/prepare';
 
 const SESSION_TTL_MS = Number(process.env.MAPPLE_SESSION_TTL_MS) || 10 * 60 * 1000;
 
@@ -346,7 +350,7 @@ async function getMappleStreams(tmdbId, mediaType = 'movie', seasonNum = null, e
             let out = null;
             let streamUrl = '';
             try {
-                const enc = await goJson(jar, `${mappleBase()}/api/encrypt`, {
+                const enc = await goJson(jar, `${mappleBase()}${ENCRYPT_PATH}`, {
                     method: 'POST',
                     headers: { 'content-type': 'application/json' },
                     // requestToken twice, deliberately - see the header note.

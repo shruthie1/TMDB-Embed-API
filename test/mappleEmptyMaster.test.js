@@ -12,9 +12,9 @@ function stub(masters, calls) {
         calls.push(`${opts.method || 'GET'} ${u.pathname}${u.search}`);
         const headers = { get: () => null, getSetCookie: () => [] };
         const res = (o, status = 200, raw) => ({ ok: status < 400, status, headers, json: async () => o, text: async () => (raw ?? JSON.stringify(o)) });
-        if (u.pathname === '/api/ui/session') return res({ token: 'RT' });
+        if (u.pathname === '/api/ui/bootstrap') return res({ token: 'RT' });
         if (u.pathname === '/api/media-session') return res({ token: 'ST' });
-        if (u.pathname === '/api/encrypt') {
+        if (u.pathname === '/api/media/prepare') {
             const src = JSON.parse(opts.body).data.source;
             return res(src in masters ? { url: `/api/stream?src=${src}` } : {});
         }

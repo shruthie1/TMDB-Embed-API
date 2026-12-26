@@ -36,9 +36,9 @@ import java.util.concurrent.TimeUnit
  * Same chain as providers/mapple.js, proved end to end from a residential IP
  * on 2026-11-20 (Salaar 770906 on front s12, 14 audio tracks, Telugu first):
  *   1. GET  /watch/<type>/<id>       sets cookies
- *   2. POST /api/ui/session          requestToken
+ *   2. POST /api/ui/bootstrap        requestToken (was /api/ui/session until 2026-12-26)
  *   3. POST /api/media-session       streamToken, behind a PoW (difficulty 18)
- *   4. POST /api/encrypt per front   signed path; GET it -> stream_url (the master)
+ *   4. POST /api/media/prepare per front   signed path (was /api/encrypt); GET it -> stream_url (the master)
  * Every path, the front list and the hosts come from [MappleConfig].
  *
  * Self-recovery: the session host heals through [HostBook]; per-front outcomes

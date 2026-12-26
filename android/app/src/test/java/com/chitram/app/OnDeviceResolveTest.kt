@@ -100,7 +100,7 @@ class OnDeviceResolveTest {
         val path = r.requestUrl!!.encodedPath
         when {
             path.startsWith("/watch/") -> MockResponse().addHeader("Set-Cookie", "_mapple_site=c1; Path=/; HttpOnly").setBody("<html/>").setHeadersDelay(gateDelayMs, TimeUnit.MILLISECONDS)
-            path == "/api/ui/session" ->
+            path == "/api/ui/bootstrap" ->
                 if (!sessionOk()) MockResponse().setResponseCode(503)
                 else if (r.getHeader("Cookie")?.contains("_mapple_site=c1") == true) json("""{"token":"RT"}""") else json("""{"error":"no cookie"}""")
             path == "/api/media-session" -> {
@@ -117,7 +117,7 @@ class OnDeviceResolveTest {
                     else -> json("""{"requiresPow":true,"pow":{"challenge":"chal","difficulty":8,"challengeId":"cid"}}""")
                 }
             }
-            path == "/api/encrypt" -> {
+            path == "/api/media/prepare" -> {
                 // Optional gate: hold every encrypt until N have arrived, so no front can
                 // finish (and free a slot) before the whole first wave has started.
                 encryptGate()?.let { g -> g.countDown(); check(g.await(20, TimeUnit.SECONDS)) { "first wave never reached 4 encrypts" } }
@@ -223,10 +223,10 @@ class OnDeviceResolveTest {
         // Next resolve: the remembered front first, the failed one (s25) skipped.
         seen.clear()
         assertNotNull(m.resolve(mappleCfg("s25", "mapple", "s12", "s4"), "movie", 770906))
-        val encrypts = seen.filter { it.requestUrl!!.encodedPath == "/api/encrypt" }
+        val encrypts = seen.filter { it.requestUrl!!.encodedPath == "/api/media/prepare" }
         assertEquals(1, encrypts.size)
         assertTrue(encrypts.single().body.clone().readUtf8().contains("\"source\":\"s12\""))
-        // Session reused: no second /watch or /api/ui/session.
+        // Session reused: no second /watch or /api/ui/bootstrap.
         assertTrue(seen.none { it.requestUrl!!.encodedPath.startsWith("/watch/") })
     }
 
@@ -273,12 +273,12 @@ class OnDeviceResolveTest {
         kv.put(MappleResolver.KEY_FRONT, null)
         seen.clear()
         try { m.resolve(mappleCfg("s25"), "movie", 1); fail("all fronts errored: must throw") } catch (e: com.chitram.app.resolve.StepException) {}
-        assertEquals(1, seen.count { it.requestUrl!!.encodedPath == "/api/encrypt" })
+        assertEquals(1, seen.count { it.requestUrl!!.encodedPath == "/api/media/prepare" })
 
         // Cooling order: s25 after s4 although s25 is listed first.
         seen.clear()
         m.resolve(mappleCfg("s25", "s4"), "movie", 2)
-        val order = seen.filter { it.requestUrl!!.encodedPath == "/api/encrypt" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
+        val order = seen.filter { it.requestUrl!!.encodedPath == "/api/media/prepare" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
         assertEquals(listOf("s4", "s25"), order)
 
         // Cooldown expires: back in configured order.
@@ -293,7 +293,7 @@ class OnDeviceResolveTest {
         val kv = MemoryKeyValue()
         val cfg = mappleCfg("s10", "s4", "s7")
         assertEquals("$base/m/s7/master.m3u8", MappleResolver(client, HostBook(kv), kv) { clock }.resolve(cfg, "movie", 1)!!.url)
-        fun encryptOrder() = seen.filter { it.requestUrl!!.encodedPath == "/api/encrypt" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
+        fun encryptOrder() = seen.filter { it.requestUrl!!.encodedPath == "/api/media/prepare" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
         assertEquals(listOf("s10", "s4", "s7"), encryptOrder())
 
         // App restart (new resolver, same store), another title: s7 first, s10 skipped to the tail.
@@ -319,11 +319,11 @@ class OnDeviceResolveTest {
 
     @Test fun mappleExpiredSessionIsRefreshedOnceAndThePlaySucceeds() = runBlocking {
         // The site expires the session before our 5 h TTL: media-session answers 401
-        // until a new /api/ui/session. The clock does not move, so the retry must not
+        // until a new /api/ui/bootstrap. The clock does not move, so the retry must not
         // depend on the session's age.
         var expired = false
         var sessionsAtExpiry = 0
-        fun sessions() = seen.count { it.requestUrl!!.encodedPath == "/api/ui/session" }
+        fun sessions() = seen.count { it.requestUrl!!.encodedPath == "/api/ui/bootstrap" }
         mappleSite(rejectToken = { expired && sessions() <= sessionsAtExpiry })
         val kv = MemoryKeyValue()
         val m = MappleResolver(client, HostBook(kv), kv) { 1_000_000L }
@@ -369,7 +369,7 @@ class OnDeviceResolveTest {
         assertEquals("s7", com.chitram.app.resolve.FrontBook(kv) { clock }.plan(cfg.fronts).order.first())
         gate = java.util.concurrent.CountDownLatch(4)
         assertEquals("$base/m/s7/master.m3u8", MappleResolver(client, HostBook(kv), kv) { clock }.resolve(cfg, "movie", 4)!!.url)
-        val order = seen.filter { it.requestUrl!!.encodedPath == "/api/encrypt" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
+        val order = seen.filter { it.requestUrl!!.encodedPath == "/api/media/prepare" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
         // The wave is the plan's first 4: s7 (Telugu), then config order without s25 (failing, last).
         assertEquals(setOf("s7", "mapple", "s2", "s28"), order.take(4).toSet())
     }
@@ -383,7 +383,7 @@ class OnDeviceResolveTest {
         assertNotNull(m.resolve(mappleCfg("s12"), "movie", 1))
         down = true
         try { m.resolve(mappleCfg("s12"), "movie", 2); fail("503 must throw") } catch (e: com.chitram.app.resolve.StepException) {}
-        assertEquals(1, seen.count { it.requestUrl!!.encodedPath == "/api/ui/session" })
+        assertEquals(1, seen.count { it.requestUrl!!.encodedPath == "/api/ui/bootstrap" })
     }
 
     @Test fun mappleTeluguFrontBeatsFasterNoAudioFront() = runBlocking {
@@ -608,7 +608,7 @@ class OnDeviceResolveTest {
         val cfg = override.mapple.copy(bases = listOf(base), frontParallelism = 1)
         val r = MappleResolver(client, HostBook(kv), kv).resolve(cfg, "movie", 5)!!
         assertEquals("$base/m/s7/master.m3u8", r.url)
-        val fronts = seen.filter { it.requestUrl!!.encodedPath == "/api/encrypt" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
+        val fronts = seen.filter { it.requestUrl!!.encodedPath == "/api/media/prepare" }.map { bodyJson(it)["data"]!!.jsonObject["source"]!!.jsonPrimitive.content }
         assertEquals(listOf("s3", "s7"), fronts)
     }
 
@@ -781,7 +781,7 @@ class OnDeviceResolveTest {
         seen.clear()
         val changed=cfg.copy(userAgent=cfg.userAgent+" config-change")
         assertNotNull(resolver.resolve(changed,"movie",770906))
-        assertTrue(seen.any{it.requestUrl!!.encodedPath=="/api/ui/session"})
+        assertTrue(seen.any{it.requestUrl!!.encodedPath=="/api/ui/bootstrap"})
         assertTrue(seen.first{it.requestUrl!!.encodedPath.startsWith("/watch/")}.getHeader("User-Agent")!!.endsWith("config-change"))
         seen.clear();assertNotNull(resolver.resolve(changed,"movie",770906))
         assertTrue(seen.none{it.requestUrl!!.encodedPath.startsWith("/watch/")})

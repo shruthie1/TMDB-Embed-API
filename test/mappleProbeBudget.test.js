@@ -17,9 +17,9 @@ function stub(files, calls) {
             text: async () => String(raw ?? JSON.stringify(o)),
             arrayBuffer: async () => Buffer.from(raw ?? ''),
         });
-        if (u.pathname === '/api/ui/session') return Promise.resolve(res({ token: 'RT' }));
+        if (u.pathname === '/api/ui/bootstrap') return Promise.resolve(res({ token: 'RT' }));
         if (u.pathname === '/api/media-session') return Promise.resolve(res({ token: 'ST' }));
-        if (u.pathname === '/api/encrypt') {
+        if (u.pathname === '/api/media/prepare') {
             const src = JSON.parse(opts.body).data.source;
             return Promise.resolve(res(src === 's12' ? { url: '/api/stream?src=s12' } : {}));
         }
