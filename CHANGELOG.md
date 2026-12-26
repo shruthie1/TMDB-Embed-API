@@ -18,6 +18,9 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- **The `disableUrlValidation` setting is deleted** (owner decision 2026-12-26). Nothing read it or
+  `DISABLE_URL_VALIDATION`; the "Disable URL Validation" box on `/config.html` changed nothing. An
+  old key left in `utils/user-config.json` is ignored.
 - **`GET /api/metrics` and `GET /api/debug/env` are deleted** (owner decision 2026-12-26). Both
   were admin only and nothing called them: one curl test in 14 days of VM logs, and none for
   `/api/debug/env`. `/api/admin/status` carries the same counters.

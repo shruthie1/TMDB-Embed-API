@@ -3,7 +3,6 @@
   "configVersion": 1,
   "enableProxy": false,
   "disableCache": false,
-  "disableUrlValidation": false,
   "excludeCodecsRaw": "{\"excludeDV\":false,\"excludeHDR\":false}",
   "minQualitiesRaw": "all",
   "port": 8790,

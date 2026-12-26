@@ -107,14 +107,12 @@ function fillForm(data){
 	}
 	const advBools = [
 		['enableProxy','adv_enableProxy'],
-		['disableCache','adv_disableCache'],
-		['disableUrlValidation','adv_disableUrlValidation']
+		['disableCache','adv_disableCache']
 	];
 	advBools.forEach(([cfgKey, elName])=>{ const el = f.elements[elName]; if(!el) return; const src = (override[cfgKey]!==undefined? override[cfgKey] : merged[cfgKey]); if(el.type==='checkbox'){ el.checked = !!src; } else { el.value = src? 'true':''; } });
 	// Sync checkbox style advanced flags
 	const advFlagMap = {
-		adv_disableCache: 'disableCache',
-		adv_disableUrlValidation: 'disableUrlValidation'
+		adv_disableCache: 'disableCache'
 	};
 	Object.entries(advFlagMap).forEach(([inputName, cfgKey]) => {
 		const el = f.elements[inputName];
@@ -174,8 +172,7 @@ async function save(){
 	if (drSel) payload.defaultRegion = drSel.value ? drSel.value : null;
 	const boolMap = {
 		adv_enableProxy:'enableProxy',
-		adv_disableCache:'disableCache',
-		adv_disableUrlValidation:'disableUrlValidation'
+		adv_disableCache:'disableCache'
 	};
 	Object.entries(boolMap).forEach(([formName,cfgKey])=>{ const el = f.elements[formName]; if(el) payload[cfgKey] = !!el.checked; });
 	const tmdbHidden = f.elements['tmdbApiKeysHidden'];
@@ -257,7 +254,6 @@ async function clearAll(){
 		enableProxy: false,
 		// Other defaults
 		disableCache: false,
-		disableUrlValidation: false,
 		providerCheckTmdbId: null
 	};
 	try {

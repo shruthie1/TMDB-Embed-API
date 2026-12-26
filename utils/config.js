@@ -114,7 +114,7 @@ function normalizeConfig(base) {
   // Dynamic provider enable flags
   const providerNames = getProviderNames();
   const boolKeys = providerNames.map(name => `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`);
-  boolKeys.push('disableCache', 'disableUrlValidation', 'enableProxy');
+  boolKeys.push('disableCache', 'enableProxy');
   
   boolKeys.forEach(k=>{ if (cfg[k] === 'true') cfg[k] = true; else if (cfg[k] === 'false') cfg[k] = false; });
   
@@ -127,7 +127,6 @@ function normalizeConfig(base) {
   // Default values for other flags
   if (cfg.disableCache === undefined) cfg.disableCache = false;
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
-  if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
   // TMDB ID used by the dashboard's "Run Provider Functional Checks" feature
   if (!cfg.providerCheckTmdbId) cfg.providerCheckTmdbId = '278';
   return cfg;
@@ -152,9 +151,8 @@ function applyConfigToEnv(cfg){
     process.env[envName] = cfg[flag] ? 'true' : 'false';
   });
   
-  // Caching / validation
+  // Caching
   process.env.DISABLE_CACHE = cfg.disableCache ? 'true':'false';
-  process.env.DISABLE_URL_VALIDATION = cfg.disableUrlValidation ? 'true':'false';
   process.env.ENABLE_PROXY = cfg.enableProxy ? 'true':'false';
   if (cfg.providerCheckTmdbId) process.env.PROVIDER_CHECK_TMDB_ID = String(cfg.providerCheckTmdbId);
   else delete process.env.PROVIDER_CHECK_TMDB_ID;
@@ -175,7 +173,6 @@ function loadConfig() {
     // Extended advanced config (may not exist in env)
     disableCache: process.env.DISABLE_CACHE,
     // Proxy/env paths removed; always direct connections
-    disableUrlValidation: process.env.DISABLE_URL_VALIDATION,
     enableProxy: process.env.ENABLE_PROXY,
     providerCheckTmdbId: process.env.PROVIDER_CHECK_TMDB_ID || null
   };
