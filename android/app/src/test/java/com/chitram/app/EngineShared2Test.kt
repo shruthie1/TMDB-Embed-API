@@ -56,25 +56,29 @@ class EngineShared2Test {
         val requests = mutableListOf<JsonObject>()
         val unexpected = mutableListOf<String>()
         val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val url = req.url.toString()
-            hops.remove(url)?.let { return@addInterceptor respond(req, it) }
-            requests += buildJsonObject {
-                put("url", url)
-                put("headers", buildJsonObject { for (n in req.headers.names()) put(n, req.header(n)) })
-                if (req.method != "GET") put("method", req.method)
-                req.body?.let { b -> put("body", Buffer().also { b.writeTo(it) }.readUtf8()) }
+            // One request at a time: versions are read in parallel, and find-then-remove on the shared
+            // answers gave a request the wrong answer about 1 run in 10 (2026-12-26).
+            synchronized(left) {
+                val req = chain.request()
+                val url = req.url.toString()
+                hops.remove(url)?.let { return@synchronized respond(req, it) }
+                requests += buildJsonObject {
+                    put("url", url)
+                    put("headers", buildJsonObject { for (n in req.headers.names()) put(n, req.header(n)) })
+                    if (req.method != "GET") put("method", req.method)
+                    req.body?.let { b -> put("body", Buffer().also { b.writeTo(it) }.readUtf8()) }
+                }
+                val i = left.indexOfFirst { it["url"]?.jsonPrimitive?.content == url }
+                if (i < 0) { unexpected += url; throw java.io.IOException("unexpected request $url") }
+                val a = left.removeAt(i)
+                val final = (a["finalUrl"] as? JsonPrimitive)?.content
+                if (final != null && final != url) {
+                    hops[final] = a
+                    return@synchronized Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(302).message("fake")
+                        .header("Location", final).body(ByteArray(0).toResponseBody(null)).build()
+                }
+                respond(req, a)
             }
-            val i = left.indexOfFirst { it["url"]?.jsonPrimitive?.content == url }
-            if (i < 0) { unexpected += url; throw java.io.IOException("unexpected request $url") }
-            val a = left.removeAt(i)
-            val final = (a["finalUrl"] as? JsonPrimitive)?.content
-            if (final != null && final != url) {
-                hops[final] = a
-                return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(302).message("fake")
-                    .header("Location", final).body(ByteArray(0).toResponseBody(null)).build()
-            }
-            respond(req, a)
         }.build()
 
         private fun respond(req: okhttp3.Request, a: JsonObject): Response {

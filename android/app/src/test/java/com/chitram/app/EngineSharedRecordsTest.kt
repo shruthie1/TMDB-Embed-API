@@ -51,20 +51,24 @@ class EngineSharedRecordsTest {
         val requests = mutableListOf<JsonObject>()
         val unexpected = mutableListOf<String>()
         val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
-            val req = chain.request()
-            val url = req.url.toString()
-            requests += buildJsonObject {
-                put("url", url)
-                put("headers", buildJsonObject { for (n in req.headers.names()) put(n, req.header(n)) })
+            // One request at a time: versions are read in parallel, and find-then-remove on the shared
+            // answers gave a request the wrong answer about 1 run in 10 (2026-12-26).
+            synchronized(left) {
+                val req = chain.request()
+                val url = req.url.toString()
+                requests += buildJsonObject {
+                    put("url", url)
+                    put("headers", buildJsonObject { for (n in req.headers.names()) put(n, req.header(n)) })
+                }
+                val i = left.indexOfFirst { it["url"]?.jsonPrimitive?.content == url }
+                if (i < 0) { unexpected += url; throw java.io.IOException("unexpected request $url") }
+                val a = left.removeAt(i)
+                val body = a["bytesBase64"]?.jsonPrimitive?.content?.let { Base64.getDecoder().decode(it) }
+                    ?: (a["text"]?.jsonPrimitive?.content ?: "").toByteArray()
+                Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(a.getValue("status").jsonPrimitive.content.toInt()).message("fake")
+                    .apply { (a["headers"] as? JsonObject)?.forEach { (k, v) -> header(k, v.jsonPrimitive.content) } }
+                    .body(body.toResponseBody("application/octet-stream".toMediaType())).build()
             }
-            val i = left.indexOfFirst { it["url"]?.jsonPrimitive?.content == url }
-            if (i < 0) { unexpected += url; throw java.io.IOException("unexpected request $url") }
-            val a = left.removeAt(i)
-            val body = a["bytesBase64"]?.jsonPrimitive?.content?.let { Base64.getDecoder().decode(it) }
-                ?: (a["text"]?.jsonPrimitive?.content ?: "").toByteArray()
-            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(a.getValue("status").jsonPrimitive.content.toInt()).message("fake")
-                .apply { (a["headers"] as? JsonObject)?.forEach { (k, v) -> header(k, v.jsonPrimitive.content) } }
-                .body(body.toResponseBody("application/octet-stream".toMediaType())).build()
         }.build()
     }
 
