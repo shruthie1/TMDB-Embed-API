@@ -21,7 +21,6 @@ const { resolveMany } = require('./lib/media/capabilities');
 const streamHeaders = require('./lib/media/streamHeaders');
 const { verifyTopStreams, prewarmTopStreams, verifiable: verifiableRow } = require('./lib/media/segmentVerify');
 const deadHosts = require('./lib/media/deadHosts');
-const { registerCapabilityRoutes } = require('./routes/capabilities');
 const { createProxyRoutes, processStreamsForProxy, warmPlaylists } = require('./proxy/proxyServer');
 const { routeStreams, routeFor, surfaceAllows, surfaceOf, surfaceOnDevice } = require('./lib/routing/providerRoutes');
 const canaryMod = require('./lib/selfheal/canary');
@@ -279,9 +278,6 @@ app.get('/api/status', (req,res) => {
   }, endpoints, providers });
 });
 
-// Playback capability routes (quality + audio menus) live in
-// routes/capabilities.js.
-registerCapabilityRoutes(app);
 // Home top10 ranking signal: asks and languages that played well, per title.
 require('./routes/rowsSignal').registerRowsSignalRoute(app);
 // Seek-bar thumbnails for the browser (docs/api/thumbnails.md): serves only

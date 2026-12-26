@@ -93,7 +93,6 @@ describe('service worker: video is never cached or intercepted', () => {
     ['pts rebase', `${o}/pts-rebase?u=x`],
     ['castle demux', `${o}/castle-demux/a/b`],
     ['providers api', `${o}/api/providers`],
-    ['capabilities', `${o}/api/capabilities`],
     ['status', `${o}/api/status`],
     ['unknown title subroute', `${o}/api/title/movie/12345/resolve`],
     ['unknown api route', `${o}/api/somethingnew/1`],

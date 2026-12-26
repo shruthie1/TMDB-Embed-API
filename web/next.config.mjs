@@ -32,7 +32,6 @@ export default {
     const origin = process.env.API_ORIGIN || 'http://localhost:8790';
     return [
       { source: '/api/streams/:path*',      destination: `${origin}/api/streams/:path*` },
-      { source: '/api/capabilities',        destination: `${origin}/api/capabilities` },
       { source: '/api/providers/:path*',    destination: `${origin}/api/providers/:path*` },
       { source: '/api/status',              destination: `${origin}/api/status` },
       // Liveness probe for the player (lib/backend.js SERVICE_PROBE): says

@@ -659,8 +659,8 @@ Measured live: `/ts-proxy` and `/sub-proxy` served the VM's own
 `http://127.0.0.1:8787/api/health` to anyone. Every fetch of a caller-supplied
 URL now goes through `lib/net/addressGuard.js`: guarded http/https Agents for
 node-fetch (proxy routes) and `guardedFetch` (built-in fetch with a guarded
-undici dispatcher) for hybrid, cast, castle-demux, rebase and the capability
-probe. The check sits at connection level: IP literals before connecting (Node
+undici dispatcher) for hybrid, cast, castle-demux, rebase and the
+`?capabilities=1` probe. The check sits at connection level: IP literals before connecting (Node
 skips `lookup` for them), every resolved address, and the socket's real peer.
 Refused: 403 `{"error":"address not allowed"}`, one `[addr-guard]` line per host.
 

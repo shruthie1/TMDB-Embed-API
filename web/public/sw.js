@@ -78,7 +78,6 @@ const BYPASS_PATH_PREFIXES = [
   '/api/resolve',      // resolve + progress streams (SSE, must not be replayed)
   '/api/streams',      // Express stream resolution: expiring CDN urls
   '/api/providers',    // operator: provider list, tests, mutations
-  '/api/capabilities', // backend feature probe
   '/api/status',
   '/api/health',
   '/api/playback',

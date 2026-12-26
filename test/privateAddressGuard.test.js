@@ -15,7 +15,6 @@ const express = require('express');
 const guard = require('../lib/net/addressGuard');
 const { createProxyRoutes, onUpstreamStatus } = require('../proxy/proxyServer');
 const { registerRebaseRoute, registerPairRoute } = require('../lib/media/hybridRoutes');
-const { registerCapabilityRoutes } = require('../routes/capabilities');
 const { registerCastRoutes } = require('../lib/media/castRoutes');
 
 const PLAYLIST = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXTINF:10.0,\nseg0.ts\n#EXT-X-ENDLIST\n';
@@ -49,7 +48,6 @@ before(async () => {
     createProxyRoutes(app);
     registerRebaseRoute(app);
     registerPairRoute(app);
-    registerCapabilityRoutes(app);
     registerCastRoutes(app, {
         storePath: path.join(dir, 'cast.json'), keepaliveMs: 0,
         tmdb: { getDetails: async () => ({ runtime: 120 }) },
@@ -92,8 +90,6 @@ const ROUTES = {
     'GET /m3u8-proxy': (u) => get(`/m3u8-proxy?url=${q(u)}`),
     'GET /sub-proxy': (u) => get(`/sub-proxy?url=${q(u)}`),
     'GET /pts-rebase': (u) => get(`/pts-rebase?url=${q(u)}&pts=1.5`),
-    'GET /api/capabilities': (u) => get(`/api/capabilities?url=${q(u)}`),
-    'POST /api/capabilities': (u) => post('/api/capabilities', { streams: [{ url: u, provider: 'X' }] }),
     'POST /hybrid/pair': (u) => post('/hybrid/pair', { video: { url: u, provider: 'X' }, audio: { url: u, provider: 'Y' } }),
     'POST /cast': (u) => post('/cast', { url: u }),
     'POST /cast pair': (u) => post('/cast', { pair: { video: { url: u }, audio: { url: u } } }),
@@ -183,7 +179,7 @@ test('a public URL that redirects to a private one is refused at the redirect', 
             const r = await ROUTES[name](`http://127.0.0.1:${port}/r.m3u8`);
             assert.equal(r.status, 403, `${name} -> ${r.status} ${r.text.slice(0, 80)}`);
         }
-        for (const name of ['GET /api/capabilities', 'POST /api/capabilities', 'POST /hybrid/pair', 'POST /cast']) {
+        for (const name of ['POST /hybrid/pair', 'POST /cast']) {
             await ROUTES[name](`http://127.0.0.1:${port}/r.m3u8`);
         }
         assert.equal(secret6.hits - before6, 0, 'the redirect target was reached');
@@ -292,9 +288,6 @@ test('a public host still plays through the proxy routes', async () => {
         assert.equal((await t.arrayBuffer()).byteLength, 188 * 4);
         const s = await ROUTES['GET /sub-proxy'](`http://127.0.0.1:${port}/subs.vtt`);
         assert.equal(s.status, 200);
-        const c = await ROUTES['GET /api/capabilities'](`http://127.0.0.1:${port}/master.m3u8`);
-        assert.equal(c.status, 200);
-        assert.equal(JSON.parse(c.text).capabilities.kind, 'media');
     } finally {
         pub.closeAllConnections?.();
         await new Promise((r) => pub.close(r));

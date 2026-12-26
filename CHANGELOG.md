@@ -18,6 +18,10 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- **`GET` and `POST /api/capabilities` are deleted** (owner decision 2026-12-26). No web or APK
+  code called them; the VM logs from 2026-12-12 to 2026-12-25 show two curl tests only. The web
+  rewrite and the service-worker entry go with them. `?capabilities=1` on `/api/streams` still
+  resolves each row's ladder and audio through `lib/media/capabilities.js`.
 - **Eight dead or blocked providers are deleted** (owner decision 2026-12-25): 4khdhub, hdghartv,
   vidlink, streamflix, zxcstreams, vixsrc, videasy and dahmermovies. Each was off on the VM and
   unchanged since the 2026-12-23 check (Cloudflare block or challenge, closed service, gone CDN,
