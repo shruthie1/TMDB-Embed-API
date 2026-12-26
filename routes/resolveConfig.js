@@ -57,10 +57,15 @@ function serverFlag(id) {
     const { config } = require('../utils/config');
     return config[`enable${id.charAt(0).toUpperCase()}${id.slice(1)}Provider`] !== false;
 }
-/** The served document without `revision`: snapshot plus the serve-time providers, routes and tmdb blocks. */
+// `deviceRepair` (client self-heal 2026-12-26, lib/selfheal/deviceRepair.js):
+// { enabled, mode, providers }. The APK repairs paths of `providers` on its own
+// and reports them while enabled; enabled:false stops attempts and drops its
+// local repairs. Serve-time only, from DEVICE_REPAIRS (default review).
+/** The served document without `revision`: snapshot plus the serve-time providers, routes, deviceRepair and tmdb blocks. */
 function servedDoc(source) {
     const doc = require('../lib/providers/clientDoc').withProviders(sourceOf(source).snapshot(), serverFlag);
     doc.routes = routesOf(doc, sourceOf(source));
+    doc.deviceRepair = require('../lib/selfheal/deviceRepair').servedBlock();
     const key = tmdbKey();
     return key ? { ...doc, tmdb: { apiKey: key } } : doc;
 }
@@ -92,4 +97,4 @@ function registerResolveConfigRoute(app, source = null) {
     });
 }
 
-module.exports = { registerResolveConfigRoute, currentRevision, revisionOf };
+module.exports = { registerResolveConfigRoute, currentRevision, revisionOf, _servedDoc: servedDoc };

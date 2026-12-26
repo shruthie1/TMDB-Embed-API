@@ -1092,7 +1092,13 @@
         ],
         "path": "rediscover",
         "proof": "own resolve + title proof",
-        "servedToApk": false
+        "servedToApk": false,
+        "deviceFields": [
+          "sessionPath",
+          "mediaSessionPath",
+          "encryptPath",
+          "watchPath"
+        ]
       },
       "config": {
         "enabled": true,
@@ -1187,7 +1193,11 @@
         "path": "rediscover",
         "proof": "own resolve + title proof",
         "baseField": "wrapperBases",
-        "servedToApk": true
+        "servedToApk": true,
+        "deviceFields": [
+          "vaSrcPath",
+          "generatePath"
+        ]
       },
       "config": {
         "enabled": true,

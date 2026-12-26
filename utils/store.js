@@ -990,6 +990,14 @@ function openStore(file = DEFAULT_PATH, { backend } = {}) {
         selfhealHistoryMarkPushed: (ids) => b.selfhealHistoryMarkPushed(ids),
         selfhealHistoryUndone: (provider, field, since) => b.selfhealHistoryUndone(lc(provider), field, since),
         selfhealHistoryPrune: (opts) => b.selfhealHistoryPrune(opts),
+        // app failure window and app repair candidates (lib/selfheal/deviceRepair.js): counts only, no reporter identity.
+        deviceFailAdd: (row) => b.deviceFailAdd({ ...row, provider: lc(row.provider) }),
+        deviceFailSince: (hour) => b.deviceFailSince(hour),
+        deviceFailPrune: (beforeHour) => b.deviceFailPrune(beforeHour),
+        deviceRepairGet: (id) => b.deviceRepairGet(id),
+        deviceRepairPut: (row) => b.deviceRepairPut({ ...row, provider: lc(row.provider) }),
+        deviceRepairList: (opts) => b.deviceRepairList({ ...(opts || {}), provider: opts && opts.provider ? lc(opts.provider) : null }),
+        deviceRepairPrune: (opts) => b.deviceRepairPrune(opts),
         // provider admin section (lib/providers/storeSection.js): created on open, no user_version bump.
         providerAdminRows: () => b.providerAdminRows(),
         providerAdminWrite: (row, audit, expected) => b.providerAdminWrite(row, audit, expected),

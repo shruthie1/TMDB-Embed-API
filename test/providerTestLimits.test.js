@@ -104,6 +104,8 @@ test('I: every environment name server code reads is either passed to the child 
     const HELD_BACK = new Set(['CHITRAM_SUPABASE_URL', 'CHITRAM_SUPABASE_SERVICE_ROLE_KEY', 'SESSION_SECRET', 'SESSION_SECRET_FILE', 'ADMIN_USERNAME',
         'ADMIN_PASSWORD_HASH', 'AUTH_USERS_FILE', 'RESOLVE_CONFIG_URL', 'NODE_TEST_CONTEXT', 'PROXY_HEADER_TOKENS_MAX', 'METRICS_RETENTION_DAYS',
         'PLAY_DAY_MAX_ROWS', 'SHUTDOWN_GRACE_MS', 'CAST_PLAYLIST_HOSTS', 'CAST_MAX_JOBS', 'CAST_FETCH_TIMEOUT_MS',
+        // app path repairs only change what apps are served; a provider test never serves apps
+        'DEVICE_REPAIRS',
         // set by the child itself
         'TMDB_STORE_PATH', 'UPSTREAM_BASES_FILE', 'RESOLVE_CONFIG_FILE', 'PROXY_HEADER_TOKENS_FILE', 'NETMIRROR_STATE_FILE', 'CAST_STORE_PATH']);
     const names = new Set();

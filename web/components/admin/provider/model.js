@@ -68,8 +68,18 @@ export function normalizeDetail(raw, fallbackName = '') {
     repairs: repairs ? {
       current: (arr(repairs.current) || []).filter((h) => isObj(h) && str(h.field)),
       history: (arr(repairs.history) || []).filter(isObj),
+      // App path repairs (AppRepairs.jsx): null for a provider that takes none.
+      app: appOf(repairs.app),
     } : null,
   };
+}
+
+/** repairs.app: { mode, alerts, pending, shared }, rows without an id dropped; null when absent. */
+function appOf(a) {
+  if (!isObj(a)) return null;
+  const rows = (x) => (arr(x) || []).filter((r) => isObj(r) && str(r.id) && isObj(r.paths));
+  return { mode: str(a.mode) ? a.mode : null, alerts: (arr(a.alerts) || []).filter((x) => isObj(x) && str(x.text)),
+    pending: rows(a.pending), shared: rows(a.shared) };
 }
 
 /** Success in percent (0..100, unrounded), or null with no calls. Shown through fmtPctValue. */
@@ -198,10 +208,27 @@ const STATUS = {
 };
 
 /** Repair history as Timeline events. */
+/** A history proof as plain words: '{"played":579974,"nets":2}' -> 'played title 579974, 2 reports'. */
+export function proofWords(proof) {
+  const raw = str(proof);
+  if (!raw || raw[0] !== '{') return raw;
+  let o;
+  try { o = JSON.parse(raw); } catch { return raw; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return raw;
+  const out = [];
+  for (const [k, v] of Object.entries(o)) {
+    if (v == null || typeof v === 'object') continue;
+    if (k === 'played') out.push(`played title ${v}`);
+    else if (k === 'nets') out.push(`${v} report${Number(v) === 1 ? '' : 's'}`);
+    else out.push(`${k} ${v}`);
+  }
+  return out.length ? out.join(', ') : null;
+}
+
 export function repairEvents(history) {
   return (history || []).map((h, i) => {
     const s = STATUS[h.status] || { tone: 'info', word: h.status ? String(h.status) : 'Changed' };
-    const meta = [str(h.how), str(h.proof), num(h.revision) != null ? `revision ${h.revision}` : null].filter(Boolean);
+    const meta = [str(h.how), proofWords(h.proof), num(h.revision) != null ? `revision ${h.revision}` : null].filter(Boolean);
     return {
       id: h.id ?? `h${i}`,
       at: h.at,

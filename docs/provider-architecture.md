@@ -200,6 +200,7 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   `state`, `surfaces`, `needsProxy` and `client`. Old apps ignore unknown fields.
 - **Web static copy:** generated from the records by one script. A test fails if it differs.
 - A provider that runs on the server needs no app update. One that runs on the device does.
+- **Device repairs (2026-12-26):** an app that finds a new path for a device provider reports it as a heal (`field: paths`, `docs/api/events.md`). Layer order: built-in < remote < cloud < admin < heals. An accepted repair is a heal, so it wins over a stale cloud path. When the cloud or admin value changes, the repair drops. `DEVICE_REPAIRS` (`off`, `review` default, `auto`) sets who accepts; `auto` acts as review until a stronger proof than network counts exists. Relayed (`x-vercel-id`) requests are no network. The document carries `deviceRepair: {enabled, mode, providers}`; only `mapple` is served until a vaplayer capture exists. An auto-shared set is withdrawn after 3 path failures at that step from 2 networks within 2 hours; an admin-accepted set raises an admin alert instead. Code: `lib/selfheal/deviceRepair.js`.
 
 ## 9. Admin
 

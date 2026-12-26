@@ -92,6 +92,7 @@ A successful `play` without the preferred language clears `play_fails` but does 
 | `rows` | int | Rows found. |
 | `note` | string | Max 80 chars, for example `throttled`, `breaker open`. |
 | `t`, `tmdb` | | Optional title. |
+| `fail` | object | Optional, on a failed outcome. `{"step": "session", "code": 404, "cls": "path"}`. `step`: `watch`, `session`, `media`, `encrypt`, `master`, `va_src`, `player`, `api` or `generate`. `cls`: `path`, `blocked`, `rate`, `down`, `empty`, `drift`, `offline` or `clock`. `code` outside 100 to 599 becomes 0. Other values drop the field. Older apps send `note` only; the server reads the step and class from it. |
 | `drops` | object | Optional. The device's drop account for this resolve: `{"found": 17, "kept": 13, "usable": 13, "reasons": {"no-variants": 4}}`. `found`: rows the upstream listed. `kept`: rows the device returned. `usable`: kept rows not known dead. `reasons`: rows dropped per reason, at most 8 keys matching `[a-z0-9][a-z0-9-]{0,23}`; other keys are dropped. Counts only, max 10000. |
 
 `drops` is stored as the provider's latest `apk` drop account (`selfhealDropsPut`, one row per provider and source, overwritten). It is not under the hourly provider window. The admin provider page shows it beside the server's account. State `dropped-all` (found > 0, no usable row, our filter dropped rows) is not a dead provider. Reasons the device sends today: `unsupported-kind`, `no-variants`, `master-unreadable`, `hevc`, `dead-segments`, `label`.
@@ -101,11 +102,26 @@ A successful `play` without the preferred language clears `play_fails` but does 
 | Field | Type | Rule |
 |---|---|---|
 | `provider` | string | Required. A provider the server knows: a registry name, or `vidbolt`. Any other name: rejected `unknown_provider`. |
-| `field` | string | `host`. Other values are rejected `unsupported_field`. |
+| `field` | string | `host` or `paths`. Other values are rejected `unsupported_field`. |
 | `value` | string | An `https://` origin. Path, query and fragment are dropped. |
 | `proofTitle` | int | Optional. The title the device played on the new host. |
 
 A heal is a hint. `vidrift` and `vidbolt` hosts go to the server's next heal run for that provider, which adopts a host only after its own title proof passes (`providers/registry.js`, `lib/selfheal/proof.js`). Every other provider, Mapple included, is recorded only (Mapple is device-only by owner rule).
+
+#### field `paths` (device repairs)
+
+`{"kind":"heal","provider":"mapple","field":"paths","paths":{"sessionPath":"/api/x"},"was":{"sessionPath":"/api/ui/bootstrap"},"proofTitle":550}`
+
+- `paths`: 1 to 4 keys from the provider's `heal.deviceFields`. Mapple: `sessionPath`, `mediaSessionPath`, `encryptPath`, `watchPath`. Vaplayer: `vaSrcPath`, `generatePath`. NetMirror is denied.
+- Each path matches `^/[A-Za-z0-9._/{}-]{1,80}$`, has no `..` or `//`, and has no token-like segment. `watchPath` keeps `{type}` and `{id}`. Else `bad_value`.
+- `was`: the paths the device was served. Required, same keys. Else `bad_was`.
+- `proofTitle`: required, the title that played. Else `bad_proof`.
+
+The server counts reporters by network (IPv4 /24, IPv6 /64, memory only). A request with `x-vercel-id` (relayed by the web) counts as no network: it adds no reporter, no failure or ok network and no renewal. Its events are still stored. The APK posts to the VM directly.
+
+Limits per network and provider, per hour: 4 `provider` events and 4 `heal` events (status `net_window` past that). Each address also counts once an hour. One network holds reporter slots in at most 3 sets (status `limited`); the server keeps at most 500 sets in memory and refuses new ones when full.
+
+Mode `DEVICE_REPAIRS`: `off` ignores reports, `review` (default) holds them for the admin. `auto` acts as `review` and logs one warning: network counts from this anonymous endpoint are not proof of distinct reporters (`AUTO_PROOF` in `lib/selfheal/deviceRepair.js`). Shared paths reach clients in `/api/resolve-config`. Old apps ignore the new field.
 
 ### Privacy
 

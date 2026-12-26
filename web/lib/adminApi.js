@@ -85,6 +85,12 @@ export async function adminPost(path, body) {
   return j;
 }
 
+/** Accept, reject or undo one app path repair (POST /api/admin/repairs/<action>, routes/admin.js). */
+export function appRepairAction(action, id) {
+  if (!['accept', 'reject', 'undo'].includes(action)) return Promise.reject(new Error('unknown action'));
+  return adminPost(`/api/admin/repairs/${action}`, { id });
+}
+
 /**
  * POST /auth/login. Returns { ok, username } or { ok:false, message }.
  * The password goes in the JSON body only. It is never logged, never put in a

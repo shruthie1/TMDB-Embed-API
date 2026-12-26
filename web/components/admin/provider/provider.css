@@ -59,6 +59,10 @@
 .con-pv-heal-meta{font-size:var(--con-fs-xs);color:var(--con-text-3)}
 .con-pv-heal .con-btn{flex:none}
 @media (max-width:719px){.con-pv-heal{flex-wrap:wrap}.con-pv-heal .con-btn{width:100%}}
+/* App repairs (AppRepairs.jsx): the path change list inside a heal row. */
+.con-pv-app{margin-top:var(--space-4)}
+.con-pv-app .con-pv-heals+.con-pv-heals{margin-top:var(--space-2)}
+.con-pv-app-change{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:var(--con-fs-sm);overflow-wrap:anywhere}
 
 .con-pv-status{font-size:var(--con-fs-sm);display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-3)}
 .con-pv-more{margin-top:var(--space-3)}

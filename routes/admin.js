@@ -165,7 +165,7 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
             },
             // What a human must do, and the repair history with the live heals.
             problem: problemOf(p),
-            repairs: { current: currentHeals(key), history: healHistory(key, 100) },
+            repairs: { current: currentHeals(key), history: healHistory(key, 100), app: appRepairsOf(key) },
         };
     }
 
@@ -197,10 +197,35 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
         };
     }
 
+    // App failures and app path repairs (lib/selfheal/deviceRepair.js).
+    const repairsOf = (provider = null) => safe(() => require('../lib/selfheal/deviceRepair').deviceRepair().list({ provider }), null);
+    function appsBlock() {
+        const r = repairsOf();
+        if (!r) return { mode: null, rows: [] };
+        return { mode: r.mode, rows: require('../lib/selfheal/needs').appRows(r) };
+    }
+    function repairs() {
+        const r = repairsOf();
+        if (!r) throw new Error('app repairs unavailable');
+        const { all: _all, ...rest } = r;
+        return { now: now(), ...rest };
+    }
+
     function heals() {
         const providers = providerNames().map(problemOf)
             .sort((x, y) => (SEVERITY_RANK[x.severity] ?? 9) - (SEVERITY_RANK[y.severity] ?? 9) || x.name.localeCompare(y.name));
-        return { now: now(), providers, history: healHistory(null, 50) };
+        return { now: now(), providers, history: healHistory(null, 50), apps: appsBlock() };
+    }
+
+    // The app repairs block of one provider page, or null when it takes none.
+    function appRepairsOf(key) {
+        const dr = safe(() => require('../lib/selfheal/deviceRepair'));
+        const fields = dr ? dr.fieldsOf(key) : [];
+        if (!fields.length) return null;
+        const r = repairsOf(key);
+        if (!r) return null;
+        const { all: _all, ...rest } = r;
+        return { ...rest, deviceFields: fields };
     }
 
     // The heals live now for one provider, values redacted like the history.
@@ -362,7 +387,7 @@ function createAdmin({ processErrors = () => null, store: storeArg = null, regis
         };
     }
 
-    return { overview, compactOverview, provider, analytics, system, healthDetail, statusDetail, heals, healDetail };
+    return { overview, compactOverview, provider, analytics, system, healthDetail, statusDetail, heals, healDetail, repairs };
 }
 
 /**
@@ -460,6 +485,27 @@ function registerAdminRoutes(app, opts = {}) {
             if (!r.ok) return res.status(404).json({ success: false, error: r.error || 'NO_HEAL' });
             console.warn(`[admin] heal undo ${provider}.${field} by ${(req.session && req.session.u) || 'admin'}`);
             res.json({ success: true, ...r, restored: field === 'base' ? r.restored : require('../lib/selfheal/history').redact(field, r.restored) });
+        } catch (e) {
+            console.error(`[admin] ${e && e.stack || e}`);
+            res.status(500).json({ success: false, error: 'INTERNAL_ERROR' });
+        }
+    });
+    // App path repairs (client self-heal, lib/selfheal/deviceRepair.js): the
+    // list, and accept / reject / undo of one candidate. JSON only, the same
+    // guard as /heals/undo.
+    router.get('/repairs', (req, res) => send(res, () => admin.repairs()));
+    router.post('/repairs/:action', express.json({ limit: '4kb' }), (req, res) => {
+        const action = String(req.params.action);
+        if (!['accept', 'reject', 'undo'].includes(action)) return res.status(404).json({ success: false, error: 'NOT_FOUND' });
+        if (!req.is('application/json')) return res.status(415).json({ success: false, error: 'JSON_REQUIRED' });
+        const id = String((req.body && req.body.id) || '');
+        if (!/^dr-[a-f0-9]{12}$/.test(id)) return res.status(400).json({ success: false, error: 'BAD_REQUEST' });
+        const by = (req.session && req.session.u) || 'admin';
+        try {
+            const r = require('../lib/selfheal/deviceRepair').deviceRepair()[action](id, { by });
+            if (!r.ok) return res.status(r.status || 409).json({ success: false, error: r.error || 'REFUSED' });
+            console.warn(`[admin] app repair ${action} ${id} by ${by}`);
+            res.json({ success: true, ...r });
         } catch (e) {
             console.error(`[admin] ${e && e.stack || e}`);
             res.status(500).json({ success: false, error: 'INTERNAL_ERROR' });

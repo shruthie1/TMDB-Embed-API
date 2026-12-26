@@ -115,6 +115,13 @@ One provider: `problem`, `current` (live heals, secrets shown as `sha256:<12 hex
 
 Body `{provider, field}` as `application/json` (else 415 `JSON_REQUIRED`). Restores the previous value or the seed and records an `undone` row. The undone value is refused by heals for 30 days. 400 `BAD_REQUEST`, 404 `NO_HEAL`.
 
+### App repairs
+
+- `GET /api/admin/heals` also returns `apps: {mode, rows}`. A row is an app alert (`kind: alert`) or a pending device repair (`kind: repair`) with `provider, severity, state, text, action, since`.
+- `GET /api/admin/providers/:name` returns `repairs.app`: `{mode, alerts, pending, shared, history, deviceFields}`, or null for a provider with no device fields.
+- `GET /api/admin/repairs`: `{mode, alerts, pending, shared, history}` for all providers. An alert with `repairId` means apps fail after an admin-accepted repair: it is never withdrawn automatically. Reporter counts are unverified and show as "N reports, not verified".
+- `POST /api/admin/repairs/accept|reject|undo`: body `{id}` as `application/json` (else 415). `id` matches `^dr-[a-f0-9]{12}$` (else 400). Accept serves the paths over the remote, cloud and admin values. A later change to that human value drops the repair. Reject blocks the values for 30 days. Undo restores the value served before. Errors: 404 `NOT_FOUND`; 409 `MODE_OFF`, `ALREADY_SHARED`, `REJECTED`, `STALE`, `NOT_PENDING`, `NOT_SHARED`, `BLOCKED`. Unknown action: 404.
+
 ### `GET /api/admin/live` (Server-Sent Events)
 
 - `event: overview` at connect, then every 5 s: `{now, uptimeSec, memory, totals, providers:[{name,enabled,quarantined,breakerOpen,canaryState,healState,window24h:{calls,ok,error,timeout,teluguRows,p95Ms}}]}`.

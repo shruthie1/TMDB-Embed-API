@@ -195,7 +195,8 @@ test('ingest: provider events go to the device dimension and never touch the ser
     // Review 2 2026-12-19 N5: one outcome per IP + provider per hour, so 12
     // distinct reporters.
     let accepted = 0;
-    evs.forEach((e, i) => { accepted += ingest(parseBatch(batch([e]), { now: NOW }), { ip: `1.1.1.${i}` }).accepted; });
+    // Review 2026-12-26: at most 4 per network (/24) an hour, so 12 networks.
+    evs.forEach((e, i) => { accepted += ingest(parseBatch(batch([e]), { now: NOW }), { ip: `1.1.${i}.1` }).accepted; });
     assert.strictEqual(accepted, 12);
     assert.strictEqual(JSON.stringify(metrics.metrics.providerHealth.netmirror || null), before, 'server health untouched');
     assert.strictEqual(s.providerHealth('netmirror'), null, 'provider_health row untouched');

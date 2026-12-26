@@ -10,6 +10,7 @@ import ConfirmDialog from '../ConfirmDialog';
 import { EmptyState, Panel } from '../States';
 import Timeline from '../Timeline';
 import { useToast } from '../Toast';
+import AppRepairs from './AppRepairs';
 import { liveHealMeta, repairEvents, undoText } from './model';
 
 const SHOW = 8;
@@ -53,7 +54,11 @@ export default function Repairs({ name, repairs, now, onChanged }) {
   }
 
   const missing = repairs == null;
-  const current = repairs?.current || [];
+  // An accepted app repair shows once, in App repairs with its own Undo:
+  // its fields leave the live heals list here.
+  const appShared = new Set((repairs?.app?.shared || []).flatMap((r) => Object.entries(r.paths || {})
+    .map(([f, v]) => `${f}\u0000${v}`)));
+  const current = (repairs?.current || []).filter((h) => !appShared.has(`${h.field}\u0000${h.value}`));
   const events = repairEvents(repairs?.history);
   const t = target ? undoText(name, target) : null;
 
@@ -103,6 +108,7 @@ export default function Repairs({ name, repairs, now, onChanged }) {
           </div>
         </div>
       )}
+      {repairs?.app && <AppRepairs name={name} app={repairs.app} now={now} onChanged={onChanged} />}
 
       <ConfirmDialog open={Boolean(target)} tone="danger" title={t?.title}
                      body={t && (

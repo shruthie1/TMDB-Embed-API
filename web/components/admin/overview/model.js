@@ -42,6 +42,17 @@ export function attentionItems(heals) {
     .sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity] || since(a) - since(b) || a.name.localeCompare(b.name));
 }
 
+/**
+ * App failure alerts and app path repairs waiting for a decision
+ * (heals.apps.rows, lib/selfheal/needs.js appRows): act first, then watch.
+ */
+export function appAttentionItems(heals) {
+  const list = Array.isArray(heals?.apps?.rows) ? heals.apps.rows : [];
+  return list
+    .filter((r) => r && typeof r.provider === 'string' && r.provider && Object.hasOwn(SEV_RANK, r.severity))
+    .sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity] || (toMs(a.since) ?? Infinity) - (toMs(b.since) ?? Infinity));
+}
+
 /** How many providers sit in each severity. null when the heals answer is missing. */
 export function severityCounts(heals) {
   if (!Array.isArray(heals?.providers)) return null;
@@ -254,9 +265,12 @@ export function verdict({ heals, plays, providers }) {
   if (br?.quarantined) facts.push({ key: 'quar', tone: 'bad', text: `${fmtCount(br.quarantined)} quarantined` });
   if (counts?.wait) facts.push({ key: 'wait', tone: 'info', text: `${fmtCount(counts.wait)} waiting, nothing to do` });
 
+  const appAct = appAttentionItems(heals).filter((r) => r.severity === 'act').length;
+  if (appAct) facts.push({ key: 'apps', tone: 'bad', text: `${plural(appAct, 'app problem')} on the list` });
   if (counts?.act) {
     return { tone: 'bad', title: `${plural(counts.act, 'provider')} ${counts.act === 1 ? 'needs' : 'need'} you`, facts, counts };
   }
+  if (appAct) return { tone: 'bad', title: `${plural(appAct, 'app problem')} ${appAct === 1 ? 'needs' : 'need'} you`, facts, counts };
   if (pf?.failTone === 'bad') return { tone: 'bad', title: 'Viewers are seeing failed plays', facts, counts };
   if (counts?.watch) {
     return { tone: 'warn', title: `Self-heal is working on ${plural(counts.watch, 'provider')}`, facts, counts };

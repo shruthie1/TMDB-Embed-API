@@ -138,6 +138,9 @@ body:has(.con)>main{padding:0 !important;margin:0 !important;min-height:0}
 }
 @media (max-width:719px){
   .con-frame{padding-bottom:calc(var(--con-tabbar-h) + env(safe-area-inset-bottom))}
+  /* A control scrolled into view (focus, Tab) stops above the fixed tab bar, not under it. */
+  /* (scroll-margin on the control: the --con-* tokens live on .con, not on html) */
+  .con :is(button,a[href],input,select,textarea,[tabindex]){scroll-margin-bottom:calc(var(--con-tabbar-h) + env(safe-area-inset-bottom) + var(--space-2))}
   .con-side{padding:var(--space-2) var(--con-pad);gap:var(--space-2)}
   .con-user{margin-left:auto}
   .con-user-name{display:none}
