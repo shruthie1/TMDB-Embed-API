@@ -1,6 +1,10 @@
 package com.chitram.app.resolve
 
 import java.text.Normalizer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Port of utils/titleMatch.js (searchSpellings, findTitleMatch): which search
@@ -165,6 +169,67 @@ object TitleMatch {
                 if (hits.isNotEmpty()) return hits
             }
         }
+        return emptyList()
+    }
+
+    /** utils/tmdb.js LATIN_NAME: the alternative titles the server keeps (slimAlternatives). */
+    private val LATIN_NAME = Regex("^[\\x20-\\x7e\\u00c0-\\u024f\\u1e00-\\u1eff\\u2010-\\u2019]+$")
+    private val NOT_LATIN = Regex("[^\\u0000-\\u024f\\u1e00-\\u1eff\\u2010-\\u2019]")
+    /** Server OTHER_NAMES_MAX. */
+    const val OTHER_NAMES_MAX = 3
+
+    /**
+     * Port of utils/titleMatch.js otherNames over utils/tmdb.js slimAlternatives: other
+     * Latin-script names of a non-English film from a raw TMDB details answer, at most
+     * [OTHER_NAMES_MAX]. The original title first, then alternative titles of the film's
+     * own countries, then titles with no country, then the rest (TMDB order breaks ties).
+     * Under 6 letters, another script, or the title itself is left out.
+     * Shared cases: test/fixtures/other-names/cases.json (OtherNamesTest.kt).
+     */
+    fun otherNames(details: JsonObject?): List<String> {
+        val d = details ?: return emptyList()
+        fun s(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotEmpty() }
+        val lang = s(d, "original_language")
+        if (lang == null || lang == "en") return emptyList()
+        val home = ((d["production_countries"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let { c -> s(c, "iso_3166_1") } } +
+            (d["origin_country"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty) })
+            .map { it.uppercase() }.toSet()
+        val alts = ((d["alternative_titles"] as? JsonObject)?.get("titles") as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .filter { LATIN_NAME.matches(s(it, "title").orEmpty()) }
+            .mapIndexed { i, t ->
+                val cc = s(t, "iso_3166_1").orEmpty().uppercase()
+                Triple(s(t, "title"), if (cc.isNotEmpty() && cc in home) 1 else if (cc.isNotEmpty()) 3 else 2, i)
+            }
+        val ranked = (listOf(Triple(s(d, "original_title") ?: s(d, "original_name"), 0, -1)) + alts)
+            .sortedWith(compareBy({ it.second }, { it.third }))
+        val seen = mutableSetOf(compact(s(d, "title") ?: s(d, "name") ?: ""))
+        val out = mutableListOf<String>()
+        for ((name) in ranked) {
+            val key = compact(name ?: "")
+            if (key.length < 6 || NOT_LATIN.containsMatchIn(name!!) || key in seen) continue
+            seen += key
+            out += name.trim()
+        }
+        return out.take(OTHER_NAMES_MAX)
+    }
+
+    /**
+     * Port of findExactTitleMatches: rows naming [title] in an exact form only (equal,
+     * vowel-loose, or with spaces ignored). An other name is weaker evidence than the
+     * title, so the article and sequel-suffix passes never apply.
+     */
+    fun <T> findExact(rows: List<T>, title: String, getTitle: (T) -> String): List<T> {
+        val want = normalize(title)
+        if (rows.isEmpty() || want.isEmpty()) return emptyList()
+        val wantLoose = loose(title)
+        val wantJoined = compact(title)
+        val passes: List<(T) -> Boolean> = listOf(
+            { r -> normalize(stripLanguageTag(getTitle(r))) == want },
+            { r -> loose(stripLanguageTag(getTitle(r))) == wantLoose },
+            { r -> wantJoined.length >= 4 && compact(getTitle(r)) == wantJoined },
+        )
+        for (p in passes) rows.filter(p).let { if (it.isNotEmpty()) return it }
         return emptyList()
     }
 

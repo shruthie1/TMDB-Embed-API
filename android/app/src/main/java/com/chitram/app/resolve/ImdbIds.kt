@@ -60,6 +60,23 @@ class TmdbClient(
         return (o["imdb_id"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { ImdbId.valid(it) }
     }
 
+    /**
+     * `/3/{movie|tv}/{id}`, a film with `alternative_titles` (the server's getDetails
+     * request, utils/tmdb.js, without credits). Null on an HTTP error or a bad body;
+     * throws on a network failure.
+     */
+    suspend fun details(type: String, id: Long, key: String): JsonObject? {
+        val tv = type == "tv" || type == "series"
+        val v4 = key.startsWith("eyJ")
+        val q = listOfNotNull(if (tv) null else "append_to_response=alternative_titles", if (v4) null else "api_key=$key")
+        val url = "$base/3/${if (tv) "tv" else "movie"}/$id" + if (q.isEmpty()) "" else "?" + q.joinToString("&")
+        val req = Request.Builder().url(url).header("Accept", "application/json")
+            .apply { if (v4) header("Authorization", "Bearer $key") }.build()
+        val r = http.fetch(req)
+        if (!r.ok) return null
+        return runCatching { json.parseToJsonElement(r.body) as? JsonObject }.getOrNull()
+    }
+
     companion object {
         const val BASE = "https://api.themoviedb.org"
         const val TIMEOUT_MS = 3_000L

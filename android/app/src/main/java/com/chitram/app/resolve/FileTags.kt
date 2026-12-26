@@ -2,6 +2,7 @@ package com.chitram.app.resolve
 
 import com.chitram.app.data.Ranking
 import com.chitram.app.data.Source
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -52,11 +53,61 @@ object FileTags {
 
     fun cached(url: String): Tags? = synchronized(cache) { cache[fileKey(url)] }
     fun remember(url: String, tags: Tags) = synchronized(cache) { cache[fileKey(url)] = tags }
-    internal fun clearCache() = synchronized(cache) { cache.clear() }
+    internal fun clearCache() { synchronized(cache) { cache.clear() }; synchronized(planned) { planned.clear() } }
 
-    /** A device row of a tagged provider whose languages are not file tags yet. */
+    /**
+     * Review of app 1.2.110, faults 1 and 2: a MultiMovies row's languages as its title's
+     * plan states them once a header read that landed after the rows is in (server twin:
+     * the server waits for that header). A tam/kan/hin/mal header takes Telugu off its file
+     * and gives it to the other claim, as the server does. Kept per file ([fileKey]); the
+     * resolver forgets a file's entry when a fresh plan of its own covers it.
+     */
+    const val PLAN_SOURCE = "mm-plan"
+    private val planned = object : LinkedHashMap<String, List<String>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?) = size > MAX_CACHE
+    }
+    private val planChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Bumped on every [replan]: the player relabels the rows it shows ([applyPlan]). */
+    val planVersion: kotlinx.coroutines.flow.StateFlow<Long> = planChanges
+
+    fun replan(url: String, languages: List<String>) {
+        synchronized(planned) { planned[fileKey(url)] = languages }
+        planChanges.update { it + 1 }
+    }
+    fun forgetPlan(url: String) = synchronized(planned) { planned.remove(fileKey(url)) }
+    fun planned(url: String): List<String>? = synchronized(planned) { planned[fileKey(url)] }
+
+    /**
+     * [s] with its plan languages ([replan]), or [s] itself: only a MultiMovies device row,
+     * never over the file's own tags (file tags beat labels).
+     */
+    fun applyPlan(s: Source): Source {
+        if (s.onDevice == null || !s.onDevice.equals(MultiMoviesResolver.NAME, true) || s.languageSource in FILE_SOURCES) return s
+        val langs = planned(s.url) ?: return s
+        if (s.languages == langs && s.languageSource == PLAN_SOURCE) return s
+        return withLanguages(s, langs, PLAN_SOURCE)
+    }
+
+    /**
+     * 1.2.110 gap 1: [list] with every plan applied ([applyPlan]), rows in [skip] (languages the
+     * player found in the tracks) left as they are; null when no row changes.
+     */
+    fun planRows(list: List<Source>, skip: Set<String> = emptySet()): List<Source>? {
+        var changed = false
+        val out = list.map { s -> if (s.id in skip) s else applyPlan(s).also { if (it !== s) changed = true } }
+        return if (changed) out else null
+    }
+
+    /**
+     * A device row of a tagged provider whose languages are not file tags yet. A MultiMovies
+     * file only when its resolve already read a tel header that came in after the rows
+     * ([remember]): the late proof relabels it, and nothing else is read (server rule:
+     * only tel is proof).
+     */
     fun wants(s: Source): Boolean =
-        s.onDevice != null && s.onDevice.lowercase() in TAGGED && !s.dash && s.languageSource !in FILE_SOURCES
+        s.onDevice != null && !s.dash && s.languageSource !in FILE_SOURCES &&
+            (s.onDevice.lowercase() in TAGGED ||
+                (s.onDevice.equals(MultiMoviesResolver.NAME, true) && s.progressive && cached(s.url)?.languages?.isNotEmpty() == true))
 
     /**
      * One file, whatever url signs it: the inner url of a `?url=` proxy wrapper, then

@@ -42,6 +42,25 @@ import okhttp3.Request
  * [HEDGE_START_MS] are up to RACE_ROWS - 1 rows of its language probed; from
  * [HEDGE_SWITCH_MS] the player moves once, to a proven row.
  */
+/**
+ * The one late move of a title (RowRace.latePlan): the head it left and the row it went to.
+ * Web twin: m.ctx lateFrom/lateTo, which lives only for the switch.
+ */
+class LateMove {
+    var move: Pair<Source, String>? = null
+        private set
+    fun moved(head: Source, to: String) { move = head to to }
+    /** 1.2.110 gap 3: the target showed a frame, so the move is over (the web drops m.ctx after the switch). */
+    fun landed(id: String?) { if (id != null && move?.second == id) move = null }
+    fun clear() { move = null }
+    /** A row failed: the head to play again ([RowRace.lateReturn]) or null. The move ends either way. */
+    fun failed(failedId: String?, list: List<Source>, tried: Set<String>, framed: Boolean, handPick: Boolean): Source? {
+        val m = move
+        move = null
+        return RowRace.lateReturn(failedId, m?.second, m?.first?.let { RowRace.freshCopy(list, it) }, tried, framed, handPick)
+    }
+}
+
 object RowRace {
     const val RACE_ROWS = 3
     const val RACE_GRACE_MS = 300L
@@ -149,6 +168,67 @@ object RowRace {
         }
         return if (rows.isEmpty()) Pick(emptyList(), "one-row") else Pick(rows, null)
     }
+
+    /**
+     * Late rows (phone 1.2.108, FINDINGS F2, 2026-12-26; web startRace.js latePlan). [direct]: a row
+     * that is never probed (NetMirror) and goes on screen as it would in failover, with no
+     * extra request. [probe]: rows for a hedge on the head, today's limits.
+     */
+    data class LatePlan(val direct: Source?, val probe: List<Source>, val why: String?)
+
+    /**
+     * What a row that joined after the start may do for a head that shows no sign of life
+     * ([headAlive]: no response, no bytes, no frame). Rows of the head's language only
+     * (Telugu ahead of any other: a lower language never replaces it), each on another
+     * provider and host than the head and each other: checks to the head's host wait for
+     * its frame (HostHold), so a row there could never prove in time. The first such row
+     * decides: never probed ([neverRaced]) goes [LatePlan.direct]; else up to RACE_ROWS - 1
+     * probeable rows race. [dead]: failed or refused this play. [seen]: already raced this play.
+     */
+    fun latePlan(ordered: List<Source>, head: Source, lang: String?, picked: Boolean, headAlive: Boolean,
+                 dead: Set<String> = emptySet(), seen: Set<String> = emptySet()): LatePlan {
+        if (picked) return LatePlan(null, emptyList(), "viewer-pick")
+        if (headAlive) return LatePlan(null, emptyList(), "head-alive")
+        if (head.langRank == com.chitram.app.data.Ranking.GUESS_FAILED) return LatePlan(null, emptyList(), "head-guess-failed")
+        val want = headLanguage(head, lang)
+        val providers = hashSetOf(head.provider.lowercase())
+        val hosts = HashSet<String>()
+        rowHost(head)?.let { hosts += it }
+        val picks = ArrayList<Source>()
+        for (s in ordered) {
+            if (picks.size >= RACE_ROWS - 1) break
+            if (s.id == head.id || !inGroup(s, want) || s.unsupported || s.dash || s.bytesRefused || s.lengthSuspect) continue
+            if (s.id in dead || s.id in seen) continue
+            val p = s.provider.lowercase()
+            val h = rowHost(s)
+            if (p in providers || (h != null && h in hosts)) continue
+            providers += p
+            if (h != null) hosts += h
+            picks += s
+        }
+        val first = picks.firstOrNull() ?: return LatePlan(null, emptyList(), "no-late-row")
+        if (neverRaced(first)) return LatePlan(first, emptyList(), null)
+        return LatePlan(null, picks.filterNot { neverRaced(it) }, null)
+    }
+
+    /** When a late plan acts: today's HEDGE_START_MS after the head started, or now if that has passed. */
+    /**
+     * Review of 1.2.110: the head's sign of life for [latePlan], the same on web
+     * (startRace.js signOfLife): a frame, any byte of this play (a playlist counts), a
+     * buffer, a duration or a ready player. The web read buffer and duration only.
+     */
+    fun signOfLife(frame: Boolean, bytes: Boolean, buffered: Boolean, duration: Boolean, ready: Boolean): Boolean =
+        frame || bytes || buffered || duration || ready
+
+    /**
+     * Review of 1.2.110: the late move went blind to a never-probed row. When that row
+     * ([lateTo]) fails before a frame, the head it left plays again, unless the viewer
+     * picked by hand or the head itself failed this play ([tried]). Web: startRace.js lateReturn.
+     */
+    fun lateReturn(failedId: String?, lateTo: String?, head: Source?, tried: Set<String>, framed: Boolean, handPick: Boolean): Source? =
+        if (failedId == null || failedId != lateTo || head == null || framed || handPick || head.id in tried) null else head
+
+    fun lateDueAt(headStartedAt: Long, now: Long, startMs: Long = HEDGE_START_MS): Long = maxOf(now, headStartedAt + startMs)
 
     /** The newest copy of [row] in [list] (a join may have changed its languages meanwhile), else [row]. */
     fun freshCopy(list: List<Source>, row: Source): Source = list.firstOrNull { it.id == row.id } ?: row
@@ -372,6 +452,8 @@ object RowRace {
         private val maxMs: Long = RACE_MAX_MS,
         private val graceMs: Long = RACE_GRACE_MS,
         private val now: () -> Long = System::currentTimeMillis,
+        /** When the head started (a late hedge: its delays count from the head, not the join). */
+        startedAt: Long? = null,
         private val headBytesNow: () -> Boolean = { false },
         private val probe: suspend (Source) -> Result,
         private val onResult: (Map<String, Result>) -> Unit = {},
@@ -381,7 +463,7 @@ object RowRace {
         enum class State { WAITING, PROBING, OVER }
 
         var state = State.WAITING; private set
-        private val t0 = now()
+        private val t0 = startedAt ?: now()
         private var probesAt = -1L
         private val results = LinkedHashMap<String, Result>()
         private val jobs = HashMap<String, Job>()
@@ -395,7 +477,7 @@ object RowRace {
         init {
             if (rows.isEmpty()) state = State.OVER
             else timer = scope.launch {
-                delay(startMs)
+                delay(maxOf(0L, t0 + startMs - now()))
                 if (headBytesNow()) headBytes() else startProbes()
             }
         }

@@ -614,8 +614,12 @@ class MultiMoviesApkTest {
         // The first listed source (Bengali, not a Telugu claim) has its MPD fail.
         val dead = mpdFix["titles"]!!.jsonObject["579974"]!!.jsonObject["answers"]!!.jsonArray.first().jsonObject["sources"]!!.jsonArray
             .map { sacdnId(it.jsonObject["url"]!!.jsonPrimitive.content)!! }.first { it !in telugu }
+        // The others serve their measured lang (5820588283537016992 und, 5355663801620775816 tel):
+        // a tel MPD is proof and never drops, so only the unproven claim follows last-listed-wins.
+        val tags = mpdFix["mpdAudioLang"]!!.jsonObject
         val (by, mpds) = resolveCaptured("579974") { path ->
-            if (sacdnId(path) == dead) MockResponse().setResponseCode(503) else MockResponse().setBody(mpdWith("tel"))
+            if (sacdnId(path) == dead) MockResponse().setResponseCode(503)
+            else MockResponse().setBody(mpdWith(tags[sacdnId(path)]?.jsonPrimitive?.contentOrNull))
         }
         assertNull("the source whose MPD failed is not a row", by[dead])
         assertFalse("Telugu" in by["5820588283537016992"]!!)

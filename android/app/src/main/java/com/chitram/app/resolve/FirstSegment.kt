@@ -60,7 +60,8 @@ object FirstSegment {
         val left = deadlineMs - System.currentTimeMillis()
         if (left <= 0) { c.cancel(); return c }
         c.timeout().timeout(left, java.util.concurrent.TimeUnit.MILLISECONDS)
-        return c
+        // A check to the host the player is starting waits for its first frame (HostHold).
+        return HostHold.gate(c, deadlineMs)
     }
 
     /** [code] as a verdict: 2xx OK, 403/404/410 REFUSED, anything else (or none) UNKNOWN. */

@@ -247,9 +247,16 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
     let lastBytesAt = 0;
     let byteCount = 0;
     let sawBytes = false;
-    const noteBytes = () => { lastBytesAt = Date.now(); };
+    // Any byte of this stream, playlists included: the late plan's sign of life (startRace.js signOfLife).
+    let bytesTold = false;
+    const tellBytes = () => {
+      if (bytesTold || cancelled) return;
+      bytesTold = true;
+      try { cbRef.current.onAnyBytes?.(stream); } catch { /* never breaks play */ }
+    };
+    const noteBytes = () => { lastBytesAt = Date.now(); tellBytes(); };
     // Media bytes (fragments, <video> progress), not playlists: "alive".
-    const noteMedia = () => { lastBytesAt = Date.now(); sawBytes = true; };
+    const noteMedia = () => { lastBytesAt = Date.now(); sawBytes = true; tellBytes(); };
     const fragBytes = () => {
       let n = 0;
       for (const l of muxedRef.current?.loaders || []) n += Number(l?.stats?.loaded) || 0;

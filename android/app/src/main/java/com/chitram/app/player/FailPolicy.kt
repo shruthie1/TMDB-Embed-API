@@ -102,6 +102,14 @@ object FailPolicy {
      */
     fun aliveNoFrameNext(alive: Boolean, lastPlayable: Boolean): Boolean = alive && !lastPlayable
 
+    /**
+     * The row sent something this play: buffered media, a READY/duration sign, or a byte
+     * after [playStartedAt]. Phone 1.2.108, HubCloud 656908: bytes for 45 s and no frame,
+     * then a re-resolve of the same row waited again. Such a row goes to the next row.
+     */
+    fun bytesCame(alive: Boolean, delivered: Boolean, lastBytesAt: Long, playStartedAt: Long): Boolean =
+        alive || delivered || (lastBytesAt > 0 && lastBytesAt >= playStartedAt)
+
     /** Wait before the one vidout segment retry ([segmentRetryOnce]). */
     const val SEGMENT_RETRY_MS = 2_000L
 
@@ -119,9 +127,12 @@ object FailPolicy {
      * the row that was playing, at its position. No REFRESH of every provider, no
      * device twin, no walk down the list. Kept: the one re-resolve of an on-device
      * row (VaPlayer token bound to the phone's IP) and the wait while offline.
+     * [bytesCame]: the row sent bytes and no frame (phone 1.2.108, HubCloud 656908:
+     * 45 s, then a re-resolve of the same row that would wait again). A re-resolve
+     * cannot fix a slow host, so it goes back too (RACE-SPEC: no repeat of an alive row).
      */
-    fun backToPrevious(action: Action, pickedByHand: Boolean, hasPrevious: Boolean): Boolean =
-        pickedByHand && hasPrevious && action != Action.RERESOLVE && action != Action.WAIT_ONLINE
+    fun backToPrevious(action: Action, pickedByHand: Boolean, hasPrevious: Boolean, bytesCame: Boolean = false): Boolean =
+        pickedByHand && hasPrevious && action != Action.WAIT_ONLINE && (action != Action.RERESOLVE || bytesCame)
 
     /**
      * The longest a failover waits for the ?full=1 rows before it leaves the wanted

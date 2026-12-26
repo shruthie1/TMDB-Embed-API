@@ -17,10 +17,11 @@ import com.chitram.app.resolve.StartCap
  * the first frame it sees the measured estimate and climbs on its own, with no
  * track reselection (a reselection would drop the buffered segment).
  */
-class StartCapMeter(private val inner: BandwidthMeter) : BandwidthMeter by inner {
+class StartCapMeter(private val inner: BandwidthMeter, private val hostBps: () -> Long? = { null }) : BandwidthMeter by inner {
     @Volatile var capped = false
 
-    override fun getBitrateEstimate(): Long = StartCap.estimate(inner.bitrateEstimate, capped)
+    /** [hostBps]: bytes/s the playing row's host gave for a whole playlist (PlaylistCache.hostRate); the start never asks more. */
+    override fun getBitrateEstimate(): Long = StartCap.estimate(inner.bitrateEstimate, capped, if (capped) hostBps() else null)
     override fun getTimeToFirstByteEstimateUs(): Long = inner.timeToFirstByteEstimateUs
 
     private val skip: TransferListener? by lazy { inner.transferListener?.let { LocalSkip(it) } }

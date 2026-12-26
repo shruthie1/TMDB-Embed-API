@@ -37,6 +37,47 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
     private val inflight = ConcurrentHashMap<String, CompletableFuture<Entry?>>()
     /** Child playlist key -> its master's key, so dropping a row drops its playlists too. */
     private val roots = ConcurrentHashMap<String, String>()
+    /** Master key -> every audio language it lists, when the player got one language only (MasterPlaylist.oneAudioLanguage). */
+    private val trimmed = ConcurrentHashMap<String, List<String>>()
+
+    private val trimAlts = ConcurrentHashMap<String, List<String>>()
+    private val trimKept = ConcurrentHashMap<String, Pair<String, String?>>()
+    fun noteTrim(master: String, languages: List<String>, alternates: List<String> = emptyList(), kept: String? = null, keptCopy: String? = null) {
+        trimmed[key(master)] = languages; trimAlts[key(master)] = alternates
+        if (kept != null) trimKept[key(master)] = kept to keptCopy else trimKept.remove(key(master))
+    }
+    /** [master] reaches the player whole (no trim, or AudioWant.whole): no trim notes are kept for it. */
+    fun clearTrim(master: String) { trimmed.remove(key(master)); trimAlts.remove(key(master)); trimKept.remove(key(master)) }
+    /** The language the player got from a trimmed [master]; null when not trimmed. */
+    fun trimmedKept(master: String): String? = trimKept[key(master)]?.first
+    /** The copy of that language the player got (AudioTrim.keptCopy). */
+    fun trimmedKeptCopy(master: String): String? = trimKept[key(master)]?.second
+    /** Every audio language of [master] when the player got a one-language copy, else null. */
+    fun trimmedLanguages(master: String): List<String>? = trimmed[key(master)]
+    /** NAMEs of the other copies of the kept language (5.1 / 2.0), offered in the menu, not loaded. */
+    fun trimmedAlternates(master: String): List<String> = trimAlts[key(master)] ?: emptyList()
+
+    /** Last byte (or start) of each prefetch in flight: a moving one is joined, never asked again. */
+    private val progress = ConcurrentHashMap<String, Long>()
+    fun touch(url: String) { progress[key(url)] = System.currentTimeMillis() } // wall clock: the joiner compares with it
+    fun lastProgress(url: String): Long = progress[key(url)] ?: 0L
+
+    /** Bytes per second a host gave for a whole playlist body (>= [HOST_RATE_MIN_BYTES]); the start quality uses it. */
+    private val hostRates = ConcurrentHashMap<String, Long>()
+    private val hostRateAt = ConcurrentHashMap<String, Long>()
+    fun noteRate(host: String, bytes: Long, ms: Long) {
+        if (bytes < HOST_RATE_MIN_BYTES || ms <= 0) return
+        hostRates[host.lowercase()] = bytes * 1000 / ms
+        hostRateAt[host.lowercase()] = System.currentTimeMillis()
+    }
+    fun hostRate(host: String?): Long? = host?.let { hostRates[it.lowercase()] }
+
+    /** The best rate another host gave in the last [freshMs] (PlayPolicy.fasterElsewhere); null when none. */
+    fun fastestOther(host: String?, freshMs: Long = RATE_FRESH_MS): Long? {
+        val now = System.currentTimeMillis()
+        val me = host?.lowercase()
+        return hostRates.entries.filter { (h, _) -> h != me && now - (hostRateAt[h] ?: 0L) < freshMs }.maxOfOrNull { it.value }
+    }
 
     fun get(url: String): Entry? = synchronized(this) {
         val k = key(url)
@@ -79,10 +120,19 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
     fun begin(url: String): CompletableFuture<Entry?>? {
         if (has(url)) return null
         val f = CompletableFuture<Entry?>()
-        return if (inflight.putIfAbsent(key(url), f) == null) f else null
+        return if (inflight.putIfAbsent(key(url), f) == null) f.also { touch(url) } else null
     }
 
-    fun finish(url: String, e: Entry?) { val k = key(url); calls.remove(k); inflight.remove(k)?.complete(e) }
+    /**
+     * 1.2.110 gap 5: the future completes before its progress mark goes, so a joiner that finds
+     * no mark always finds the answer ([PlaylistInterceptor.joinPrefetch]); was the other way round.
+     */
+    fun finish(url: String, e: Entry?) {
+        val k = key(url)
+        calls.remove(k)
+        inflight[k]?.let { f -> f.complete(e); inflight.remove(k, f) }
+        if (!inflight.containsKey(k)) progress.remove(k)
+    }
 
     fun pending(url: String): CompletableFuture<Entry?>? = inflight[key(url)]
 
@@ -98,6 +148,7 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
         val k = key(url)
         calls.remove(k)?.cancel()
         inflight.remove(k)?.complete(null)
+        progress.remove(k)
     }
 
     /**
@@ -117,6 +168,10 @@ class PlaylistCache(private val now: () -> Long = System::currentTimeMillis, pri
 
     companion object {
         const val MAX_BYTES = 32L * 1024 * 1024
+        /** A body this large measures the host's speed, not its first-byte wait. */
+        const val HOST_RATE_MIN_BYTES = 64L * 1024
+        /** A rate older than this says nothing about the link now (a network change, a lift). */
+        const val RATE_FRESH_MS = 2 * 60_000L
         /** RRR's vidrift playlists are 1.6 MB each. */
         const val MAX_BODY = 4 * 1024 * 1024
 
@@ -173,6 +228,82 @@ object MasterPlaylist {
     }
 
     /**
+     * [text] as the player gets it, and every audio language the master lists.
+     * [kept] is null when nothing was trimmed.
+     */
+    data class AudioTrim(val text: String, val languages: List<String>, val kept: String?, val alternates: List<String> = emptyList(), val keptCopy: String? = null)
+
+    /** The viewer's audio wish for [oneAudioLanguage]: device channel limit and a copy picked by NAME in the menu. */
+    data class AudioWant(val maxChannels: Int = 2, val pickName: String? = null, val whole: Boolean = false)
+
+    private val CH_51 = Regex("""(^|[^0-9])(5\.1|6ch)([^0-9]|$)""", RegexOption.IGNORE_CASE)
+    private val CH_71 = Regex("""(^|[^0-9])(7\.1|8ch)([^0-9]|$)""", RegexOption.IGNORE_CASE)
+    private val CH_20 = Regex("""(^|[^0-9])(2\.0|stereo|2ch)([^0-9]|$)""", RegexOption.IGNORE_CASE)
+
+    /** Channels a rendition states: CHANNELS, else 7.1 / 5.1 / 2.0 in its NAME; null when nothing says. */
+    fun channelsOf(channels: String?, name: String?): Int? =
+        channels?.substringBefore('/')?.trim()?.toIntOrNull()
+            ?: name?.let { n -> when { CH_71.containsMatchIn(n) -> 8; CH_51.containsMatchIn(n) -> 6; CH_20.containsMatchIn(n) -> 2; else -> null } }
+
+    /**
+     * Phone 1.2.108, HubCloud 656908 (2026-12-26): the master names no audio codec, so
+     * media3 cannot prepare from the master (HlsMediaPeriod: chunkless only when the
+     * variant CODECS name one audio codec). It then loads the playlist and first segment
+     * of EVERY audio rendition before the first frame: 14 playlists of about 0.5 MB from a
+     * 78 KB/s host, no frame in 45 s. Owner rule: the viewer hears one language, so the
+     * player gets ONE rendition: the first language of [iso] the master carries, else
+     * today's media3 choice (the DEFAULT rendition, else the first). Of that language's
+     * copies: the one picked in the menu ([AudioWant.pickName]); else, when every copy
+     * states its channels, the most the device plays (owner 2026-12-19: 5.1 when the
+     * device plays 5.1, AudioChoice.best); else the DEFAULT copy, else the first.
+     * [languages] keeps every language and [alternates] the other copies, for the menu,
+     * the row's languages and the play report (never dropped). A rendition whose language
+     * cannot be read, or a group without the chosen language, keeps its group untouched.
+     */
+    fun oneAudioLanguage(text: String, iso: List<String>, want: AudioWant = AudioWant()): AudioTrim {
+        val lines = text.lines()
+        data class R(val at: Int, val group: String?, val lang: String?, val default: Boolean, val name: String?, val ch: Int?)
+        val rs = lines.mapIndexedNotNull { i, raw ->
+            val l = raw.trim()
+            if (!l.startsWith("#EXT-X-MEDIA:")) return@mapIndexedNotNull null
+            val a = attrs(l)
+            if (a["TYPE"] != "AUDIO" || a["URI"] == null) return@mapIndexedNotNull null
+            R(i, a["GROUP-ID"], com.chitram.app.data.Ranking.trackLanguage(a["LANGUAGE"], a["NAME"]), a["DEFAULT"] == "YES", a["NAME"], channelsOf(a["CHANNELS"], a["NAME"]))
+        }
+        val all = rs.mapNotNull { it.lang }.distinctBy { com.chitram.app.data.Ranking.canonLang(it) ?: it.lowercase() }
+        // Review 1.2.110: both copies undecodable: the whole master, as media3 had it at b2f8b37.
+        if (want.whole) return AudioTrim(text, all, null)
+        val same = { a: String?, b: String? -> com.chitram.app.data.Ranking.sameLanguage(a, b) }
+        val chosen = iso.firstNotNullOfOrNull { w -> rs.firstOrNull { same(it.lang, w) }?.lang }
+            ?: rs.firstOrNull { it.default }?.lang ?: rs.firstOrNull()?.lang ?: return AudioTrim(text, all, null)
+        val drop = HashSet<Int>()
+        val alternates = LinkedHashSet<String>()
+        var keptCopy: String? = null
+        for ((_, members) in rs.groupBy { it.group }) {
+            if (members.any { it.lang == null }) continue
+            val copies = members.filter { same(it.lang, chosen) }
+            if (copies.isEmpty()) continue
+            // Review 1.2.110: each copy has a name of its own, so two copies both NAMEd "Telugu" stay two menu entries.
+            val names = copies.map { it.name ?: "${it.lang} ${it.ch ?: ""}".trim() }
+            val ids = copies.mapIndexed { i, c -> when {
+                names.count { it == names[i] } == 1 -> names[i]
+                c.ch != null && copies.count { it.ch == c.ch && (it.name ?: "") == (c.name ?: "") } == 1 -> "${names[i]} (${c.ch}ch)"
+                else -> "${names[i]} #${i + 1}"
+            } }
+            val idOf = { c: R -> ids[copies.indexOf(c)] }
+            val keep = copies.firstOrNull { want.pickName != null && idOf(it) == want.pickName }
+                ?: copies.firstOrNull { want.pickName != null && it.name == want.pickName }
+                ?: if (copies.all { it.ch != null }) copies.filter { it.ch!! <= want.maxChannels }.maxByOrNull { it.ch!! } ?: copies.minByOrNull { it.ch!! }!!
+                else copies.firstOrNull { it.default } ?: copies.first()
+            members.filter { it !== keep }.forEach { drop += it.at }
+            if (keptCopy == null) keptCopy = idOf(keep)
+            copies.filter { it !== keep }.forEach { c -> idOf(c).let { n -> if (n != idOf(keep)) alternates += n } }
+        }
+        if (drop.isEmpty()) return AudioTrim(text, all, null)
+        return AudioTrim(lines.filterIndexed { i, _ -> i !in drop }.joinToString("\n"), all, chosen, alternates.toList(), keptCopy)
+    }
+
+    /**
      * The variant media3's adaptive selection starts on under the start cap: the
      * highest BANDWIDTH within 0.7 of [capBps] (AdaptiveTrackSelection's default
      * bandwidth fraction), else the lowest.
@@ -224,6 +355,7 @@ class PlaylistInterceptor(
     private val cache: PlaylistCache,
     private val iso: () -> List<String>,
     private val capBps: Long = StartCap.START_BPS,
+    private val audio: () -> MasterPlaylist.AudioWant = { MasterPlaylist.AudioWant() },
 ) : Interceptor {
     @Volatile var client: OkHttpClient? = null
 
@@ -252,13 +384,13 @@ class PlaylistInterceptor(
                 .body(e.body.toResponseBody(e.type?.toMediaTypeOrNull())).build()
         }
         if (!prefetch) {
-            cache.get(url)?.let { return served(req, it, "memory") }
+            cache.get(url)?.let { return oneLanguage(req, served(req, it, "memory")) }
             cache.pending(url)?.let { f ->
-                val e = runCatching { f.get(WAIT_MS, TimeUnit.MILLISECONDS) }.getOrNull()
-                if (e != null) return served(req, e, "prefetched")
-                // Gap 4.2: the prefetch hung (or failed): cancel it, so this fetch is the only one.
+                val e = joinPrefetch(f, { cache.lastProgress(url) })
+                if (e != null) return oneLanguage(req, served(req, e, "prefetched"))
+                // Gap 4.2: the prefetch failed, or no byte for WAIT_MS: cancel it, so this fetch is the only one.
                 cache.cancelPending(url)
-                android.util.Log.i("Chitram", "[playlist] prefetch of ${req.url.host}/${req.url.encodedPath.takeLast(40)} gave nothing in ${WAIT_MS}ms, fetched directly")
+                android.util.Log.i("Chitram", "[playlist] prefetch of ${req.url.host}/${req.url.encodedPath.takeLast(40)} gave no byte in ${WAIT_MS}ms, fetched directly")
             }
         }
         val res = try { chain.proceed(req) } catch (e: Exception) { if (prefetch) cache.finish(url, null); throw e }
@@ -266,12 +398,16 @@ class PlaylistInterceptor(
             if (prefetch) cache.finish(url, null)
             return res
         }
-        val body = runCatching { res.peekBody(PlaylistCache.MAX_BODY + 1L).bytes() }.getOrNull()
+        val t0 = System.currentTimeMillis()
+        val body = runCatching { if (prefetch) readTracked(res, url) else res.peekBody(PlaylistCache.MAX_BODY + 1L).bytes() }.getOrNull()
+        if (body != null) cache.noteRate(req.url.host, body.size.toLong(), System.currentTimeMillis() - t0)
         val text = body?.takeIf { it.size <= PlaylistCache.MAX_BODY }?.let { String(it, Charsets.UTF_8) }
         if (text == null || !text.trimStart().startsWith("#EXTM3U")) { if (prefetch) cache.finish(url, null); return res }
         val master = MasterPlaylist.isMaster(text)
         // 1.2.56: the start variant first, so media3's first chunk is the one the cap plays.
-        val served = if (master) MasterPlaylist.startFirst(text, capBps) else text
+        // One start cap for the order and the prefetch: a host of known rate starts lower, and the prefetch fetches that rung.
+        val cap = StartCap.capFor(capBps, cache.hostRate(req.url.host))
+        val served = if (master) MasterPlaylist.startFirst(text, cap) else text
         val moved = served !== text
         if (moved) {
             val from = MasterPlaylist.variants(text).first()
@@ -282,17 +418,49 @@ class PlaylistInterceptor(
         // F2: after a redirect the playlist's uris are relative to the final url (media3 takes response.request.url).
         if (master || text.contains("#EXT-X-ENDLIST")) cache.put(url, keptBody, res.header("Content-Type"), res.request.url.toString())
         if (prefetch) cache.finish(url, cache.get(url))
-        if (master) prefetchChildren(res.request, served)
-        if (!moved) return res
+        // The cache keeps every rendition; the player gets the viewer's language only (oneAudioLanguage).
+        val out = if (master && !prefetch) trimFor(req, served) else served
+        if (master) prefetchChildren(res.request, out, cap)
+        if (out === text && !prefetch) return res
         val type = res.header("Content-Type")
         return res.newBuilder().removeHeader("Content-Length")
-            .body(keptBody.toResponseBody((type ?: M3U8).toMediaTypeOrNull())).build().also { res.close() }
+            .body(out.toByteArray(Charsets.UTF_8).toResponseBody((type ?: M3U8).toMediaTypeOrNull())).build().also { res.close() }
+    }
+
+    /** [text] with only the viewer's audio rendition when it is a master; the full language list is noted. */
+    private fun trimFor(req: Request, text: String): String {
+        if (!MasterPlaylist.isMaster(text)) return text
+        val t = MasterPlaylist.oneAudioLanguage(text, iso(), audio())
+        if (t.kept == null) { cache.clearTrim(req.url.toString()); return text }
+        cache.noteTrim(req.url.toString(), t.languages, t.alternates, t.kept, t.keptCopy)
+        android.util.Log.i("Chitram", "[playlist] audio ${t.kept} only ${req.url.host}: one rendition, ${t.languages.size} languages and ${t.alternates.size} other copies listed, not loaded")
+        return t.text
+    }
+
+    /** A prefetch body read here, so a player request joining it sees it move (cache.touch). */
+    private fun readTracked(res: Response, url: String): ByteArray? {
+        val src = res.body?.source() ?: return null
+        val buf = okio.Buffer()
+        while (buf.size <= PlaylistCache.MAX_BODY) {
+            if (src.read(buf, 8192) == -1L) break
+            cache.touch(url)
+        }
+        return buf.readByteArray()
+    }
+
+    /** A master answered from memory, in its one-language form. */
+    private fun oneLanguage(req: Request, res: Response): Response {
+        val body = res.body ?: return res
+        val type = body.contentType()
+        val text = body.string()
+        val out = trimFor(req, text)
+        return res.newBuilder().body(out.toByteArray(Charsets.UTF_8).toResponseBody(type)).build()
     }
 
     /** The master's first playlists, all at once, through this same client (its headers and token). */
-    private fun prefetchChildren(master: Request, text: String) {
+    private fun prefetchChildren(master: Request, text: String, cap: Long) {
         val c = client ?: return
-        val kids = MasterPlaylist.firstLoads(text, iso(), capBps).mapNotNull { master.url.resolve(it) }
+        val kids = MasterPlaylist.firstLoads(text, iso(), cap).mapNotNull { master.url.resolve(it) }
         var started = 0
         for (u in kids) {
             cache.link(master.url.toString(), u.toString())
@@ -327,6 +495,25 @@ class PlaylistInterceptor(
          * A healthy prefetch started earlier answers well inside it (children 400-700 ms).
          */
         const val WAIT_MS = 1_500L
+        const val JOIN_TICK_MS = 100L
+
+        /**
+         * A player request joins prefetch [f]: its answer, or null when it failed or gave no byte
+         * for [WAIT_MS] ([lastProgress], wall clock). A prefetch still receiving bytes is joined
+         * however long it takes: asking again on a 78 KB/s host only splits the link (phone
+         * 1.2.108: 480 and audio asked twice). 1.2.110 gap 5: a prefetch that finishes while the
+         * mark is read is taken, not fetched twice (PlaylistCache.finish drops the mark after).
+         */
+        internal fun joinPrefetch(f: CompletableFuture<PlaylistCache.Entry?>, lastProgress: () -> Long, now: () -> Long = System::currentTimeMillis): PlaylistCache.Entry? {
+            while (true) {
+                if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("player load cancelled")
+                val e = try { f.get(JOIN_TICK_MS, TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { null }
+                    catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw java.io.InterruptedIOException("player load cancelled") }
+                    catch (_: Exception) { return null }
+                if (e != null || f.isDone) return e
+                if (now() - lastProgress() >= WAIT_MS) return if (f.isDone) runCatching { f.getNow(null) }.getOrNull() else null
+            }
+        }
 
         fun looksLikePlaylist(url: HttpUrl, res: Response): Boolean {
             val path = url.encodedPath.lowercase()
@@ -335,8 +522,8 @@ class PlaylistInterceptor(
         }
 
         /** [base] with this interceptor innermost, wired to its own client for prefetches. */
-        fun attach(base: OkHttpClient, cache: PlaylistCache, iso: () -> List<String>): OkHttpClient {
-            val p = PlaylistInterceptor(cache, iso)
+        fun attach(base: OkHttpClient, cache: PlaylistCache, audio: () -> MasterPlaylist.AudioWant = { MasterPlaylist.AudioWant() }, iso: () -> List<String>): OkHttpClient {
+            val p = PlaylistInterceptor(cache, iso, audio = audio)
             return base.newBuilder().addInterceptor(p).build().also { p.client = it }
         }
 
@@ -371,5 +558,12 @@ object StartCap {
      */
     const val START_BPS = 1_000_000L
 
-    fun estimate(measured: Long, capped: Boolean): Long = if (capped) minOf(measured, START_BPS) else measured
+    fun estimate(measured: Long, capped: Boolean, hostBps: Long? = null): Long = if (capped) minOf(measured, capFor(START_BPS, hostBps)) else measured
+
+    /**
+     * The start cap for a host whose speed is known (PlaylistCache.hostRate, bytes/s):
+     * never above its measured bit rate, so a 78 KB/s host (624 kbps) starts on the
+     * rung the adaptive selection fits under 0.7 of that (437 kbps), not 480p at 600 kbps.
+     */
+    fun capFor(capBps: Long, hostBytesPerS: Long?): Long = if (hostBytesPerS == null || hostBytesPerS <= 0) capBps else minOf(capBps, hostBytesPerS * 8)
 }

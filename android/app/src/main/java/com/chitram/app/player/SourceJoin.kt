@@ -22,7 +22,9 @@ import kotlin.coroutines.CoroutineContext
  */
 object SourceJoin {
     /** What a list update reads: the list, its labels, and the languages the player found. */
-    data class Snap(val sources: List<Source>, val labels: Map<String, String>, val audio: Map<String, List<String>>, val muxed: Set<String>)
+    data class Snap(val sources: List<Source>, val labels: Map<String, String>, val audio: Map<String, List<String>>, val muxed: Set<String>,
+                    /** (preferred, pin, manualPin) a relabelled list is ranked with; null leaves the order as given. */
+                    val rank: Triple<String, String?, Boolean>? = null)
 
     /** A list ready to put on screen, with its labels and the shared-master log lines. */
     data class Prepared(val sources: List<Source>, val labels: Map<String, String>, val sharedLines: List<String>)
@@ -30,12 +32,19 @@ object SourceJoin {
     /** Nothing changed the list, its labels or the found languages since [a] was read. */
     fun same(a: Snap, b: Snap): Boolean = a.sources === b.sources && a.labels === b.labels && a.audio == b.audio && a.muxed == b.muxed
 
-    /** PlayerVm.putSources' pure part: found languages over the rows, then labels and the review lines. */
+    /**
+     * PlayerVm.putSources' pure part: found languages over the rows, a MultiMovies header plan
+     * (FileTags.planRows, then a re-rank with [Snap.rank]), then labels and the review lines.
+     * Every list put on screen passes here, so a plan that landed before its rows joined is
+     * never lost (1.2.110 gap 1).
+     */
     fun prepare(list: List<Source>, s: Snap): Prepared {
-        val rows = list.map { source -> s.audio[source.id]?.let {
+        val found = list.map { source -> s.audio[source.id]?.let {
             if (source.id in s.muxed) source.copy(languages = it)
             else source.copy(languages = it, audioLanguages = it, selectableAudio = it.size > 1)
         } ?: source }
+        val planned = com.chitram.app.resolve.FileTags.planRows(found, s.audio.keys)
+        val rows = if (planned == null) found else s.rank?.let { (p, pin, manual) -> Ranking.merge(planned, emptyList(), p, pin, manual) } ?: planned
         // Gap 9.10: two providers calling one master "Telugu" is logged for review; no tag changes.
         return Prepared(rows, com.chitram.app.player.LoadingModel.labelRows(s.labels, rows), Ranking.sharedTeluguMasters(rows))
     }

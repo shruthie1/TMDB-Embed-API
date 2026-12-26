@@ -29,6 +29,7 @@ import EmbedStage from './player/EmbedStage';
 import useFocusTrap from './useFocusTrap';
 import { VA_EMBED_ID, vaEmbedChoice, shouldAutoEmbed } from '../lib/player/vaEmbed';
 import { failoverLanguage, markDead, nextAlive, qualityHeight, deadKey } from '../lib/player/deadSources';
+import { signOfLife, lateReturn } from '../lib/player/startRace';
 import { fatalAction, fatalFromOldSource } from '../lib/player/fatalPolicy';
 import { FULL_WAIT_MS, failoverStep, wantedLanguage } from '../lib/player/fullWait';
 import { canFailOver, offlineAction, retryResumeAt } from '../lib/player/offlineRecovery';
@@ -191,6 +192,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   const sourceListRef = useRef([]);
   const currentSourceRef = useRef(null);
   const currentSourceIdRef = useRef(null);
+  // The row id whose stream sent its first byte (useHls onAnyBytes): the late plan's sign of life.
+  const headBytesRef = useRef(null);
   sourceListRef.current = sources;
   currentSourceRef.current = currentSource;
   currentSourceIdRef.current = currentSourceId;
@@ -423,7 +426,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     picked: viewerChoseRef.current || pickedIdRef.current != null,
     // The hedge's one move (rule 4): a server switch, not a failure. The head
     // is not marked dead or reported; it stays in the list.
-    onSwitch: (row) => switchSourceRef.current?.(row),
+    // A late move names the head it left (useResolve lateHedge): its failure goes back there (lateReturn).
+    onSwitch: (row, opts) => switchSourceRef.current?.(row, null, opts?.lateFrom
+      ? { ctx: { ...failoverCtxRef.current, lateFrom: opts.lateFrom, lateTo: row.id } } : undefined),
   };
   const reportCtx = useRef({});
   reportCtx.current = {
@@ -874,6 +879,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     onAliveNoFrame: (src) => (fatalFromOldSource(src, currentSourceIdRef.current) ? true : aliveNoFrameRef.current?.() === true),
     // Real media on the playing row: the start hedge stands down (RACE-SPEC-V2.md).
     onMediaBytes: () => resolve.hedgeHeadBytes(currentSourceIdRef.current),
+    onAnyBytes: () => { headBytesRef.current = currentSourceIdRef.current; },
     audioTagsOnly: sources?.find(source => source.id === currentSourceId)?.audioTagsOnly,
     preferredLanguage: wantLang, onLanguage: setWantLang,
     onHlsReady: (h) => { hlsInstance.current = h; } });
@@ -2001,6 +2007,15 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     reportFailure({ ...reportCtx.current, ...reportMetrics(), provider: failed.provider,
       mediaUrl: failed.masterUrl || null, ok: false, reason: `switch: ${reason}` }, failed);
     if (failed.masterUrl) setFailedUrls((prev) => new Set(prev).add(failed.masterUrl));
+    // Review 1.2.110: a late move whose row failed goes back to the head it left (startRace.js lateReturn).
+    const back = lateReturn({ failedId: failed.id ?? null, lateTo: m.ctx?.lateTo ?? null, head: m.ctx?.lateFrom ?? null,
+      dead: deadSources.current, framed: false, picked: viewerChoseRef.current || pickedIdRef.current != null });
+    if (back) {
+      markDead(deadSources.current, { id: failed.id ?? null, provider: failed.provider ?? null });
+      const { lateFrom: _from, lateTo: _to, ...ctx } = m.ctx;
+      switchSourceRef.current?.(back, null, { at: m.at, ctx });
+      return true;
+    }
     let alt = advanceTarget(sourceListRef.current, deadSources.current, failed, m.ctx);
     // An automatic advance (not a language pick) keeps the wanted language and
     // waits for the full list when no alive row carries it (lib/player/fullWait.js).
@@ -2123,6 +2138,21 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     try { console.info(`[lang] late Telugu row ${target.provider}: switching once from ${currentSource} at ${Math.round(at)}s`); } catch { /* log only */ }
     switchSource(target, null, { at });
   }, [sources, currentSourceId, currentSource, switchSource, videoRef]);
+
+  // F2 (phone 1.2.108): a row of the head's language that joined after the
+  // start, while the head shows no sign of life, starts from the head's start
+  // + HEDGE_START_MS (useResolve lateHedge, startRace.js latePlan; APK parity).
+  useEffect(() => {
+    resolve.lateHedge({
+      currentId: () => currentSourceIdRef.current,
+      // Read again at the due time: a hand pick made meanwhile wins.
+      picked: () => viewerChoseRef.current || pickedIdRef.current != null,
+      // The APK's sign of life (RowRace.signOfLife): any byte of the head counts, not only buffer or duration.
+      alive: () => signOfLife({ frame: startedRef.current, bytes: headBytesRef.current === currentSourceIdRef.current,
+        buffered: hasLife(videoRef.current) }),
+      dead: deadSources.current,
+    });
+  }, [sources, currentSourceId, resolve.lateHedge, videoRef]);
 
   // Actual tracks discovered during playback remain available after changing server.
   useEffect(() => {

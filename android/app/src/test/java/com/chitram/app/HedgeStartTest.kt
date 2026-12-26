@@ -233,7 +233,7 @@ class HedgeStartTest {
         val ch = body(vm, "choose")
         val line = ch.lines().first { it.contains("raceRun?.cancel(); raceRun = null") }
         for (k in listOf("\"src\"", "\"lang\"", "\"trk\"", "\"q\"", "\"add\"", "\"pair\"")) assertTrue("$k cancels the hedge", line.contains(k))
-        val sw = body(vm, "playChecked")
+        val sw = body(vm, "startHedge")
         assertTrue("onSwitch respects a viewer pick", sw.contains("!judged && !viewerChose && phase == Phase.Playing"))
         // A pick that keeps the failed head on screen (track, quality) hands it to today's handler after the pick.
         val held = body(vm, "hedgeHeld")

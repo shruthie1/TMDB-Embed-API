@@ -226,6 +226,113 @@ object PlayPolicy {
     fun frozenProgress(pos: Long, lastPos: Long, buffering: Boolean, buffered: Long, lastBuffered: Long): Boolean =
         pos > lastPos + 250 || (buffering && buffered > lastBuffered + 250)
 
+    /**
+     * Start verdict with real progress (phone 1.2.108, HubCloud 656908, 2026-12-26:
+     * 45 s on "bytes flowing" at 78 KB/s, then a repeat of the same row).
+     *
+     * [activeBps]: bytes per second while at least one body was arriving (response
+     * headers to body end), so a slow first byte does not count as slowness; null until
+     * [ACTIVE_MIN_MS] of such time. [remainingBytes]: what the loads in flight still
+     * have to send (Content-Length), null when unknown (gzip, chunked, a progressive file).
+     *
+     * Numbers: the first frame of the HubCloud row needs about 1.4 MB (video playlist
+     * 491813 B, one audio playlist about 450 KB, the first 480p segment about 450 KB).
+     * 45 s carries 1.4 MB only above 31 KB/s; below [RATE_FLOOR_BPS] (16 KB/s, 128 kbps)
+     * even a small row (two 100 KB playlists and a 300 KB segment) cannot start inside
+     * the cap, so the row is cut at [SWITCH_NO_LIFE_MS]. A 2 KB/s host goes at 8 s. A row at
+     * or above the floor, still receiving, whose loads in flight end before [START_CAP_MS],
+     * may pass [SWITCH_HARD_MS]; one with no byte for [STALL_MS] goes. [STALL_MS] is 10 s
+     * because the phone log shows first-byte waits up to 7.1 s on that host. Nothing
+     * passes [START_CAP_MS] (45 s, the 1.2.54 large-moov limit kept as the one total cap).
+     *
+     * Review of 1.2.110 (2026-12-26): [stallMs] is the provider's own no-byte limit (OneTouchTV's
+     * first segment byte comes at 30 s; its segmentTimeoutMs is 35 s). [slowMayCut] false
+     * ([slowMayCut]: the last playable row, the only row in the language, or nothing faster
+     * seen) turns off every cut on slowness alone: the rate floor, the bytes-owed forecast
+     * and the rate test of the flowing extension. A 14 KB/s link then plays at 36 s as at
+     * b2f8b37. [remainingBytes] counts what the first frame needs (StartProgress.need).
+     */
+    fun startVerdict(
+        elapsedMs: Long, alive: Boolean, frames: Boolean, flowing: Boolean, sinceByteMs: Long?,
+        activeBps: Long?, remainingBytes: Long?, hardMs: Long = SWITCH_HARD_MS, mayExtend: Boolean = true,
+        stallMs: Long = STALL_MS, slowMayCut: Boolean = true,
+    ): Switch = when {
+        frames -> Switch.LANDED
+        elapsedMs >= START_CAP_MS -> Switch.DEAD
+        elapsedMs < SWITCH_NO_LIFE_MS -> Switch.WAIT
+        !alive && !flowing && (sinceByteMs == null || sinceByteMs >= SWITCH_FLOW_GAP_MS) -> Switch.DEAD
+        slowMayCut && activeBps != null && activeBps < RATE_FLOOR_BPS -> Switch.DEAD
+        sinceByteMs != null && sinceByteMs >= stallMs -> Switch.DEAD
+        slowMayCut && activeBps != null && activeBps > 0 && remainingBytes != null && elapsedMs + remainingBytes * 1000 / activeBps > START_CAP_MS -> Switch.DEAD
+        elapsedMs >= hardMs && !(mayExtend && flowing && (!slowMayCut || activeBps == null || activeBps >= RATE_FLOOR_BPS)) -> Switch.DEAD
+        else -> Switch.WAIT
+    }
+
+    /** Why [startVerdict] said DEAD, for the log and the play report. */
+    fun startReason(elapsedMs: Long, alive: Boolean, flowing: Boolean, sinceByteMs: Long?, activeBps: Long?, remainingBytes: Long?, hardMs: Long,
+                    stallMs: Long = STALL_MS, slowMayCut: Boolean = true): String = when {
+        elapsedMs >= START_CAP_MS -> "switch: no frame in ${START_CAP_MS / 1000}s"
+        !alive && !flowing && (sinceByteMs == null || sinceByteMs >= SWITCH_FLOW_GAP_MS) -> "switch: no response in 8s"
+        slowMayCut && activeBps != null && activeBps < RATE_FLOOR_BPS -> "switch: too slow (${activeBps / 1000} KB/s) at ${elapsedMs / 1000}s"
+        sinceByteMs != null && sinceByteMs >= stallMs -> "switch: no byte for ${sinceByteMs / 1000}s"
+        slowMayCut && activeBps != null && activeBps > 0 && remainingBytes != null && elapsedMs + remainingBytes * 1000 / activeBps > START_CAP_MS ->
+            "switch: cannot start in ${START_CAP_MS / 1000}s (${remainingBytes / 1000} KB left at ${activeBps / 1000} KB/s)"
+        alive -> "switch: no frame in ${hardMs / 1000}s"
+        else -> "switch: no frame in ${hardMs / 1000}s, bytes flowing"
+    }
+
+    const val START_CAP_MS = SWITCH_FLOWING_MAX_MS
+
+    /** The no-byte cut for a provider: [STALL_MS], or its own segmentTimeoutMs when longer (selfheal E). */
+    fun stallMs(segmentTimeoutMs: Long?): Long = maxOf(STALL_MS, segmentTimeoutMs ?: 0L)
+
+    /**
+     * Slowness alone may cut a row only when a better row exists: not the last playable
+     * row, another row in the wanted language, and proof that something is faster
+     * ([fasterElsewhere]). With a slow link every row is slow: nothing faster is ever
+     * seen, so rows are not cut in turn.
+     */
+    fun slowMayCut(lastPlayable: Boolean, othersInLanguage: Int, fasterElsewhere: Boolean): Boolean =
+        !lastPlayable && othersInLanguage > 0 && fasterElsewhere
+
+    /**
+     * Proof that the link carries more than this row gives: a row the start race proved
+     * this play, or another host measured (PlaylistCache.fastestOther) above the floor
+     * and at least twice this row's rate.
+     */
+    fun fasterElsewhere(currentBps: Long?, otherHostBps: Long?, provenOther: Boolean): Boolean =
+        provenOther || (otherHostBps != null && otherHostBps >= RATE_FLOOR_BPS && (currentBps == null || otherHostBps >= 2 * currentBps))
+
+    /** Buffer the player needs before it plays (DefaultLoadControl bufferForPlaybackMs in PlayerVm). */
+    const val FIRST_FRAME_BUFFER_MS = 1_500L
+
+    /** Share of a media segment of [durationMs] the start needs: [FIRST_FRAME_BUFFER_MS] of it, all when unknown or short. */
+    fun firstFrameShare(durationMs: Long): Double =
+        if (durationMs <= FIRST_FRAME_BUFFER_MS) 1.0 else FIRST_FRAME_BUFFER_MS.toDouble() / durationMs
+    const val RATE_FLOOR_BPS = 16_000L
+    const val STALL_MS = 10_000L
+    const val ACTIVE_MIN_MS = 4_000L
+
+    /**
+     * A recovery step (re-resolve, device twin, hedge hold, full-list wait) that never
+     * played anything or failed over leaves the row judged and the screen waiting. Past
+     * this the row fails over. Above every such step's own bound (resolve budget 20 s,
+     * FailPolicy.FULL_WAIT_MS 20 s, RowRace.RACE_MAX_MS).
+     */
+    const val JUDGED_MAX_MS = 30_000L
+
+    /** Counts [JUDGED_MAX_MS] of a stuck recovery; true once when it is spent, then counts again. */
+    class RecoveryWatch {
+        private var since = 0L
+        fun tick(stuck: Boolean, now: Long): Boolean {
+            if (!stuck) { since = 0; return false }
+            if (since == 0L) { since = now; return false }
+            if (now - since < JUDGED_MAX_MS) return false
+            since = 0
+            return true
+        }
+    }
+
     fun bytesFlowing(lastBytesAt: Long, playStartedAt: Long, now: Long): Boolean =
         lastBytesAt > 0 && lastBytesAt >= playStartedAt && now - lastBytesAt < SWITCH_FLOW_GAP_MS
 
@@ -418,7 +525,7 @@ object PlayPolicy {
 
     /** One row's sort keys for [ordered], worked out once per row (Fire TV 1.2.98: per comparison froze Main 1.2 s). */
     private class Keys(val index: Int, val s: Source, val suspect: Int, val unsupported: Int, val otherLang: Int, val deadFile: Int,
-                       val lang: Int, val guess: Int, val bytesRefused: Int, val refused: Int, val proven: Int, val dist: Int)
+                       val lang: Int, val guess: Int, val bytesRefused: Int, val refused: Int, val down: Int, val proven: Int, val dist: Int)
 
     private val KEYS_ORDER: Comparator<Keys> =
         // A lengthSuspect row (server) comes after every other row, any language.
@@ -434,6 +541,8 @@ object PlayPolicy {
             .thenBy { it.bytesRefused }
             // F3: rows the start race refused this play sink the same way; the row itself is not marked.
             .thenBy { it.refused }
+            // 2026-12-26: a host the app's own connects prove down (ConnectBook.hostDown) sinks the same way: never dropped.
+            .thenBy { it.down }
             // Start race: rows proven this play go first inside their language (RowRace).
             .thenBy { it.proven }
             .thenBy { it.dist }
@@ -446,7 +555,7 @@ object PlayPolicy {
      * a url, and a comparator calls its keys about 2 n log n times.
      */
     fun ordered(sources: List<Source>, dead: Set<String>, lang: String?, height: Int?, proven: Set<String> = emptySet(), refused: Set<String> = emptySet(),
-                fileKeyOf: (Source) -> String? = ::fileKey): List<Source> {
+                fileKeyOf: (Source) -> String? = ::fileKey, downHost: (Source) -> Boolean = { false }): List<Source> {
         // The weighted order (favourite, direct here) moved rows in the ranked list: then the
         // failover walks that list, with no re-sort by picture height. With every lift equal
         // the height match stays as before (docs/provider-architecture.md section 6).
@@ -471,6 +580,7 @@ object PlayPolicy {
                     guess = if (rank == 1) Ranking.langRankOrder(s) else 0,
                     bytesRefused = if (s.bytesRefused) 1 else 0,
                     refused = if (refused.isNotEmpty() && s.id in refused) 1 else 0,
+                    down = if (downHost(s)) 1 else 0,
                     proven = if (proven.isNotEmpty() && s.id in proven) 0 else 1,
                     dist = dist(s),
                 )

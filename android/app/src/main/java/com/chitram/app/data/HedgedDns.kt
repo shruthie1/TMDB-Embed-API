@@ -34,10 +34,14 @@ class HedgedDns(
     private val capMs: Long = CAP_MS,
     private val keepMs: Long = KEEP_MS,
     private val now: () -> Long = System::currentTimeMillis,
+    /** 2026-12-26: failed addresses go last; Api.buildClient gives its sockets a short connect. */
+    val connects: ConnectBook = ConnectBook(),
 ) : Dns {
     private val kept = java.util.concurrent.ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
 
-    override fun lookup(hostname: String): List<InetAddress> {
+    override fun lookup(hostname: String): List<InetAddress> = connects.order(hostname, answer(hostname))
+
+    private fun answer(hostname: String): List<InetAddress> {
         kept[hostname]?.let { (addrs, until) -> if (now() < until) return addrs else kept.remove(hostname) }
         val t0 = System.nanoTime()
         val ecs = ExecutorCompletionService<List<InetAddress>>(pool)
@@ -89,7 +93,7 @@ class HedgedDns(
     }
 
     /** A new default network: kept answers may not route there. */
-    fun clear() = kept.clear()
+    fun clear() { kept.clear(); connects.clear() }
 
     private fun unwrap(f: Future<List<InetAddress>>): List<InetAddress> = try { f.get() } catch (e: java.util.concurrent.ExecutionException) {
         // A non-UHE failure is not an answer about the name: its own message is not copied,

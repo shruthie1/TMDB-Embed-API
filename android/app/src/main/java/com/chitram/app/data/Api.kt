@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.buffer
 import java.io.File
 import java.io.IOException
@@ -198,9 +199,20 @@ class Api(
      * be dead without knowing it, so drop the idle ones; the next call connects anew.
      * Every client built from [client] shares its pool.
      */
+    /**
+     * 2026-12-26: true when the app's own connects say [url]'s host is down while the
+     * network works (ConnectBook.hostDown). The player can leave such a row at once.
+     */
+    fun hostDown(url: String): Boolean {
+        val host = url.toHttpUrlOrNull()?.host ?: return false
+        return (client.dns as? HedgedDns)?.connects?.hostDown(host) == true
+    }
+
     fun networkChanged(why: String) {
         val n = client.connectionPool.connectionCount()
         client.connectionPool.evictAll()
+        // Review 1.2.110: failed connects belong to the old network; hostDown starts again (ConnectBook.clear).
+        (client.dns as? HedgedDns)?.connects?.clear()
         android.util.Log.i("Chitram", "[http] network changed ($why): $n pooled connection(s) evicted")
         // A new default network is often the network coming back: send what waited.
         flushEvents("network changed")
@@ -264,6 +276,8 @@ class Api(
         /** Uncached client for the player, Coil and streams. */
         fun buildClient(dns: okhttp3.Dns = okhttp3.Dns.SYSTEM): OkHttpClient = OkHttpClient.Builder()
             .dns(dns)
+            // 2026-12-26: a host with many addresses leaves a dead one in 1.5 s (ConnectBook).
+            .apply { (dns as? HedgedDns)?.let { socketFactory(it.connects.socketFactory) } }
             .pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

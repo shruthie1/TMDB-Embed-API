@@ -10,7 +10,7 @@ import { oneTouchRowsCached } from '../clientPrewarm';
 import { keepPlayingRow } from './refreshModel';
 import { streamFromRow } from './directRoute';
 import { clearSegments } from './segmentCache';
-import { hedgeRows, runHedge, raceMark, clearRaceMarks } from './startRace';
+import { hedgeRows, runHedge, raceMark, clearRaceMarks, latePlan, lateDueAt } from './startRace';
 import { requestKeyOf, keepRequest, playableFor } from './seekPreviewRules';
 import { nextSameNameFilm } from './lengthFacts';
 
@@ -93,6 +93,9 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   // nextSameNameFilm, strictLength).
   const [sameNameFilm, setSameNameFilm] = useState(false);
   const [sources, setSources] = useState([]);
+  // The newest list for a late plan's due-time check (lateHedge).
+  const sourcesRef = useRef(sources);
+  sourcesRef.current = sources;
   const [currentSource, setCurrentSource] = useState(null);
   // The provider NAME is ambiguous once a provider returns several streams, so
   // the id identifies the exact row that is playing. The name stays because
@@ -110,7 +113,8 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   const cancelRef = useRef(null);
   // The start hedge in flight: { token, cancel, hedge, headId }. A new load,
   // a pick or an unmount cancels it, and its late result is ignored by token.
-  const raceRun = useRef({ token: 0, cancel: null, hedge: null, headId: null });
+  // headAt, seen, late: the head's start, the rows raced on it, a pending late plan (latePlan).
+  const raceRun = useRef({ token: 0, cancel: null, hedge: null, headId: null, headAt: 0, seen: new Set(), late: null });
   const raceResults = useRef(new Map());
   // RACE-SPEC-V2.md rule 7: the hedge moves the player at most once per
   // title; a reload of the same title does not hedge again.
@@ -121,7 +125,42 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
     raceRun.current.cancel = null;
     raceRun.current.hedge = null;
     raceRun.current.headId = null;
+    clearTimeout(raceRun.current.late);
+    raceRun.current.late = null;
+    raceRun.current.seen = new Set();
   }, []);
+
+  // A hedge on the head (startRace.js runHedge): the start hedge, or a late one
+  // whose delays count from `startedAt`, the head's start. Refs and setters only.
+  const startHedge = (head, rows, ctx, startedAt, play) => {
+    const r = raceRun.current;
+    const token = r.token;
+    const live = () => raceRun.current.token === token;
+    const mark = (results) => { raceResults.current = results; setSources((prev) => raceMark(prev, results)); };
+    const say = (line) => { try { console.info(line); } catch { /* log only */ } };
+    for (const row of rows) r.seen.add(row.id);
+    const h = (ctx.hedge || runHedge)({ head, rows, runtimeMin: ctx.runtimeMin ?? null,
+      mediaType: ctx.mediaType ?? mediaType, strict: Boolean(head.sameNameFilm), startedAt,
+      onResult: (results) => { if (live()) mark(new Map(results)); },
+      onSwitch: ({ winner, results, line }) => {
+        if (!live() || !winner) return;
+        hedgeUsed.current = true;
+        mark(new Map(results));
+        say(line);
+        raceRun.current.hedge = null;
+        if (ctx.onSwitch) ctx.onSwitch(winner);
+        else play(winner);
+      },
+      onEnd: ({ results, line }) => {
+        if (!live()) return;
+        mark(new Map(results));
+        say(line);
+        raceRun.current.hedge = null;
+      },
+    });
+    r.cancel = h.cancel;
+    r.hedge = h;
+  };
 
   // A tv resolve needs to know WHICH episode. The effect below fires as soon as
   // the player mounts, and for a series `season`/`episode` are still 0 at that
@@ -221,33 +260,9 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
         play(d);
         const plan = ctx?.enabled && !hedgeUsed.current
           ? hedgeRows(list, { head: d, dead: ctx.dead || new Set(), picked: Boolean(ctx.picked) }) : null;
+        if (ctx?.enabled) { raceRun.current.headId = d.id ?? null; raceRun.current.headAt = Date.now(); raceRun.current.play = play; }
         if (plan?.rows?.length) {
-          const token = raceRun.current.token;
-          const live = () => raceRun.current.token === token;
-          const mark = (results) => { raceResults.current = results; setSources((prev) => raceMark(prev, results)); };
-          const say = (line) => { try { console.info(line); } catch { /* log only */ } };
-          const h = (ctx.hedge || runHedge)({ head: d, rows: plan.rows, runtimeMin: ctx.runtimeMin ?? null,
-            mediaType: ctx.mediaType ?? mediaType, strict: Boolean(d.sameNameFilm),
-            onResult: (results) => { if (live()) mark(new Map(results)); },
-            onSwitch: ({ winner, results, line }) => {
-              if (!live() || !winner) return;
-              hedgeUsed.current = true;
-              mark(new Map(results));
-              say(line);
-              raceRun.current.hedge = null;
-              if (ctx.onSwitch) ctx.onSwitch(winner);
-              else play(winner);
-            },
-            onEnd: ({ results, line }) => {
-              if (!live()) return;
-              mark(new Map(results));
-              say(line);
-              raceRun.current.hedge = null;
-            },
-          });
-          raceRun.current.cancel = h.cancel;
-          raceRun.current.hedge = h;
-          raceRun.current.headId = d.id ?? null;
+          startHedge(d, plan.rows, ctx, raceRun.current.headAt, play);
         } else if (plan?.why && ctx?.enabled) {
           try { console.info(`[race] hedge none why=${plan.why}`); } catch { /* log only */ }
         }
@@ -408,6 +423,56 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
     return r.verdict === 'proven' && r.length === 'mismatch' ? 'refused' : r.verdict;
   }, []);
 
+  /**
+   * F2 (phone 1.2.108, 2026-12-26; APK PlayerVm.lateHedge). Rows joined after
+   * the start (or the start had no hedge) while the head shows no sign of
+   * life. From the head's start + HEDGE_START_MS a never-probed row of the
+   * head's language on another host plays (its normal play only), or
+   * probeable ones race with today's hedge. Never while a hedge runs, after
+   * the title's one move, for a hand pick. `ctx`: { currentId(), alive(),
+   * picked, dead }; both functions are read again at the due time.
+   */
+  const lateHedge = useCallback((ctx = {}) => {
+    const r = raceRun.current;
+    const race = raceRef?.current;
+    // Review 1.2.110: a hand pick made after the plan was set still wins (read at the due time).
+    const picked = () => (typeof ctx.picked === 'function' ? ctx.picked() : Boolean(ctx.picked));
+    const ready = () => {
+      const q = raceRun.current;
+      return race?.enabled && q.headId != null && !q.hedge && !hedgeUsed.current && !picked()
+        && ctx.currentId?.() === q.headId;
+    };
+    const plan = (list) => {
+      const head = list.find((s) => s.id === raceRun.current.headId);
+      return head ? { head, ...latePlan(list, { head, alive: Boolean(ctx.alive?.()), dead: ctx.dead || new Set(), seen: raceRun.current.seen }) } : null;
+    };
+    if (!ready() || r.late) return;
+    const first = plan(sourcesRef.current);
+    if (!first || (!first.direct && !first.probe.length)) return;
+    const token = r.token;
+    const now = Date.now();
+    const due = lateDueAt(r.headAt, now);
+    try { console.info(`[race] late: ${first.direct ? first.direct.provider : first.probe.map((s) => s.provider).join(',')} beside ${first.head.provider}, due in ${due - now}ms`); } catch { /* log only */ }
+    r.late = setTimeout(() => {
+      const q = raceRun.current;
+      if (q.token !== token) return;
+      q.late = null;
+      if (!ready()) return;
+      const p = plan(sourcesRef.current);
+      if (!p) return;
+      if (p.direct) {
+        // Rule 6: the head is slow, not dead: not marked, not reported.
+        hedgeUsed.current = true;
+        try { console.info(`[race] late ${p.direct.provider}: ${p.head.provider} shows no sign of life ${Date.now() - q.headAt}ms after its start`); } catch { /* log only */ }
+        // The move names its head: if the row fails before a frame, the head plays again (lateReturn).
+        if (race.onSwitch) race.onSwitch(p.direct, { lateFrom: p.head }); else q.play?.(p.direct);
+        return;
+      }
+      if (!p.probe.length) { try { console.info(`[race] late none why=${p.why}`); } catch { /* log only */ } return; }
+      startHedge(p.head, p.probe, race, q.headAt, q.play);
+    }, Math.max(0, due - now));
+  }, [raceRef]);
+
   /** The playing row got real media (useHls onMediaBytes): the hedge stands down for the head. */
   const hedgeHeadBytes = useCallback((id) => {
     const r = raceRun.current;
@@ -445,5 +510,5 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   return { requestKey, stream, sources, currentSource, currentSourceId, sourcesPending, morePending, error, serviceDown,
            sameNameFilm,
            mergeSources, replaceSource, replaceSources, requestedAt,
-           load, switchSource, setError, stop, raceVerdict, hedgeHeadBytes, hedgeHeadFailed };
+           load, switchSource, setError, stop, raceVerdict, hedgeHeadBytes, hedgeHeadFailed, lateHedge };
 }

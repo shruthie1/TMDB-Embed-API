@@ -61,8 +61,13 @@ class CastleResolver(
      * it, several same-named film rows are scored ([pickSameTitle]); without it the
      * first match stands, as before.
      */
+    /**
+     * [names]: the title's TMDB names ([TmdbNames]), asked only when [title] finds no row.
+     * TMDB's title is the server's main title and gets the same passes; the other names
+     * get exact forms and need runtime or language evidence (server castletv.js).
+     */
     suspend fun resolve(type: String, title: String, year: Int?, season: Int, episode: Int, preferred: String, alternates: List<String> = emptyList(),
-                        want: FilmIdentity.Want? = null): Resolved? {
+                        want: FilmIdentity.Want? = null, names: (suspend () -> TmdbNames?)? = null): Resolved? {
         if (title.isBlank()) return null
         val series = type == "tv" || type == "series"
         val cfg = config()
@@ -75,18 +80,47 @@ class CastleResolver(
         var matches: List<Row> = emptyList()
         // Next spelling while rows come back but none is the title: "Mirayi 2025"
         // returns 30 unrelated rows, "Mirayi" returns Castle's "Mirai" (live, 2026-11-21).
-        for (kw in TitleMatch.spellings(title, year)) {
-            val got = rows(search(sec, kw))
-            if (got.isEmpty()) continue
-            rows = got
-            matches = TitleMatch.findAll(got, title, alternates, guardYear, { it.year }) { it.title }
-            match = matches.firstOrNull()
-            if (match != null) break
+        val asked = mutableSetOf<String>()
+        suspend fun byTitle(name: String) {
+            for (kw in TitleMatch.spellings(name, year)) {
+                if (!asked.add(kw)) continue
+                val got = rows(search(sec, kw))
+                if (got.isEmpty()) continue
+                rows = got
+                matches = TitleMatch.findAll(got, name, alternates, guardYear, { it.year }) { it.title }
+                if (matches.isNotEmpty()) break
+            }
         }
-        if (rows.isEmpty()) return null.also { log("no search results for \"$title\"") }
+        byTitle(title)
+        match = matches.firstOrNull()
+        var chosen: Pair<Row, JsonObject>? = null
+        if (match == null && names != null) {
+            val n = names()
+            // The server's main title is TMDB's; the catalog title can be another name.
+            val main = n?.title?.trim().orEmpty()
+            if (main.isNotEmpty() && TitleMatch.normalize(main) != TitleMatch.normalize(title)) {
+                matches = TitleMatch.findAll(rows, main, alternates, guardYear, { it.year }) { it.title }
+                match = matches.firstOrNull()
+                if (match == null) { byTitle(main); match = matches.firstOrNull() }
+                if (match != null) log("\"$title\" found by its TMDB title \"$main\"")
+            }
+            // Then its other names: weaker evidence, so the row must prove itself on
+            // runtime or original language (server pickSameTitle requireEvidence).
+            if (match == null && !series && !n?.others.isNullOrEmpty()) {
+                val hit = matchByOtherNames(n!!.others, year) { name -> rows(search(sec, name)) }
+                if (hit != null) {
+                    chosen = want?.let { pickSameTitle(sec, hit.second, it, requireEvidence = true) }
+                        ?: return null.also { log("\"$title\": other name \"${hit.first}\" matched, but no runtime or language evidence - skipping") }
+                    log("\"$title\" found by its other name \"${hit.first}\"")
+                    match = chosen.first
+                    matches = listOf(chosen.first)
+                }
+            }
+        }
+        if (rows.isEmpty() && match == null) return null.also { log("no search results for \"$title\"") }
         if (match == null) return null.also { log("no confident match for \"$title\" (saw: ${rows.take(6).joinToString(" | ") { it.title }})") }
         // Two films of one name and year (Leo 2023): score them, as the server does.
-        val picked = if (!series && want != null && matches.size > 1) pickSameTitle(sec, matches, want) else null
+        val picked = chosen ?: if (!series && want != null && matches.size > 1) pickSameTitle(sec, matches, want) else null
         if (picked != null) match = picked.first
         var details = picked?.second ?: unwrap(parse(details(sec, match.id)))
         var activeId = match.id
@@ -160,14 +194,18 @@ class CastleResolver(
      * ([FilmIdentity.pick], server pickSameTitle). A tie keeps catalogue order.
      * Returns the row and its details (reused), or null when no details answered.
      */
-    private suspend fun pickSameTitle(sec: Session, matches: List<Row>, want: FilmIdentity.Want): Pair<Row, JsonObject>? {
+    private suspend fun pickSameTitle(sec: Session, matches: List<Row>, want: FilmIdentity.Want, requireEvidence: Boolean = false): Pair<Row, JsonObject>? {
         val cands = matches.take(SAME_TITLE_MAX)
+        var failed: Exception? = null
         val got: List<JsonObject?> = coroutineScope {
             cands.map { r -> async { try { unwrap(parse(details(sec, r.id))) } catch (x: Exception) {
                 if (x is kotlinx.coroutines.CancellationException) throw x
+                failed = x
                 null
             } } }.awaitAll()
         }
+        // Evidence not read is not "not listed" (server: a failed read with no evidence throws).
+        if (requireEvidence && got.all { it == null }) throw failed ?: StepException("castle details", 0, "no details answered")
         if (got.all { it == null }) return null.also { log("same-title \"${cands[0].title}\": no details answered, kept catalogue order (${cands[0].id})") }
         val facts = cands.mapIndexed { i, r ->
             val d = got[i]
@@ -180,6 +218,12 @@ class CastleResolver(
             "${cands[i].id}:${facts[i].durationSec?.let { Math.round(it) } ?: "?"}s/${facts[i].countries.joinToString("+").ifEmpty { "?" }} score=${pick.scores[i].score}[${pick.scores[i].why.joinToString(",")}]"
         }
         val i = if (pick.tie) 0 else pick.best
+        // requireEvidence (other-name hits): score 1 or more with a runtime or language reason.
+        if (requireEvidence && !(pick.scores[i].score >= 1 && pick.scores[i].why.any { it == "runtime" || it == "language" })) {
+            log("other-name \"${cands[0].title}\": $line -> no runtime or language evidence")
+            failed?.let { throw it }
+            return null
+        }
         log("same-title \"${cands[0].title}\": $line -> ${if (pick.tie) "tie, kept catalogue order (${cands[0].id})" else "picked ${cands[i].id}"}")
         return got[i]?.let { cands[i] to it } ?: (cands[i] to unwrap(parse(details(sec, cands[i].id))))
     }
@@ -290,6 +334,33 @@ class CastleResolver(
         )
 
         private fun log(m: String) = android.util.Log.i("Chitram", "[castle] $m")
+
+        /**
+         * First other name with a match: (name, rows) or null. Port of providers/castletv.js
+         * matchByOtherNames over utils/titleMatch.js: no lookup without a TMDB year; every
+         * name asked at once; exact forms only ([TitleMatch.findExact]) among rows that
+         * state a year, exact year first, then one off. A failed search with no match
+         * throws: a failed search is not "not listed".
+         */
+        suspend fun matchByOtherNames(names: List<String>, year: Int?, search: suspend (String) -> List<Row>): Pair<String, List<Row>>? {
+            if (names.isEmpty() || year == null || year == 0) return null
+            var failed: Exception? = null
+            val found = coroutineScope {
+                names.map { n -> async { try { search(n) } catch (x: Exception) {
+                    if (x is kotlinx.coroutines.CancellationException) throw x
+                    failed = x
+                    emptyList()
+                } } }.awaitAll()
+            }
+            fun near(d: Int) = { r: Row -> r.year != null && kotlin.math.abs(r.year - year) <= d }
+            for ((i, n) in names.withIndex()) {
+                val rows = found[i]
+                val hits = TitleMatch.findExact(rows.filter(near(0)), n) { it.title }.ifEmpty { TitleMatch.findExact(rows.filter(near(1)), n) { it.title } }
+                if (hits.isNotEmpty()) return n to hits
+            }
+            failed?.let { throw it }
+            return null
+        }
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
         /** scheme://host[:port] of [location] resolved against [url]; null when unreadable. */

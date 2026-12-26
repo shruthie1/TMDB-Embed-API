@@ -138,6 +138,72 @@ export function hedgeRows(sources = [], { head = null, dead = new Set(), picked 
   return { rows, why: null };
 }
 
+/**
+ * Late rows (phone 1.2.108, FINDINGS F2, 2026-12-26; APK RowRace.latePlan, same
+ * rules). A row that joined after the start (onMore) for a head that shows no
+ * sign of life (`alive` false: no buffer, no duration, no frame). Rows of the
+ * head's language only (Telugu ahead of any other), each on another provider
+ * and host than the head and each other. The first such row decides: a row
+ * never probed (NetMirror) is `direct` (it plays as in failover, no extra
+ * request); else up to RACE_ROWS - 1 probeable rows race with today's hedge.
+ * `dead`: failed this play (deadKey). `seen`: ids already raced this play.
+ */
+export function latePlan(sources = [], { head = null, alive = false, picked = false, dead = new Set(), seen = new Set() } = {}) {
+  if (picked) return { direct: null, probe: [], why: 'viewer-pick' };
+  if (alive) return { direct: null, probe: [], why: 'head-alive' };
+  if (!head) return { direct: null, probe: [], why: 'no-head' };
+  if (head.langRank === 'guess-failed') return { direct: null, probe: [], why: 'head-guess-failed' };
+  const want = headLanguage(head);
+  const isHead = (s) => s === head || (head.id != null && s.id === head.id);
+  const providerOf = (s) => String(s.provider || '').toLowerCase();
+  const providers = new Set([providerOf(head)]);
+  const hosts = new Set();
+  const headHost = rowHost(head);
+  if (headHost) hosts.add(headHost);
+  const picks = [];
+  for (const s of sources || []) {
+    if (picks.length >= RACE_ROWS - 1) break;
+    if (!s?.masterUrl || isHead(s) || !inGroup(s, want) || s.unsupported || s.bytesRefused || s.lengthSuspect) continue;
+    if (dead.has(deadKey(s)) || seen.has(s.id)) continue;
+    const p = providerOf(s);
+    const h = rowHost(s);
+    if (providers.has(p) || (h && hosts.has(h))) continue;
+    providers.add(p);
+    if (h) hosts.add(h);
+    picks.push(s);
+  }
+  if (!picks.length) return { direct: null, probe: [], why: 'no-late-row' };
+  if (neverRaced(picks[0])) return { direct: picks[0], probe: [], why: null };
+  return { direct: null, probe: picks.filter((s) => !neverRaced(s)), why: null };
+}
+
+/**
+ * Review of APK 1.2.110 (2026-12-26): the head's sign of life for latePlan, the
+ * same as the APK's RowRace.signOfLife: a frame, any byte of this play (a
+ * playlist counts), a buffer, a duration or a ready player. The web read buffer
+ * and duration only, so it moved off a head the APK kept.
+ */
+export function signOfLife({ frame = false, bytes = false, buffered = false, duration = false, ready = false } = {}) {
+  return Boolean(frame || bytes || buffered || duration || ready);
+}
+
+/**
+ * Review of APK 1.2.110: a late move went blind to a never-probed row. When that
+ * row (`lateTo`) fails before a frame, the head it left plays again, unless the
+ * viewer picked by hand or the head failed this play (`dead`, by deadKey).
+ * APK RowRace.lateReturn.
+ */
+export function lateReturn({ failedId = null, lateTo = null, head = null, dead = new Set(), framed = false, picked = false } = {}) {
+  if (failedId == null || failedId !== lateTo || !head || framed || picked) return null;
+  if (dead.has(head.id ?? head.provider)) return null;
+  return head;
+}
+
+/** When a late plan acts: HEDGE_START_MS after the head started, or now if that has passed. */
+export function lateDueAt(headAt, now, startMs = HEDGE_START_MS) {
+  return Math.max(now, headAt + startMs);
+}
+
 // ---- Media bytes ---------------------------------------------------------
 
 function looksLikeHtml(u8) {
@@ -448,8 +514,9 @@ export function raceLine({ rows, results, winner, decidedMs, head = null, probes
  * length rule can never send the player back and forth between them.
  */
 export function runHedge({ head, rows = [], fetchImpl = globalThis.fetch, runtimeMin = null, mediaType = null,
-  strict = false, now = Date.now, base, onResult, onSwitch, onEnd } = {}) {
-  const t0 = now();
+  strict = false, now = Date.now, base, onResult, onSwitch, onEnd, startedAt = null } = {}) {
+  // A late hedge (latePlan) counts its delays from the head's start, not from the join.
+  const t0 = startedAt ?? now();
   const results = new Map();
   const controllers = new Map();
   const headLength = lengthOf({ durationSec: head?.durationSec }, { runtimeMin, mediaType, strict });
@@ -538,7 +605,7 @@ export function runHedge({ head, rows = [], fetchImpl = globalThis.fetch, runtim
     }
     evaluate();
   };
-  if (rows.length) timer = setTimeout(startProbes, HEDGE_START_MS);
+  if (rows.length) timer = setTimeout(startProbes, Math.max(0, t0 + HEDGE_START_MS - now()));
   else state = 'over';
 
   return {

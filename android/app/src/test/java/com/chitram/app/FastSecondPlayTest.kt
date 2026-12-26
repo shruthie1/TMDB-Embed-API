@@ -184,7 +184,8 @@ class FastSecondPlayTest {
         val before = paths.size
         // Second Play: a new player client (another row's headers), the same memory.
         val second = PlaylistInterceptor.attach(OkHttpClient(), cache) { listOf("te") }
-        assertEquals(MasterPlaylist.startFirst(master, StartCap.START_BPS), get(second, "/master.m3u8"))
+        // The player gets the viewer's language only (OneAudioLanguageTest); memory keeps every rendition.
+        assertEquals(MasterPlaylist.oneAudioLanguage(MasterPlaylist.startFirst(master, StartCap.START_BPS), listOf("te")).text, get(second, "/master.m3u8"))
         assertEquals(vod, get(second, "/v720.m3u8"))
         assertEquals(vod, get(second, "/a_te.m3u8"))
         assertEquals("0 requests on the second Play", before, paths.size)

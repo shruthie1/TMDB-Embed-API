@@ -45,6 +45,14 @@ class OnDeviceResolver(
     private val wantFor: suspend (type: String, id: Long) -> FilmIdentity.Want? = { t, i ->
         api?.titleFullCached(if (t == "tv") "tv" else "movie", i)?.let { FilmIdentity.Want(it.runtimeMin, it.country, it.originalLang) }
     },
+    /**
+     * The title's TMDB names (TMDB title, the server's main title, and its other names),
+     * asked only after a title search found nothing: one TMDB request per title with the
+     * config's tmdb.apiKey, kept for the process (TmdbNamesLookup).
+     */
+    private val namesFor: suspend (type: String, id: Long) -> TmdbNames? = TmdbNamesLookup(
+        api?.let { TmdbClient(it.client) }, key = { config.current().tmdb.apiKey },
+    ).let { l -> { t, i -> l.lookup(t, i) } },
     private val castle: CastleResolver? = null,
     private val multimovies: MultiMoviesResolver? = null,
     private val netmirror: NetmirrorResolver? = null,
@@ -186,7 +194,12 @@ class OnDeviceResolver(
      * (a row failed in playback) drops the kept rows and resolves once more.
      */
     suspend fun resolveAll(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, fresh: Boolean = false, title: String? = null, originalLang: String? = null,
-                           later: MappleResolver.Later? = null): List<Source> {
+                           later: MappleResolver.Later? = null): List<Source> =
+        // 1.2.110 gap 1: rows kept or fresh carry a MultiMovies header plan that landed before they return (FileTags.applyPlan).
+        resolveAllUnplanned(name, type, id, season, episode, codecs, preferred, fresh, title, originalLang, later).map(FileTags::applyPlan)
+
+    private suspend fun resolveAllUnplanned(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String, fresh: Boolean, title: String?, originalLang: String?,
+                           later: MappleResolver.Later?): List<Source> {
         if (kotlin.coroutines.coroutineContext[ResolveLeaseContext] != null) {
             val lease=kotlin.coroutines.coroutineContext[ResolveLeaseContext]!!.value
             val rows=resolveAllLeased(name,type,id,season,episode,codecs,preferred,fresh,title,originalLang,later)
@@ -230,6 +243,7 @@ class OnDeviceResolver(
             val partial = changed || c.devicePartial(key, name, preferred)
             android.util.Log.i("Chitram", "[cache] $name $type/$id hit: ${rows.size} row(s), 0 requests${if (partial) ", partial" else ""}")
             if (partial) refreshPartial(c, key, name, type, id, season, episode, codecs, preferred, title, originalLang)
+            // A MultiMovies header read that landed after these rows were kept: resolveAll applies it (FileTags.applyPlan).
             return if (changed) rows.map { it.copy(incomplete=true) } else rows
         }
         if (later == null) {
@@ -456,7 +470,12 @@ class OnDeviceResolver(
                     val t = withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { titleFor(type, id) }.getOrNull() }
                         ?.takeIf { it.first.isNotBlank() } ?: title?.let { Triple(it, null, null) }
                     val imdb = if (type == "tv") withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }?.takeIf { it.startsWith("tt") } else null
-                    if (t == null) emptyList() else onetouch?.resolveAll(type, id, t.first, t.second, imdb, season, episode, cfgNow().onetouchtv, tmdbIdFor).orEmpty()
+                    val ot = onetouch
+                    if (t == null || ot == null) emptyList() else ot.resolveAll(type, id, t.first, t.second, imdb, season, episode, cfgNow().onetouchtv, tmdbIdFor).ifEmpty {
+                        // Not found by the catalog title: the server searches by TMDB's title (onetouchtv.js).
+                        val main = names(type, id)?.title?.takeIf { TitleMatch.normalize(it) != TitleMatch.normalize(t.first) }
+                        if (main == null) emptyList() else ot.resolveAll(type, id, main, t.second, imdb, season, episode, cfgNow().onetouchtv, tmdbIdFor)
+                    }
                 }
                 timedOut = false
                 out
@@ -464,6 +483,14 @@ class OnDeviceResolver(
             if (timedOut) throw StepException(name, 0, "budget ${budget}ms spent")
             rows.orEmpty().map { toSource(it.resolved, codecs).copy(progressive = it.progressive, quality = it.quality) }
         }.orEmpty()
+    }
+
+    /** [namesFor] capped at [NAMES_WAIT_MS]; null on a failure or no answer. */
+    private suspend fun names(type: String, id: Long): TmdbNames? = withTimeoutOrNull(NAMES_WAIT_MS) {
+        try { namesFor(type, id) } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            null
+        }
     }
 
     /** TMDB runtimes (minutes) by title key, noted by the player and the details page. */
@@ -523,7 +550,7 @@ class OnDeviceResolver(
                         val t = withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { titleFor(type, id) }.getOrNull() }
                             ?.takeIf { it.first.isNotBlank() } ?: title?.let { Triple(it, null, null) }
                         val want = if (t == null || type == "tv") null else runCatching { wantFor(type, id) }.getOrNull()
-                        val out = if (t == null) null else c.resolve(type, t.first, t.second, season, episode, preferred, listOfNotNull(t.third), want)
+                        val out = if (t == null) null else c.resolve(type, t.first, t.second, season, episode, preferred, listOfNotNull(t.third), want, names = { names(type, id) })
                         timedOut = false
                         out
                     }
@@ -1019,6 +1046,8 @@ class OnDeviceResolver(
         /** Server vidrift budgetMs: page + mirror + masters together. */
         const val VIDRIFT_BUDGET_MS = 15_000L
         private const val TITLE_WAIT_MS = 4_000L
+        /** TMDB names wait (TmdbClient's own call cap, plus DNS). */
+        private const val NAMES_WAIT_MS = 4_000L
         /** ImdbLookup: server (ImdbLookup.SERVER_WAIT_MS) then TMDB direct (TmdbClient.TIMEOUT_MS), with margin. */
         private const val IMDB_WAIT_MS = 6_000L
         /** HubCloud plays without it (/watch/tmdb-<id>); same wait as providers/hubcloud.js. */
