@@ -143,14 +143,11 @@ class App : Application(), ImageLoaderFactory {
             metered = { com.chitram.app.player.NetState.metered(cm) },
             repairs = repairs,
         )
-        repairRunner = com.chitram.app.resolve.RepairRunner(
-            appScope, repairs, api.client, kv,
-            config = { resolveConfig.current() }, refreshConfig = { resolveConfig.refresh() },
+        repairRunner = com.chitram.app.resolve.RepairRunner.wire(
+            appScope, repairs, api.client, kv, resolveConfig, onDevice, mapple,
             offline = { com.chitram.app.player.NetState.offline(cm) },
             metered = { com.chitram.app.player.NetState.metered(cm) },
-            onTrial = { onDevice.repairReady(it) },
         )
-        mapple.onPathFailure = repairRunner::onPathFailure
         updater = com.chitram.app.update.Updater(
             this, api.client, kv, Api.VM + com.chitram.app.update.Updater.PATH,
             currentCode = BuildConfig.VERSION_CODE, currentName = BuildConfig.VERSION_NAME,

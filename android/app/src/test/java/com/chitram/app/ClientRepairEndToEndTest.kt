@@ -52,7 +52,9 @@ class ClientRepairEndToEndTest {
         lateinit var od: OnDeviceResolver
         od = OnDeviceResolver(null, store, mapple, VaplayerResolver(client, hosts) { null }, { _, _ -> null }, repairs = book)
         val runner = RepairRunner(scope, book, client, kv, config = { store.current() }, refreshConfig = { store.refresh() },
-            onTrial = { od.repairReady(it) }, gateWaitMs = Long.MAX_VALUE)
+            onTrial = { od.repairReady(it) })
+        // A player is open: the test runs the search by hand (runPending).
+        runner.playerOpened()
         val failures = java.util.concurrent.CopyOnWriteArrayList<PathFailure>()
         mapple.onPathFailure = { f -> failures += f; runner.onPathFailure(f) }
         return Rig(od, book, runner, failures, kv)

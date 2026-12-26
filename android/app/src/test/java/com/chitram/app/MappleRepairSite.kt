@@ -29,6 +29,14 @@ class MappleRepairSite {
     /** The served /api/resolve-config mapple section. */
     @Volatile var served = """{"bases":["https://mapple.test"],"sessionPath":"/api/ui/session","encryptPath":"/api/encrypt","fronts":["s12","s2","s4"]}"""
     @Volatile var deviceRepair: String? = null
+    /** Fronts that answer a master with no audio list (no Telugu). */
+    @Volatile var bare: Set<String> = emptySet()
+    /** Fronts that have the title; null: every front. */
+    @Volatile var hasOn: Set<String>? = null
+    /** Per-front delay before the master answers. */
+    @Volatile var masterDelayMs: Map<String, Long> = emptyMap()
+    /** Delay before each chunk answers. */
+    @Volatile var chunkDelayMs: Long = 0
     lateinit var base: String
 
     private fun res(path: String): String? = javaClass.classLoader!!.getResource("fixtures/mapple-repair/$path")?.readText()
@@ -40,6 +48,12 @@ class MappleRepairSite {
         #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",LANGUAGE="te",NAME="Telugu",DEFAULT=YES,URI="a/te.m3u8"
         #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",LANGUAGE="hi",NAME="Hindi",DEFAULT=NO,URI="a/hi.m3u8"
         #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",AUDIO="aud"
+        v/1080.m3u8
+    """.trimIndent()
+
+    private val masterBare = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2"
         v/1080.m3u8
     """.trimIndent()
 
@@ -59,7 +73,7 @@ class MappleRepairSite {
             path.startsWith("/watch/") -> MockResponse().addHeader("Set-Cookie", "_mapple_site=c1; Path=/; HttpOnly")
                 .setHeader("Content-Type", "text/html; charset=utf-8").setBody(res("watch.html")!!)
             path.startsWith("/_next/static/chunks/") -> MockResponse().setHeader("Content-Type", "application/javascript")
-                .setBody(res("js/" + path.substringAfterLast('/')) ?: "/* empty chunk */")
+                .setBody(res("js/" + path.substringAfterLast('/')) ?: "/* empty chunk */").setHeadersDelay(chunkDelayMs, TimeUnit.MILLISECONDS)
             path == "/api/ui/session" && path != sessionPath -> oldSession()
             path == sessionPath -> if (cookie) json("""{"token":"RT","deploymentVersion":"45d933d0"}""") else json("""{"error":"no cookie"}""").setResponseCode(403)
             path == "/api/media-session" -> {
@@ -75,10 +89,14 @@ class MappleRepairSite {
             }
             path == "/api/stream-encrypted" -> {
                 val src = r.requestUrl!!.queryParameter("src")!!
-                if (r.requestUrl!!.queryParameter("token") == "ST") json("""{"data":{"stream_url":"$base/m/$src/master.m3u8"}}""")
+                if (hasOn?.contains(src) == false) json("""{"data":{"stream_url":"https://cdn.example/playback-unavailable"}}""")
+                else if (r.requestUrl!!.queryParameter("token") == "ST") json("""{"data":{"stream_url":"$base/m/$src/master.m3u8"}}""")
                 else json("""{"error":"bad tokens"}""")
             }
-            path.endsWith("/master.m3u8") -> MockResponse().setBody(masterTe)
+            path.endsWith("/master.m3u8") -> {
+                val src = path.removePrefix("/m/").substringBefore('/')
+                MockResponse().setBody(if (src in bare) masterBare else masterTe).setHeadersDelay(masterDelayMs[src] ?: 0, TimeUnit.MILLISECONDS)
+            }
             else -> MockResponse().setResponseCode(404)
         }
     }

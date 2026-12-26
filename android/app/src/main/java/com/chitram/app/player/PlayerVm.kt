@@ -434,6 +434,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     init {
         FreezeWatch.meter.phase = phaseTag
+        // Client self-heal: no path search downloads beside a playing film (review finding 4).
+        g.repairRunner.playerOpened()
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -473,8 +475,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 raceRun?.takeIf { it.head.id == current?.id }?.headBytes()
                 startMeter.capped = false
                 current?.let { watchPlayed(it) }
-                // Client self-heal spec 2.3: an armed path repair may search now (off the play path).
-                g.repairRunner.gate()
                 if (!firstFrameLogged && requestedAt > 0) {
                     firstFrameLogged = true
                     val now = System.currentTimeMillis()
@@ -2086,8 +2086,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             reportRepair(s, r)
             return
         }
-        // A row from a repaired resolve failed in playback: one failure against the repair (spec 2.5).
-        s.repairId?.let { g.repairs.failed(s.provider.lowercase(), it) }
+        // A row from a repaired resolve failed: it counts only as evidence about the paths (RepairBook.playFailureCounts).
+        g.repairs.playFailed(s, reason, framed = current?.id != s.id || framedThisPlay, requestedAt = requestedAt)
         sendFailure(rep)
     }
 
@@ -2157,9 +2157,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * proves it; the first proof queues the spec 3.1 `heal` event (once per install).
      */
     private fun reportRepair(s: Source, r: PlayRequest) {
-        val id = s.repairId ?: return
+        if (s.repairId == null) return
         val report = g.resolveConfig.current().deviceRepair.report
-        g.repairs.proven(id, r.id, report, com.chitram.app.data.DeviceEvents.newId(), System.currentTimeMillis())?.let { g.api.queueEvent(it) }
+        g.repairs.playOk(s, r.id, report, com.chitram.app.data.DeviceEvents.newId(), System.currentTimeMillis())?.let { g.api.queueEvent(it) }
     }
 
     // ---- Offline (U8, web Player.jsx offline banner) -------------------------
@@ -3038,7 +3038,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         if (FreezeWatch.meter.phase === phaseTag) FreezeWatch.meter.phase = null
-        g.repairRunner.gate()
+        // Client self-heal: an armed path search runs only with no player open (review finding 4).
+        g.repairRunner.playerClosed()
         saveProgress()
         try { cm?.unregisterNetworkCallback(netCallback) } catch (_: Exception) {}
         session.release()

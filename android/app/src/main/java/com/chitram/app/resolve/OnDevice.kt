@@ -454,6 +454,8 @@ class OnDeviceResolver(
                     repair = repairs?.active(MAPPLE, MappleResolver.pathValues(served), served.bases.firstOrNull(), all.deviceRepair)
                     val cfg = repair?.let { MappleResolver.withPaths(served, it.fields) } ?: served
                     if (!cfg.enabled) return@guarded null
+                    // The late Telugu row is built off this path: it carries the repair id too.
+                    later?.repairId = repair?.id
                     var timedOut = true
                     val r = withTimeoutOrNull(cfg.budgetMs) {
                         mapple.resolve(cfg, type, id, season, episode, preferred, fresh, later, runtimeOf(type, id, season, episode)).also { timedOut = false }
@@ -1047,6 +1049,7 @@ class OnDeviceResolver(
                 thumbnails = r.thumbnails,
                 // The played file's own length only (ENDLIST playlist, MPD); never a catalogue figure.
                 durationSec = r.durationSec?.takeIf { it.isFinite() && it > 0 },
+                repairId = r.repairId,
             )
         }
     }

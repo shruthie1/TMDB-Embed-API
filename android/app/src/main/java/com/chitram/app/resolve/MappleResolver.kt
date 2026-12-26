@@ -93,6 +93,8 @@ open class MappleResolver(
      */
     class Later(val scope: CoroutineScope, val deliver: (Resolved?) -> Unit) {
         @Volatile var handedOff = false
+        /** The local path repair this resolve runs with: the late row carries it, so its play proves it. */
+        @Volatile var repairId: String? = null
     }
 
     /** Per-resolve phase times for the timing log line. */
@@ -273,7 +275,7 @@ open class MappleResolver(
                     } else {
                         nextStoredFront(kv.get(KEY_FRONT), better.front, true)?.let { kv.put(KEY_FRONT, it) }
                         android.util.Log.i("Chitram", "mapple: background $type/$id: $preferred on ${better.front} after ${ms}ms, ${better.master.audio.size} audio tracks, row added")
-                        later?.deliver?.invoke(toResolved(cfg, s, better, key = "$NAME-${better.front}"))
+                        later?.deliver?.invoke(toResolved(cfg, s, better, key = "$NAME-${better.front}").copy(repairId = later.repairId))
                     }
                 },
             ) { front ->

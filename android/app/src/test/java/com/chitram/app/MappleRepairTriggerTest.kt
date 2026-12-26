@@ -117,7 +117,7 @@ class MappleRepairTriggerTest {
 
     private fun runner(book: RepairBook, offline: Boolean = false, metered: Boolean = false, served: ResolveConfig = ResolveConfig(mapple = old)) =
         RepairRunner(scope, book, site.client(), MemoryKeyValue(), config = { served }, refreshConfig = { served },
-            offline = { offline }, metered = { metered }, gateWaitMs = Long.MAX_VALUE)
+            offline = { offline }, metered = { metered })
 
     @Test fun offlineMeteredAndServedChangeStopBeforeAnyRequest() = runBlocking {
         val book = RepairBook(MemoryKeyValue())

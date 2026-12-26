@@ -3,8 +3,8 @@ package com.chitram.app.resolve
 import com.chitram.app.data.KeyValue
 import com.chitram.app.data.MemoryKeyValue
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,6 +35,8 @@ class RepairBook(private val kv: KeyValue, private val now: () -> Long = System:
         val provenAt: Long? = null,
         val fails: Int = 0,
         val reported: Boolean = false,
+        /** Last fresh resolve with this repair ([resolvedOk]): a play failure counts only for a row resolved in that play. */
+        val resolvedAt: Long? = null,
     )
 
     private val mem = java.util.concurrent.ConcurrentHashMap<String, Optional>()
@@ -64,6 +66,7 @@ class RepairBook(private val kv: KeyValue, private val now: () -> Long = System:
      */
     fun active(provider: String, served: Map<String, String>, servedHost: String?, cfg: DeviceRepairConfig): Repair? {
         if (!cfg.enabled) { dropAll("served deviceRepair.enabled=false"); return null }
+        if (!cfg.allows(provider)) { drop(provider, "served deviceRepair.providers does not list it"); return null }
         val r = get(provider) ?: return null
         val t = now()
         val why = when {
@@ -91,8 +94,28 @@ class RepairBook(private val kv: KeyValue, private val now: () -> Long = System:
     /** A resolve with the repair gave rows: the failure count starts again. */
     fun resolvedOk(provider: String) {
         val r = get(provider) ?: return
-        if (r.fails != 0) put(provider, r.copy(fails = 0))
+        put(provider, r.copy(fails = 0, resolvedAt = now()))
     }
+
+    /**
+     * Player: a row failed in playback. It counts against its repair only when it is
+     * evidence about the paths ([playFailureCounts]); a timeout, slow network, decoder
+     * fault or a kept row from an earlier resolve says nothing about them.
+     */
+    fun playFailed(s: com.chitram.app.data.Source, reason: String?, framed: Boolean, requestedAt: Long) {
+        val id = s.repairId ?: return
+        val provider = s.provider.lowercase()
+        val r = get(provider)?.takeIf { it.id == id } ?: return
+        if (!playFailureCounts(reason, framed, r.resolvedAt, requestedAt)) {
+            android.util.Log.i("Chitram", "[repair] $provider ${r.id}: play failure not counted ($reason)")
+            return
+        }
+        failed(provider, id)
+    }
+
+    /** Player: a row reached confirmOk. Its repair (if any) is proven; returns the heal event to queue once. */
+    fun playOk(s: com.chitram.app.data.Source, proofTitle: Long, report: Boolean, eventId: String, at: Long): JsonObject? =
+        s.repairId?.let { proven(it, proofTitle, report, eventId, at) }
 
     /** A repaired step failed (resolve path miss, or the row's play failed). Two in a row drop it (spec 2.5). */
     fun failed(provider: String, repairId: String? = null) {
@@ -166,6 +189,17 @@ class RepairBook(private val kv: KeyValue, private val now: () -> Long = System:
         const val DAY_MS = 24 * 3600 * 1000L
         /** The served config section names (OnDeviceResolver MAPPLE, VAPLAYER). */
         val PROVIDERS = listOf("mapple", "vaplayer")
+
+        /** A stream that answered 403, 404 or 410: the signed path or its token is wrong (spec 2.5). */
+        private val PATH_HTTP = Regex("(?i)\\b(?:http|response code:?)\\s*(403|404|410)\\b")
+
+        /**
+         * Review 734fdc8 finding 3: a play failure is evidence about a repair's paths only
+         * when the row never framed, was resolved in this play (not a kept row), and a
+         * stream request answered 403, 404 or 410.
+         */
+        fun playFailureCounts(reason: String?, framed: Boolean, resolvedAt: Long?, requestedAt: Long): Boolean =
+            !framed && resolvedAt != null && resolvedAt >= requestedAt && reason != null && PATH_HTTP.containsMatchIn(reason)
         private const val ALL_TRIES = "resolve.repair.tries"
         fun key(provider: String) = "resolve.repair.$provider"
         fun triesKey(provider: String) = "resolve.repair.$provider.tries"
@@ -183,8 +217,9 @@ internal class OverlayKeyValue(private val inner: KeyValue) : KeyValue {
 
 /**
  * The background repair (spec 2.3 to 2.6), on the app scope, never on the play path. A
- * path failure arms it; it runs when the play reaches first frame or the player closes
- * ([gate]), or 10 minutes after the trigger, whichever is first.
+ * path failure arms it; it runs only while no player is open (review 734fdc8 finding 4:
+ * 2.6 MB of scripts never download beside a playing film). A player opening stops a
+ * running search; it is not counted and stays armed for the next close.
  */
 class RepairRunner(
     private val scope: CoroutineScope,
@@ -198,12 +233,12 @@ class RepairRunner(
     private val metered: () -> Boolean = { false },
     /** A new trial: the provider's breaker opens again for the proof play. */
     private val onTrial: (String) -> Unit = {},
-    private val gateWaitMs: Long = GATE_WAIT_MS,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val pending = java.util.concurrent.ConcurrentHashMap<String, PathFailure>()
-    private val gates = MutableStateFlow(0L)
     private val mutex = Mutex()
+    private val openPlayers = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var job: Job? = null
 
     /** From the resolver (MappleResolver.onPathFailure): no request, no wait. */
     fun onPathFailure(f: PathFailure) {
@@ -213,19 +248,32 @@ class RepairRunner(
         val r = book.get(f.provider)
         if (r != null && r.fields[f.field] != null && r.fields[f.field] == f.values[f.field]) { book.failed(f.provider, r.id); return }
         if (pending.putIfAbsent(f.provider, f) != null) return
-        android.util.Log.i("Chitram", "[repair] ${f.provider} ${f.step} HTTP ${f.code}: path signature, search after first frame or close")
-        val seen = gates.value
-        scope.launch {
-            withTimeoutOrNull(gateWaitMs) { gates.first { it > seen } }
-            runPending()
-        }
+        android.util.Log.i("Chitram", "[repair] ${f.provider} ${f.step} HTTP ${f.code}: path signature, search when no player is open")
+        maybeStart()
     }
 
-    /** The play reached first frame, or the player closed. */
-    fun gate() {
-        gates.value = gates.value + 1
-        if (pending.isNotEmpty()) scope.launch { runPending() }
+    /** A player opened: no search beside it; a running one stops, uncounted. */
+    fun playerOpened() {
+        openPlayers.incrementAndGet()
+        job?.let { if (it.isActive) { android.util.Log.i("Chitram", "[repair] player opened: search stopped, kept for the next close"); it.cancel() } }
     }
+
+    /** A player closed: with none left open, an armed search runs. */
+    fun playerClosed() {
+        if (openPlayers.decrementAndGet() < 0) openPlayers.set(0)
+        maybeStart()
+    }
+
+    @Synchronized private fun maybeStart() {
+        if (openPlayers.get() > 0 || pending.isEmpty() || job?.isActive == true) return
+        job = scope.launch { if (openPlayers.get() == 0) runPending() }
+    }
+
+    /** Tests: armed searches not yet done. */
+    internal fun pendingCount() = pending.size
+
+    /** Tests: waits until no search is running. */
+    internal suspend fun awaitIdle() { while (true) { val j = job ?: return; if (!j.isActive) return; j.join() } }
 
     /** Runs every armed attempt now, one at a time. Results by provider (test seam). */
     suspend fun runPending(): Map<String, String> = mutex.withLock {
@@ -277,6 +325,8 @@ class RepairRunner(
             if (offline()) return "offline" // aborted, not counted (spec 7.1)
             "failed: ${e.message}"
         }
+        // A player opened mid-search (runCatching inside may have kept going): not counted, stays armed.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (offline()) return "offline"
         if (result == "same-dpl") return result
         book.recordAttempt(f.provider, dpl, if (result.startsWith("trial")) RepairBook.OK_RESULT else result.substringBefore(':'))
@@ -288,10 +338,14 @@ class RepairRunner(
     private suspend fun test(found: PathFinder.Result.Found, f: PathFailure, served: MappleConfig, base: String, http: OkHttpClient, dpl: String?): String {
         if (found.targets.isEmpty()) return "failed: no target"
         if (found.targets.values.any { it.isEmpty() }) return "failed: no candidate for ${found.targets.filterValues { it.isEmpty() }.keys}"
-        val trialResolver = MappleResolver(http, HostBook(MemoryKeyValue(), now), OverlayKeyValue(kv), now = now)
+        val overlay = OverlayKeyValue(kv)
+        val trialResolver = MappleResolver(http, HostBook(MemoryKeyValue(), now), overlay, now = now)
+        // Review finding 5: FrontBook's best known fronts only; a dead first front costs about 3 requests.
+        val fronts = trialFronts(FrontBook(overlay, now), served.fronts)
         val chosen = LinkedHashMap<String, String>()
         found.targets["sessionPath"]?.let { cands ->
-            val ok = cands.firstOrNull { c -> trialResolver.probeSession(served.copy(sessionPath = c), base, mediaType(f.type), "${f.id}") }
+            // One candidate: the full resolve below is its test (saves 2 requests).
+            val ok = cands.singleOrNull() ?: cands.firstOrNull { c -> trialResolver.probeSession(served.copy(sessionPath = c), base, mediaType(f.type), "${f.id}") }
                 ?: return "failed: no session candidate passed"
             chosen["sessionPath"] = ok
         }
@@ -299,7 +353,7 @@ class RepairRunner(
         for (combo in combos(rest).take(MAX_COMBOS)) {
             // One front at a time and the first hit wins: a candidate test, inside the 45-request cap
             // (29 script requests on 2026-12-26 before every field was decided).
-            val trial = MappleResolver.withPaths(served, chosen + combo).copy(frontParallelism = 1, betterWaitMs = 0, betterWaitMaxMs = 0)
+            val trial = MappleResolver.withPaths(served, chosen + combo).copy(fronts = fronts, frontParallelism = 1, betterWaitMs = 0, betterWaitMaxMs = 0)
             val rows = runCatching { trialResolver.resolve(trial, f.type, f.id, f.season, f.episode, fresh = true) }.getOrNull()
             if (rows != null) {
                 val fields = chosen + combo
@@ -312,9 +366,26 @@ class RepairRunner(
     }
 
     companion object {
-        const val GATE_WAIT_MS = 10 * 60 * 1000L
         const val WAIT_UNMETERED = "metered"
         const val MAX_COMBOS = 9
+        const val TRIAL_FRONTS = 3
+
+        /** The trial's fronts: FrontBook's order (best known first), skipped ones out, at most [TRIAL_FRONTS]. */
+        internal fun trialFronts(book: FrontBook, fronts: List<String>): List<String> {
+            val plan = book.plan(fronts)
+            return plan.order.filter { it !in plan.skipped }.take(TRIAL_FRONTS).ifEmpty { fronts.take(TRIAL_FRONTS) }
+        }
+
+        /**
+         * App wiring (review finding 6): the runner reads the served config, a trial closes
+         * the provider's breaker, and the mapple resolver reports path failures to it.
+         */
+        fun wire(scope: CoroutineScope, book: RepairBook, client: OkHttpClient, kv: KeyValue, store: ResolveConfigStore,
+                 onDevice: OnDeviceResolver, mapple: MappleResolver,
+                 offline: () -> Boolean = { false }, metered: () -> Boolean = { false }): RepairRunner =
+            RepairRunner(scope, book, client, kv, config = { store.current() }, refreshConfig = { store.refresh() },
+                offline = offline, metered = metered, onTrial = { onDevice.repairReady(it) })
+                .also { mapple.onPathFailure = it::onPathFailure }
         private fun mediaType(t: String) = if (t == "tv" || t == "series") "tv" else "movie"
 
         /** Every pick of one candidate per field, in rank order; one empty map for no fields. */

@@ -52,6 +52,8 @@ data class Resolved(
      * Becomes [com.chitram.app.data.Source.durationSec] (server row field, docs/api/streams.md).
      */
     val durationSec: Double? = null,
+    /** A local path repair this row was resolved with (client self-heal): its play proves the repair. */
+    val repairId: String? = null,
 )
 
 /**
