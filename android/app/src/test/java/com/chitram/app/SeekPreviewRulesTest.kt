@@ -239,12 +239,16 @@ class SeekPreviewRulesTest {
         assertEquals(0L, SeekPreviewRules.grabWaitMs(false, 1_600, 1_000))
         assertEquals(120L, SeekPreviewRules.grabWaitMs(true, 9_000, 1_000))
         // No load starts without room.
-        val lc = com.chitram.app.player.RoomLoadControl(androidx.media3.exoplayer.DefaultLoadControl()) { false }
-        @Suppress("DEPRECATION")
-        assertFalse(lc.shouldContinueLoading(0L, 0L, 1f))
+        // (The call media3 makes, with a PlayerId; PreviewLoadControlTest checks every other method.)
+        val lc = com.chitram.app.player.RoomLoadControl(1_000, 2_000, 500, 500) { false }
+        lc.onPrepared(androidx.media3.exoplayer.analytics.PlayerId.UNSET)
+        assertFalse(lc.shouldContinueLoading(androidx.media3.exoplayer.LoadControl.Parameters(androidx.media3.exoplayer.analytics.PlayerId.UNSET,
+            androidx.media3.common.Timeline.EMPTY, androidx.media3.exoplayer.source.MediaSource.MediaPeriodId(Any()), 0L, 0L, 1f, false, false, androidx.media3.common.C.TIME_UNSET)))
         val grab = src("player/FrameGrab.kt")
         assertTrue("one grab in flight", "one.withLock { grabOne(ms) }" in grab)
-        assertTrue("lost room ends a running grab", "if (!v) synchronized(lock) { roomLost = waiting != null; waiting?.complete(null) }" in grab)
+        // Lost room ends a running grab at once and stops the preview player (pvh PreviewGrabScenarioTest.roomLostMidGrab runs it).
+        assertTrue("lost room ends a running grab", "synchronized(lock) { stop?.complete(Unit); waiting?.complete(null) }" in grab)
+        assertTrue("lost room stops every preview load", "main.post { if (!released && !room) player?.stop() }" in grab)
         val vm = src("player/PlayerVm.kt")
         for (fn in listOf("fun play(row: Source", "fun choose(key: String) {", "private fun handleError(e: PlaybackException) {", "fun start(r: PlayRequest) {"))
             assertTrue("released at $fn", "stopPreviews()" in vm.substringAfter(fn).take(300))
@@ -252,6 +256,24 @@ class SeekPreviewRulesTest {
         assertTrue("released in the background", "Lifecycle.Event.ON_PAUSE || e == Lifecycle.Event.ON_STOP) drop()" in pg)
         assertTrue("vm.addPreviewStop(stop)" in pg)
         assertTrue("room re-checked", "grabber[0]?.room = " in pg)
+    }
+
+    /**
+     * Review 2026-12-27: the second decoder stayed for the whole film after the first drag. It goes once no
+     * preview is shown (drag ended, TV scrub ended, bar hidden) for an idle while, through drop(); the next
+     * preview builds a new one (grabber[0] is null again).
+     */
+    @Test fun decoderReleasedWhenThePreviewHides() {
+        val pg = src("ui/common/PlayerScreen.kt").substringAfter("private fun PreviewGrab(").substringBefore("\n}\n")
+        val idle = pg.substringAfter("LaunchedEffect(rowKey, previewMs >= 0) {", "")
+        assertTrue("an idle-release effect keyed on whether a preview shows", idle.isNotEmpty())
+        val body = idle.substringBefore("\n    }")
+        assertTrue("it waits the idle time", "delay(com.chitram.app.player.SeekPreviewRules.PREVIEW_IDLE_RELEASE_MS)" in body)
+        assertTrue("it releases through drop()", "drop()" in body)
+        assertTrue("only while no preview shows", "if (previewMs >= 0) return@LaunchedEffect" in body)
+        assertTrue("before any early return, so a row that stops being grabbable still releases",
+            pg.indexOf("LaunchedEffect(rowKey, previewMs >= 0)") < pg.indexOf("val f = frames ?: return"))
+        assertTrue("the next preview builds a new decoder", "val g = grabber[0] ?: runCatching {" in pg)
     }
 
     @Test fun review5RowsOfAnOlderRequestAreRefused() {
@@ -319,5 +341,16 @@ class SeekPreviewRulesTest {
         assertTrue("play refuses rows of another request", "if (otherRequest(row)) return" in play)
         val other = vm.substringAfter("private fun otherRequest(row: Source): Boolean {").substringBefore("\n    }\n")
         assertTrue("if (ThumbBorrow.playable(sourcesFor?.let(::filmKey), request?.let(::filmKey))) return false" in other)
+    }
+
+    /** The one place that starts the preview player asks the release switch first. */
+    @Test fun previewPlayerObeysTheReleaseSwitch() {
+        val src = java.io.File("src/main/java/com/chitram/app")
+        assertTrue(java.io.File(src, "player/FrameGrab.kt").readText().contains("val secondDecoder = SeekPreviewRules.PREVIEW_DECODER_ON && "))
+        val screen = java.io.File(src, "ui/common/PlayerScreen.kt").readText()
+        val gate = screen.indexOf("!f.secondDecoder) return")
+        val start = screen.indexOf("player.FrameGrabber(")
+        assertTrue(gate in 1 until start)
+        assertTrue(screen.indexOf("player.FrameGrabber(", start + 1) < 0)
     }
 }

@@ -2983,12 +2983,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * The playing row's media for the seek-preview decoder (FrameGrabber): the same
      * headers, token and timeouts as [sourceFor], but no TS audio swap, no playlist
      * cache and no transfer listener, so preview bytes never count as the main
-     * play's progress. Only for rows SeekPreviewRules.grabbable allows (direct).
+     * play's progress. Its master has no audio or subtitle renditions (PreviewMaster).
+     * Only for rows SeekPreviewRules.grabbable allows (direct).
      */
     fun previewSourceFor(s: Source): androidx.media3.exoplayer.source.MediaSource {
         val item = MediaItem.Builder().setUri(s.url).apply { PlayPolicy.mimeFor(s)?.let { setMimeType(it) } }.build()
         val client = StreamInterceptor.playerClient(g.api.client, s.headers, s.segmentToken, PlayPolicy.connectTimeoutMs(s),
             signedFrom = StreamInterceptor.signedFrom(s), readMs = PlayPolicy.segmentTimeoutMs(s), provider = s.provider)
+            // Outermost, so it sees the master as the row's interceptors return it: video only (PreviewMaster).
+            .newBuilder().apply { interceptors().add(0, PreviewMaster.interceptor(s.url)) }.build()
         return DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)).createMediaSource(item)
     }
 

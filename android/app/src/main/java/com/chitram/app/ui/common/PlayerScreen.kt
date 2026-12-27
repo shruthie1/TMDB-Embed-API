@@ -1051,7 +1051,8 @@ internal class SeekInput(
  * only for a direct row (SeekPreviewRules.grabbable), not on a low-RAM device,
  * after the first frame, with room in the main buffer. Drag waits for a 120 ms
  * rest; a TV step asks at once. A newer bucket cancels the older request. The
- * decoder lives while the bar is up and is released on hide, source switch and exit.
+ * decoder lives while a preview shows and is released after PREVIEW_IDLE_RELEASE_MS without one
+ * (drag ended, bar hidden), on source switch, main error, background and exit.
  */
 @Composable
 private fun PreviewGrab(vm: PlayerVm, frames: com.chitram.app.player.PreviewFrames?, previewMs: Long, drag: Boolean) {
@@ -1074,6 +1075,12 @@ private fun PreviewGrab(vm: PlayerVm, frames: com.chitram.app.player.PreviewFram
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_PAUSE || e == Lifecycle.Event.ON_STOP) drop() }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
+    }
+    // Released once no preview shows (drag or TV scrub ended, bar hidden) for an idle while; the next preview builds a new one.
+    LaunchedEffect(rowKey, previewMs >= 0) {
+        if (previewMs >= 0) return@LaunchedEffect
+        delay(com.chitram.app.player.SeekPreviewRules.PREVIEW_IDLE_RELEASE_MS)
+        drop()
     }
     val f = frames ?: return
     if (row == null || !com.chitram.app.player.SeekPreviewRules.grabbable(row) || !f.secondDecoder) return

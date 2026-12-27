@@ -20,6 +20,8 @@ object SeekPreviewRules {
     const val PREVIEW_BUCKET_S = 10
     /** Drag: ask for a frame only after the finger rests this long. */
     const val PREVIEW_REST_MS = 120L
+    /** No preview shown (drag or TV scrub ended, bar hidden) for this long: the second decoder is released. */
+    const val PREVIEW_IDLE_RELEASE_MS = 3_000L
     /** No frame is made while the main player has less than this buffered ahead. */
     const val PREVIEW_MIN_AHEAD_S = 10
     /** Frames kept per row. */
@@ -49,6 +51,13 @@ object SeekPreviewRules {
     /** A TV under 1.8 GB (or of unknown size) counts as small: the 2018 Fire TV Stick has 1.5 GB. */
     const val SMALL_TV_BYTES = 1_800L * 1024 * 1024
     fun smallTv(isTv: Boolean, totalMemBytes: Long) = isTv && totalMemBytes < SMALL_TV_BYTES
+
+    /**
+     * Off in 1.2.112 (owner, 2026-12-27): the preview player crashed the app each time it
+     * started, so it has never shown a frame on a device. Turn on after a phone and a TV
+     * each show a frame during a drag while the film keeps playing.
+     */
+    const val PREVIEW_DECODER_ON = false
 
     /**
      * A second decoder only where RAM allows. A low-RAM device, or a small TV, keeps

@@ -23,6 +23,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.SeekParameters
@@ -33,6 +35,7 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,7 +48,7 @@ import kotlin.coroutines.resume
  */
 class PreviewFrames(val lowRam: Boolean, isTv: Boolean = false, totalMemBytes: Long = Long.MAX_VALUE) {
     /** The second decoder may run here (not on low RAM, not on a TV under 1.8 GB). */
-    val secondDecoder = SeekPreviewRules.secondDecoder(lowRam, isTv, totalMemBytes)
+    val secondDecoder = SeekPreviewRules.PREVIEW_DECODER_ON && SeekPreviewRules.secondDecoder(lowRam, isTv, totalMemBytes)
     private val cache = SeekPreviewRules.FrameCache<Bitmap>(SeekPreviewRules.PREVIEW_CACHE,
         SeekPreviewRules.cacheBytes(lowRam, isTv, totalMemBytes)) { it.allocationByteCount.toLong() }
     /** Bumped on every new frame, so the preview recomposes. */
@@ -161,10 +164,22 @@ class FrameGrabber(private val context: Context, private val source: MediaSource
     private var failures = 0
     @Volatile var dead = false; private set
     @Volatile private var released = false
-    /** Main buffer room, set by the screen twice a second. Lost: loads stop and a running grab ends. */
+    /**
+     * Main buffer room, set by the screen twice a second. Lost: a waiting grab ends at once and the
+     * preview player stops (every load, playlists too), so media3 never sees it stuck buffering with
+     * loads refused. The next grab with room prepares it again.
+     */
     @Volatile var room = true
-        set(v) { field = v; if (!v) synchronized(lock) { roomLost = waiting != null; waiting?.complete(null) } }
-    private var roomLost = false
+        set(v) {
+            val lost = field && !v
+            field = v
+            if (lost) {
+                synchronized(lock) { stop?.complete(Unit); waiting?.complete(null) }
+                main.post { if (!released && !room) player?.stop() }
+            }
+        }
+    /** The running grab's stop signal: completed by lost room or [release]. */
+    private var stop: CompletableDeferred<Unit>? = null
     private val one = kotlinx.coroutines.sync.Mutex()
 
     private fun ensure(): ExoPlayer {
@@ -174,7 +189,7 @@ class FrameGrabber(private val context: Context, private val source: MediaSource
         }
         val p = ExoPlayer.Builder(context, renderers)
             // No segment load starts while the main player lacks room ([room]).
-            .setLoadControl(RoomLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_000, 2_000, 500, 500).build()) { room })
+            .setLoadControl(RoomLoadControl(1_000, 2_000, 500, 500) { room })
             .setBandwidthMeter(DefaultBandwidthMeter.Builder(context).build())
             .build()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
@@ -236,19 +251,29 @@ class FrameGrabber(private val context: Context, private val source: MediaSource
 
     private suspend fun grabOne(ms: Long): Bitmap? {
         if (dead || released || !room) return null
-        val p = withContext(Dispatchers.Main) { if (released) null else ensure() } ?: return null
-        if (withTimeoutOrNull(READY_MS) { ready.await() } == null || dead) { fail(); return null }
-        val d = CompletableDeferred<Bitmap?>()
-        synchronized(lock) { waiting?.complete(null); waiting = d; roomLost = false }
-        return try {
-            withContext(Dispatchers.Main) { if (!released) p.seekTo(ms) }
-            val bmp = withTimeoutOrNull(GRAB_MS) { d.await() }
+        val stop = CompletableDeferred<Unit>()
+        synchronized(lock) { this.stop?.complete(Unit); this.stop = stop }
+        var d: CompletableDeferred<Bitmap?>? = null
+        try {
+            // Prepared again after a stop for lost room.
+            val p = withContext(Dispatchers.Main) {
+                if (released || !room) null else ensure().also { if (it.playbackState == Player.STATE_IDLE) it.prepare() }
+            } ?: return null
+            val isReady = withTimeoutOrNull(READY_MS) { select<Boolean> { ready.onAwait { true }; stop.onAwait { false } } }
+            if (isReady == null) { fail(); return null }
+            if (!isReady || dead) return null
+            val wait = CompletableDeferred<Bitmap?>().also { d = it }
+            synchronized(lock) { waiting?.complete(null); waiting = wait }
+            withContext(Dispatchers.Main) { if (!released && room) p.seekTo(ms) }
+            val bmp = withTimeoutOrNull(GRAB_MS) { select<Bitmap?> { wait.onAwait { it }; stop.onAwait { null } } }
             // Ended by lost room or release: not the decoder's failure.
-            val stopped = synchronized(lock) { roomLost } || released
-            if (bmp != null) failures = 0 else if (!stopped) fail()
-            bmp
+            if (bmp != null) failures = 0 else if (!stop.isCompleted && !released) fail()
+            return bmp
         } finally {
-            synchronized(lock) { if (waiting === d) waiting = null }
+            synchronized(lock) {
+                if (this.stop === stop) this.stop = null
+                if (d != null && waiting === d) waiting = null
+            }
         }
     }
 
@@ -257,7 +282,7 @@ class FrameGrabber(private val context: Context, private val source: MediaSource
     fun release() {
         if (released) return
         released = true
-        synchronized(lock) { waiting?.complete(null); waiting = null }
+        synchronized(lock) { stop?.complete(Unit); waiting?.complete(null); waiting = null }
         // The player goes first, on main, so no new frame is rendered. The reader is closed
         // and the thread quit on the grab thread, after any deliver() still reading its buffers.
         val free: () -> Unit = {
@@ -280,13 +305,19 @@ class FrameGrabber(private val context: Context, private val source: MediaSource
     }
 }
 
-/** The preview decoder's load control: no new load while [room] is false, else [d]'s rule. */
-internal class RoomLoadControl(private val d: androidx.media3.exoplayer.LoadControl, private val room: () -> Boolean) :
-    androidx.media3.exoplayer.LoadControl by d {
-    override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
-        room() && d.shouldContinueLoading(parameters)
-    @Deprecated("media3 legacy")
-    @Suppress("DEPRECATION")
-    override fun shouldContinueLoading(playbackPositionUs: Long, bufferedDurationUs: Long, playbackSpeed: Float): Boolean =
-        room() && d.shouldContinueLoading(playbackPositionUs, bufferedDurationUs, playbackSpeed)
+/**
+ * The preview decoder's load control: media3's DefaultLoadControl with these buffer
+ * durations, except that no new load starts while [room] is false.
+ * A subclass, not a Kotlin `by` delegate: `by` does not forward Java default methods,
+ * and media3's LoadControl defaults throw, so ExoPlayer.Builder.build() threw
+ * "getBackBufferDurationUs not implemented" on Main when a seek preview started
+ * (app 1.2.111 seek crash, 2026-12-27; PreviewLoadControlTest).
+ */
+internal class RoomLoadControl(minBufferMs: Int, maxBufferMs: Int, bufferForPlaybackMs: Int, bufferForPlaybackAfterRebufferMs: Int,
+                               private val room: () -> Boolean) :
+    DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), minBufferMs, maxBufferMs, bufferForPlaybackMs,
+        bufferForPlaybackAfterRebufferMs, DEFAULT_TARGET_BUFFER_BYTES, DEFAULT_PRIORITIZE_TIME_OVER_SIZE_THRESHOLDS,
+        DEFAULT_BACK_BUFFER_DURATION_MS, DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME) {
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+        room() && super.shouldContinueLoading(parameters)
 }
