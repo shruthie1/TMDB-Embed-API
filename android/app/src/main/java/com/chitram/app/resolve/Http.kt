@@ -24,6 +24,9 @@ open class StepException(val step: String, val code: Int, detail: String) : IOEx
  */
 interface SelfImposedSkip
 
+/** An engine record's hosts all failed and at least one said the title is not there yet (engine titleEmpty). */
+class TitleEmpty(step: String, detail: String) : StepException(step, 0, detail), SelfImposedSkip
+
 /**
  * A provider-wide rate limit with a window (HTTP 429 + Retry-After). Server twin
  * lib/runtime/metrics.js recordProviderThrottle: the provider is skipped for

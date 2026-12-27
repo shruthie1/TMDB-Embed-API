@@ -1,5 +1,6 @@
 const { config } = require('../utils/config');
 const path = require('path');
+const fs = require('fs');
 const records = require('../lib/providers/records');
 const contract = require('../lib/providers/contract');
 const { normaliseStreams } = require('../utils/streamSchema');
@@ -49,6 +50,16 @@ function customResolver(record, opts = {}) {
     ...(opts.current ? { current: opts.current } : {}), ...(opts.limits ? { limits: opts.limits } : {}) });
 }
 const customCache = new Map();
+function keptHealOf(id) {
+  const file = path.join(__dirname, 'legacy', `${id}.js`);
+  if (!/^[a-z0-9-]+$/.test(id) || !fs.existsSync(file)) return null;
+  const m = require(file);
+  const out = {};
+  if (m && m.UPSTREAM) out.UPSTREAM = m.UPSTREAM;
+  if (m && typeof m.keyHeal === 'function') out.keyHeal = m.keyHeal;
+  return Object.keys(out).length ? out : null;
+}
+
 function customModule(id) {
   const record = records.get(id);
   if (!record || !fileless(id)) return null;
@@ -58,6 +69,10 @@ function customModule(id) {
   try {
     const r = customResolver(record, records.isShipped(id) ? { current: () => records.get(id) } : {});
     module = { resolve: r.resolve, resolveTitle: r.resolveTitle };
+    // A moved server keeps its heal facts in its kept file (providers/legacy/<id>.js): the
+    // upstream it heals and its key heal (wave 2, moves/wave2/keys.md "Switch back").
+    const kept = keptHealOf(id);
+    if (kept) Object.assign(module, kept);
     records.noteBuild(id, record, null);
   } catch (e) {
     console.error(`Failed to build custom provider ${id}:`, e.message);

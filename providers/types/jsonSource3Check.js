@@ -18,24 +18,28 @@ const capabilityBlocks = () => require('./jsonSource2').CAPABILITY_BLOCKS.filter
 const relayHostOk = (origin) => require('../../lib/media/relayHosts').publicHost(origin) != null;
 
 const BUILT = Object.freeze({
-    gate: { keys: ['coolDown', 'throttle'] },
+    gate: { keys: ['coolDown', 'throttle', 'episodeRequired'] },
     ids: { keys: ['imdb'] },
-    hosts: { keys: ['followMove', 'relays', 'badHostMs', 'timeoutMarksBad'] },
+    hosts: { keys: ['followMove', 'relays', 'badHostMs', 'timeoutMarksBad', 'walk'] },
     find: { keys: ['retry', 'titleSearch'] },
-    decode: { keys: ['hook', 'into', 'secrets', 'maxIterations'] },
+    decode: { keys: ['hook', 'into', 'secrets', 'maxIterations', 'field'] },
     pageProof: { keys: ['idOnPage', 'episodeOnPage', 'sameTitle', 'idInAddress', 'mismatch', 'otherEpisodeInPath'] },
-    sources: { keys: ['mode', 'afterMs', 'askEach', 'firstErrorStops', 'failedError'] },
-    lengthProof: { keys: ['pageRuntime', 'perSource', 'rule', 'onDevice', 'waitInBudget', 'seriesRuntime', 'wrongFilm'] },
+    sources: { keys: ['mode', 'afterMs', 'askEach', 'firstErrorStops', 'failedError', 'partialOn'] },
+    lengthProof: { keys: ['pageRuntime', 'perSource', 'rule', 'onDevice', 'waitInBudget', 'seriesRuntime', 'wrongFilm', 'fromAnswerOnly'] },
     heal: { keys: ['redirectMove'] },
     // Lead decision L7: readHeaders only; the other media keys DESIGN.md names wait.
-    media: { keys: ['readHeaders'] },
+    media: { keys: ['readHeaders', 'retry', 'mediaPlaylistRow', 'timeoutMs'] },
+    // Wave 2 (moves/wave2/keys.md): checked in jsonSourceKeysCheck.js.
+    languages: { keys: ['stated', 'trackName', 'statedText', 'aliases', 'oneClaimWins'] },
+    verify: { keys: ['firstSegment'] },
+    finish: { keys: ['fileLanguages', 'subtitles'] },
 });
 // A capability block or key that is not built is an "unknown field" (no hand-kept
 // lists). Two texts stay "not built yet" because saved cases check them:
 // source.find.mode and sources.mode race or phased.
 const KEPT_NOT_BUILT = Object.freeze({ find: ['mode'] });
 // pick is an engine 2 key; engine 3 adds keys inside it.
-const PICK_V3_KEYS = Object.freeze(['answerOk', 'dropWhen']);
+const PICK_V3_KEYS = Object.freeze(['answerOk', 'dropWhen', 'notHereWhen', 'answerHasOne']);
 const EXTRACT_V2_FROM = Object.freeze(['json', 'next-rsc', 'pattern']);
 const SIDES = Object.freeze(['server', 'device', 'both']);
 const MODES = Object.freeze(['all', 'inTurn', 'hedge']);
@@ -253,7 +257,7 @@ function checkBlocks(source, c, ctx = {}) {
         else {
             const keys = Object.keys(r);
             const fromForm = has(r, 'from') && !has(r, 'list') && keys.every((k) => k === 'from' || k === 'max');
-            const listForm = has(r, 'list') && keys.length === 1;
+            const listForm = has(r, 'list') && keys.every((k) => ['list', 'perHostHeaders', 'onlyListedOrigins'].includes(k));
             if (!fromForm && !listForm) c.err(rf, shape);
             else if (fromForm) {
                 path(`${rf}.from`, r.from);
@@ -281,8 +285,9 @@ function checkBlocks(source, c, ctx = {}) {
         const ef = `${f('requests')}.${i}.extract`;
         const ex = s.extract;
         // Wave 1 review fault 4: unreadable 'notListed', a JSON answer that does not parse is "not listed".
-        if (ex.unreadable !== undefined && (ex.unreadable !== 'notListed' || !(ex.from === 'json' || (isObj(ex.from) && Object.values(ex.from).includes('json'))))) {
-            c.err(`${ef}.unreadable`, "'notListed', only with from 'json' or { movie, tv } with a 'json'");
+        // Wave 2 F3: 'dropped', the same answer is a parse drop (no breaker miss, not cached).
+        if (ex.unreadable !== undefined && (!['notListed', 'dropped'].includes(ex.unreadable) || !(ex.from === 'json' || (isObj(ex.from) && Object.values(ex.from).includes('json'))))) {
+            c.err(`${ef}.unreadable`, "'notListed' or 'dropped', only with from 'json' or { movie, tv } with a 'json'");
         }
         if (EXTRACT_V2_FROM.includes(ex.from)) return;   // engine 2 checks it
         if (ex.from === 'text' || isObj(ex.from)) {
@@ -296,7 +301,7 @@ function checkBlocks(source, c, ctx = {}) {
             return;
         }
         if (ex.from !== 'script') { c.err(`${ef}.from`, "one of 'json', 'next-rsc', 'pattern', 'script'"); return; }
-        inner(ef, ex, ['from', 'names']);
+        inner(ef, ex, ['from', 'names', 'assign']);
         if (extractHook) c.err(ef, 'not with hooks.extract');
         if (!isObj(ex.names) || Object.keys(ex.names).length < 1 || Object.keys(ex.names).length > 3) { c.err(`${ef}.names`, '1 to 3 { valueName: NAME }'); return; }
         for (const [n, name] of Object.entries(ex.names)) {
@@ -486,6 +491,8 @@ function checkBlocks(source, c, ctx = {}) {
         readHeadersCheck(rf, media.readHeaders, c);
         if (!partial && source.output !== 'master') c.err(rf, 'only with output master');
     }
+    // Wave 2 keys (W1-W27).
+    require('./jsonSourceKeysCheck').checkKeys(source, c, { partial });
 }
 
 /**
@@ -590,6 +597,7 @@ function engine2View(source) {
         out.fields = Object.fromEntries(Object.entries(source.fields).filter(([k]) => k !== 'thumbs'));
         changed = true;
     }
+    if (require('./jsonSourceKeysCheck').view({ ...source, ...(out.fields ? { fields: out.fields } : {}) }, out)) changed = true;
     const own = (s) => isObj(s) && isObj(s.extract) && (!EXTRACT_V2_FROM.includes(s.extract.from) || has(s.extract, 'unreadable'));
     if (Array.isArray(source.requests) && source.requests.some(own)) {
         out.requests = source.requests.map((s) => {
@@ -669,7 +677,7 @@ const deepFreeze = (o) => {
  *   fields:      { thumbs: { vtt, sprite | null } | null }
  *   scripts:     { <step index>: { <valueName>: NAME } }   (requests[i].extract from 'script')
  *   texts:       { <step index>: 'text' | { movie, tv } }   (requests[i].extract from 'text' or per type)
- *   unreadable:  { <step index>: 'notListed' }   (requests[i].extract.unreadable, wave 1 review fault 4)
+ *   unreadable:  { <step index>: 'notListed' | 'dropped' }   (requests[i].extract.unreadable, wave 1 review fault 4)
  *   fieldsTokens: bool   (a fields path holds {season} or {episode})
  */
 function builtBlocks(source, { side = 'server' } = {}) {
@@ -717,7 +725,8 @@ function builtBlocks(source, { side = 'server' } = {}) {
     const d = live('decode');
     out.decode = d ? { on: d.on, hook: d.b.hook, into: typeof d.b.into === 'string' ? d.b.into : DEFAULTS.decodeInto,
         secrets: Array.isArray(d.b.secrets) ? [...d.b.secrets] : [],
-        maxIterations: Number.isInteger(d.b.maxIterations) ? d.b.maxIterations : DEFAULTS.maxIterations } : null;
+        maxIterations: Number.isInteger(d.b.maxIterations) ? d.b.maxIterations : DEFAULTS.maxIterations,
+        ...(d.b.field === 'url' ? { field: 'url' } : {}) } : null;
 
     out.pick = { answerOk: isObj(s.pick) && typeof s.pick.answerOk === 'string' ? s.pick.answerOk : null,
         dropWhen: isObj(s.pick) && Array.isArray(s.pick.dropWhen) && s.pick.dropWhen.length
@@ -775,9 +784,10 @@ function builtBlocks(source, { side = 'server' } = {}) {
     });
     out.unreadable = {};
     stepsOf(s).forEach((step, n) => {
-        if (isObj(step) && isObj(step.extract) && step.extract.unreadable === 'notListed') out.unreadable[n] = 'notListed';
+        if (isObj(step) && isObj(step.extract) && ['notListed', 'dropped'].includes(step.extract.unreadable)) out.unreadable[n] = step.extract.unreadable;
     });
     out.fieldsTokens = fieldsTokens(s);
+    out.w2 = require('./jsonSourceKeysCheck').settingsOf(s);
     return deepFreeze(out);
 }
 
@@ -794,7 +804,7 @@ function anyBuilt(source, { side = 'server' } = {}) {
         || w.sources || w.lengthProof.pageRuntime || w.lengthProof.perSource || w.lengthProof.waitInBudget
         || w.lengthProof.seriesRuntime || w.lengthProof.wrongFilm || w.pageProof.otherEpisodeInPath || w.pick.dropWhen
         || w.heal.redirectMove || w.fields.thumbs || w.media.readHeaders || Object.keys(w.scripts).length
-        || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens);
+        || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens || w.w2);
 }
 
 module.exports = {

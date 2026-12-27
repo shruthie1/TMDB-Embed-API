@@ -897,21 +897,26 @@ function fileKeyOf(url) {
     return `${u.hostname.split('.').slice(-2).join('.')}${u.pathname}`;
   } catch { return null; }
 }
-function vidrockLanguagesFromCastle(streams, tmdbId) {
+// Which rows give and take: the record field languages.shareBySameFile ('give' | 'take', wave 2 W10).
+function shareRoleOf(s) {
+  const r = require('./lib/providers/records').get(String((s && s.provider) || '').toLowerCase());
+  return r && r.languages && typeof r.languages === 'object' ? r.languages.shareBySameFile || null : null;
+}
+function languagesFromSameFile(streams, tmdbId) {
   const castle = new Map();
   for (const s of streams) {
-    if (!s || String(s.provider || '').toLowerCase() !== 'castletv') continue;
+    if (!s || shareRoleOf(s) !== 'give') continue;
     if (!Array.isArray(s.languages) || !s.languages.length) continue;
     const k = fileKeyOf(s.url);
     if (k && !castle.has(k)) castle.set(k, s);
   }
   if (!castle.size) return streams;
   return streams.map((s) => {
-    if (!s || String(s.provider || '').toLowerCase() !== 'vidrock') return s;
+    if (!s || shareRoleOf(s) !== 'take') return s;
     if (Array.isArray(s.languages) && s.languages.length) return s;
     const c = castle.get(fileKeyOf(s.url));
     if (!c) return s;
-    console.log(`[api] vidrock languages from castletv tmdbId=${tmdbId} file=${fileKeyOf(s.url)} langs=${c.languages.join('/')}`);
+    console.log(`[api] ${String(s.provider).toLowerCase()} languages from ${String(c.provider).toLowerCase()} tmdbId=${tmdbId} file=${fileKeyOf(s.url)} langs=${c.languages.join('/')}`);
     return { ...s, languages: [...c.languages], ...(c.languageSource ? { languageSource: c.languageSource } : {}) };
   });
 }
@@ -1553,7 +1558,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       console.log(`[api] provider-unknown ${name} tmdbId=${tmdbId} reason=breaker-open${quiet ? ' quiet=never-telugu' : ''}`);
       (quiet ? quietSkips : erroredProviders).push(name);
     }
-    let streams = vidrockLanguagesFromCastle([...castleStreams, ...results.flat()], tmdbId);
+    let streams = languagesFromSameFile([...castleStreams, ...results.flat()], tmdbId);
     // A provider can hand back a URL already past its stated expiry; it would
     // only 403 on play.
     const liveCount = urlExpiry.dropExpiredStreams(streams).length;

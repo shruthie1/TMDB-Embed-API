@@ -75,7 +75,8 @@ object Wave1Replay {
         val titleYear: Pair<String?, String?>? = details?.let { (it.str("title") ?: it.str("name")) to (it.str("release_date") ?: it.str("first_air_date"))?.take(4) }
         val imdb: String? = tmdb(Regex("/external_ids"))?.str("imdb_id")
         /** meta.case is provider:movie:id or provider:series:id:season:episode. */
-        val title: EngineTitle = ((root["meta"] as? JsonObject)?.str("case") ?: error("no meta.case")).split(':').let { p ->
+        val title: EngineTitle by lazy { titleOf() }
+        private fun titleOf(): EngineTitle = ((root["meta"] as? JsonObject)?.let { it.str("kotlinCase") ?: it.str("case") } ?: error("no meta.case")).split(':').let { p ->
             if (p[1] == "movie") EngineTitle("movie", p[2].toLong()) else EngineTitle("tv", p[2].toLong(), p[3].toInt(), p[4].toInt())
         }
     }

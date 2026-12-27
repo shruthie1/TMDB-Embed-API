@@ -448,6 +448,8 @@ class OnDeviceResolver(
                 is com.chitram.app.engine.EngineResult.Failed -> {
                     // ENGINE 3: repair (a record's declared repairable fields, as RepairBook does for mapple).
                     if (r.throttled) throw ProviderThrottled(rec.id, r.retryAfterMs ?: 60_000L, r.message)
+                    // Wave 2 W12/W13: not here on one host, failures on the rest: not the provider's failure.
+                    if (r.titleEmpty) throw TitleEmpty(rec.id, r.message).also { ex -> r.cause?.let { ex.initCause(it) } }
                     throw StepException(rec.id, r.status ?: 0, r.message).also { ex -> r.cause?.let { ex.initCause(it) } }
                 }
             }
@@ -1041,7 +1043,7 @@ class OnDeviceResolver(
          * engine, or the record skipped as invalid) the compiled resolver runs, as before.
          * Installed apps without this set keep their compiled resolver whatever is served.
          */
-        private val ENGINE_MAY_TAKE = setOf(VIDOUT)
+        private val ENGINE_MAY_TAKE = setOf(VIDOUT, VIDRIFT)
 
         /** The served engine record that runs [name], or null for its built-in resolver (or none served). */
         internal fun engineFor(name: String, served: List<com.chitram.app.engine.EngineRecord>): com.chitram.app.engine.EngineRecord? {

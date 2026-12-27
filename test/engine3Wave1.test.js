@@ -203,8 +203,9 @@ test('switch back: silverline and atlantic kept files run their engine 1 source'
 test('switch back: a fileless record with no kept file logs one line and runs the engine', async () => {
     const info = registry.providerInfo('silverline');
     const file = path.join(__dirname, '..', 'providers', 'legacy', 'silverline.js');
-    const moved = `${file}.moved-for-test`;
-    fs.renameSync(file, moved);
+    // The real file stays in place: other test files read this folder at the same time.
+    const realExists = fs.existsSync;
+    fs.existsSync = (f) => (f === file ? false : realExists(f));
     const lines = [];
     const warn = console.warn; console.warn = (m) => lines.push(String(m));
     try {
@@ -214,7 +215,7 @@ test('switch back: a fileless record with no kept file logs one line and runs th
             assert.deepEqual([...await registry.runEngine(info, module, TITLE)].map((r) => r.url), ['https://media.example/e.m3u8']);
             await registry.runEngine(info, module, TITLE);
         });
-    } finally { console.warn = warn; fs.renameSync(moved, file); }
+    } finally { console.warn = warn; fs.existsSync = realExists; }
     assert.deepEqual(lines.filter((l) => /^legacy silverline: no kept file$/.test(l)), ['legacy silverline: no kept file']);
 });
 

@@ -374,6 +374,9 @@ async function runRecord(c) {
                 const a = answer(at);
                 if (a.fail === 'reset') throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
                 if (a.fail === 'timeout') throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'AbortError', stepTimeout: true });
+                // slowMs (wave 2 C7, server cases): the answer comes after slowMs; a read whose
+                // timeoutMs is below that times out at once, as the reader's own step timer would (rb8 form).
+                if (Number.isFinite(a.slowMs) && Number(opts.timeoutMs) < a.slowMs) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'AbortError', stepTimeout: true });
                 const h = Object.fromEntries(Object.entries(a.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
                 if (a.status >= 300 && a.status < 400 && h.location) {
                     if (opts.followRedirects === false) return { status: a.status, text: '', retryAfter: h['retry-after'] || null, url: at, location: h.location };
@@ -406,9 +409,11 @@ async function runRecord(c) {
             baseOf: (id, seed) => seed,
         } };
     };
-    const projectRow3 = (r) => ({
+    // alsoCompare (wave 2): row fields a case also compares, null when absent (videoCodec, selectableAudio).
+    const projectRow3 = (r, extra = []) => ({
         ...projectRow(r), ...(r.durationSec != null ? { durationSec: r.durationSec } : {}), serverLabel: r.serverLabel,
         ...(r.thumbnails ? { thumbnails: { vtt: r.thumbnails.vtt, ...(r.thumbnails.sprite ? { sprite: r.thumbnails.sprite } : {}), headers: r.thumbnails.headers } } : {}),
+        ...Object.fromEntries(extra.map((k) => [k, r[k] === undefined ? null : r[k]])),
     });
     const build = (c, deps) => jsonSource.create(c.record, { deps });
     const runCase3 = async (c) => {
@@ -432,7 +437,7 @@ async function runRecord(c) {
                     const rows = await engine.resolveTitle(t.tmdbId, t.type, t.season, t.episode);
                     if (rows.titleMiss) return { outcome: 'wrongFilm' };
                     if (rows.notListed) return { outcome: 'notListed', ...(rows.why ? { why: rows.why } : {}) };
-                    return { outcome: 'rows', rows: rows.map(projectRow3), ...(rows.upstreamError ? { upstreamError: rows.upstreamError } : {}) };
+                    return { outcome: 'rows', rows: rows.map((r) => projectRow3(r, c.alsoCompare || [])), ...(rows.upstreamError ? { upstreamError: rows.upstreamError } : {}) };
                 } catch (e) {
                     if (/^unexpected request /.test(e.message)) throw e;
                     const th = e.throttleScope === 'provider';

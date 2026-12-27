@@ -46,13 +46,21 @@ let blocksLoaded = false;
 function loadBlocks() {
     if (blocksLoaded) return;
     blocksLoaded = true;
-    BLOCK_HOOKS.decode.sealedPage = { fn: require('./hooks/sealedPage').sealedPage,
+    BLOCK_HOOKS.decode.sealedPage = { fn: require('./hooks/sealedPage').sealedPage, takes: 'root',
         about: 'player page with plain or sealed (proof of work + keyed) stream list' };
+    // Wave 2 W2: a value hook (decode.field): one link value in, its plain text out.
+    BLOCK_HOOKS.decode['decrypt.aesGcm'] = { fn: require('./hooks/aesGcm').aesGcm, takes: 'value',
+        about: 'one base64url AES-256-GCM value (12 byte IV, body, 16 byte tag), key from decode.secrets[0]' };
 }
 function getBlock(kind, name) {
     if (!BLOCK_KINDS.includes(kind)) return null;
     loadBlocks();
     return Object.prototype.hasOwnProperty.call(BLOCK_HOOKS[kind], name) ? BLOCK_HOOKS[kind][name].fn : null;
+}
+/** 'root' or 'value' (wave 2 W2); null for an unknown hook. Test hooks read the root. */
+function blockTakes(kind, name) {
+    if (!getBlock(kind, name)) return null;
+    return BLOCK_HOOKS[kind][name].takes || 'root';
 }
 function blockNames(kind) { if (!BLOCK_KINDS.includes(kind)) return []; loadBlocks(); return Object.keys(BLOCK_HOOKS[kind]); }
 
@@ -66,4 +74,4 @@ function _registerForTests(kind, name, fn, about = '') {
     return () => { delete BLOCK_HOOKS[kind][name]; };
 }
 
-module.exports = { POINTS, V1_POINTS, BLOCK_KINDS, describe, nameProblem, recordIds, _registerForTests, getBlock, blockNames };
+module.exports = { POINTS, V1_POINTS, BLOCK_KINDS, describe, nameProblem, recordIds, _registerForTests, getBlock, blockNames, blockTakes };

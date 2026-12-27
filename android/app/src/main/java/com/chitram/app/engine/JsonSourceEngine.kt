@@ -76,7 +76,12 @@ sealed class EngineResult {
      */
     data class NotListed(val why: String? = null, val wrongFilm: Boolean = false) : EngineResult()
     /** [status] is null where Node's error carries none. [cause]: the network error, for the offline check. */
-    data class Failed(val status: Int?, val throttled: Boolean, val retryAfterMs: Long?, val message: String, val cause: Throwable? = null) : EngineResult()
+    data class Failed(val status: Int?, val throttled: Boolean, val retryAfterMs: Long?, val message: String, val cause: Throwable? = null,
+                      /**
+                       * Wave 2 W12: every host failed and at least one said the title is not there yet
+                       * (Node err.titleEmpty): not the provider's failure, the breaker never counts it.
+                       */
+                      val titleEmpty: Boolean = false) : EngineResult()
     /** The film length check said another film: every row dropped (Node titleMiss, a policy drop, no breaker miss). */
     object WrongFilm : EngineResult()
 }
@@ -117,7 +122,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
     private class EngineError(message: String, val status: Int? = null, val throttled: Boolean = false, val retryAfterSec: Long? = null, cause: Throwable? = null,
                               /** Another host's throttle (SPEC 10 R17): the master ended on that host's 429. */
-                              val hostThrottle: Boolean = false) : Exception(message, cause)
+                              val hostThrottle: Boolean = false,
+                              val titleEmpty: Boolean = false) : Exception(message, cause)
 
     /** [proof] and [answerUrl]: engine 2 only (spec 6; the final URL of the last request). */
     private class Found(val kind: String, val links: List<Link>, var subtitles: List<SubtitleRef>, var proof: String? = null, val answerUrl: String? = null,
@@ -127,7 +133,13 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
     private class Link(val url: String, val quality: JsonElement? = null, val language: JsonElement? = null, val codec: JsonElement? = null,
                        val mode: JsonElement? = null, val kind: JsonElement? = null, val label: String? = null,
                        /** Engine 3 fields.thumbs: (vtt, sprite). */
-                       val thumbs: Pair<String, String?>? = null)
+                       val thumbs: Pair<String, String?>? = null,
+                       /** Wave 2 W24: a second address read with the same headers when [url] gives no playlist. */
+                       val fallback: String? = null,
+                       /** Wave 2 W24: the fields.alsoLink master (never relayed, no stated language) and its own subtitles. */
+                       val also: Boolean = false, val alsoSubs: List<SubtitleRef> = emptyList(),
+                       /** Wave 2 W14, W15: [stated] is the stated language as the languages block reads it, when [statedSet]. */
+                       val stated: String? = null, val statedSet: Boolean = false)
     private class Said(val original: Boolean, val audioName: String, val language: String?)
 
     /** One resolve's state: the record, its limits, and the guarded reader. */
@@ -295,7 +307,11 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         states[rec.id]?.takeIf { it.sourceText == text } ?: Capabilities.State(text).also { states[rec.id] = it }
     }
 
-    internal class Answer(val status: Int, val text: String, val bytes: ByteArray?, val retryAfter: String?, val url: String = "")
+    internal class Answer(val status: Int, val text: String, val bytes: ByteArray?, val retryAfter: String?, val url: String = "") {
+        /** Wave 2: the address asked (W24 fallback) and the relay host that answered (W26), when known. */
+        var asked: String? = null
+        var host: String? = null
+    }
 
     /** Never throws but for cancellation. */
     suspend fun resolve(rec: EngineRecord, title: EngineTitle): EngineResult {
@@ -304,7 +320,11 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val t = title.copy(type = type)
         val accepts = source["accepts"] as? JsonObject
         if (accepts?.get("movie").bool() != true && type == "movie" || accepts?.get("tv").bool() != true && type == "tv") return EngineResult.NotListed()
-        if (type == "tv" && (title.season == 0 || title.episode == 0)) return EngineResult.NotListed()
+        if (type == "tv" && (title.season == 0 || title.episode == 0)) {
+            // Wave 2 W17 gate.episodeRequired: no request, never a guessed S1E1; plain [] as the old resolver (shared case w2-episode-required).
+            val required = (source["gate"] as? JsonObject)?.containsKey("episodeRequired") == true && versionOf(source) >= 3
+            return if (required) EngineResult.Rows(emptyList()) else EngineResult.NotListed()
+        }
         // Engine defaults, then source.budgetMs / stepTimeoutMs, then record limits (SourceSpec.limits).
         val budget = rec.limits.budgetMs
         val step = rec.limits.stepTimeoutMs
@@ -315,7 +335,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 ?: s.collected.toList().takeIf { s.caps != null && it.isNotEmpty() }?.let { rows -> finish3(s, rows.map { it.copy(incomplete = true) }, null) }
                 ?: EngineResult.Failed(null, false, null, "${s.label} budget ${budget}ms spent")
         } catch (e: EngineError) {
-            EngineResult.Failed(e.status, e.throttled, e.retryAfterSec?.let { it * 1000 }, e.message ?: "failed", e.cause)
+            EngineResult.Failed(e.status, e.throttled, e.retryAfterSec?.let { it * 1000 }, e.message ?: "failed", e.cause, e.titleEmpty)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -362,7 +382,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         if (from == "text") return JsonObject(mapOf("text" to JsonPrimitive(text.trim())))
         // Engine 3 (SPEC 2.7): values a page script sets; never null; nesting above 64 is a changed answer.
         if (from == "script") return try {
-            PageScript.values(text, (ex?.get("names") as? JsonObject).orEmpty().mapValues { it.value.str().orEmpty() })
+            PageScript.values(text, (ex?.get("names") as? JsonObject).orEmpty().mapValues { it.value.str().orEmpty() }, ex?.get("assign").str() ?: "window")
         } catch (e: PageScript.TooDeep) { throw shapeError(s) }
         if (from == "next-rsc") {
             val rsc = rscText(text) ?: throw shapeError(s)
@@ -464,23 +484,41 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
      * from the code, a known hint or label, else the label as written. Engine 2 resolves a
      * relative link against [base] and keeps [start] (the main answer's subtitles) first.
      */
-    private fun subtitlesOf(list: JsonElement?, spec: JsonObject?, base: String? = null, start: List<SubtitleRef> = emptyList()): List<SubtitleRef> {
+    private fun subtitlesOf(list: JsonElement?, spec: JsonObject?, base: String? = null, start: List<SubtitleRef> = emptyList(), idPrefix: String? = null): List<SubtitleRef> {
         val out = ArrayList<SubtitleRef>(start)
-        val prefix = spec?.get("idPrefix").str() ?: "sub"
+        val prefix = idPrefix ?: spec?.get("idPrefix").str() ?: "sub"
+        // Wave 2 W9: subtitles.filesOnly and subtitles.bareLabel.
+        val filesOnly = spec?.get("filesOnly") == JsonPrimitive(true)
+        val bareLabel = spec?.get("bareLabel") == JsonPrimitive(true)
         for (s in (list as? JsonArray).orEmpty()) {
             if (s !is JsonObject && s !is JsonArray) continue
             val raw = firstOf(s, spec?.get("url"), "url")?.let(::jsString)
             val url = Grammar.httpsUrl(raw) ?: resolveLink(raw, base) ?: continue
+            if (filesOnly && playlistUrl(url)) continue
             if (out.any { it.url == url }) continue
             val code = firstOf(s, spec?.get("language"), null)?.let(::jsString)
             val hint = firstOf(s, spec?.get("languageHint"), null)?.let(::jsString)
             val label = firstOf(s, spec?.get("label"), "label")?.let(::jsString)?.trim()?.takeIf { it.isNotEmpty() }
-            val lang = code?.let(Grammar::canonicalLanguage) ?: Grammar.knownLanguage(hint) ?: Grammar.knownLanguage(label) ?: label
+            val lang = if (bareLabel) {
+                val bare = label?.let(::bareOf).orEmpty()
+                // The app's language names first (old app rule: "nb" Norwegian Bokmål, "pt-br" Portuguese), then the shared table.
+                com.chitram.app.data.Ranking.knownLanguageName(code) ?: com.chitram.app.data.Ranking.knownLanguageName(bare)
+                    ?: Grammar.knownLanguage(code) ?: Grammar.knownLanguage(bare) ?: bare.ifEmpty { null } ?: label
+                    ?: code?.takeIf { it.isNotEmpty() } ?: "Subtitle ${out.size + 1}"
+            } else code?.let(Grammar::canonicalLanguage) ?: Grammar.knownLanguage(hint) ?: Grammar.knownLanguage(label) ?: label
                 ?: code?.takeIf { it.isNotEmpty() } ?: "Subtitle ${out.size + 1}"
             out += SubtitleRef(url = url, lang = lang, id = "$prefix-${out.size}", label = label ?: lang)
         }
         return out
     }
+
+    /** Wave 2 W9: a label without its `·` tail, its copy number, and a trailing hi, sdh or cc word ("Telugu 2" -> Telugu, "English Hi4" -> English). */
+    private fun bareOf(label: String): String =
+        label.replace(BARE_TAIL, "").replace(BARE_COPY, "").replace(BARE_HI, "").trim()
+
+    /** Wave 2 W9 filesOnly: an .m3u or .m3u8 address (also after percent-decoding) is a playlist, not a subtitle file. */
+    private fun playlistUrl(url: String): Boolean =
+        PLAYLIST_FILE.containsMatchIn(url + " " + runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault(""))
 
     /** Node firstOf: the first path whose value is set and not blank as a string. [default] when the spec names none. */
     private fun firstOf(obj: JsonElement, spec: JsonElement?, default: String?): JsonElement? {
@@ -792,7 +830,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         if (result !is EngineResult.Rows) {
             // A wrong film that leaves as not listed (lengthProof.wrongFilm) leaves as it is.
             if (result is EngineResult.NotListed) return if (result.wrongFilm) result else quiet(s, result.why ?: "not in its answer")
-            if (result is EngineResult.Failed) throw EngineError(result.message, result.status, result.throttled, result.retryAfterMs?.let { it / 1000 }, result.cause)
+            if (result is EngineResult.Failed) throw EngineError(result.message, result.status, result.throttled, result.retryAfterMs?.let { it / 1000 }, result.cause, titleEmpty = result.titleEmpty)
             return result
         }
         // A move proven by this title is kept for later titles (device: memory only). SPEC 10 R6:
@@ -851,7 +889,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
     /** A source's outcome, never thrown (a provider failure becomes [EngineResult.Failed]). */
     private suspend fun asResult(s: Run, f: suspend () -> EngineResult): EngineResult = try { f() } catch (e: EngineError) {
-        EngineResult.Failed(e.status, e.throttled, e.retryAfterSec?.let { it * 1000 }, e.message ?: "failed", e.cause)
+        EngineResult.Failed(e.status, e.throttled, e.retryAfterSec?.let { it * 1000 }, e.message ?: "failed", e.cause, e.titleEmpty)
     } catch (e: Grammar.TemplateValue) {
         if (e.code == "TEMPLATE_VALUE") EngineResult.NotListed("no ${e.placeholder.removePrefix("v.")}") else EngineResult.NotListed("a path value holds a dot")
     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -897,7 +935,17 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         } ?: headers
         // Its place in the askEach list (lengthProof.wrongFilm reads it); 0 without askEach.
         val at = s.caps?.askEach?.let { a -> a.list.indexOf(st.values[a.name]) } ?: 0
-        val r = if (found.kind == "master") readMasters(s, found, headers, refind, readHeaders, st.ev, at)
+        // Wave 2 W26 hosts.relays.perHostHeaders: during a relay read {base} is the host read; the row keeps that host's headers.
+        val perHost: ((String) -> Pair<Map<String, String>, Map<String, String>>)? = if (s.caps?.perHostHeaders != true || p.singleRequest) null else { host ->
+            val rowH = fillHeaders(s, st, ownSet ?: s.source["playbackHeaders"], builtinsOnly = true, base = host)
+            val readH = s.caps.readHeaders?.let { rh ->
+                val add = fillHeaders(s, st, rh, builtinsOnly = true, base = host)
+                val names = add.keys.map { it.lowercase() }.toSet()
+                rowH.filterKeys { it.lowercase() !in names } + add
+            } ?: rowH
+            rowH to readH
+        }
+        val r = if (found.kind == "master") readMasters(s, found, headers, refind, readHeaders, st.ev, sourceIndex = at, perHost = perHost, pageHost = st.move.base)
             else readFiles(s, found, labels(s, found.links), headers, pageRuntime = found.pageRuntime, ev = st.ev, sourceIndex = at)
         if (r is EngineResult.Rows) { st.ev.id = found.proof == "id"; s.evidence.add(st.ev) }
         return if (r is EngineResult.Rows) r.copy(proof = found.proof) else r
@@ -909,7 +957,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
      * masters as sources by sources.mode, thumbnails, and length per source when lengthProof.perSource.
      */
     private suspend fun readMasters(s: Run, first: Found, headers: Map<String, String>, refind: suspend () -> Any,
-                                    readHeaders: Map<String, String> = headers, ev: Evidence? = null, sourceIndex: Int = 0): EngineResult {
+                                    readHeaders: Map<String, String> = headers, ev: Evidence? = null, sourceIndex: Int = 0,
+                                    perHost: ((String) -> Pair<Map<String, String>, Map<String, String>>)? = null, pageHost: String? = null): EngineResult {
         val c = s.caps
         val hosts = s.rec.hostRoutes.mapNotNull { it["host"].str() }
         val relayCfg = c?.relays
@@ -931,12 +980,25 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             relayCfg.list != null -> relayCfg.list
             else -> RelayHosts.relayOrigins(Grammar.at(found.root, relayCfg.from), relayCfg.max)
         }
-        suspend fun readOne(l: Link): Pair<Answer?, Throwable?> {
-            val host = l.url.toHttpUrlOrNull()?.host
+        // Wave 2 W26 onlyListedOrigins: a master on another origin than the page host or a relay is read directly.
+        val listed = (listOfNotNull(pageHost ?: found.answerUrl?.let(RelayHosts::originOf)) + relays).toSet()
+        fun direct(l: Link) = relayCfg == null || l.also || (c?.onlyListedOrigins == true && RelayHosts.originOf(l.url) !in listed)
+        suspend fun readAt(l: Link, u: String): Pair<Answer?, Throwable?> {
+            val host = u.toHttpUrlOrNull()?.host
             if (hosts.isNotEmpty() && host !in hosts) android.util.Log.i("Chitram", "${s.tag} master on a new host $host for ${s.desc}")
             return try {
-                (if (relayCfg == null) s.read(l.url, readHeaders) else readRelayed(s, s.state!!, l.url, relays, relayCfg.badHostMs, readHeaders)) to null
+                (if (direct(l)) s.read(u, readHeaders) else readRelayed(s, s.state!!, u, relays, relayCfg!!.badHostMs, readHeaders, perHost?.let { f -> { h: String -> f(h).second } }))
+                    .also { it.asked = u } to null
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null to e }
+        }
+        suspend fun readOne(l: Link): Pair<Answer?, Throwable?> {
+            val first = readAt(l, l.url)
+            val fb = l.fallback ?: return first
+            // Wave 2 W24: the fallback address when the first gives no playlist with variants.
+            val (a, e) = first
+            if (e == null && a != null && a.status == 200 && com.chitram.app.resolve.Hls.parse(a.text, l.url).levels.isNotEmpty()) return first
+            android.util.Log.i("Chitram", "${s.tag} master ${hostOf(l.url)} ${e?.message ?: "HTTP ${a?.status}"}: fallback")
+            return readAt(l, fb)
         }
         // Review 2 F2: a plain-error throttle (gate.throttle) is not a provider throttle, so it does not stop the rest.
         fun stops(p: Pair<Answer?, Throwable?>) = (p.second as? EngineError)?.throttled == true ||
@@ -976,10 +1038,12 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             if (err == null && a!!.status != 200) err = EngineError("${s.label} master HTTP ${a.status}", status = a.status)
             var row: Resolved? = null
             // With relays the row is built from the answer that worked: its final URL.
-            val at = if (relayCfg != null) a?.url ?: link.url else link.url
+            val at = if (relayCfg != null && !direct(link)) a?.url ?: link.url else a?.asked ?: link.url
             if (err == null) {
                 val display = link.label?.let { "${s.label} ${it.take(30)}" } ?: s.label
-                row = masterRow(a!!.text, at, s, headers, found.subtitles, display)
+                // Wave 2 W26: a relay read keeps the headers of the host that answered.
+                val rowHeaders = a!!.host?.let { h -> perHost?.invoke(h)?.first } ?: headers
+                row = masterRow(a.text, at, s, rowHeaders, found.subtitles, display)
                 if (row == null) err = EngineError("${s.label} master has no variants")
             }
             if (err != null) {
@@ -987,7 +1051,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 if (found.links.size > 1) android.util.Log.i("Chitram", "${s.tag} master $i failed: ${err.message.toString().take(80)}")
                 return@forEachIndexed
             }
-            var r = stateLanguage(row!!, Grammar.knownLanguage(link.language) ?: fixed, link.label)
+            var r = if (c == null) stateLanguage(row!!, Grammar.knownLanguage(link.language) ?: fixed, link.label)
+                else wave2Row(s, c, row!!, a!!.text, at, link, found.subtitles, fixed)
             link.thumbs?.let { (vtt, sprite) -> r = r.copy(thumbnails = com.chitram.app.data.Thumbnails(vtt, sprite, headers)) }
             s.serverLabels[r.url] = link.label?.let { "${s.label} / $it" } ?: s.label
             rows += r
@@ -1062,10 +1127,11 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
      * asked; a 429 from a host that is not an own origin ([Run.own]) marks it and stops this
      * master; a 429 from an own origin is the provider throttle.
      */
-    private suspend fun readRelayed(s: Run, state: Capabilities.State, masterUrl: String, relays: List<String>, badMs: Long, headers: Map<String, String>): Answer {
+    private suspend fun readRelayed(s: Run, state: Capabilities.State, masterUrl: String, relays: List<String>, badMs: Long, headers: Map<String, String>,
+                                    hostHeaders: ((String) -> Map<String, String>)? = null): Answer {
         var last: Throwable? = null
         for (host in RelayHosts.hostOrder(state, masterUrl, relays, deps.now())) {
-            val a = try { s.read(RelayHosts.on(host, masterUrl), headers) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            val a = try { s.read(RelayHosts.on(host, masterUrl), hostHeaders?.invoke(host) ?: headers).also { it.host = host } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 last = e
                 // SPEC 10 R7: our own time limit (OkHttp call or socket timeout) says nothing about the host.
                 // Wave 1 gate 2 K25 hosts.timeoutMarksBad: the step time limit does, while the title still runs
@@ -1106,6 +1172,52 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
     /** A [Found] with its proof, or [EngineResult.NotListed]. Throws on a broken answer. */
     private suspend fun findSteps(s: Run, st: TitleState, start: Int = 0, root0: JsonElement? = null, url0: String? = null): Any {
+        val walk = s.caps?.walk
+        return if (walk != null && start == 0) walkHosts(s, st, walk) else findStepsOn(s, st, start, root0, url0)
+    }
+
+    /**
+     * Wave 2 W12 hosts.walk: the find steps and the pick on source.base, then each listed host, with
+     * {base} = that host. A host fails on a transport error, a timeout, a status that is not 200 or a
+     * changed answer; a host whose answer says not here (W13) moves on too. The first host with an
+     * answer wins and stays {base} for rows and headers. End: every host not here = not listed; not
+     * here mixed with failures = the joined error marked titleEmpty; else the joined error.
+     */
+    private suspend fun walkHosts(s: Run, st: TitleState, list: List<String>): Any {
+        val base = s.source["base"].str()?.let(RelayHosts::originOf)
+        // The host that worked last (State.walked) goes first, then base and the list, as the device did before the engine.
+        val order = (listOfNotNull(s.state?.walked?.takeIf { it in list || it == base }, base) + list).distinct()
+        val errors = ArrayList<String>()
+        var notHere = 0
+        var status: Int? = null
+        for (host in order) {
+            st.move.base = host
+            st.values.clear()
+            val msg: String = try {
+                val r = findStepsOn(s, st, 0, null, null)
+                when {
+                    r is EngineResult.NotListed && r.why == NOT_HERE -> { notHere++; NOT_HERE }
+                    // A status the record calls not listed (404) is a failed host here (old: any status but 200).
+                    r is EngineResult.NotListed && r.why?.contains(" HTTP ") == true -> r.why
+                    else -> {
+                        if (r is Found) s.state?.walked = if (host == (base ?: order.first())) null else host
+                        return r
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Grammar.TemplateValue) { throw e } catch (e: Exception) {
+                (e as? EngineError)?.status?.let { status = it }
+                e.message ?: e.javaClass.simpleName
+            }
+            if (msg != NOT_HERE) errors += "$host: ${msg.take(80)}"
+            android.util.Log.i("Chitram", "${s.tag} host $host ${if (msg == NOT_HERE) "not-listed" else "failed"} for ${s.desc}: $msg")
+        }
+        st.move.base = null
+        if (notHere == order.size) return EngineResult.NotListed(NOT_HERE)
+        // Node: the failed hosts only, no status; a not-here host makes it titleEmpty.
+        throw EngineError("${s.label}: every host failed for ${s.title.tmdbId}: ${errors.joinToString("; ")}".take(300), titleEmpty = notHere > 0)
+    }
+
+    private suspend fun findStepsOn(s: Run, st: TitleState, start: Int, root0: JsonElement?, url0: String?): Any {
         val steps = stepsOf(s.source)
         var root: JsonElement? = root0
         var answerUrl: String? = url0
@@ -1316,6 +1428,11 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         fun f(k: String): String? = fp(k)?.takeIf { it.isNotEmpty() }
         // Engine 3 pick.answerOk (SPEC 2.9): read on the root first; anything but JSON true is a changed answer.
         c?.answerOk?.let { ok -> if ((Grammar.at(root, ok) as? JsonPrimitive)?.let { !it.isString && it.content == "true" } != true) throw shapeError(s) }
+        // Wave 2 W13: the answer says the title is not here; then none of the stream paths there is a changed answer.
+        c?.notHere?.let { nh ->
+            if (Grammar.at(root, nh.path) is JsonNull && nh.unlessAny.all { blank(Grammar.at(root, it)) }) return EngineResult.NotListed(NOT_HERE)
+        }
+        if (c != null && c.answerHasOne.isNotEmpty() && c.answerHasOne.none { Grammar.at(root, it).let { v -> v != null && v !is JsonNull } }) throw shapeError(s)
         var item: JsonElement? = try { Grammar.at(root, fillPath(s, st, pathFor(p["item"], type).str()).orEmpty()) } catch (e: Exception) {
             return EngineResult.NotListed("a path value holds a dot")
         }
@@ -1388,11 +1505,13 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val subSpec = src["subtitles"] as? JsonObject
         val subtitles = subtitlesOf(Grammar.at(item, pathFor(subSpec?.get("list"), type).str()), subSpec, urlBaseOf(st, subSpec?.get("urlBase"), answerUrl))
         val parent = fields["parent"] as? JsonObject
+        val urlPaths = (fields["url"] as? JsonArray)?.mapNotNull { it.str() }
         fun linkOf(o: JsonElement, par: JsonElement?): PickedLink {
             fun own(k: String): JsonElement? = f(k)?.let { Grammar.at(o, it) }
             fun up(k: String): JsonElement? = if (par == null || parent == null) null else pathFor(parent[k], type).str()?.takeIf { it.isNotEmpty() }?.let { Grammar.at(par, it) }
             fun pickV(k: String): JsonElement? = own(k).let { v -> if (blank(v) && par != null) up(k) else v }
-            val raw = own("url")
+            // Wave 2 W25: fields.url may list 1 to 3 paths; the first non-blank wins.
+            val raw = urlPaths?.let { ps -> ps.asSequence().map { Grammar.at(o, it) }.firstOrNull { !blank(it) } } ?: own("url")
             // Engine 3 fields.thumbs (SPEC 2.12): an https vtt link, never fetched.
             val th = c?.thumbs?.let { t -> Grammar.httpsLink(Grammar.at(o, t.vtt))?.let { v -> v to t.sprite?.let { sp -> Grammar.httpsLink(Grammar.at(o, sp)) } } }
             return PickedLink(raw, resolveLink((raw as? JsonPrimitive)?.takeIf { it.isString }?.content, base), pickV("quality"), pickV("language"),
@@ -1405,12 +1524,33 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 (list as? JsonArray).orEmpty().filter { it is JsonObject || it is JsonArray }.map { linkOf(it, null) }
             } else listOf(linkOf(item, null))
             val present = keepAfterDrops(s, st, links.filter { !blank(it.raw) })
+            // Wave 2 W25: with fields.kind a link of another kind is not read (a blank kind counts as wanted).
+            val kindWanted = (src["fileKind"].str() ?: "mp4").lowercase()
+            val wanted = if (c != null && fields["kind"] != null) present.filter { (if (truthy(it.kind)) jsString(it.kind) else kindWanted).lowercase() == kindWanted } else present
+            val lang = c?.takeIf { it.statedText != null || it.aliases.isNotEmpty() || it.oneClaimWins != null }
+            var mapped = wanted.filter { it.url != null }.distinctBy { it.url }
+                .map { Link(it.url!!, language = Grammar.str(it.language)?.let(::JsonPrimitive), codec = it.codec, label = Grammar.str(it.label), thumbs = it.thumbs,
+                    stated = lang?.let { l -> statedOf(l, Grammar.str(it.language)) }, statedSet = lang != null) }
+            // Wave 2 W14: of two or more links stating that language, only the last keeps it (failed reads count too).
+            c?.oneClaimWins?.let { want ->
+                val claims = mapped.indices.filter { mapped[it].stated == want }
+                if (claims.size >= 2) {
+                    val w = claims.last()
+                    mapped = mapped.mapIndexed { i, l ->
+                        if (i in claims && i != w) {
+                            android.util.Log.i("Chitram", "${s.tag} claim dropped: link $i listed $want, kept link $w")
+                            Link(l.url, l.quality, l.language, l.codec, l.mode, l.kind, l.label, l.thumbs, stated = null, statedSet = true)
+                        } else l
+                    }
+                }
+            }
             // Spec 4: at most MASTERS_MAX; Telugu first, then one per language, as for files (Node keepFiles).
-            val ok = present.filter { it.url != null }.distinctBy { it.url }
-                .map { Link(it.url!!, language = Grammar.str(it.language)?.let(::JsonPrimitive), label = Grammar.str(it.label), thumbs = it.thumbs) }
-                .let { keepFiles(s, it, MASTERS_MAX, s.tag, "masters") }
+            val kept = keepFiles(s, mapped, MASTERS_MAX, s.tag, "masters")
+            // Wave 2 W24: one more master from scalar fields of the picked item, after the list.
+            val also = (fields["alsoLink"] as? JsonObject)?.takeIf { c != null }?.let { a -> alsoLinkOf(s, st, a, item, kept, subSpec, answerUrl) }
+            val ok = if (also != null) kept + also else kept
             // Wave 1 K11: every link dropped is no rows and no error (Node `[]` with droppedBy), not "not listed".
-            if (present.isEmpty()) return if (st.dropped > 0) EngineResult.Rows(emptyList(), droppedOnly = true) else EngineResult.NotListed()
+            if (present.isEmpty() && also == null) return if (st.dropped > 0) EngineResult.Rows(emptyList(), droppedOnly = true) else EngineResult.NotListed()
             if (ok.isEmpty()) throw shapeError(s)
             return Found("master", ok, subtitles, proof, pageRuntime = pageRuntime)
         }
@@ -1436,6 +1576,40 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             .map { t -> Link(t.url!!, qualityWord(t.quality), t.language, t.codec, t.mode, t.kind) }
         if (links.isEmpty()) { if (entries.isNotEmpty()) throw shapeError(s); return if (st.dropped > 0) EngineResult.Rows(emptyList(), droppedOnly = true) else EngineResult.NotListed() }
         return Found("files", keepFiles(s, links, FILES_MAX, s.tag), subtitles, proof, pageRuntime = pageRuntime)
+    }
+
+    /**
+     * Wave 2 W24 fields.alsoLink: an absolute https `url` (else `fallback`) on the picked item, tried
+     * then `fallback` with the same headers; never relayed; no stated language. Its `subtitles` go on its
+     * row only, after the page's. Null when neither address is there or it repeats a listed link.
+     */
+    private fun alsoLinkOf(s: Run, st: TitleState, a: JsonObject, item: JsonElement, listed: List<Link>, subSpec: JsonObject?, answerUrl: String?): Link? {
+        val urls = listOf("url", "fallback").mapNotNull { k -> a[k].str()?.let { Grammar.httpsLink(Grammar.at(item, it)) } }.distinct()
+        val url = urls.firstOrNull() ?: return null
+        if (listed.any { it.url == url }) return null
+        val subs = a["subtitles"].str()?.let { p ->
+            subtitlesOf(Grammar.at(item, p), subSpec, urlBaseOf(st, subSpec?.get("urlBase"), answerUrl), idPrefix = "${subSpec?.get("idPrefix").str() ?: "sub"}-also")
+        }.orEmpty()
+        return Link(url, codec = a["codec"].str()?.let { Grammar.at(item, it) }, label = a["label"].str(), fallback = urls.getOrNull(1),
+            also = true, alsoSubs = subs, statedSet = true)
+    }
+
+    /**
+     * Wave 2 W15: the stated language of a link value. The part after the last `after`, a trailing
+     * `(...)` dropped; a `none` word, und/unk/mul/zxx, or (noSubtitleWords) a word ending sub/subs/subbed/
+     * subtitle(s) states none; then aliases, then the known names; keepUnknown keeps any other word as written.
+     */
+    private fun statedOf(c: Capabilities.Settings, value: String?): String? {
+        var t = value?.trim() ?: return null
+        val st = c.statedText
+        if (st?.after != null) t = t.substringAfterLast(st.after).trim()
+        if (st?.dropParenthesis == true) t = t.replace(Regex("\\s*\\(.*\\)\\s*$"), "").trim()
+        if (t.isEmpty()) return null
+        if (t.lowercase() in st?.none.orEmpty() || NO_LANGUAGE_WORD.matches(t)) return null
+        if (st?.noSubtitleWords == true && SUBTITLE_WORD.containsMatchIn(t)) return null
+        c.aliases[t.lowercase()]?.let { return it }
+        Grammar.knownLanguage(t)?.let { return it }
+        return if (st?.keepUnknown == true) t else null
     }
 
     /**
@@ -1518,6 +1692,69 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val audio = if (row.audio.size == 1) listOf(row.audio[0].copy(language = code, name = name ?: row.audio[0].name ?: lang))
             else listOf(AudioTrack(code, name ?: lang, isDefault = true, tagged = true))
         return row.copy(audio = audio, languages = listOf(lang))
+    }
+
+    /**
+     * Wave 2 row (W4 oneRendition, W16, W22 languageOnly, W24, W27). With no wave 2 key on, today's [stateLanguage].
+     * Nothing is dropped: an untagged rendition keeps its NAME; a tagged one that disagrees with the stated language wins.
+     */
+    private fun wave2Row(s: Run, c: Capabilities.Settings, row0: Resolved, text: String, url: String, link: Link,
+                         pageSubs: List<SubtitleRef>, fixed: String?): Resolved {
+        if (!c.wave2Rows) return stateLanguage(row0, Grammar.knownLanguage(link.language) ?: fixed, link.label)
+        var row = row0
+        fun named(l: String?): Boolean { val k = l?.trim().orEmpty(); return k.isNotEmpty() && !UNTAGGED.matches(k) && !SUBTITLE_WORD.containsMatchIn(k) }
+        // W22 languageOnly: an untagged rendition whose NAME is only a language gets it.
+        var audio = if (c.trackName == "languageOnly") row.audio.map { a ->
+            if (named(a.language)) a else com.chitram.app.data.Ranking.trackNameLanguage(a.name)?.let { a.copy(language = it) } ?: a
+        } else row.audio
+        val stated = if (link.statedSet) link.stated else Grammar.knownLanguage(link.language) ?: fixed
+        var languages: List<String>
+        if (c.stated == "oneRendition") {
+            if (audio.size == 1 && stated != null) {
+                val own = audio[0].language
+                if (!named(own)) audio = listOf(audio[0].copy(language = stated))
+                else if (Grammar.canonicalLanguage(own) != stated) android.util.Log.i("Chitram", "${s.tag} stated $stated, master says $own for ${link.label} - master wins")
+            }
+            languages = audio.mapNotNull { a -> a.language?.let(Grammar::canonicalLanguage) }.distinct()
+            // Audio muxed (no rendition): the stated language names the stream.
+            if (audio.isEmpty()) languages = listOfNotNull(stated)
+            row = row.copy(audio = audio, languages = languages)
+        } else {
+            row = row.copy(audio = audio, languages = audio.mapNotNull { a -> a.language?.let(Grammar::canonicalLanguage) }.distinct())
+            row = stateLanguage(row, stated, link.label)
+        }
+        // W27 fromMaster first, then the page list, then this link's own (W24), no url twice after the master ones.
+        val subSpec = s.source["subtitles"] as? JsonObject
+        val fromMaster = if (subSpec?.get("fromMaster") == JsonPrimitive(true)) masterSubtitles(text, url, subSpec["idPrefix"].str() ?: "sub") else emptyList()
+        val seen = fromMaster.map { it.url }.toHashSet()
+        val rest = (pageSubs + link.alsoSubs).filter { it.url.isNotEmpty() && seen.add(it.url) }
+        row = row.copy(subtitles = fromMaster + rest)
+        // W16: the master's CODECS family, else hevc in the address, else the link's codec value.
+        val fields = s.source["fields"] as? JsonObject
+        if (fields?.containsKey("codec") == true || (link.also && (fields?.get("alsoLink") as? JsonObject)?.containsKey("codec") == true)) {
+            row = row.copy(videoCodec = codecOf(row.codecs, url, if (truthy(link.codec)) jsString(link.codec) else null))
+        }
+        return row
+    }
+
+    /** W27: master SUBTITLES renditions whose URI is a file, not a playlist. */
+    private fun masterSubtitles(text: String, url: String, prefix: String): List<SubtitleRef> =
+        text.lines().map { it.trim() }.filter { it.startsWith("#EXT-X-MEDIA:") }.map { com.chitram.app.resolve.Hls.attrs(it) }
+            .filter { it["TYPE"] == "SUBTITLES" }.mapNotNull { a -> a["URI"]?.let { com.chitram.app.resolve.Hls.resolve(it, url) to a } }
+            .filterNot { (u, _) -> PLAYLIST_FILE.containsMatchIn(u + " " + runCatching { java.net.URLDecoder.decode(u, "UTF-8") }.getOrDefault("")) }
+            .distinctBy { it.first }
+            // Node masterRow: canonicalLanguage(LANGUAGE) || NAME || "Subtitle n".
+            .mapIndexed { i, (u, a) -> SubtitleRef(u, Grammar.canonicalLanguage(a["LANGUAGE"]) ?: a["NAME"]?.takeIf { it.isNotEmpty() } ?: "Subtitle ${i + 1}", "$prefix-m$i") }
+
+    /** W16 codec rule (Node videoCodecOf). */
+    private fun codecOf(codecs: String?, url: String, value: String?): String? {
+        val family = codecs?.split(',')?.map { it.trim().lowercase() }?.firstNotNullOfOrNull {
+            when { it.startsWith("hvc1") || it.startsWith("hev1") -> "hevc"; it.startsWith("avc1") || it.startsWith("avc3") -> "avc"; it.startsWith("av01") -> "av1"; it.startsWith("vp09") -> "vp9"; else -> null }
+        }
+        if (family != null) return family
+        if (HEVC_WORD.containsMatchIn(url + " " + runCatching { java.net.URLDecoder.decode(url, "UTF-8") }.getOrDefault(""))) return "hevc"
+        val v = value?.trim().orEmpty()
+        return when { HEVC_VALUE.matches(v) -> "hevc"; AVC_VALUE.matches(v) -> "avc"; else -> null }
     }
 
     /** Spec 3.4: an absolute https link as written; else resolved against [base] (WHATWG), https with no user or password. */
@@ -1759,6 +1996,20 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             return x.scheme == y.scheme && x.host == y.host && x.port == y.port
         }
         private const val TELUGU = "Telugu"
+        private val BARE_TAIL = Regex("\\s*·.*$")
+        private val BARE_COPY = Regex("\\s*\\d+$")
+        private val BARE_HI = Regex("\\s+(hi|sdh|cc)$", RegexOption.IGNORE_CASE)
+        private val PLAYLIST_FILE = Regex("\\.m3u8?(?=$|[?#&\\s])", RegexOption.IGNORE_CASE)
+        /** Wave 2 W13: the why of a host whose answer says the title is not there. */
+        internal const val NOT_HERE = "the answer says not here"
+        /** Wave 2 W15: values that state no language. */
+        private val NO_LANGUAGE_WORD = Regex("^(und|unk|mul|zxx)$", RegexOption.IGNORE_CASE)
+        private val SUBTITLE_WORD = Regex("\\bsub(s|bed|titles?)?$", RegexOption.IGNORE_CASE)
+        /** Wave 2 W22: a LANGUAGE that names none (the rendition counts as untagged). */
+        private val UNTAGGED = Regex("^(und|unk|mul|zxx|original)$", RegexOption.IGNORE_CASE)
+        private val HEVC_WORD = Regex("(h265|hevc|x265|hvc1|hev1)", RegexOption.IGNORE_CASE)
+        private val HEVC_VALUE = Regex("^(h265|hevc|x265|hvc1|hev1)$", RegexOption.IGNORE_CASE)
+        private val AVC_VALUE = Regex("^(h264|avc|avc1|x264)$", RegexOption.IGNORE_CASE)
         private val DEFAULT_STATUSES = mapOf("notListed" to listOf(404), "throttled" to listOf(429), "expired" to emptyList())
         private val QUALITY = Regex("""\b(2160|1440|1080|720|480|360)p\b""", RegexOption.IGNORE_CASE)
         private val AVC = Regex("^(h264|avc)", RegexOption.IGNORE_CASE)

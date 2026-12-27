@@ -54,7 +54,8 @@ test('the public list carries no config, note or key', () => {
     // carries type and source for the Kotlin engine (clientDoc.publicRecord); VIDOUT is the first.
     const appRuns = (id) => { const r = records.get(id); return r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets; };
     for (const p of providerList()) {
-        const extra = appRuns(p.id) ? ['source', 'type'] : [];
+        // F5: a record whose client opts in with engineLimits also carries its own limits for the app engine.
+        const extra = appRuns(p.id) ? ['source', 'type', ...(records.get(p.id).client?.engineLimits === true ? ['limits'] : [])] : [];
         assert.deepEqual(Object.keys(p).sort(), ['client', 'group', 'id', 'label', 'needsProxy', 'order', 'resolveOn', 'state', 'surfaces', ...extra].sort());
     }
 });
@@ -125,7 +126,8 @@ test('canary lists are unchanged; the VidBolt label gains one capital letter', (
     assert.deepEqual(sorted(c.TELUGU_EXTRA), sorted(before.canary.teluguExtra));
     assert.deepEqual(c.SECOND_TITLE, before.canary.secondTitle);
     // Accepted change, wave 1: the HubCloud record checks the runtime (checks.runtime true).
-    assert.deepEqual(sorted(c.RUNTIME_CHECK), sorted([...before.canary.runtimeCheck, 'hubcloud']));
+    // Accepted change, wave 2: the VidRock record checks the runtime (its own length rule, moves/wave2/keys.md).
+    assert.deepEqual(sorted(c.RUNTIME_CHECK), sorted([...before.canary.runtimeCheck, 'hubcloud', 'vidrock']));
     const { displayName } = require('../lib/mmhub/canary');
     // Accepted change 2026-12-25: the record label 'VidBolt' replaces 'Vidbolt'.
     const want = { ...before.canary.mmLabels, multimovies: 'VidBolt' };

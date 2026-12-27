@@ -59,11 +59,18 @@ object SourceSpec {
     val FIELD_KEYS: Map<String, Map<String, Int>> = mapOf(
         "files" to linkedMapOf("list" to 1, "url" to 1, "quality" to 1, "language" to 1, "codec" to 1, "kind" to 1, "mode" to 1,
             "each" to 2, "parent" to 2, "languageValue" to 2, "urlBase" to 2),
-        "master" to linkedMapOf("url" to 1, "list" to 2, "language" to 2, "label" to 2, "urlBase" to 2, "languageValue" to 2),
+        "master" to linkedMapOf("url" to 1, "list" to 2, "language" to 2, "label" to 2, "urlBase" to 2, "languageValue" to 2,
+            // Wave 2 W16, W24, W25.
+            "codec" to 3, "kind" to 3, "alsoLink" to 3),
     )
     /** `subtitles` keys with the engine that brought each. */
     val SUBTITLE_KEYS: Map<String, Int> = linkedMapOf("list" to 1, "url" to 1, "language" to 1, "languageHint" to 1, "label" to 1,
-        "idPrefix" to 1, "request" to 2, "urlBase" to 2)
+        "idPrefix" to 1, "request" to 2, "urlBase" to 2,
+        // Wave 2 W9, W27.
+        "rootList" to 3, "filesOnly" to 3, "bareLabel" to 3, "fromMaster" to 3)
+    /** Wave 2 subtitle flags: true or absent. */
+    private val SUBTITLE_FLAGS = listOf("rootList", "filesOnly", "bareLabel", "fromMaster")
+    private val ALSO_LINK_KEYS = listOf("url", "fallback", "codec", "subtitles", "label")
     /** Keys refused on the device whatever the engine: server-only data. */
     private val SERVER_ONLY = setOf("secrets")
     /** Hook points by engine (Node jsonSourceHooks.POINTS; engine 2 adds find). */
@@ -569,6 +576,21 @@ object SourceSpec {
                         if (fk !in allowed) continue
                         when (fk) {
                             "languageValue" -> if (str(fv)?.let { Grammar.knownLanguage(it) } == null) err("$field.$fk", "a known language name or code, like Telugu or te")
+                            // Wave 2 W25: master url may be 1 to 3 paths, the first non-blank wins.
+                            "url" -> if (engine >= 3 && out == "master" && fv is JsonArray) {
+                                if (fv.size !in 1..3) err("$field.url", "a dotted path or a list of 1 to 3")
+                                else fv.forEachIndexed { i, x -> fieldPath("$field.url.$i", x) }
+                            } else if (engine >= 3) fieldPathSpec("$field.$fk", fv) else pathSpec("$field.$fk", fv)
+                            // Wave 2 W24.
+                            "alsoLink" -> {
+                                val a = fv as? JsonObject
+                                if (a == null) { err("$field.alsoLink", "an object { url, fallback, codec, subtitles, label }"); continue }
+                                keysOnly(err, "$field.alsoLink", a, ALSO_LINK_KEYS)
+                                if (!a.containsKey("url")) err("$field.alsoLink.url", "required")
+                                for (ak in listOf("url", "fallback", "codec", "subtitles")) if (a.containsKey(ak)) path("$field.alsoLink.$ak", a[ak])
+                                if (a.containsKey("label") && str(a["label"])?.let { it.isNotBlank() && it.length <= 20 } != true) err("$field.alsoLink.label", "text of 1 to 20 characters")
+                                if (!v.containsKey("list")) err("$field.alsoLink", "only with output master and fields.list")
+                            }
                             "urlBase" -> if (str(fv) != "answer") tpl("$field.$fk", fv, values = taken, url = true)
                             "parent" -> {
                                 val po = fv as? JsonObject
@@ -588,7 +610,10 @@ object SourceSpec {
                 "subtitles" -> {
                     if (v !is JsonObject) { err(field, "an object"); continue }
                     keysOnly(err, field, v, SUBTITLE_KEYS.filterValues { it <= engine }.keys)
-                    if (!v.containsKey("list")) err("$field.list", "required") else pathSpec("$field.list", v["list"])
+                    for (fk in SUBTITLE_FLAGS) if (v.containsKey(fk) && v[fk] != JsonPrimitive(true)) err("$field.$fk", "true or absent")
+                    val rootList = v["rootList"] == JsonPrimitive(true)
+                    if (rootList && v.containsKey("list")) err("$field.rootList", "not with list")
+                    else if (!rootList && !v.containsKey("list")) err("$field.list", "required") else if (v.containsKey("list")) pathSpec("$field.list", v["list"])
                     for (pk in listOf("url", "language", "languageHint", "label")) if (v.containsKey(pk)) paths("$field.$pk", v[pk])
                     idPrefix(field, v, err)
                     if (v.containsKey("urlBase") && str(v["urlBase"]) != "answer") tpl("$field.urlBase", v["urlBase"], values = taken, url = true)
@@ -642,6 +667,12 @@ object SourceSpec {
         }
         if (engine >= 3) {
             Capabilities.check(source, err)
+            // The app's own refusal: these values are built on the server only (keys.md W4, W22).
+            (source["languages"] as? JsonObject)?.let { l ->
+                if (str(l["stated"]) == "hint") err("source.languages.stated", "'hint' is not run on the device")
+                if (str(l["trackName"]) == "raw") err("source.languages.trackName", "'raw' is not run on the device")
+            }
+            if ((source["subtitles"] as? JsonObject)?.containsKey("rootList") == true) err("source.subtitles.rootList", "is not run on the device")
             // Wave 1 K6: each source's header set is checked as source.playbackHeaders.
             val ph = ((source["sources"] as? JsonObject)?.get("askEach") as? JsonObject)?.get("playbackHeaders") as? JsonObject
             ph?.forEach { (w, h) -> headerSet("source.sources.askEach.playbackHeaders.$w", h, builtins = Grammar.PLAYBACK_BUILTINS) }

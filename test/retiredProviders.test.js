@@ -47,13 +47,13 @@ test('old APKs get each deleted id as a turned-off section, and no providers ent
     }
 });
 
-test('the shipped settings carry version 11 everywhere', () => {
+test('the shipped settings carry version 12 everywhere', () => {
     const root = path.join(__dirname, '..');
-    assert.equal(require('../routes/resolve-config.json').version, 11);
-    assert.equal(require('../web/public/resolve-config.json').version, 11);
-    assert.equal(require('../lib/providers/records.json').configVersion, 11);
+    assert.equal(require('../routes/resolve-config.json').version, 12);
+    assert.equal(require('../web/public/resolve-config.json').version, 12);
+    assert.equal(require('../lib/providers/records.json').configVersion, 12);
     const kt = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/chitram/app/resolve/ResolveConfig.kt'), 'utf8');
-    assert.match(kt, /val version: Int = 11\b/);
+    assert.match(kt, /val version: Int = 12\b/);
 });
 
 test('the MultiMovies page no longer names a Nexus extractor', () => {

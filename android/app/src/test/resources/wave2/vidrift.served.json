@@ -1,0 +1,163 @@
+{
+ "id": "vidrift",
+ "label": "Vidrift",
+ "limits": {
+  "budgetMs": 15000,
+  "stepTimeoutMs": 5000
+ },
+ "group": "Vidrift",
+ "order": null,
+ "state": "on",
+ "surfaces": {
+  "web": true,
+  "apk": true
+ },
+ "resolveOn": "both",
+ "needsProxy": {
+  "web": true,
+  "apk": false
+ },
+ "client": {
+  "race": true,
+  "muxedTs": false
+ },
+ "type": "json-source",
+ "source": {
+  "engine": 3,
+  "accepts": {
+   "movie": true,
+   "tv": true,
+   "id": "tmdb"
+  },
+  "base": "https://embed.vidrift.net",
+  "gate": {
+   "episodeRequired": {}
+  },
+  "hosts": {
+   "walk": {
+    "list": [
+     "https://embed.vidrift.net",
+     "https://embed.vidrift.in"
+    ]
+   },
+   "relays": {
+    "list": [
+     "https://embed.vidrift.net",
+     "https://embed.vidrift.in"
+    ],
+    "perHostHeaders": true,
+    "onlyListedOrigins": true
+   }
+  },
+  "requests": [
+   {
+    "name": "page",
+    "url": {
+     "movie": "{base}/embed/movie/{tmdb}",
+     "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}"
+    },
+    "headers": {
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+     "Referer": "https://m1.multimovies.courses/"
+    },
+    "extract": {
+     "from": "script",
+     "assign": "any",
+     "names": {
+      "meta": "embedMeta",
+      "tracks": "subtitleTracks"
+     }
+    }
+   }
+  ],
+  "pick": {
+   "notHereWhen": {
+    "path": "meta.orionStreams",
+    "is": "null",
+    "unlessAny": [
+     "meta.bigbangUrl",
+     "meta.bigbangFallback"
+    ]
+   },
+   "answerHasOne": [
+    "meta.orionStreams",
+    "meta.bigbangUrl",
+    "meta.bigbangFallback"
+   ]
+  },
+  "output": "master",
+  "fileKind": "hls",
+  "fields": {
+   "list": "meta.orionStreams",
+   "url": [
+    "url",
+    "proxyUrl"
+   ],
+   "kind": "type",
+   "language": "name",
+   "label": "name",
+   "codec": "codec",
+   "urlBase": "answer",
+   "alsoLink": {
+    "url": "meta.bigbangUrl",
+    "fallback": "meta.bigbangFallback",
+    "codec": "meta.bigbangCodec",
+    "subtitles": "meta.bigbangSubtitles",
+    "label": "BigBang"
+   }
+  },
+  "pageProof": {
+   "idInAddress": {}
+  },
+  "sources": {
+   "mode": "all"
+  },
+  "languages": {
+   "stated": "oneRendition",
+   "trackName": "languageOnly",
+   "statedText": {
+    "after": "·",
+    "dropParenthesis": true,
+    "none": [
+     "original"
+    ],
+    "noSubtitleWords": true,
+    "keepUnknown": true
+   },
+   "aliases": {
+    "bangla": "Bengali"
+   },
+   "oneClaimWins": {
+    "language": "Telugu"
+   }
+  },
+  "subtitles": {
+   "list": "tracks",
+   "url": [
+    "url"
+   ],
+   "language": [
+    "lang"
+   ],
+   "label": [
+    "label"
+   ],
+   "urlBase": "answer",
+   "idPrefix": "vr-page",
+   "filesOnly": true,
+   "bareLabel": true,
+   "fromMaster": true
+  },
+  "playbackHeaders": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "{base}/",
+   "Origin": "{base}"
+  },
+  "lengthProof": {
+   "onDevice": false
+  },
+  "statuses": {
+   "throttled": []
+  }
+ }
+}

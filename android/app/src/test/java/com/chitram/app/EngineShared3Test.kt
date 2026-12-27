@@ -89,7 +89,7 @@ class EngineShared3Test {
 
     private fun str(v: JsonElement?) = (v as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 
-    private fun project(r: Resolved, label: String?): JsonObject {
+    private fun project(r: Resolved, label: String?, also: List<String> = emptyList()): JsonObject {
         val s = OnDeviceResolver.toSource(r, CodecSupport { _, _ -> null })
         return buildJsonObject {
             put("provider", s.provider)
@@ -98,11 +98,14 @@ class EngineShared3Test {
             put("container", if (s.progressive) "mp4" else if (s.dash) "dash" else "hls")
             put("languages", buildJsonArray { s.languages.forEach { add(JsonPrimitive(it)) } })
             put("audio", buildJsonArray { s.audio.forEach { a -> add(buildJsonObject { put("language", a.language); put("name", a.name) }) } })
-            put("subtitles", buildJsonArray { s.subtitles.forEach { t -> add(buildJsonObject { put("url", t.url); put("lang", t.lang); put("label", t.label) }) } })
+            put("subtitles", buildJsonArray { s.subtitles.forEach { t -> add(buildJsonObject { put("url", t.url); put("lang", t.lang); t.label?.let { put("label", it) } }) } })
             put("headers", buildJsonObject { s.headers.forEach { (k, v) -> put(k, v) } })
             s.durationSec?.let { d -> if (d == Math.floor(d)) put("durationSec", d.toLong()) else put("durationSec", d) }
             // L4: no serverLabel when the engine 3 source has no built setting on (engine 2 path).
             label?.let { put("serverLabel", it) }
+            // Wave 2 alsoCompare: row fields this case also compares, null when absent.
+            if ("videoCodec" in also) put("videoCodec", s.videoCodec)
+            if ("selectableAudio" in also) put("selectableAudio", s.selectableAudio)
             r.thumbnails?.let { t ->
                 put("thumbnails", buildJsonObject {
                     put("vtt", t.vtt)
@@ -160,18 +163,36 @@ class EngineShared3Test {
                 }
             }
             val rows = (result as? EngineResult.Rows)
-            out += Ran(outcome, rows?.rows.orEmpty().mapIndexed { j, r -> project(r, rows!!.serverLabels.getOrNull(j)) },
+            val also = (c["alsoCompare"] as? JsonArray)?.mapNotNull { str(it) }.orEmpty()
+            out += Ran(outcome, rows?.rows.orEmpty().mapIndexed { j, r -> project(r, rows!!.serverLabels.getOrNull(j), also) },
                 rows?.rows.orEmpty().map { it.incomplete }, error, synchronized(fake) { fake.requests.drop(before) },
                 (result as? EngineResult.Failed)?.message, (result as? EngineResult.NotListed)?.why, invalid)
         }
         out to fake.unexpected
     }
 
-    private fun sameRequests(want: JsonArray, got: List<JsonObject>, unorderedFrom: Int?): Boolean {
+    /**
+     * Master output not read in turn: the engine reads every master at once (readMasters async), so
+     * the order of those reads is a race and carries no meaning; Node's single thread fixes one order.
+     */
+    private fun parallelMasters(c: JsonObject): Boolean {
+        val src = (c["record"] as? JsonObject)?.get("source") as? JsonObject ?: return false
+        val mode = str(((src["sources"] as? JsonObject))?.get("mode"))
+        return str(src["output"]) == "master" && mode != "inTurn"
+    }
+
+    private fun sameRequests(want: JsonArray, got: List<JsonObject>, unorderedFrom: Int?, parallel: Boolean = false): Boolean {
         if (want.size != got.size) return false
+        // Parallel master reads: from the first difference on, the same requests in any order.
+        if (parallel && unorderedFrom == null) {
+            val first = want.indices.firstOrNull { want[it] != got[it] } ?: return true
+            return sameRequests(want, got, first)
+        }
         val from = unorderedFrom ?: want.size
         if (want.take(from) != got.take(from)) return false
-        return want.drop(from).map { it.toString() }.sorted() == got.drop(from).map { it.toString() }.sorted()
+        // Compared as values (header order inside a request is not compared, as in the ordered part).
+        val rest = got.drop(from).toMutableList<JsonElement>()
+        return want.drop(from).all { w -> rest.indexOfFirst { it == w }.takeIf { it >= 0 }?.let { rest.removeAt(it); true } == true }
     }
 
     @Test fun everyDeviceRecords3CaseMatches() {
@@ -198,7 +219,7 @@ class EngineShared3Test {
                 check("incomplete", r.incomplete.map { exp.containsKey("upstreamError") }, r.incomplete)
                 val unordered = (exp["requestsUnordered"] as? JsonObject)?.get("from")?.let { str(it)?.toInt() }
                 val wantReq = exp["requests"]?.jsonArray ?: JsonArray(emptyList())
-                if (!sameRequests(wantReq, r.requests, unordered)) failures += "$tag requests\n  want $wantReq\n  got  ${r.requests}"
+                if (!sameRequests(wantReq, r.requests, unordered, parallelMasters(c))) failures += "$tag requests\n  want $wantReq\n  got  ${r.requests}"
                 (exp["invalid"] as? JsonObject)?.let { inv ->
                     val path = str(inv["path"])!!
                     val word = str(inv["contains"])

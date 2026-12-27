@@ -82,6 +82,7 @@ function blocksOf(source) {
     if (w.lengthProof.wrongFilm === 'notListed') b.wrongFilmNotListed = true;
     if (w.heal.redirectMove && b.followMove) b.healMove = true;
     if (w.media.readHeaders) b.readHeaders = w.media.readHeaders;
+    if (w.w2) b.w2 = w.w2;
     return b;
 }
 
@@ -308,7 +309,7 @@ async function followChain(s, st, step, req, hopTried = (readOnce) => readOnce()
 // ---- 2.7 script extract, 2.8 decode, 2.9 answerOk ---------------------------------------
 
 function scriptRoot(s, text, extract) {
-    try { return scriptValues(text, extract.names); } catch (e) {
+    try { return scriptValues(text, extract.names, extract.assign === 'any' ? { assign: 'any' } : {}); } catch (e) {
         if (e && e.code === 'SCRIPT_DEPTH') throw P.shapeError(s.label);
         throw e;
     }
@@ -322,7 +323,8 @@ function hookCtx(s, ids, st, extra = {}) {
 
 async function decodeRoot(s, ids, st, root) {
     const spec = s.run.blocks.decode;
-    if (!spec) return root;
+    // decode.field (wave 2 W2): the hook runs per link in pick, not on the root.
+    if (!spec || spec.field) return root;
     const fn = hooks.getBlock('decode', spec.hook);
     if (!fn) throw new Error(`${s.rec.id}: decode hook "${spec.hook}" is not registered`);
     if (!isObj(root) || has(root, spec.into)) throw P.shapeError(s.label);
@@ -342,6 +344,43 @@ async function decodeRoot(s, ids, st, root) {
     if (out.partial === true) s.run.partial = true;
     root[spec.into] = out.value;
     return root;
+}
+
+/**
+ * decode.field (wave 2 W2): the value hook runs once per link on the raw url value.
+ * A link whose hook throws is dropped; every present link failing throws (the key heal sees it).
+ */
+async function decodeLinks(s, ids, st, links, base) {
+    const spec = s.run.blocks.decode;
+    if (!spec || !spec.field) return links;
+    const fn = hooks.getBlock('decode', spec.hook);
+    if (!fn) throw new Error(`${s.rec.id}: decode hook "${spec.hook}" is not registered`);
+    const ctx = hookCtx(s, ids, st, {
+        deadline: s.startedAt + (s.budgetMs || 12000), signal: s.signal, secretNames: spec.secrets.slice(),
+        secret: (name) => {
+            if (!spec.secrets.includes(name)) throw new Error(`${s.label} secret ${name} is not listed in decode.secrets`);
+            return st.secretOf(name);
+        },
+    });
+    let tried = 0; let failed = 0; let last = '';
+    const out = [];
+    for (const [i, l] of links.entries()) {
+        if (P.blank(l.raw)) { out.push(l); continue; }
+        tried++;
+        try {
+            const v = await Promise.resolve().then(() => fn(String(l.raw), ctx));
+            const url = typeof v === 'string' ? P.resolveLink(v.trim(), base) : null;
+            if (!url) console.log(`${s.tag} link ${i} decoded value is not a URL, dropped`);
+            out.push({ ...l, raw: url ? v : null, url });
+        } catch (e) {
+            failed++;
+            last = P.clean(s.rec, String(e && e.message), s.d).slice(0, 80);
+            console.log(`${s.tag} link ${i} decode failed: ${last}`);
+            out.push({ ...l, raw: null, url: null });
+        }
+    }
+    if (tried && failed === tried) throw Object.assign(new Error(`${s.label} hook decode "${spec.hook}" failed on every link: ${last}`), { hookCrash: true });
+    return out;
 }
 
 function answerOk(s, root) {
@@ -487,7 +526,7 @@ function relaysOf(s, root) {
 // ---- 2.5 relays, master reads ----------------------------------------------------------------
 
 /** Reads one master over its hosts: { r, url } of the host that answered a playlist. Throws the last host's error. */
-async function relayRead(s, url, relays, headers) {
+async function relayRead(s, url, relays, headers, readOpts = {}) {
     const R = relayHosts;
     const st = s.run.state.relay;
     const badMs = s.run.blocks.badHostMs;
@@ -502,7 +541,8 @@ async function relayRead(s, url, relays, headers) {
     for (const host of R.hostOrder(st, url, relays, s.now)) {
         const at = R.onHost(host, url);
         let res;
-        try { res = await s.read(at, { headers }); } catch (e) {
+        // hosts.relays.perHostHeaders (wave 2 W26): headers is a function of the host read.
+        try { res = await s.read(at, { headers: typeof headers === 'function' ? headers(host) : headers, ...readOpts }); } catch (e) {
             // SPEC 10 R7: our own abort, budget end or time limit never marks a host.
             // hosts.timeoutMarksBad (wave 1 gate 2): the step time limit does (the budget end still not).
             // Review 3 G1: the reader marks its own step timer e.stepTimeout (node-fetch names it AbortError).
@@ -702,7 +742,7 @@ function keepMove(s, rows) {
 }
 
 module.exports = {
-    runState, watchThrottle, throttleError, isThrottleAnswer, blocksOf, coolDownCheck, coolDownSet, throttleWait, imdbFor, withRetry, stepRead, scriptRoot, decodeRoot, answerOk,
+    runState, watchThrottle, throttleError, isThrottleAnswer, blocksOf, coolDownCheck, coolDownSet, throttleWait, imdbFor, withRetry, stepRead, scriptRoot, decodeRoot, decodeLinks, answerOk,
     pageProof, listRoot, withThumbs, pageRuntimeOf, titleSearchStep, relaysOf, relayRead, rowFields, readHeadersOf, wantedRuntime, inBudget,
     lengthOf, markShorter, isThrottle, isBudget, runSources, forSource, keepMove, ownOrigins,
     _reset, _state: STATE,

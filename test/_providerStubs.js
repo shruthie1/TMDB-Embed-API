@@ -61,9 +61,11 @@ function install({ keep = [], mischievous = false, allowLoopback = false } = {})
         if (keep.includes(r.id)) continue;
         const fn = (mischievous && mischief(r.id)) || (async () => []);
         const stubbed = async (...a) => { await note(r.id); return fn(...a); };
-        // A record with no code file (json-source): its engine run is the stub.
-        if (!r.entry) fileless.set(r.id, stubbed);
-        else stub(`providers/${r.id}.js`, { [r.entry]: stubbed });
+        // A json-source record (the registry runs it through the engine, providers/registry.js
+        // FILELESS_TYPES): its engine run is the stub. One that keeps an entry for the switch back
+        // (wave 1 and 2: hubcloud, vidout, vidrock, vidrift) has its old code file stubbed too.
+        if (r.type === 'json-source' || !r.entry) fileless.set(r.id, stubbed);
+        if (r.entry) stub(`providers/${r.id}.js`, { [r.entry]: stubbed });
     }
     if (fileless.size) {
         const real = require(path.join(root, 'providers/types/json-source.js'));

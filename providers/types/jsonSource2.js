@@ -484,6 +484,8 @@ function ownsSecretRef(id, ref) {
 /** Record-level rules for engine 2 (assertRunnable): secrets stay on the server; film proof with checks.runtime. */
 function checkRecordV2(c, record) {
     const source = record.source || {};
+    // Wave 2 W10: record languages.shareBySameFile.
+    if (isObj(record.languages) && record.languages.shareBySameFile !== undefined && !['give', 'take'].includes(record.languages.shareBySameFile)) c.err('languages.shareBySameFile', "one of 'give', 'take'");
     for (const k of CAPABILITY_TOP_REFUSED) if (Object.prototype.hasOwnProperty.call(record, k)) c.err(k, 'a capability block lives inside source and needs source.engine 3');
     // Wave 1 K9: engine 3 refuses secrets only on a device-only record (clientDoc serves no
     // source when secrets exist, so the app keeps its own code); engine 2 stays server only.

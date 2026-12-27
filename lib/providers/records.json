@@ -1,5 +1,5 @@
 {
-  "configVersion": 11,
+  "configVersion": 12,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",
@@ -125,7 +125,8 @@
       },
       "languages": {
         "from": "listing",
-        "tagsOnly": false
+        "tagsOnly": false,
+        "shareBySameFile": "give"
       },
       "linkedPage": false,
       "scored": false,
@@ -591,7 +592,7 @@
       "id": "vidrift",
       "label": "Vidrift",
       "group": "Vidrift",
-      "type": "code",
+      "type": "json-source",
       "entry": "getVidriftStreams",
       "state": "on",
       "order": null,
@@ -612,7 +613,8 @@
       "routeCheckedAt": "2026-12-19",
       "client": {
         "race": true,
-        "muxedTs": false
+        "muxedTs": false,
+        "engineLimits": true
       },
       "languages": {
         "from": "stream",
@@ -624,7 +626,11 @@
         "canary": true,
         "teluguTitles": false,
         "runtime": false,
-        "secondTitle": null
+        "secondTitle": null,
+        "verifyTitle": {
+          "tmdbId": "579974",
+          "mediaType": "movie"
+        }
       },
       "heal": {
         "auto": [
@@ -643,13 +649,155 @@
         "moviePath": "/embed/movie/{id}",
         "tvPath": "/embed/tv/{id}/{s}/{e}",
         "prewarm": true
+      },
+      "limits": {
+        "budgetMs": 15000,
+        "stepTimeoutMs": 5000
+      },
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://embed.vidrift.net",
+        "gate": {
+          "episodeRequired": {}
+        },
+        "hosts": {
+          "walk": {
+            "list": [
+              "https://embed.vidrift.net",
+              "https://embed.vidrift.in"
+            ]
+          },
+          "relays": {
+            "list": [
+              "https://embed.vidrift.net",
+              "https://embed.vidrift.in"
+            ],
+            "perHostHeaders": true,
+            "onlyListedOrigins": true
+          }
+        },
+        "requests": [
+          {
+            "name": "page",
+            "url": {
+              "movie": "{base}/embed/movie/{tmdb}",
+              "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+              "Referer": "https://m1.multimovies.courses/"
+            },
+            "extract": {
+              "from": "script",
+              "assign": "any",
+              "names": {
+                "meta": "embedMeta",
+                "tracks": "subtitleTracks"
+              }
+            }
+          }
+        ],
+        "pick": {
+          "notHereWhen": {
+            "path": "meta.orionStreams",
+            "is": "null",
+            "unlessAny": [
+              "meta.bigbangUrl",
+              "meta.bigbangFallback"
+            ]
+          },
+          "answerHasOne": [
+            "meta.orionStreams",
+            "meta.bigbangUrl",
+            "meta.bigbangFallback"
+          ]
+        },
+        "output": "master",
+        "fileKind": "hls",
+        "fields": {
+          "list": "meta.orionStreams",
+          "url": [
+            "url",
+            "proxyUrl"
+          ],
+          "kind": "type",
+          "language": "name",
+          "label": "name",
+          "codec": "codec",
+          "urlBase": "answer",
+          "alsoLink": {
+            "url": "meta.bigbangUrl",
+            "fallback": "meta.bigbangFallback",
+            "codec": "meta.bigbangCodec",
+            "subtitles": "meta.bigbangSubtitles",
+            "label": "BigBang"
+          }
+        },
+        "pageProof": {
+          "idInAddress": {}
+        },
+        "sources": {
+          "mode": "all"
+        },
+        "languages": {
+          "stated": "oneRendition",
+          "trackName": "languageOnly",
+          "statedText": {
+            "after": "·",
+            "dropParenthesis": true,
+            "none": [
+              "original"
+            ],
+            "noSubtitleWords": true,
+            "keepUnknown": true
+          },
+          "aliases": {
+            "bangla": "Bengali"
+          },
+          "oneClaimWins": {
+            "language": "Telugu"
+          }
+        },
+        "subtitles": {
+          "list": "tracks",
+          "url": [
+            "url"
+          ],
+          "language": [
+            "lang"
+          ],
+          "label": [
+            "label"
+          ],
+          "urlBase": "answer",
+          "idPrefix": "vr-page",
+          "filesOnly": true,
+          "bareLabel": true,
+          "fromMaster": true
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+          "Referer": "{base}/",
+          "Origin": "{base}"
+        },
+        "lengthProof": {
+          "onDevice": false
+        },
+        "statuses": {
+          "throttled": []
+        }
       }
     },
     {
       "id": "vidrock",
       "label": "VidRock",
       "group": null,
-      "type": "code",
+      "type": "json-source",
       "entry": "getVidrockStreams",
       "state": "on",
       "order": null,
@@ -700,15 +848,20 @@
       },
       "languages": {
         "from": "stream",
-        "tagsOnly": false
+        "tagsOnly": false,
+        "shareBySameFile": "take"
       },
       "linkedPage": false,
       "scored": false,
       "checks": {
         "canary": true,
         "teluguTitles": true,
-        "runtime": false,
-        "secondTitle": null
+        "runtime": true,
+        "secondTitle": null,
+        "verifyTitle": {
+          "tmdbId": "579974",
+          "mediaType": "movie"
+        }
       },
       "heal": {
         "auto": [
@@ -724,6 +877,143 @@
           "https://vidrock.net"
         ],
         "key": "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f"
+      },
+      "limits": {
+        "budgetMs": 20000,
+        "stepTimeoutMs": 10000
+      },
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://vidrock.net",
+        "secrets": {
+          "key": {
+            "from": "healField",
+            "field": "key",
+            "env": "VIDROCK_KEY"
+          }
+        },
+        "hosts": {
+          "followMove": {}
+        },
+        "heal": {
+          "redirectMove": {}
+        },
+        "requests": [
+          {
+            "name": "api",
+            "url": {
+              "movie": "{base}/api/movie/{tmdb}",
+              "tv": "{base}/api/tv/{tmdb}/{season}/{episode}"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+              "Referer": "{base}/",
+              "Origin": "{base}"
+            },
+            "extract": {
+              "from": "json",
+              "unreadable": "dropped"
+            }
+          }
+        ],
+        "decode": {
+          "field": "url",
+          "hook": "decrypt.aesGcm",
+          "secrets": [
+            "key"
+          ]
+        },
+        "statuses": {
+          "notListed": [],
+          "throttled": []
+        },
+        "output": "master",
+        "fields": {
+          "entries": {
+            "keyAs": "server",
+            "noneIs": "dropped"
+          },
+          "url": "url",
+          "language": "language",
+          "label": "server",
+          "qualityRule": "widthOrHeight",
+          "mastersMax": 16
+        },
+        "pageProof": {
+          "idInAddress": {}
+        },
+        "sources": {
+          "mode": "all",
+          "partialOn": "transient"
+        },
+        "languages": {
+          "stated": "hint",
+          "trackName": "raw"
+        },
+        "media": {
+          "retry": {
+            "on": [
+              403
+            ],
+            "times": 1,
+            "delayMs": 500
+          },
+          "mediaPlaylistRow": true,
+          "timeoutMs": 8000
+        },
+        "verify": {
+          "firstSegment": {
+            "short": "drop",
+            "page": "mark",
+            "dead": "mark",
+            "secondLook": true
+          }
+        },
+        "lengthProof": {
+          "perSource": true,
+          "rule": "oneLevel",
+          "fromAnswerOnly": true
+        },
+        "subtitles": {
+          "request": {
+            "url": {
+              "movie": "https://sub.vdrk.site/v1/movie/{tmdb}",
+              "tv": "https://sub.vdrk.site/v1/tv/{tmdb}/{season}/{episode}"
+            }
+          },
+          "rootList": true,
+          "url": [
+            "file",
+            "url"
+          ],
+          "label": [
+            "label",
+            "language"
+          ],
+          "idPrefix": "vr-sub",
+          "filesOnly": true,
+          "bareLabel": true
+        },
+        "finish": {
+          "fileLanguages": {
+            "probe": "ts",
+            "when": "later"
+          },
+          "subtitles": {
+            "waitMs": 500,
+            "keepLate": true
+          }
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+          "Referer": "{base}/",
+          "Origin": "{base}"
+        }
       }
     },
     {

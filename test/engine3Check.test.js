@@ -43,16 +43,17 @@ test('the base record is valid, and an empty built block is off', () => {
 // Wave 0 fault 8: no hand-kept lists. An unbuilt block or key is an unknown field;
 // source.find.mode and sources.mode race/phased keep "not built yet" (saved cases check them).
 test('section 4: whole blocks and keys not built give "<path>: unknown field"', () => {
-    for (const k of ['session', 'languages', 'verify', 'finish', 'late', 'delegate', 'throttle', 'playback']) assert.deepEqual(only({ [k]: {} }), [`source.${k}: unknown field`], k);
+    // Wave 2 built languages, verify, finish, gate.episodeRequired, hosts.walk, pick.notHereWhen, decode.field (moves/wave2/keys.md).
+    for (const k of ['session', 'late', 'delegate', 'throttle', 'playback']) assert.deepEqual(only({ [k]: {} }), [`source.${k}: unknown field`], k);
     const cases = [
-        [{ gate: { accepts: {} } }, 'source.gate.accepts'], [{ gate: { episodeRequired: true } }, 'source.gate.episodeRequired'],
+        [{ gate: { accepts: {} } }, 'source.gate.accepts'],
         [{ ids: { titleYear: 1 } }, 'source.ids.titleYear'], [{ ids: { otherNames: 1 } }, 'source.ids.otherNames'], [{ ids: { absoluteEpisode: 1 } }, 'source.ids.absoluteEpisode'],
-        [{ hosts: { list: [] } }, 'source.hosts.list'], [{ hosts: { pairs: 1 } }, 'source.hosts.pairs'], [{ hosts: { walk: 1 } }, 'source.hosts.walk'],
+        [{ hosts: { list: [] } }, 'source.hosts.list'], [{ hosts: { pairs: 1 } }, 'source.hosts.pairs'],
         [{ hosts: { rediscover: 1 } }, 'source.hosts.rediscover'],
         [{ find: { steps: [] } }, 'source.find.steps'], [{ find: { catalogueLink: 1 } }, 'source.find.catalogueLink'],
         [{ find: { catalogueFile: 1 } }, 'source.find.catalogueFile'], [{ find: { perItem: 1 } }, 'source.find.perItem'], [{ find: { seasonAsItem: 1 } }, 'source.find.seasonAsItem'],
-        [{ decode: { hook: 'sealedPage', secretRef: 'x' } }, 'source.decode.secretRef'], [{ decode: { hook: 'sealedPage', field: 'x' } }, 'source.decode.field'],
-        [{ pick: { item: '', titleId: 'id', notHereWhen: 1 } }, 'source.pick.notHereWhen'], [{ pick: { item: '', titleId: 'id', retryWhen: 1 } }, 'source.pick.retryWhen'],
+        [{ decode: { hook: 'sealedPage', secretRef: 'x' } }, 'source.decode.secretRef'],
+        [{ pick: { item: '', titleId: 'id', retryWhen: 1 } }, 'source.pick.retryWhen'],
         // pick.dropWhen left this list in wave 1 (K5, built).
         [{ pick: { item: '', titleId: 'id', dropCodecs: 1 } }, 'source.pick.dropCodecs'],
         [{ pick: { item: '', titleId: 'id', sourceKey: 1 } }, 'source.pick.sourceKey'],

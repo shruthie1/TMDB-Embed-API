@@ -138,10 +138,13 @@ function subtitlesOf2(list, spec = {}, base = null, start = []) {
         const raw = firstOf(s, spec.url || ['url']);
         const url = httpsUrl(raw) || resolveLink(raw == null ? null : String(raw), base);
         if (!url || out.some((x) => x.url === url)) continue;
+        // Wave 2 W9: filesOnly drops playlists; bareLabel names the language without copy number or tail.
+        if (spec.filesOnly === true && require('./jsonSourceKeys').isPlaylistUrl(url)) continue;
         const code = firstOf(s, spec.language);
         const hint = firstOf(s, spec.languageHint);
         const label = String(firstOf(s, spec.label || ['label']) || '').trim() || null;
-        const lang = (code && canonicalLanguage(code)) || knownLanguage(hint) || knownLanguage(label) || label || (code && String(code)) || `Subtitle ${out.length + 1}`;
+        const lang = (spec.bareLabel === true ? require('./jsonSourceKeys').bareLanguage(code, label) : null)
+            || (code && canonicalLanguage(code)) || knownLanguage(hint) || knownLanguage(label) || label || (code && String(code)) || `Subtitle ${out.length + 1}`;
         out.push({ url, lang, label: label || lang, id: `${spec.idPrefix || 'sub'}-${out.length}` });
     }
     return out;
@@ -310,7 +313,16 @@ const defaultDeps = () => ({
     // Engine 2: source.secrets values, from env PROVIDER_SECRET_<REF>. Never logged.
     secret: (ref) => process.env[`PROVIDER_SECRET_${ref}`] || null,
     // Engine 3 (wave 1 K8): a secret's config field, heal then remote then built-in, else the record's config block.
-    healValue: (id, field, fallback) => require('../../lib/selfheal/config').cfg(id, field, fallback),
+    // Wave 2 W3: a key under test in a heal run wins over the stored value.
+    healValue: (id, field, fallback) => require('../../lib/selfheal/keys').trial(id, field) || require('../../lib/selfheal/config').cfg(id, field, fallback),
+    // Wave 2 W6, W7, W8: byte check, file tags and late answers (lib/media).
+    verifyBytes: (row) => require('../../lib/media/segmentVerify').cachedVerify(row),
+    forgetBytes: (url) => require('../../lib/media/segmentVerify').forgetVerify(url),
+    tsCached: (text, url) => require('../../lib/media/tsLanguages').cachedSegmentLanguages(text, url),
+    tsProbe: (text, url, headers) => require('../../lib/media/tsLanguages').probeSegmentLanguages(text, url, headers),
+    later: (id, tmdbId, work) => require('../../lib/media/languagesLater').later(id, tmdbId, work),
+    subtitlesWithin: (o) => require('../../lib/media/languagesLater').subtitlesWithin(o),
+    pinnedBase: (id) => { const u = require('../../utils/upstreamBase'); return typeof u.pinned === 'function' ? u.pinned(id) : null; },
     runtimeMinutes: (tmdbId) => require('../../lib/selfheal/proof').runtimeMinutes(tmdbId),
     cachedTags: (url) => require('../../lib/media/mp4AudioProbe').cachedAudioTracks(url),
     probeLater: (id, tmdbId, cold) => require('../../lib/media/languagesLater').later(id, tmdbId, async () => {

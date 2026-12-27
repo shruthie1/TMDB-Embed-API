@@ -24,10 +24,26 @@ object PageScript {
      * The root: valueName -> value for each NAME found. Never null: a page with none gives {}.
      * Throws [TooDeep] when a value is nested deeper than 64.
      */
-    fun values(text: String, names: Map<String, String>): JsonObject {
+    fun values(text: String, names: Map<String, String>, assign: String = "window"): JsonObject {
         val out = LinkedHashMap<String, JsonElement>()
-        for ((valueName, name) in names) valueOf(text, name)?.let { out[valueName] = it }
+        for ((valueName, name) in names) (if (assign == "any") anyValueOf(text, name) else valueOf(text, name))?.let { out[valueName] = it }
         return JsonObject(out)
+    }
+
+    /**
+     * Wave 2 W11 `extract.assign: "any"`: the first `NAME =` (not `==`, `===`, `=>`) where NAME follows
+     * the start of the text or a character that cannot be part of a name (so `var`, `let`, `const` and
+     * `window.` all match). The value is an object, an array, or a JSON string; anything else: none.
+     */
+    private fun anyValueOf(text: String, name: String): JsonElement? {
+        val m = Regex("(?<![A-Za-z0-9_$])" + Regex.escape(name) + "\\s*=(?![=>])\\s*").find(text) ?: return null
+        val start = m.range.last + 1
+        if (start >= text.length) return null
+        return when (text[start]) {
+            '{', '[' -> objectAt(text, start)
+            '"' -> stringAt(text, start)
+            else -> null
+        }
     }
 
     /**

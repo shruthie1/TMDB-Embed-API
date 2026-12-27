@@ -22,13 +22,13 @@ object Capabilities {
      * Blocks built this round (SPEC 2). `pick` is an engine 2 key that gains `answerOk`.
      * Fault 8: no hand-kept "not built" lists. A key or block that is not built is an unknown field.
      */
-    val BUILT = setOf("gate", "ids", "hosts", "find", "decode", "pageProof", "sources", "lengthProof", "heal", "media")
+    val BUILT = setOf("gate", "ids", "hosts", "find", "decode", "pageProof", "sources", "lengthProof", "heal", "media", "languages")
     /** The one unbuilt key whose "not built yet" text a saved case checks (records3 e3-unknown-block-key). */
     private val SAVED_NOT_BUILT = mapOf("find" to setOf("mode"))
     private val KEYS: Map<String, Set<String>> = mapOf(
-        "gate" to setOf("coolDown", "throttle", "on"),
+        "gate" to setOf("coolDown", "throttle", "episodeRequired", "on"),
         "ids" to setOf("imdb", "on"),
-        "hosts" to setOf("followMove", "relays", "badHostMs", "timeoutMarksBad", "on"),
+        "hosts" to setOf("followMove", "relays", "badHostMs", "timeoutMarksBad", "walk", "on"),
         "find" to setOf("retry", "titleSearch", "on"),
         "decode" to setOf("hook", "into", "secrets", "maxIterations", "on"),
         "pageProof" to setOf("idOnPage", "episodeOnPage", "sameTitle", "idInAddress", "mismatch", "otherEpisodeInPath", "on"),
@@ -36,9 +36,11 @@ object Capabilities {
         "lengthProof" to setOf("pageRuntime", "perSource", "rule", "onDevice", "waitInBudget", "seriesRuntime", "wrongFilm", "on"),
         "heal" to setOf("redirectMove", "on"),
         "media" to setOf("readHeaders", "on"),
+        // Wave 2 W4, W14, W15, W22.
+        "languages" to setOf("stated", "trackName", "statedText", "aliases", "oneClaimWins", "on"),
     )
     /** Engine 3 keys inside `pick` (the engine 2 keys stay item, titleId, episodes). */
-    val PICK_KEYS_V3 = setOf("answerOk", "dropWhen")
+    val PICK_KEYS_V3 = setOf("answerOk", "dropWhen", "notHereWhen", "answerHasOne")
     /** Decode block hooks this app has (SPEC 2.8: empty on the app this round). */
     val DECODE_HOOKS: Set<String> = emptySet()
 
@@ -139,14 +141,20 @@ object Capabilities {
         obj(source["lengthProof"])?.let { checkLength(it, err) }
         obj(source["heal"])?.let { checkHeal(it, source, err) }
         obj(source["media"])?.let { checkMedia(it, master, err) }
+        obj(source["languages"])?.let { checkLanguages(it, err) }
         obj(source["pick"])?.let { p ->
             if (p.containsKey("answerOk") && !pathOk(p["answerOk"])) err("source.pick.answerOk", "a dotted path")
             if (p.containsKey("dropWhen")) checkDropWhen(p["dropWhen"], source, err)
+            if (p.containsKey("notHereWhen")) checkNotHere(p["notHereWhen"], err)
+            if (p.containsKey("answerHasOne")) {
+                val l = p["answerHasOne"] as? JsonArray
+                if (l == null || l.size !in 1..4 || l.any { !pathOk(it) }) err("source.pick.answerHasOne", "1 to 4 dotted paths")
+            }
         }
         val hooks = obj(source["hooks"])
         // SPEC 10 R1: a pick hook replaces the default pick, so the keys it would skip are refused.
         if (hooks?.containsKey("pick") == true) {
-            for ((b, k) in listOf("pick" to "answerOk", "pageProof" to "idOnPage", "pageProof" to "episodeOnPage", "pageProof" to "idInAddress", "fields" to "thumbs", "lengthProof" to "pageRuntime"))
+            for ((b, k) in listOf("pick" to "answerOk", "pick" to "notHereWhen", "pick" to "answerHasOne", "pageProof" to "idOnPage", "pageProof" to "episodeOnPage", "pageProof" to "idInAddress", "fields" to "thumbs", "lengthProof" to "pageRuntime"))
                 if (obj(source[b])?.containsKey(k) == true) err("source.$b.$k", "not with hooks.pick")
         }
         // SPEC 10 R2: an extract hook and a script extract never both read one step.
@@ -159,6 +167,8 @@ object Capabilities {
     private fun sideOf(source: JsonObject, block: String): String = str(obj(source[block])?.get("on")) ?: "both"
 
     private fun checkGate(g: JsonObject, err: (String, String) -> Unit) {
+        // Wave 2 W17.
+        if (g.containsKey("episodeRequired") && (g["episodeRequired"] as? JsonObject)?.isEmpty() != true) err("source.gate.episodeRequired", "an empty object")
         if (g.containsKey("coolDown")) checkCoolDown(g["coolDown"], err)
         // Review 2 F2: a throttled answer is a plain error (no status, no wait, no provider scope).
         if (g.containsKey("throttle")) {
@@ -215,7 +225,7 @@ object Capabilities {
         if (h.containsKey("relays")) {
             val r = h["relays"] as? JsonObject
             val fromShape = r != null && r.containsKey("from") && !r.containsKey("list") && r.keys.all { it in setOf("from", "max") }
-            val listShape = r != null && r.containsKey("list") && r.keys.all { it == "list" }
+            val listShape = r != null && r.containsKey("list") && r.keys.all { it in RELAY_LIST_KEYS }
             if (!fromShape && !listShape) err("source.hosts.relays", "{ from, max } or { list }")
             if (fromShape) {
                 if (!pathOk(r!!["from"])) err("source.hosts.relays.from", "a dotted path of field names, like data.items")
@@ -226,7 +236,24 @@ object Capabilities {
                 val ok = l != null && l.size in 1..4 && l.all { v -> str(v)?.let { s -> RelayHosts.publicOrigin(s) == s } == true }
                 if (!ok) err("source.hosts.relays.list", "1 to 4 https origins with no path")
             }
+            // Wave 2 W26 (Node jsonSourceKeysCheck): each flag true, and only with list.
+            if (r != null) for (k in listOf("perHostHeaders", "onlyListedOrigins")) {
+                if (!r.containsKey(k)) continue
+                if (r[k] != JsonPrimitive(true)) err("source.hosts.relays.$k", "true or absent")
+                if (r["list"] !is JsonArray) err("source.hosts.relays.$k", "only with list")
+            }
             if (!master) err("source.hosts.relays", "only with output master")
+        }
+        // Wave 2 W12.
+        if (h.containsKey("walk")) {
+            val w = h["walk"] as? JsonObject
+            if (w == null || w.keys.any { it != "list" }) err("source.hosts.walk", "an object { list }")
+            else {
+                val l = w["list"] as? JsonArray
+                val ok = l != null && l.size in 1..4 && l.all { v -> str(v)?.let { s -> RelayHosts.publicOrigin(s) == s } == true }
+                if (!ok) err("source.hosts.walk.list", "1 to 4 https origins")
+            }
+            if (h.containsKey("followMove")) err("source.hosts.walk", "not with hosts.followMove")
         }
         if (h.containsKey("badHostMs")) {
             if (!h.containsKey("relays")) err("source.hosts.badHostMs", "only with hosts.relays")
@@ -499,6 +526,59 @@ object Capabilities {
         else if (sideOf(source, "hosts") == "device") err("source.heal.redirectMove", "needs hosts.followMove on a side that includes the server")
     }
 
+    private val RELAY_LIST_KEYS = setOf("list", "perHostHeaders", "onlyListedOrigins")
+    private val STATED = setOf("any", "hint", "oneRendition")
+    private val TRACK_NAME = setOf("none", "languageOnly", "raw")
+    private val STATED_TEXT_KEYS = setOf("after", "dropParenthesis", "none", "noSubtitleWords", "keepUnknown")
+    private val ALIAS_WORD = Regex("^[a-z][a-z -]{0,29}$")
+
+    /** Wave 2 W4, W14, W15, W22: the source `languages` block. */
+    private fun checkLanguages(l: JsonObject, err: (String, String) -> Unit) {
+        val f = "source.languages"
+        if (l.containsKey("stated") && str(l["stated"]) !in STATED) err("$f.stated", "one of 'any', 'hint', 'oneRendition'")
+        if (l.containsKey("trackName") && str(l["trackName"]) !in TRACK_NAME) err("$f.trackName", "one of 'none', 'languageOnly', 'raw'")
+        if (l.containsKey("statedText")) {
+            val t = l["statedText"] as? JsonObject
+            if (t == null) err("$f.statedText", "an object { after, dropParenthesis, none, noSubtitleWords, keepUnknown }")
+            else {
+                for (key in t.keys) if (key !in STATED_TEXT_KEYS) err("$f.statedText.$key", "unknown field")
+                if (t.containsKey("after") && str(t["after"])?.length != 1) err("$f.statedText.after", "one character")
+                if (t.containsKey("none")) {
+                    val n = t["none"] as? JsonArray
+                    if (n == null || n.size !in 1..8 || n.any { w -> str(w)?.let { it.isNotBlank() && it.length <= 30 } != true }) err("$f.statedText.none", "1 to 8 words")
+                }
+                for (k in listOf("dropParenthesis", "noSubtitleWords", "keepUnknown")) if (t.containsKey(k) && !isBool(t[k])) err("$f.statedText.$k", "true or false")
+            }
+        }
+        if (l.containsKey("aliases")) {
+            val a = l["aliases"] as? JsonObject
+            val ok = a != null && a.size in 1..16 && a.all { (k, v) -> ALIAS_WORD.matches(k) && Grammar.knownLanguage(str(v)) != null }
+            if (!ok) err("$f.aliases", "1 to 16 { word: known language }")
+        }
+        if (l.containsKey("oneClaimWins")) {
+            val o = l["oneClaimWins"] as? JsonObject
+            if (o == null) err("$f.oneClaimWins", "an object { language }")
+            else {
+                for (key in o.keys) if (key != "language") err("$f.oneClaimWins.$key", "unknown field")
+                if (Grammar.knownLanguage(str(o["language"])) == null) err("$f.oneClaimWins.language", "a known language name or code, like Telugu or te")
+            }
+        }
+    }
+
+    /** Wave 2 W13: `pick.notHereWhen` { path, is: "null", unlessAny }. */
+    private fun checkNotHere(v: JsonElement?, err: (String, String) -> Unit) {
+        val f = "source.pick.notHereWhen"
+        val o = v as? JsonObject
+        if (o == null) { err(f, "an object { path, is, unlessAny }"); return }
+        for (key in o.keys) if (key !in setOf("path", "is", "unlessAny")) err("$f.$key", "unknown field")
+        if (!o.containsKey("path")) err("$f.path", "required") else if (!pathOk(o["path"])) err("$f.path", "a dotted path of field names, like data.items")
+        if (str(o["is"]) != "null") err("$f.is", "only 'null'")
+        if (o.containsKey("unlessAny")) {
+            val l = o["unlessAny"] as? JsonArray
+            if (l == null || l.size !in 1..4 || l.any { !pathOk(it) }) err("$f.unlessAny", "1 to 4 dotted paths")
+        }
+    }
+
     private val HEADER_NAME = Regex("^[A-Za-z0-9-]{1,40}$")
     private val ONE_LINE_BAD = Regex("[\\r\\n\\u2028\\u2029\\u0000-\\u001f\\u007f]")
     /** Placeholders a read header may use: those that need no lookup. */
@@ -542,7 +622,9 @@ object Capabilities {
 
     /** SPEC 2.7: `extract: { from: "script", names }` on a request step. */
     fun checkScript(field: String, v: JsonObject, err: (String, String) -> Unit) {
-        for (key in v.keys) if (key !in setOf("from", "names")) err("$field.$key", "unknown field")
+        for (key in v.keys) if (key !in setOf("from", "names", "assign")) err("$field.$key", "unknown field")
+        // Wave 2 W11.
+        if (v.containsKey("assign") && str(v["assign"]) !in setOf("window", "any")) err("$field.assign", "one of 'window', 'any'")
         val n = v["names"] as? JsonObject
         if (n == null || n.size !in 1..3 || n.keys.any { !VALUE_NAME.matches(it) }) { err("$field.names", "1 to 3 { valueName: NAME }"); return }
         for ((k, x) in n) if (str(x)?.let { SCRIPT_NAME.matches(it) } != true) err("$field.names.$k", "a NAME of letters, digits and _")
@@ -566,6 +648,10 @@ object Capabilities {
     /** Wave 1 K5: one pick.dropWhen entry. [pattern] uses the shared grammar (flag i). */
     class DropRule(val pattern: String, val part: String, val notMatches: Boolean, val drop: Boolean, val reason: String?, val onlyFor: Set<String>?)
     class Thumbs(val vtt: String, val sprite: String?)
+    /** Wave 2 W13. */
+    class NotHere(val path: String, val unlessAny: List<String>)
+    /** Wave 2 W15. */
+    class StatedText(val after: String?, val dropParenthesis: Boolean, val none: Set<String>, val noSubtitleWords: Boolean, val keepUnknown: Boolean)
 
     /** The built settings a (valid, device-view) engine 3 source writes; null / false = off. */
     class Settings(src: JsonObject) {
@@ -579,6 +665,7 @@ object Capabilities {
         private val sourcesBlock = o(src["sources"])
         private val lengthProof = o(src["lengthProof"])
         private val media = o(src["media"])
+        private val languages = o(src["languages"])
 
         val coolDownMaxSec: Long? = o(gate?.get("coolDown"))?.let { n(it["maxSec"]) ?: COOL_DEFAULT_SEC }
         /** Wave 1 K15: seconds a throttle with no Retry-After waits (gate.coolDown.defaultSec, else 60). */
@@ -653,6 +740,35 @@ object Capabilities {
         val perSource: Boolean = isTrue(lengthProof?.get("perSource"))
         /** L7 media.readHeaders (templates, filled per title), or null when off. */
         val readHeaders: JsonObject? = o(media?.get("readHeaders"))
+        /** Wave 2 W17: a tv title without season or episode is not listed, no request. */
+        val episodeRequired: Boolean = o(gate?.get("episodeRequired")) != null
+        /** Wave 2 W12: hosts asked in turn after source.base (null = off). */
+        val walk: List<String>? = (o(hosts?.get("walk"))?.get("list") as? JsonArray)?.mapNotNull { str(it) }
+        /** Wave 2 W26. */
+        val perHostHeaders: Boolean = isTrue(o(hosts?.get("relays"))?.get("perHostHeaders"))
+        val onlyListedOrigins: Boolean = isTrue(o(hosts?.get("relays"))?.get("onlyListedOrigins"))
+        /** Wave 2 W13. */
+        val notHere: NotHere? = o(o(src["pick"])?.get("notHereWhen"))?.let { n ->
+            NotHere(str(n["path"]).orEmpty(), (n["unlessAny"] as? JsonArray)?.mapNotNull { str(it) }.orEmpty())
+        }
+        val answerHasOne: List<String> = (o(src["pick"])?.get("answerHasOne") as? JsonArray)?.mapNotNull { str(it) }.orEmpty()
+        /** Wave 2 W4: "any" (absent), "hint" or "oneRendition". */
+        val stated: String = str(languages?.get("stated")) ?: "any"
+        /** Wave 2 W22: "none" (absent), "languageOnly" or "raw". */
+        val trackName: String = str(languages?.get("trackName")) ?: "none"
+        val statedText: StatedText? = o(languages?.get("statedText"))?.let { t ->
+            StatedText(str(t["after"]), isTrue(t["dropParenthesis"]), (t["none"] as? JsonArray)?.mapNotNull { str(it)?.trim()?.lowercase() }.orEmpty().toSet(),
+                isTrue(t["noSubtitleWords"]), isTrue(t["keepUnknown"]))
+        }
+        /** Wave 2 W15: lower-case word -> known language. */
+        val aliases: Map<String, String> = o(languages?.get("aliases"))?.mapNotNull { (k, v) -> Grammar.knownLanguage(str(v))?.let { k.lowercase() to it } }?.toMap().orEmpty()
+        /** Wave 2 W14: the language only the last link that states it keeps. */
+        val oneClaimWins: String? = Grammar.knownLanguage(str(o(languages?.get("oneClaimWins"))?.get("language")))
+        /** Wave 2 W16, W24, W25, W27: field and subtitle keys of this wave. */
+        private val wave2Fields: Boolean = o(src["fields"])?.let { f -> f.containsKey("codec") && str(src["output"]) == "master" || f.containsKey("alsoLink") || f["url"] is JsonArray } == true ||
+            o(src["subtitles"])?.let { s -> listOf("filesOnly", "bareLabel", "fromMaster", "rootList").any { s.containsKey(it) } } == true
+        /** Wave 2: the master row takes the wave 2 transform (languages block or wave 2 field keys); else today's row. */
+        val wave2Rows: Boolean get() = languages != null || wave2Fields
         private val sameTitle: Boolean = o(pageProof?.get("sameTitle")) != null
         private val decode: Boolean = o(src["decode"]) != null
         private val redirectMove: Boolean = o(o(src["heal"])?.get("redirectMove")) != null
@@ -671,7 +787,8 @@ object Capabilities {
             titleSearch != null || answerOk != null || idOnPage != null || episodeOnPage != null || sameTitle ||
             sourcesBlock != null || thumbs != null || pageRuntime.isNotEmpty() || perSource || decode || redirectMove || scripts ||
             readHeaders != null || idInAddress || dropWhen.isNotEmpty() || textExtract || fieldTokens || unreadable || waitInBudget || seriesRuntimePage ||
-            plainThrottle || wrongFilmNotListed || otherEpisodeInPath
+            plainThrottle || wrongFilmNotListed || otherEpisodeInPath ||
+            episodeRequired || walk != null || notHere != null || answerHasOne.isNotEmpty() || languages != null || wave2Fields
     }
 
     // ---- the device view (SPEC 0.6) ----------------------------------------------------------
@@ -695,6 +812,11 @@ object Capabilities {
         val coolDown = LinkedHashMap<String, Long>()
         /** A proven move of the base (hosts.followMove): later titles start here. */
         @Volatile var moved: String? = null
+        /**
+         * hosts.walk on the device: the listed host that last gave the page, when it is not the record's
+         * base. Later titles walk from it first; a win on the base clears it (memory only, as moved).
+         */
+        @Volatile var walked: String? = null
     }
 
     const val COOL_MAX = 32
