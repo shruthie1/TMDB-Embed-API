@@ -42,7 +42,7 @@ test('I3: a master with two untagged audio tracks keeps the language its list it
     const read = async (url) => (url.startsWith(`${BASE}/f/`)
         ? { status: 200, url, text: JSON.stringify({ id: '579974', masters: [{ url: 'https://cdn.example/m.m3u8', lang: 'Telugu' }] }) }
         : { status: 200, url, text: master });
-    const rows = await quiet(() => J.create(rec(src), { deps: deps(read) }).legacy('579974', 'movie'));
+    const rows = await quiet(() => J.create(rec(src), { deps: deps(read) }).resolveTitle('579974', 'movie'));
     assert.equal(rows.length, 1);
     assert.deepEqual(rows[0].languages, ['Telugu'], 'Telugu stays visible to the ranking');
     assert.equal(rows[0].languageSource, 'record');
@@ -154,7 +154,7 @@ test('N1: {season} and {episode} are filled in pick.episodes paths', async () =>
         { n: 1, eps1: [{ e2: { n: 2 }, files: [{ url: 'https://cdn.example/s1e2.mp4' }] }] },
         { n: 2, eps2: [{ e2: { n: 2 }, files: [{ url: 'https://cdn.example/s2e2.mp4' }] }] }] } };
     const read = async (url, o) => (o && o.bytes ? { status: 206, url, bytes: mp4Head(2400) } : { status: 200, url, text: JSON.stringify(answer) });
-    const rows = await quiet(() => J.create(rec(src), { deps: deps(read) }).legacy('200946', 'tv', 2, 2));
+    const rows = await quiet(() => J.create(rec(src), { deps: deps(read) }).resolveTitle('200946', 'tv', 2, 2));
     assert.equal(rows.length, 1, `rows: ${JSON.stringify(rows.why || rows)}`);
     assert.equal(rows[0].url, 'https://cdn.example/s2e2.mp4');
 });
@@ -165,7 +165,7 @@ test('N2: a JSON body goes out in the record key order', async () => {
     const seen = [];
     const read = async (url, o) => { seen.push(o.body); return { status: 404, url, text: '' }; };
     const src = v2({ requests: [{ name: 'get', method: 'POST', url: '{base}/f', body: { type: 'json', fields: { zeta: '{tmdb}', alpha: 1, mid: true } } }] });
-    await quiet(() => J.create(rec(src), { deps: deps(read) }).legacy('579974', 'movie'));
+    await quiet(() => J.create(rec(src), { deps: deps(read) }).resolveTitle('579974', 'movie'));
     assert.deepEqual(seen, ['{"zeta":"579974","alpha":1,"mid":true}']);
 });
 

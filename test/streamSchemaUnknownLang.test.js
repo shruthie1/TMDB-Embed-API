@@ -6,7 +6,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { normaliseStream } = require('../utils/streamSchema');
-const tagged = require('../lib/media/taggedHlsRow');
+const tagged = require('../lib/media/masterRow');
 
 const MASTER = [
     '#EXTM3U',

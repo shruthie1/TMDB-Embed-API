@@ -147,7 +147,8 @@ test('list() carries jsonSource (engine, hooks, placeholders) and broken', () =>
     const { admin } = setup();
     const l = admin.list();
     const engine = require('../providers/types/json-source');
-    assert.equal(l.jsonSource.engine, engine.ENGINE_VERSION);
+    assert.equal(l.jsonSource.engine, engine.FORM_ENGINE);
+    assert.equal(l.jsonSource.maxEngine, engine.ENGINE_VERSION);
     assert.equal(typeof l.jsonSource.hooks, 'object');
     assert.ok(l.jsonSource.placeholders.includes('tmdb') && l.jsonSource.placeholders.includes('imdb'), JSON.stringify(l.jsonSource.placeholders));
     assert.deepEqual(l.broken, []);

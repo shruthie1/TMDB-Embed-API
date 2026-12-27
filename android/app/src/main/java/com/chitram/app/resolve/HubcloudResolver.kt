@@ -44,9 +44,8 @@ class HubcloudResolver(
     /** A proven player-host move: configured origin -> new origin. In memory; the server serves its own heal as hubcloud.base. */
     @Volatile private var moved: Pair<String, String>? = null
     private val cooldowns = LinkedHashMap<String, Long>()
-    /** player.js `pa_q`: a host whose master failed is skipped for 12 h; the last host that worked goes first. */
-    private val badHosts = LinkedHashMap<String, Long>()
-    @Volatile private var lastGoodHost: String? = null
+    /** player.js `pa_q`: a host whose master failed is skipped for 12 h; the last host that worked goes first (RelayHosts rules, nanoTime clock). */
+    private val hosts = com.chitram.app.engine.RelayHosts.Book()
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .dns(object : okhttp3.Dns {
           override fun lookup(host: String): List<InetAddress> {
@@ -152,7 +151,7 @@ class HubcloudResolver(
                         val label = if (version == null) "HubCloud" else "HubCloud · $version"
                         val versionId = (stream["id"] as? JsonPrimitive)?.longOrNull?.toString() ?: index.toString()
                         val row = TaggedHls.row(master.body, master.url, PROVIDER, label, headers)
-                            ?.copy(key = "$PROVIDER-$versionId-${MultiMoviesResolver.masterKey(master.url)}",
+                            ?.copy(key = "$PROVIDER-$versionId-${com.chitram.app.resolve.shared.SourceKey.of(master.url)}",
                                 thumbnails = thumbnailsFor(index, stream, item, v2, key, headers, this@HubcloudResolver.base))
                             ?: throw StepException(PROVIDER, 0, "Master has no video variants")
                         // Only a completed video playlist proves a finite shortened file.
@@ -227,24 +226,13 @@ class HubcloudResolver(
     }
 
     /** Own hosts only: last good first, hosts that failed in the last 12 h skipped unless every host did. */
-    internal fun hostOrder(own: List<String>): List<String> {
-        val hosts = own.distinct()
-        val now = nowNanos()
-        val ordered = (listOfNotNull(lastGoodHost?.takeIf { it in hosts }) + hosts).distinct()
-        val healthy = synchronized(badHosts) { ordered.filter { (badHosts[it] ?: Long.MIN_VALUE) <= now } }
-        return healthy.ifEmpty { ordered }
-    }
+    internal fun hostOrder(own: List<String>): List<String> = com.chitram.app.engine.RelayHosts.order(hosts, own, nowNanos())
 
-    private fun hostWorked(host: String) {
-        lastGoodHost = host
-        synchronized(badHosts) { badHosts.remove(host) }
-    }
+    private fun hostWorked(host: String) = com.chitram.app.engine.RelayHosts.markGood(hosts, host)
 
-    private fun hostFailed(host: String) = synchronized(badHosts) {
-        badHosts.remove(host)
-        if (badHosts.size >= 32) badHosts.remove(badHosts.keys.first())
-        badHosts[host] = nowNanos() + BAD_HOST_NANOS
-    }
+    /** Map of 32; a failed last-good host stays last good (it still goes first when every host failed). */
+    private fun hostFailed(host: String) =
+        com.chitram.app.engine.RelayHosts.markBad(hosts, host, BAD_HOST_NANOS, nowNanos(), max = 32, clearGood = false)
 
     private data class Attempt(val row: Resolved?, val failed: Boolean, val error: Exception? = null)
 
@@ -475,29 +463,21 @@ class HubcloudResolver(
 
         private fun text(value: JsonObject, key: String) = (value[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
+        /**
+         * The first `window.__PA_PLAY__ = {...}` object by the shared page script reader (fault 6).
+         * An earlier assignment that is not an object is skipped. Null when absent, unparsable or nested past 64.
+         */
         internal fun payload(html: String): JsonObject? {
             if (html.length > MAX_BYTES) return null
-            val match = Regex("""\bwindow\.__PA_PLAY__\s*=\s*\{""").find(html) ?: return null
-            val start = match.range.last
-            var depth = 0; var quoted = false; var escaped = false
-            for (i in start until html.length) {
-                val c = html[i]
-                if (quoted) {
-                    if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') quoted = false
-                } else when (c) {
-                    '"' -> quoted = true
-                    '{', '[' -> { depth++; if (depth > 64) return null }
-                    '}', ']' -> if (--depth == 0) return runCatching { Json.parseToJsonElement(html.substring(start, i + 1)) as? JsonObject }.getOrNull()
-                }
-            }
-            return null
+            return try {
+                com.chitram.app.engine.PageScript.firstObject(html, "__PA_PLAY__") as? JsonObject
+            } catch (e: com.chitram.app.engine.PageScript.TooDeep) { null }
         }
 
-        internal fun sealKey(html: String): String? {
-            val match = Regex("""\bwindow\.__PA_SEAL_KEY__\s*=\s*("(?:[^"\\]|\\.)*")""").find(html) ?: return null
-            return runCatching { (Json.parseToJsonElement(match.groupValues[1]) as? JsonPrimitive)?.contentOrNull }.getOrNull()
+        /** The first `window.__PA_SEAL_KEY__ = "..."` string; an earlier assignment of another kind is skipped. */
+        internal fun sealKey(html: String): String? =
+            com.chitram.app.engine.PageScript.firstString(html, "__PA_SEAL_KEY__")?.content
                 ?.takeIf { it.isNotEmpty() && it.length <= 256 && it.all { c -> c.code in 32..126 } }
-        }
 
         internal fun decodeUrl(value: String?, key: String?): String? {
             if (value == null || value.length > 16_384) return null

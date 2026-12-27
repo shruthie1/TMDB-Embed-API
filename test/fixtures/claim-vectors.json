@@ -1,0 +1,12 @@
+{
+  "about": "lastClaimWins vectors. Item {lang,k}. isClaim: lang == 'te'. keyOf: item.k. out: key in `out`. noneTogether: default. expect null = no winner, \"\" = noneTogether.",
+  "cases": [
+    { "name": "two claims in one list: last wins", "lists": [[{"lang":"te","k":1},{"lang":"te","k":2}]], "out": [], "expect": 2 },
+    { "name": "out claim never wins, last open claim wins", "lists": [[{"lang":"te","k":1},{"lang":"te","k":2},{"lang":"te","k":3}]], "out": [3], "expect": 2 },
+    { "name": "out claim keeps its place and orders the list", "lists": [[{"lang":"te","k":1},{"lang":"te","k":3}],[{"lang":"te","k":2},{"lang":"te","k":1}]], "out": [3], "expect": 1 },
+    { "name": "out claim first in list, open claim after it wins", "lists": [[{"lang":"te","k":3},{"lang":"te","k":1}],[{"lang":"te","k":2}]], "out": [3], "expect": 1 },
+    { "name": "out leaves one open claim: nothing to drop", "lists": [[{"lang":"te","k":1},{"lang":"te","k":2}]], "out": [2], "expect": null },
+    { "name": "claims never listed together: none stands", "lists": [[{"lang":"te","k":1},{"lang":"ml","k":5}],[{"lang":"te","k":2}]], "out": [], "expect": "" },
+    { "name": "same key twice counts once", "lists": [[{"lang":"te","k":1},{"lang":"te","k":1}]], "out": [], "expect": null }
+  ]
+}

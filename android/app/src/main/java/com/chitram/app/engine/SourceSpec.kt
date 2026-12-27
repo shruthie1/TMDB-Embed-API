@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** The json-source engine version this app runs (Node: json-source.js ENGINE_VERSION). */
-const val ENGINE_VERSION = 2
+const val ENGINE_VERSION = 3
 
 /** Time limits for one run: engine defaults, then source.budgetMs/stepTimeoutMs, then record limits. */
 data class EngineLimits(val budgetMs: Long = 12_000, val stepTimeoutMs: Long = 10_000)
@@ -23,6 +23,8 @@ data class EngineRecord(
     val checksRuntime: Boolean,
     val limits: EngineLimits,
     val source: JsonObject,
+    /** Record `group` (engine 3 row providerGroup), when written. */
+    val group: String? = null,
 )
 
 sealed class Checked {
@@ -96,14 +98,18 @@ object SourceSpec {
     val PLACEHOLDERS = Grammar.PLACEHOLDERS_V1
 
     private val STEP_NAME = Regex("^[a-z][a-zA-Z0-9]{0,19}$")
+    /** Wave 1 K3 text (keys.md) for a request step's extract.from on engine 3. */
+    private const val EXTRACT_FROM_V3 = "one of 'json', 'text', 'script', or { movie, tv } of 'json' | 'text'"
+    /** Wave 1 K4: the tokens a fields path may hold on engine 3. */
+    private val FIELD_TOKENS = listOf("season", "episode")
     private val STEP_KEYS = listOf("name", "method", "url", "headers", "body", "extract", "choose", "take")
     private val SUB_STEP_KEYS = listOf("method", "url", "headers", "body", "extract")
     private val PARENT_KEYS = listOf("language", "quality", "codec", "mode")
     private val PATH_TOKENS = listOf("season", "episode", "tmdb", "imdb")
     private val ID_TOKENS = listOf("{tmdb}", "{imdb}")
     private val CREDENTIAL_HEADER = Regex("^(cookie|set-cookie|authorization|proxy-authorization)$", RegexOption.IGNORE_CASE)
-    private val BAD_HEADER = Regex("^(cookie|set-cookie|authorization|proxy-authorization|host|content-length|transfer-encoding|connection|range|content-type)$", RegexOption.IGNORE_CASE)
-    private val SECRET_NAME = Regex("key|token|secret|passw|session|signature|auth|cookie|bearer|credential", RegexOption.IGNORE_CASE)
+    internal val BAD_HEADER = Regex("^(cookie|set-cookie|authorization|proxy-authorization|host|content-length|transfer-encoding|connection|range|content-type)$", RegexOption.IGNORE_CASE)
+    internal val SECRET_NAME = Regex("key|token|secret|passw|session|signature|auth|cookie|bearer|credential", RegexOption.IGNORE_CASE)
     private val SECRET_VALUE = Regex("(^(?![a-z]+://)[A-Za-z0-9+/=_-]{32,}$)|(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,})|(^bearer\\s)", RegexOption.IGNORE_CASE)
     private val TOKEN = Regex("\\{([^{}]*)\\}")
     private val FORBIDDEN = setOf("__proto__", "prototype", "constructor")
@@ -124,7 +130,8 @@ object SourceSpec {
         val label = (entry["label"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() } ?: id
         val resolveOn = (entry["resolveOn"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "server"
         val hostRoutes = (entry["hostRoutes"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-        return Checked.Ok(EngineRecord(id, label, resolveOn, hostRoutes, !runtimeOff(entry), limits(entry, source), source))
+        val group = (entry["group"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        return Checked.Ok(EngineRecord(id, label, resolveOn, hostRoutes, !runtimeOff(entry), limits(entry, source), source, group))
     }
 
     private fun runtimeOff(entry: JsonObject) =
@@ -164,7 +171,7 @@ object SourceSpec {
     private fun jsString(v: JsonElement): String = if (v is JsonPrimitive) v.content else v.toString()
 
     /** schema.js looksSecret. */
-    private fun looksSecret(v: String): Boolean {
+    internal fun looksSecret(v: String): Boolean {
         if (SECRET_VALUE.containsMatchIn(v)) return true
         val q = v.indexOf('?')
         if (q < 0) return false
@@ -354,6 +361,24 @@ object SourceSpec {
             if (v !is JsonArray || v.isEmpty() || v.size > 5) { err(field, "a list of 1 to 5 dotted paths"); return }
             v.forEachIndexed { i, p -> path("$field.$i", p) }
         }
+        // Wave 1 K4: an engine 3 fields path may hold {season} and {episode} (the episode key); no other token.
+        fun fieldPath(field: String, v: JsonElement?) {
+            val s = str(v)
+            if (s != null && (s.contains('{') || s.contains('}'))) {
+                val names = TOKEN.findAll(s).map { it.groupValues[1] }.toList()
+                val rest = TOKEN.replace(s, "x")
+                if (names.any { it !in FIELD_TOKENS } || rest.contains('{') || rest.contains('}')) { err(field, "only {season} and {episode} here"); return }
+                if (!Grammar.pathValid(rest)) err(field, "a dotted path of field names, like data.items")
+                return
+            }
+            path(field, v)
+        }
+        fun fieldPathSpec(field: String, v: JsonElement?) {
+            if (v is JsonObject) {
+                keysOnly(err, field, v, listOf("movie", "tv"))
+                for ((k, x) in v) if (k == "movie" || k == "tv") fieldPath("$field.$k", x)
+            } else fieldPath(field, v)
+        }
         // Secrets never run on the device: a {secret.*} is refused here whatever source.secrets says.
         fun tpl(field: String, v: JsonElement?, builtins: List<String> = Grammar.BUILTINS_V2, values: List<String> = emptyList(), url: Boolean = false) {
             val s = str(v)
@@ -389,11 +414,28 @@ object SourceSpec {
                 if (s.contains('{') || s.contains('}')) tpl(hf, x, builtins, values)
             }
         }
-        fun extractSpec(field: String, v: JsonElement?) {
+        fun extractSpec(field: String, v: JsonElement?, script: Boolean = false) {
             if (v !is JsonObject) { err(field, "an object"); return }
             val from = str(v["from"])
-            if (from !in listOf("json", "next-rsc", "pattern")) err("$field.from", "one of 'json', 'next-rsc', 'pattern'")
-            keysOnly(err, field, v, when (from) { "next-rsc" -> listOf("from", "startKey"); "pattern" -> listOf("from", "pattern"); else -> listOf("from") })
+            // Wave 1 K16 (review fault 4): a step's unreadable JSON answer may read as "not listed".
+            if (script && v.containsKey("unreadable")) {
+                val fo = v["from"]
+                val json = from == "json" || (fo as? JsonObject)?.values?.any { str(it) == "json" } == true
+                if (str(v["unreadable"]) != "notListed" || !json) err("$field.unreadable", "'notListed', only with from 'json' or { movie, tv } with a 'json'")
+            }
+            val also = if (script) listOf("unreadable") else emptyList()
+            // Engine 3 (SPEC 2.7): a request step may read values a page script sets.
+            if (script && from == "script") { Capabilities.checkScript(field, v, err); return }
+            // Wave 1 K3: a request step may read its answer as text, per title type or for both.
+            if (script && (from == "text" || v["from"] is JsonObject)) {
+                val fo = v["from"] as? JsonObject
+                if (fo != null && (fo.isEmpty() || fo.any { (k, x) -> k !in listOf("movie", "tv") || str(x) !in listOf("json", "text") }))
+                    err("$field.from", EXTRACT_FROM_V3)
+                keysOnly(err, field, v, listOf("from") + also)
+                return
+            }
+            if (from !in listOf("json", "next-rsc", "pattern")) err("$field.from", if (script) EXTRACT_FROM_V3 else "one of 'json', 'next-rsc', 'pattern'")
+            keysOnly(err, field, v, when (from) { "next-rsc" -> listOf("from", "startKey"); "pattern" -> listOf("from", "pattern"); else -> listOf("from") } + also)
             if (from == "next-rsc") { if (!v.containsKey("startKey")) err("$field.startKey", "required") else pathSpec("$field.startKey", v["startKey"]) }
             if (from == "pattern") {
                 val p = v["pattern"]
@@ -416,7 +458,7 @@ object SourceSpec {
             }
         }
         fun valueName(field: String, n: String) { if (!STEP_NAME.matches(n)) err(field, "a value name: a letter, then up to 19 letters or digits") }
-        fun stepCore(sf: String, s: JsonObject, values: List<String>) {
+        fun stepCore(sf: String, s: JsonObject, values: List<String>, script: Boolean = false) {
             val method = if (s.containsKey("method")) str(s["method"]) else "GET"
             if (method !in listOf("GET", "POST")) err("$sf.method", "'GET' or 'POST'")
             if (!s.containsKey("url")) err("$sf.url", "required") else urlSpec("$sf.url", s["url"], values)
@@ -424,16 +466,21 @@ object SourceSpec {
             if (method == "POST" && !s.containsKey("body")) err("$sf.body", "required for POST")
             if (method != "POST" && s.containsKey("body")) err("$sf.body", "only with POST")
             if (s.containsKey("body")) bodySpec("$sf.body", s["body"], values)
-            if (s.containsKey("extract")) extractSpec("$sf.extract", s["extract"])
+            if (s.containsKey("extract")) extractSpec("$sf.extract", s["extract"], script)
         }
 
         val taken = ArrayList<String>()
         val hasRequests = source.containsKey("requests")
+        // Engine 3 sources.askEach: {v.<as>} exists from its fromStep on (SPEC 2.11).
+        val askEach = if (engine >= 3) Capabilities.askEachOf(source) else null
         for ((k, v) in source) {
             val field = f(k)
             if (k in SERVER_ONLY) { err(field, "server only (secrets)"); continue }
             val until = SOURCE_KEYS_UNTIL[k]
             if (until != null && engine > until) { err(field, "not with engine $engine: set limits.$k (clamped)"); continue }
+            // Engine 3: built blocks are checked by Capabilities.check (below); any other block is an
+            // unknown field (fault 8). pick keeps its engine 2 meaning and gains answerOk.
+            if (engine >= 3 && k in Capabilities.BUILT) continue
             val since = SOURCE_KEYS[k]
             if (since == null) { err(field, "unknown field"); continue }
             if (since > engine) { err(field, "needs engine $since"); continue }
@@ -454,8 +501,9 @@ object SourceSpec {
                         val name = str(s["name"])
                         if (name == null || !STEP_NAME.matches(name)) err("$sf.name", "a step name: a letter, then up to 19 letters or digits")
                         else if (!seen.add(name)) err("$sf.name", "used twice")
+                        if (askEach != null && name == askEach.second && askEach.first !in taken) taken.add(askEach.first)
                         val values = taken.toList()
-                        stepCore(sf, s, values)
+                        stepCore(sf, s, values, script = engine >= 3)
                         if (s.containsKey("choose")) {
                             val ch = s["choose"] as? JsonObject
                             if (ch == null) err("$sf.choose", "an object { list, where }")
@@ -490,7 +538,13 @@ object SourceSpec {
                 "extract" -> if (hasRequests) err(field, "not together with requests: each step has extract") else extractSpec(field, v)
                 "pick" -> {
                     if (v !is JsonObject) { err(field, "an object"); continue }
-                    keysOnly(err, field, v, listOf("item", "titleId", "episodes"))
+                    if (engine >= 3) {
+                        // Engine 3 key answerOk is checked by Capabilities.check; pick.on is unknown (lead decision L1).
+                        for (pk in v.keys) when {
+                            pk in listOf("item", "titleId", "episodes") || pk in Capabilities.PICK_KEYS_V3 -> {}
+                            else -> err("$field.$pk", "unknown field")
+                        }
+                    } else keysOnly(err, field, v, listOf("item", "titleId", "episodes"))
                     if (v.containsKey("item")) pathSpec("$field.item", v["item"], blankOk = true, tokens = PATH_TOKENS)
                     if (v.containsKey("titleId")) pathSpec("$field.titleId", v["titleId"])
                     if (v.containsKey("episodes")) {
@@ -508,7 +562,9 @@ object SourceSpec {
                     if (v !is JsonObject) { err(field, "an object"); continue }
                     val out = if (str(source["output"]) == "master") "master" else "files"
                     val allowed = FIELD_KEYS.getValue(out).filterValues { it <= engine }.keys
-                    keysOnly(err, field, v, allowed)
+                    // Engine 3 fields.thumbs (SPEC 2.12): checked on its own, with its own error.
+                    if (engine >= 3 && v.containsKey("thumbs")) Capabilities.checkThumbs(v["thumbs"], out == "master", v.containsKey("list"), err)
+                    keysOnly(err, field, v, if (engine >= 3) allowed + "thumbs" else allowed)
                     for ((fk, fv) in v) {
                         if (fk !in allowed) continue
                         when (fk) {
@@ -520,7 +576,7 @@ object SourceSpec {
                                 keysOnly(err, "$field.parent", po, PARENT_KEYS)
                                 for ((pk, pv) in po) if (pk in PARENT_KEYS) pathSpec("$field.parent.$pk", pv)
                             }
-                            else -> pathSpec("$field.$fk", fv)
+                            else -> if (engine >= 3) fieldPathSpec("$field.$fk", fv) else pathSpec("$field.$fk", fv)
                         }
                     }
                     if (!v.containsKey("url")) err("$field.url", "required")
@@ -581,7 +637,14 @@ object SourceSpec {
                 if (!truthy(accepts[t])) continue
                 for ((where, u) in urls) if (u is JsonObject && !truthy(u[t])) err("$where.$t", "required: accepts.$t is true")
             }
-            if (truthy(accepts["tv"]) && !titleIdFor(source, "tv") && !chooseProves(source)) err(f("pick.titleId"), "a series needs proof: pick.titleId, or a choose.where comparing with {tmdb} or {imdb}")
+            val onPage = engine >= 3 && (Capabilities.idOnPageProves(source) || Capabilities.idInAddressProves(source))
+            if (truthy(accepts["tv"]) && !titleIdFor(source, "tv") && !chooseProves(source) && !onPage) err(f("pick.titleId"), "a series needs proof: pick.titleId, or a choose.where comparing with {tmdb} or {imdb}")
+        }
+        if (engine >= 3) {
+            Capabilities.check(source, err)
+            // Wave 1 K6: each source's header set is checked as source.playbackHeaders.
+            val ph = ((source["sources"] as? JsonObject)?.get("askEach") as? JsonObject)?.get("playbackHeaders") as? JsonObject
+            ph?.forEach { (w, h) -> headerSet("source.sources.askEach.playbackHeaders.$w", h, builtins = Grammar.PLAYBACK_BUILTINS) }
         }
     }
 
@@ -589,7 +652,8 @@ object SourceSpec {
     private fun checkRecordV2(entry: JsonObject, source: JsonObject, err: (String, String) -> Unit) {
         for (k in CAPABILITY_TOP_REFUSED) if (entry.containsKey(k)) err(k, "a capability block lives inside source and needs source.engine 3")
         val accepts = source["accepts"] as? JsonObject ?: return
-        if (truthy(accepts["movie"]) && runtimeOff(entry) && !titleIdFor(source, "movie") && !chooseProves(source)) {
+        val onPage = (wholeNumber(source["engine"]) ?: 1) >= 3 && (Capabilities.idOnPageProves(source) || Capabilities.idInAddressProves(source))
+        if (truthy(accepts["movie"]) && runtimeOff(entry) && !titleIdFor(source, "movie") && !chooseProves(source) && !onPage) {
             err("source.pick.titleId", "a film needs proof: pick.titleId, a choose.where comparing with {tmdb} or {imdb}, or checks.runtime on")
         }
     }

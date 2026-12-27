@@ -329,6 +329,13 @@ class HubcloudResolverTest {
         assertFalse(HubcloudResolver.privateAddress(java.net.InetAddress.getByName("8.8.8.8")))
     }
 
+    /** Wave 0 keeps the old reader: an earlier assignment of another kind is skipped for a later one. */
+    @Test fun firstAssignmentOfAnotherKindIsSkippedForALaterOne() {
+        val page = "window.__PA_PLAY__ = null; window.__PA_PLAY__ = \"x\"; window.__PA_PLAY__ = {\"v\":2};"
+        assertEquals("2", HubcloudResolver.payload(page)?.get("v")?.toString())
+        assertEquals("k1", HubcloudResolver.sealKey("window.__PA_SEAL_KEY__ = null; window.__PA_SEAL_KEY__ = \"k1\";"))
+    }
+
     @Test fun pageAndJsonBoundsStopCollectionAndNextRequestStillWorks() = runBlocking {
         assertNull(HubcloudResolver.payload("window.__PA_PLAY__={\"a\":".repeat(70) + "{}" + "}".repeat(70)))
         assertNull(HubcloudResolver.payload("window.__PA_PLAY__={a: function(){return 1}}"))

@@ -5,7 +5,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const records = require('../lib/providers/records');
 const jsonSource = require('../providers/types/json-source');
-const hooks = require('../providers/types/jsonSourceHooks');
 const { SCENARIOS, mockDeps } = require('./fixtures/json-source/scenarios');
 
 const quiet = async (fn) => { const log = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = log; } };
@@ -19,7 +18,7 @@ test('a wrong film is a policy drop with its reason, not "empty, cause unknown"'
         const r = await resolveWith(sc.provider, sc);
         assert.equal(r.status, 'not_listed', name);
         assert.match(r.reason, /^our filter kept none of [1-9]/, name);
-        const drops = r.rows.drops || (await quiet(() => jsonSource.create(records.get(sc.provider), { deps: mockDeps(sc), trial: true }).legacy(...sc.args))).drops;
+        const drops = r.rows.drops || (await quiet(() => jsonSource.create(records.get(sc.provider), { deps: mockDeps(sc), trial: true }).resolveTitle(...sc.args))).drops;
         assert.equal(drops.state, 'dropped-all', name);
         assert.ok(drops.drops.policy >= 1, name);
     }
@@ -48,7 +47,7 @@ test('accepts: a title type the record cannot serve sends no request', async () 
     rec.source.accepts.tv = false;
     const sc = scenario('atl rec Dhootha S1E1');
     const deps = mockDeps(sc);
-    const rows = await quiet(() => jsonSource.create(rec, { deps }).legacy(...sc.args));
+    const rows = await quiet(() => jsonSource.create(rec, { deps }).resolveTitle(...sc.args));
     assert.equal(rows.notListed, true);
     assert.equal(deps.calls.length, 0);
 });
@@ -59,11 +58,11 @@ test('accepts.id imdb: the id is looked up first; none means no request', async 
     rec.source.requestUrls = { movie: '{base}/mbox?imdb={imdb}&type=movie', tv: '{base}/mbox?imdb={imdb}&type=tv&s={season}&e={episode}' };
     const sc = scenario('atl rec RRR');
     let deps = { ...mockDeps(sc), imdbOf: async () => 'tt8178634' };
-    const rows = await quiet(() => jsonSource.create(rec, { deps }).legacy(...sc.args));
+    const rows = await quiet(() => jsonSource.create(rec, { deps }).resolveTitle(...sc.args));
     assert.equal(rows.length, 10);
     assert.equal(deps.calls[0].query, 'imdb=tt8178634&type=movie');
     deps = { ...mockDeps(sc), imdbOf: async () => null };
-    const none = await quiet(() => jsonSource.create(rec, { deps }).legacy(...sc.args));
+    const none = await quiet(() => jsonSource.create(rec, { deps }).resolveTitle(...sc.args));
     assert.equal(none.notListed, true);
     assert.equal(deps.calls.length, 0);
 });
@@ -91,42 +90,6 @@ test('the shipped records pass the admin checks as they are', async () => {
             assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
         }
     } finally { guard.saveProblem = save; }
-});
-
-test('a hook named in the record runs at its point, and the engine still checks its answer', async () => {
-    // Test-only hook: the answer body arrives base64-encoded.
-    const undo = hooks._registerForTests('decode', 'test-base64', (text) => Buffer.from(text, 'base64').toString('utf8'));
-    try {
-        const rec = JSON.parse(JSON.stringify(records.get('atlantic')));
-        rec.source.hooks = { decode: 'test-base64' };
-        const sc = scenario('atl rec RRR');
-        const encoded = { ...sc, api: { status: 200, text: Buffer.from(sc.api.text).toString('base64') } };
-        const rows = await quiet(() => jsonSource.create(rec, { deps: mockDeps(encoded) }).legacy(...sc.args));
-        assert.equal(rows.length, 10);
-        assert.ok(rows.some((r) => r.languages.includes('Telugu')));
-        // A hook cannot skip the checks: a short clip is still dropped after it.
-        const short = { ...scenario('atl short clip') };
-        short.api = { status: 200, text: Buffer.from(short.api.text).toString('base64') };
-        const miss = await quiet(() => jsonSource.create(rec, { deps: mockDeps(short) }).legacy(...short.args));
-        assert.equal(miss.length, 0);
-        assert.equal(miss.titleMiss, true);
-    } finally { undo(); }
-    // Unregistered: the record no longer validates or runs.
-    const rec = JSON.parse(JSON.stringify(records.get('atlantic')));
-    rec.source.hooks = { decode: 'test-base64' };
-    assert.throws(() => jsonSource.create(rec, {}), /source\.hooks\.decode: unknown hook/);
-});
-
-test('a label hook cannot call an Original track Telugu', async () => {
-    const undo = hooks._registerForTests('label', 'test-liar', (link) => ({ original: true, audioName: 'Original', language: 'Telugu', languages: ['Telugu'] }));
-    try {
-        const rec = JSON.parse(JSON.stringify(records.get('atlantic')));
-        rec.source.hooks = { label: 'test-liar' };
-        const sc = scenario('atl rec RRR');
-        const rows = await quiet(() => jsonSource.create(rec, { deps: mockDeps(sc) }).legacy(...sc.args));
-        assert.ok(rows.length > 0);
-        assert.ok(rows.every((r) => r.languages.length === 0), JSON.stringify(rows.map((r) => r.languages)));
-    } finally { undo(); }
 });
 
 test('paths are plain field names: no prototype walk', () => {

@@ -1,6 +1,8 @@
 package com.chitram.app.resolve
 
 import com.chitram.app.data.SubtitleRef
+import com.chitram.app.resolve.shared.ClaimWinner
+import com.chitram.app.resolve.shared.SourceKey
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -368,10 +370,8 @@ class VidriftResolver(
          * Server teluguClaimWinner: index of the last entry that says Telugu when
          * two or more do, else null. Telugu only: a wrong Telugu row plays first.
          */
-        internal fun teluguClaimWinner(names: List<String?>): Int? {
-            val idx = names.indices.filter { pageLanguage(names[it]).first == "Telugu" }
-            return if (idx.size >= 2) idx.last() else null
-        }
+        internal fun teluguClaimWinner(names: List<String?>): Int? =
+            ClaimWinner.lastClaimWins(listOf(names), { pageLanguage(it).first == "Telugu" }, { _, i -> i }, null)
 
         /**
          * Server streamFromMaster precedence: each rendition's own LANGUAGE wins;
@@ -436,7 +436,7 @@ class VidriftResolver(
         }
 
         /** Stable row id: the orion id (same on both hosts), else the multimovies master hash. */
-        internal fun rowKey(url: String) = "vidrift-" + (ORION_ID.find(url)?.groupValues?.get(1)?.lowercase() ?: MultiMoviesResolver.masterKey(url))
+        internal fun rowKey(url: String) = "vidrift-" + (ORION_ID.find(url)?.groupValues?.get(1)?.lowercase() ?: SourceKey.of(url))
 
         /**
          * The row for one fetched master, or null when it has no variants.

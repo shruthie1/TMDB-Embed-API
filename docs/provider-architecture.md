@@ -97,15 +97,15 @@ The admin form can create the four data types. A new `code` provider needs a cod
 ### json-source (owner decision 2026-12-26)
 
 A site whose answer is JSON, or JSON inside a page, is a record only: `type: "json-source"`,
-`entry: null`, and a `source`. Code: `providers/types/json-source.js` (the engine) and
-`providers/types/jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
+`entry: null`, and a `source`. Code: `providers/types/jsonSourceFlow.js` (the one flow for every engine version),
+`providers/types/json-source.js` (engine 1 validation and steps) and `providers/types/jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
 `custom:<id>` for shipped and admin records alike.
 
 The record states, as data:
 
 | Key | Meaning |
 |---|---|
-| `engine` | The engine version the record needs. The server has 1. A higher one: the server logs it and skips the record; admin refuses to save it. |
+| `engine` | The engine version the record needs. The server has 3. A higher one: the server logs it and skips the record; admin refuses to save it. |
 | `accepts` | `{movie, tv, id}`. `id` is `tmdb` or `imdb`. A title it cannot serve sends no request. |
 | `base`, `requestUrls`, `requestHeaders` | Request templates. Placeholders `{base} {tmdb} {imdb} {season} {episode} {timestamp}`. |
 | `extract` | Where the JSON is: `{from: "json"}` (whole body), `{from: "next-rsc", startKey}` or `{from: "pattern", pattern}` (group 1 is the JSON). |
@@ -130,7 +130,7 @@ addresses refused, size and time limits), throttling, the title and runtime chec
 rules, drops, errors and the final row shape. Finding the link (`find`) and reading the host's
 file (`readHost`) are separate calls, so a later finder can hand its link to a host record.
 
-**Hook contract.** Five fixed points, each with a default that reads the record:
+**Hook contract (removed).** Point hooks are gone: none shipped, every name in `source.hooks` now fails validation, and the engine calls none. Current hook rules, including engine 3 block hooks: [provider-engine-spec.md](provider-engine-spec.md), section 5. The old contract was five fixed points, each with a default that reads the record:
 
 | Point | Call | Returns | Default |
 |---|---|---|---|
@@ -143,9 +143,8 @@ file (`readHost`) are separate calls, so a later finder can hand its link to a h
 A hook is plain data in, plain data out. It gets no fetch, no file system and no clock beyond
 its input. Its output is checked: a `label` hook cannot mark an original track as a language,
 and a hook's link is still fetched through `safeFetch`. Hooks are repo code registered by name
-in `jsonSourceHooks.js`. Nothing loads at run time from admin, the database or a URL. Admin can
-only choose an existing name. Today the registry is empty; Atlantic and Silverline use the
-defaults. `test/jsonSourceType.test.js` proves the point with a test-only `decode` hook.
+in `jsonSourceHooks.js`. Nothing loads at run time from admin, the database or a URL. The point
+registry is empty; Atlantic and Silverline use the defaults.
 
 **Wrong film.** A runtime mismatch returns an empty list with a drop account: status
 `not_listed`, reason "our filter kept none of N", drop state `dropped-all`, a `policy` drop.

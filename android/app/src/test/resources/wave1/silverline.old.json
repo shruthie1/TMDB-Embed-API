@@ -1,0 +1,132 @@
+{
+ "id": "silverline",
+ "label": "Silverline",
+ "group": "Silverline",
+ "type": "json-source",
+ "entry": null,
+ "state": "on",
+ "order": null,
+ "surfaces": {
+  "server": true,
+  "web": true,
+  "apk": true
+ },
+ "resolveOn": "server",
+ "needsProxy": {
+  "web": false,
+  "apk": false
+ },
+ "routeCheckedAt": "2026-12-26",
+ "client": {
+  "race": true,
+  "muxedTs": false
+ },
+ "linkedPage": false,
+ "scored": false,
+ "hostRoutes": [
+  {
+   "host": "media.silverlinehub.org",
+   "needsProxy": {
+    "web": false,
+    "apk": false
+   },
+   "why": "2026-12-26: master 200 + ACAO * with no Referer; child playlists and segments unsigned (RRR, Dhootha S1E1)."
+  }
+ ],
+ "languages": {
+  "from": "stream",
+  "tagsOnly": true
+ },
+ "checks": {
+  "canary": true,
+  "teluguTitles": false,
+  "runtime": true,
+  "secondTitle": null
+ },
+ "heal": {
+  "auto": [],
+  "path": "none",
+  "why": "one player host and no candidate list; a move shows on the admin page only",
+  "servedToApk": false
+ },
+ "config": {
+  "enabled": true
+ },
+ "source": {
+  "engine": 1,
+  "accepts": {
+   "movie": true,
+   "tv": true,
+   "id": "tmdb"
+  },
+  "base": "https://player.silverlinehub.org",
+  "requestUrls": {
+   "movie": "{base}/?tmdb_id={tmdb}&_={timestamp}",
+   "tv": "{base}/?tmdb_id={tmdb}&type=series&_={timestamp}"
+  },
+  "requestHeaders": {
+   "Accept": "text/html",
+   "Cache-Control": "no-cache",
+   "Pragma": "no-cache"
+  },
+  "extract": {
+   "from": "next-rsc",
+   "startKey": {
+    "movie": "playback",
+    "tv": "initialData"
+   }
+  },
+  "pick": {
+   "item": {
+    "movie": "playback",
+    "tv": "initialData.data"
+   },
+   "titleId": {
+    "movie": "tmdbId",
+    "tv": "series.tmdb_id"
+   },
+   "episodes": {
+    "seasons": "seasons",
+    "seasonNumber": "season_number",
+    "list": "episodes",
+    "episodeNumber": "episode_number",
+    "ready": "is_ready"
+   }
+  },
+  "output": "master",
+  "fields": {
+   "url": {
+    "movie": "hls",
+    "tv": "playback.hls"
+   }
+  },
+  "subtitles": {
+   "list": "subtitles",
+   "url": [
+    "url",
+    "file",
+    "src"
+   ],
+   "language": [
+    "language",
+    "lang"
+   ],
+   "label": [
+    "label"
+   ],
+   "idPrefix": "sl-sub"
+  },
+  "playbackHeaders": {},
+  "statuses": {
+   "notListed": [
+    404
+   ],
+   "throttled": [
+    429
+   ],
+   "expired": [
+    410
+   ]
+  }
+ }
+}

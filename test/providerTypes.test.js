@@ -74,7 +74,7 @@ test('catalogue-hls: a provider made from a record alone reads its catalogue and
 function linkedRecord(extra = {}) {
     return { id: 'demolink', label: 'Demo Link', config: { enabled: true },
         source: { base: 'https://embed.link.example', directUrls: { movie: '{base}/m/{imdb}?key={key}', tv: '{base}/t/{tmdb}/{season}/{episode}?key={key}' },
-            linkFinderServer: '^demo link$', keyParam: 'key', ...extra } };
+            linkFinderServer: '^demo link$', keyParam: 'key', cataloguePage: 'multimovies', ...extra } };
 }
 const listedPage = (url) => async () => ({ site: 'https://mm.example', path: '/movie/x', servers: [{ name: 'Demo Link', url }] });
 
@@ -156,20 +156,24 @@ test('the server-only `source` never reaches the client documents', () => {
     assert.ok(records.all().some((r) => r.source), 'some record has a source');
     const doc = configDoc();
     const list = providerList();
+    // Wave 1: a json-source record the app may run (resolveOn device or both, no secrets) sends its
+    // source in the provider list only (clientDoc.publicRecord), never in /api/resolve-config.
+    const appRuns = (r) => r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets;
     for (const r of records.all()) {
         const section = doc[r.id] || {};
         for (const k of Object.keys(r.source || {})) {
             if (k in (r.config || {})) continue;
             assert.ok(!(k in section), `${r.id}.source.${k} is in /api/resolve-config`);
         }
-        assert.equal(list.find((x) => x.id === r.id).source, undefined);
+        if (appRuns(r)) assert.deepEqual(list.find((x) => x.id === r.id).source, r.source);
+        else assert.equal(list.find((x) => x.id === r.id).source, undefined);
     }
-    const seen = JSON.stringify([list, doc]);
+    const seen = JSON.stringify([list.filter((x) => !appRuns(records.get(x.id))), doc]);
     assert.ok(!/"source"/.test(seen));
 });
 
 test('parity: vidout gives the same rows and marks on the new and the old engine', async () => {
-    const tagged = require('../lib/media/taggedHlsRow');
+    const tagged = require('../lib/media/masterRow');
     const tmdb = require('../utils/tmdb');
     const proof = require('../lib/selfheal/proof');
     const keep = { fetchText: tagged.fetchText, imdb: tmdb.resolveImdbId, rt: proof.runtimeMinutes, env: process.env.PROVIDER_ENGINE_LEGACY };

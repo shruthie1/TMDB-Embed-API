@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const tagged=require('../lib/media/taggedHlsRow');
+const tagged=require('../lib/media/masterRow');
 const {normaliseStream}=require('../utils/streamSchema');
 const lkg=require('../lib/mmhub/lastKnownGood');
 test('tag-only audio retains labels without inventing known languages or a canary baseline',()=>{

@@ -18,7 +18,7 @@ const atlantic = {
         runtimeMinutes: (id) => _deps.runtimeMinutes(id),
         cachedTags: (url) => (_deps.cachedTags ? _deps.cachedTags(url) : undefined),
         probeLater: (id, tmdbId, cold) => _deps.probeLater(tmdbId, cold),
-    } }).legacy(...a),
+    } }).resolveTitle(...a),
 };
 test.afterEach(() => { for (const k of Object.keys(_deps)) delete _deps[k]; });
 

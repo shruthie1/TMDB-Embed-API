@@ -26,7 +26,6 @@ tls.setDefaultCACertificates([...tls.getCACertificates('default'), cert]);
 const guard = require('../lib/net/addressGuard');
 const safe = require('../lib/providers/safeFetch');
 const J = require('../providers/types/json-source');
-const hooks = require('../providers/types/jsonSourceHooks');
 const { mp4Head } = require('./fixtures/json-source/scenarios');
 
 const BASE = 'https://api.t.example';
@@ -64,7 +63,7 @@ const source = (o = {}) => ({ engine: 2, accepts: { movie: true, tv: false, id: 
 const recordOf = (src) => ({ id: 'probe', label: 'Probe', type: 'json-source', state: 'on', source: src, checks: { runtime: false }, hostRoutes: [] });
 const depsWith = (read) => ({ read, secret: (ref) => (ref === 'PROBE_KEY' ? SECRET : null), runtimeMinutes: async () => null,
     cachedTags: () => null, probeLater: () => {}, now: () => Date.now(), imdbOf: async () => null });
-const run = (src, read) => J.create(recordOf(src), { deps: depsWith(read) }).legacy('579974', 'movie');
+const run = (src, read) => J.create(recordOf(src), { deps: depsWith(read) }).resolveTitle('579974', 'movie');
 
 // ---- B1 at the source: safeFetch names the host only ----------------------------
 
@@ -101,17 +100,6 @@ test('B1: a reader error that copies the address does not reach the engine error
     assert.ok(!r.error.message.includes('/f/579974'), `no request address: ${r.error.message}`);
     noSecret(r.error.message, 'error');
     noSecret(r.error.stack, 'stack');
-    for (const l of r.lines) noSecret(l, 'log');
-});
-
-test('B1/I2: a hook crash that names the secret is scrubbed', async () => {
-    hooks._registerForTests('find', 'leakyFind', async (ctx) => { throw new Error(`upstream refused key ${ctx.secret('k')}`); });
-    const src = source({ requests: undefined, hooks: { find: 'leakyFind' } });
-    delete src.requests;
-    const r = await captured(() => run(src, async () => ({ status: 200, text: '{}' })));
-    assert.ok(r.error);
-    assert.match(r.error.message, /hook find "leakyFind" failed/);
-    noSecret(r.error.message, 'error');
     for (const l of r.lines) noSecret(l, 'log');
 });
 

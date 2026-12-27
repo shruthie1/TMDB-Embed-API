@@ -170,10 +170,13 @@ test('soak 1: the registry wrapper keeps titleEmpty on the [] + upstreamError th
 // so it stays out of the breaker count.
 test('the registry wrapper keeps notListed on an empty result', async (t) => {
     const reg = require('../providers/registry');
-    const vo = require('../providers/vidout');
+    // Wave 1: vidout runs on the json-source engine; its kept code runs under the legacy switch.
+    const vo = require('../providers/legacy/vidout');
     const real = vo.getVidoutStreams;
+    const env = process.env.PROVIDER_ENGINE_LEGACY;
+    process.env.PROVIDER_ENGINE_LEGACY = 'vidout';
     vo.getVidoutStreams = async () => Object.assign([], { notListed: true });
-    t.after(() => { vo.getVidoutStreams = real; });
+    t.after(() => { vo.getVidoutStreams = real; if (env === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = env; });
     const out = await reg.getProvider('vidout').fetch({ tmdbId: '27205', type: 'movie' });
     assert.deepStrictEqual([...out], []);
     assert.equal(out.notListed, true);

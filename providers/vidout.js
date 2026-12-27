@@ -17,16 +17,19 @@
 //   - Only a direct master is used; the catalogue's iframe (`#`) and packed
 //     player (/e/<id>) links are skipped.
 //
-// Language comes only from the master (lib/media/taggedHlsRow.js): RRR's
+// Language comes only from the master (lib/media/masterRow.js): RRR's
 // untagged track stays unknown.
 //
 // The code is the generic catalogue-hls type (providers/types/catalogue-hls.js);
 // the catalogue address, folders and link rules are in its record
 // (lib/providers/records.json). This file keeps the older exports.
 
-const tagged = require('../lib/media/taggedHlsRow');
+const tagged = require('../lib/media/masterRow');
 const catalogueHls = require('./types/catalogue-hls');
-const RECORD = require('../lib/providers/records').get('vidout');
+// Wave 1: the live record runs on the json-source engine (lib/providers/records.json);
+// this file keeps the catalogue-hls record it was built from (providers/legacy/vidout.catalogue.json).
+const frozen = (r) => (r && r.type === 'catalogue-hls' ? r : { ...(r || { id: 'vidout' }), ...require('./legacy/vidout.catalogue.json') });
+const RECORD = frozen(require('../lib/providers/records').get('vidout'));
 // The site's facts: `config` (also served to apps) and `source` (server only).
 const SPEC = { ...RECORD.config, ...RECORD.source };
 
@@ -48,7 +51,7 @@ const _deps = {
 
 // The live record on each call (RECORD is the start-up copy; its source is
 // fixed, but an admin edits label, checks and limits).
-const live = () => require('../lib/providers/records').get('vidout') || RECORD;
+const live = () => frozen(require('../lib/providers/records').get('vidout')) || RECORD;
 const resolver = catalogueHls.create(RECORD, { deps: _deps, limits: _config, current: live });
 
 // Canary validation title: Pushpa 2, the tagged Telugu master.
@@ -94,7 +97,7 @@ function rowFromMaster(masterText, masterUrl, headers = HEADERS) {
 // not-in-catalogue titles tripped vidout's breaker, and Pushpa 2 (its tagged
 // Telugu master) was then skipped for 10 minutes.
 function getVidoutStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
-    return resolver.legacy(tmdbId, mediaType, seasonNum, episodeNum);
+    return resolver.resolveTitle(tmdbId, mediaType, seasonNum, episodeNum);
 }
 
 // resolve(ctx) runs the exported function late-bound, so a caller that

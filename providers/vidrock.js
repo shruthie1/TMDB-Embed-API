@@ -40,6 +40,7 @@ const tsLang = require('../lib/media/tsLanguages');
 const languagesLater = require('../lib/media/languagesLater');
 const { createDropAccount, attach, record: recordDrops } = require('../lib/selfheal/dropAccount');
 const { canonicalLanguage } = require('../utils/streamSchema');
+const { sideCall } = require('../lib/providers/shared/sideCall');
 
 const API_BASE = 'https://vidrock.net';
 const STREAM_KEY = Buffer.from('7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f', 'hex');
@@ -256,13 +257,14 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     // Subtitles: asked now, beside the api call. Never thrown, never cached
     // here; a failure is no subtitles on the row and one log line.
     const subsPath = subtitlesPath(type, id, seasonNum, episodeNum);
-    const subsP = Promise.resolve()
+    const subs = sideCall(() => Promise.resolve()
         .then(() => _deps.fetchSubs(`${SUBS_BASE}${subsPath}`))
         .then(async (r) => {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return parseSubtitles(await r.json());
         })
-        .catch((e) => { console.log(`[vidrock] subtitles ${subsPath}: none (${e.message})`); return []; });
+        .catch((e) => { console.log(`[vidrock] subtitles ${subsPath}: none (${e.message})`); return []; }));
+    subs.start();
 
     // Transport error / non-2xx: unknown, thrown so it is not cached as empty.
     const res = await fetch(`${apiBase()}/api/${path}`, { headers: headers(), signal: AbortSignal.timeout(API_TIMEOUT_MS) });
@@ -419,13 +421,13 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     if (out.length) {
         // A later answer is kept and joins these rows on the next read
         // (languagesLater.subtitlesWithin); the rows never wait longer.
-        const subs = await languagesLater.subtitlesWithin({ provider: 'vidrock', tmdbId: id,
-            title: { type, tmdbId: id, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subsP,
+        const got = await languagesLater.subtitlesWithin({ provider: 'vidrock', tmdbId: id,
+            title: { type, tmdbId: id, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subs.answer(),
             waitMs: Number(process.env.VIDROCK_SUBS_WAIT_MS) || SUBS_WAIT_MS, rows: out });
-        if (subs === null) console.log(`[vidrock] ${id} subtitles: ${subsPath} not answered within the wait (kept if it answers later)`);
-        else if (subs.length) {
-            for (const r of out) r.subtitles = subs.map((x) => ({ ...x }));
-            console.log(`[vidrock] ${id} subtitles: ${subs.length} from ${subsPath}`);
+        if (got === null) console.log(`[vidrock] ${id} subtitles: ${subsPath} not answered within the wait (kept if it answers later)`);
+        else if (got.length) {
+            for (const r of out) r.subtitles = got.map((x) => ({ ...x }));
+            console.log(`[vidrock] ${id} subtitles: ${got.length} from ${subsPath}`);
         }
     }
     if (transient.length) {

@@ -2,8 +2,9 @@
 // json-source: a server that answers JSON (whole body, or embedded in a page)
 // for a title, with either one mp4 per language (`files`) or one HLS master
 // with tagged audio (`master`). Everything site-specific is data in the
-// record's `source`; differences that data cannot state are named hooks
-// (providers/types/jsonSourceHooks.js). docs/provider-architecture.md section 3.
+// record's `source`. docs/provider-architecture.md section 3. This file holds
+// the engine 1 validation and steps; the one flow for every engine is
+// jsonSourceFlow.js (source.engine picks its profile).
 //
 // The engine runs one fixed flow and owns every safety rule:
 //   accepts -> buildRequest -> fetch -> decode -> extract -> pick   (the finder)
@@ -31,30 +32,26 @@
 //   playbackHeaders   headers on every row (an empty object: played with none)
 //   statuses          { notListed: [404], throttled: [429], expired: [] }  expired = refetch the finder once
 //   expiry            { param, addSec }: lib/urlExpiry.js reads it for the record's hostRoutes hosts
-//   hooks             { <point>: <registered name> }
+//   hooks             { <point>: <name> }: no point hook is registered, so any name is refused
 //
 // Engine 2 (docs/provider-engine-spec.md; docs/provider-framework.md "Engine 2 record")
 // adds requests (1 to 3 steps, GET or POST), {title} {year} {v.*} {secret.*},
 // fields.each/parent/languageValue/urlBase, several masters, subtitles.request,
-// secrets and the find hook. Its validator and runtime are in jsonSource2.js.
-// A record with engine 1 runs the engine 1 code below, unchanged.
+// and secrets. Its validator is jsonSource2.js; engine 3 blocks are checked in
+// jsonSource3Check.js and run as steps in jsonSource3.js.
 // Reused record fields: label (row names), checks.runtime (film length check),
 // limits.budgetMs and limits.stepTimeoutMs, hostRoutes (playback route per host,
 // expiry hosts, "new host" log), state and surfaces.
 
-const tagged = require('../../lib/media/taggedHlsRow');
 const template = require('./template');
 const hooks = require('./jsonSourceHooks');
 const { knownLanguage, canonicalLanguage } = require('../../utils/streamSchema');
-const { fromLegacy } = require('../../lib/providers/contract');
-const { createDropAccount, attach, record: recordDrops } = require('../../lib/selfheal/dropAccount');
 
-const ENGINE_VERSION = 2;
+const ENGINE_VERSION = 3;
+// The engine a new admin record opens with. Stays 2 until an engine 3 block is built.
+const FORM_ENGINE = 2;
 const ENGINE_DEFAULTS = Object.freeze({ budgetMs: 12000, stepTimeoutMs: 10000 });
-const HEAD_BYTES = 65535;
-const TEXT_MAX = 1024 * 1024;
 const FILES_MAX = 40;
-const DEFAULT_STATUSES = Object.freeze({ notListed: [404], throttled: [429], expired: [] });
 
 // ---- pure helpers -------------------------------------------------------------
 
@@ -142,7 +139,7 @@ function shapeTags(tracks) {
     return { audio, languages: [...new Set(audio.map((a) => a.language).filter(Boolean))] };
 }
 
-// ---- default hooks ------------------------------------------------------------
+// ---- engine 1 steps (jsonSourceFlow.js calls them) ------------------------------
 
 const DEFAULTS = {
     buildRequest(ctx) {
@@ -235,31 +232,7 @@ const DEFAULTS = {
     },
 };
 
-// ---- rows ---------------------------------------------------------------------
-
-function fileRow(record, link, said, subtitles, tags, headers) {
-    const { original, audioName } = said;
-    const language = original ? null : (said.language && knownLanguage(said.language)) || null;
-    const languages = original ? (tags ? tags.languages : []) : language ? [language] : [];
-    const audio = original && tags ? tags.audio.map((a) => ({ ...a, name: 'Original' })) : [{ language, name: audioName, channels: null, codec: null }];
-    const stated = Number((/\b(2160|1440|1080|720|480|360)p\b/i.exec(String(link.quality || '')) || [])[1]) || 0;
-    const quality = stated ? `${stated}p` : 'Auto';
-    const codec = String(link.codec || '');
-    return {
-        name: `${record.label} | ${quality} | ${audioName}`,
-        title: `${record.label} · ${audioName}${languages.length && languages[0] !== audioName ? ` (${languages.join('/')})` : ''}`,
-        url: link.url, provider: record.id, quality, container: 'mp4',
-        languages, audio, selectableAudio: false,
-        ...(original && tags && languages.length ? { languageSource: 'mp4-tag' } : {}),
-        levels: stated ? [{ height: stated, quality, bandwidth: 0, codecs: null }] : [],
-        ...(/^(h264|avc)/i.test(codec) ? { videoCodec: 'avc' } : /^(h265|hevc)/i.test(codec) ? { videoCodec: 'hevc' } : {}),
-        subtitles: subtitles.map((s) => ({ ...s })),
-        headers: { ...headers },
-    };
-}
-const heightOf = (r) => Number(String(r.quality).replace(/p$/, '')) || 0;
-const throttled = (label, what, res) => Object.assign(new Error(`${label} ${what} HTTP ${res.status}`),
-    { status: res.status, throttleScope: 'provider', retryAfter: Number(res.retryAfter) || 60 });
+// Rows, limits and the reader: jsonSourceParts.js and jsonSourceFlow.js.
 
 // ---- validation -----------------------------------------------------------------
 
@@ -269,8 +242,6 @@ const SOURCE_KEYS = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', '
 const V2_SOURCE_KEYS = Object.freeze(['requests', 'secrets']);
 const V2_FIELD_KEYS = Object.freeze({ files: ['each', 'parent', 'languageValue', 'urlBase'], master: ['list', 'language', 'label', 'urlBase', 'languageValue'] });
 const V2_SUBTITLE_KEYS = Object.freeze(['request', 'urlBase']);
-const LIMIT_RANGE = Object.freeze({ budgetMs: [1000, 20000], stepTimeoutMs: [500, 15000] });
-const clampLimit = (k, v) => Math.min(LIMIT_RANGE[k][1], Math.max(LIMIT_RANGE[k][0], v));
 const engineOf = (source) => (isObjAny(source) && Number.isInteger(source.engine) && source.engine >= 2 ? 2 : 1);
 function isObjAny(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 const REQUIRED = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', 'output', 'fields']);
@@ -282,9 +253,11 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
  * Checks a source against the schema. `c` is lib/providers/schema.js's checker
  * (url, templateText, headers, pattern, err). Every unknown key is an error at its path.
  */
-function checkSource(c, source, { partial = false } = {}) {
+// maxEngine: the newest engine to accept (default ENGINE_VERSION); a record
+// above it is "needs engine N" (a test runs an older client with it).
+function checkSource(c, source, { partial = false, maxEngine = ENGINE_VERSION } = {}) {
     if (!isObj(source)) return c.err('source', 'must be an object');
-    if (engineOf(source) >= 2) return require('./jsonSource2').checkSourceV2(c, source, { partial });
+    if (engineOf(source) >= 2) return require('./jsonSource2').checkSourceV2(c, source, { partial, maxEngine });
     const f = (k) => `source.${k}`;
     const needs2 = (field) => c.err(field, 'needs engine 2');
     const keysOnly = (field, v, allowed) => { for (const k of Object.keys(v)) if (!allowed.includes(k)) c.err(`${field}.${k}`, 'unknown field'); };
@@ -312,7 +285,7 @@ function checkSource(c, source, { partial = false } = {}) {
         switch (k) {
             case 'engine':
                 if (!Number.isInteger(v) || v < 1) c.err(field, 'a whole number from 1');
-                else if (v > ENGINE_VERSION) c.err(field, `needs engine ${v}; this server has engine ${ENGINE_VERSION}`);
+                else if (v > maxEngine) c.err(field, `needs engine ${v}; this server has engine ${maxEngine}`);
                 break;
             case 'accepts':
                 if (!isObj(v)) { c.err(field, 'an object { movie, tv, id }'); break; }
@@ -385,10 +358,10 @@ function checkSource(c, source, { partial = false } = {}) {
                 break;
             case 'hooks':
                 if (!isObj(v)) { c.err(field, 'an object { point: name }'); break; }
-                for (const [hk, hv] of Object.entries(v)) {
+                for (const hk of Object.keys(v)) {
                     if (hooks.POINTS.includes(hk) && !hooks.V1_POINTS.includes(hk)) needs2(`${field}.${hk}`);
                     else if (!hooks.POINTS.includes(hk)) c.err(`${field}.${hk}`, `unknown hook point; points: ${hooks.V1_POINTS.join(', ')}`);
-                    else if (typeof hv !== 'string' || !hooks.get(hk, hv)) c.err(`${field}.${hk}`, `unknown hook; registered: ${hooks.names(hk).join(', ') || 'none'}`);
+                    else c.err(`${field}.${hk}`, 'unknown hook; registered: none');
                 }
                 break;
             case 'budgetMs': case 'stepTimeoutMs': if (!Number.isFinite(v)) c.err(field, 'a number'); break;
@@ -403,7 +376,7 @@ function checkSource(c, source, { partial = false } = {}) {
 }
 
 /** Throws unless the record can run on this engine. Same rules as checkSource, collected. */
-function assertRunnable(record) {
+function assertRunnable(record, { maxEngine = ENGINE_VERSION } = {}) {
     const errors = [];
     const c = {
         err: (field, error) => errors.push(`${field}: ${error}`),
@@ -412,239 +385,19 @@ function assertRunnable(record) {
         headers: (field, v) => { if (!isObj(v)) errors.push(`${field}: must be an object`); },
         pattern: (field, v) => { try { new RegExp(v, 'i'); } catch (e) { errors.push(`${field}: ${e.message}`); } },
     };
-    checkSource(c, record.source || {});
+    checkSource(c, record.source || {}, { maxEngine });
     if (engineOf(record.source) >= 2) require('./jsonSource2').checkRecordV2(c, record);
     if (errors.length) throw Object.assign(new Error(`${record.id}: ${errors.join('; ')}`), { code: 'RECORD_INVALID' });
 }
 
 // ---- the engine -----------------------------------------------------------------
 
-const defaultDeps = () => ({
-    read: (url, opts) => {
-        const sf = require('../../lib/providers/safeFetch');
-        // Engine 2 only: a POST through a reader that cannot send a body would
-        // go out as a bodiless request. Refused until safeFetch.read sends one.
-        if (opts && opts.method && opts.method !== 'GET' && !sf.read.acceptsBody) {
-            return Promise.reject(new Error('POST needs a reader that sends a body'));
-        }
-        return sf.read(url, opts);
-    },
-    imdbOf: (type, tmdbId) => require('../../utils/tmdb').resolveImdbId(type, tmdbId),
-    // Engine 2: {title} {year}. TMDB title (film) or name (series), first 4 of the date.
-    titleInfo: async (type, tmdbId) => {
-        const d = await require('../../utils/tmdb').getDetails(type === 'movie' ? 'movie' : 'tv', tmdbId);
-        if (!d) return null;
-        return { title: (type === 'movie' ? d.title : d.name) || null, year: String((type === 'movie' ? d.release_date : d.first_air_date) || '').slice(0, 4) || null };
-    },
-    // Engine 2: source.secrets values, from env PROVIDER_SECRET_<REF>. Never logged.
-    secret: (ref) => process.env[`PROVIDER_SECRET_${ref}`] || null,
-    runtimeMinutes: (tmdbId) => require('../../lib/selfheal/proof').runtimeMinutes(tmdbId),
-    cachedTags: (url) => require('../../lib/media/mp4AudioProbe').cachedAudioTracks(url),
-    probeLater: (id, tmdbId, cold) => require('../../lib/media/languagesLater').later(id, tmdbId, async () => {
-        const { probeAudioTracks } = require('../../lib/media/mp4AudioProbe');
-        const changed = [];
-        await Promise.all(cold.map(async ({ row, url }) => {
-            const tags = shapeTags(await probeAudioTracks(url, {}).catch(() => null));
-            if (!tags) return;
-            row.audio = tags.audio.map((a) => ({ ...a, name: 'Original' }));
-            if (tags.languages.length) { row.languages = tags.languages; row.languageSource = 'mp4-tag'; }
-            changed.push(row);
-        }));
-        return changed;
-    }),
-    now: () => Date.now(),
-});
-
 /**
- * The resolver for one record: { resolve, legacy, find, readHost }.
- * opts.deps (merged over the defaults), opts.current() (the live record, read
- * on each call), opts.sandbox (patterns run in the pattern worker), opts.trial.
+ * The resolver for one record, every source.engine: jsonSourceFlow.js runs it
+ * ({ resolve, resolveTitle, find, readHost, setup }).
  */
 function create(record, opts = {}) {
-    assertRunnable(record);
-    const current = () => (typeof opts.current === 'function' && opts.current()) || record;
-    const deps = () => ({ ...defaultDeps(), ...(opts.deps || {}) });
-    const patternKey = { key: opts.trial ? `${record.id}:trial` : record.id };
-
-    function hook(rec, point) {
-        const name = rec.source.hooks && rec.source.hooks[point];
-        if (!name) return DEFAULTS[point];
-        const fn = hooks.get(point, name);
-        if (!fn) throw new Error(`${rec.id}: hook ${point} "${name}" is not registered`);
-        return fn;
-    }
-
-    function setup(type, season, episode, tmdbId) {
-        const rec = current();
-        if (rec !== record) assertRunnable(rec);
-        const source = rec.source;
-        // Engine 1 keeps source.budgetMs / stepTimeoutMs, clamped like limits (docs/provider-engine-spec.md section 1).
-        const lim = { ...ENGINE_DEFAULTS, ...(Number.isFinite(source.budgetMs) ? { budgetMs: clampLimit('budgetMs', source.budgetMs) } : {}),
-            ...(Number.isFinite(source.stepTimeoutMs) ? { stepTimeoutMs: clampLimit('stepTimeoutMs', source.stepTimeoutMs) } : {}),
-            ...require('../../lib/providers/records').runLimits(rec), ...(opts.limits || {}) };
-        const d = deps();
-        const signal = AbortSignal.timeout(lim.budgetMs);
-        const label = rec.label || rec.id;
-        const read = async (url, { headers = {}, bytes = false, maxBytes } = {}) => {
-            if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
-            return d.read(url, { signal, headers, timeoutMs: lim.stepTimeoutMs, ...(bytes ? { bytes: true, maxBytes } : { maxBytes: TEXT_MAX }) });
-        };
-        const runPattern = async (src, text) => {
-            if (opts.sandbox) return require('../../lib/providers/patternSandbox').call('fns', 'firstGroup', [src, 'i', require('../../lib/providers/patternSandbox').cut(text)], patternKey);
-            return require('../../lib/providers/patternFns').firstGroup(src, 'i', text);
-        };
-        const statuses = { ...DEFAULT_STATUSES, ...(source.statuses || {}) };
-        const title = { type, season, episode, tmdbId: String(tmdbId) };
-        return { rec, source, d, read, label, statuses, title, runPattern, tag: `[${rec.id}]`, desc: `${type} ${tmdbId}${type === 'tv' ? ` S${season}E${episode}` : ''}` };
-    }
-
-    /** The finder: { kind, links, subtitles } or { notListed, why }. Throws on a broken or throttled answer. */
-    async function find(s, ids) {
-        const ctx = { source: s.source, title: s.title, ids, now: s.d.now(), label: s.label, runPattern: s.runPattern };
-        const req = await hook(s.rec, 'buildRequest')(ctx);
-        if (!req || typeof req.url !== 'string') throw new Error(`${s.label} request could not be built`);
-        const res = await s.read(req.url, { headers: req.headers || {} });
-        if (s.statuses.notListed.includes(res.status)) return { notListed: true };
-        if (s.statuses.throttled.includes(res.status)) throw throttled(s.label, 'request', res);
-        if (res.status !== 200) throw Object.assign(new Error(`${s.label} request HTTP ${res.status}`), { status: res.status });
-        const text = await hook(s.rec, 'decode')(String(res.text == null ? '' : res.text), ctx);
-        if (typeof text !== 'string') throw shapeError(s.label);
-        const root = await hook(s.rec, 'extract')(text, ctx);
-        if (root == null) return { notListed: true };
-        const found = await hook(s.rec, 'pick')(root, ctx);
-        if (!found || found.notListed) return { notListed: true, why: found && found.why };
-        if (!['files', 'master'].includes(found.kind) || !Array.isArray(found.links)) throw shapeError(s.label);
-        const links = found.links.filter((l) => l && httpsLink(l.url));
-        if (!links.length) return { notListed: true };
-        return { kind: found.kind, links, subtitles: Array.isArray(found.subtitles) ? found.subtitles : [] };
-    }
-
-    // A wrong film (the runtime check): every row it found is a `policy` drop,
-    // as catalogue-hls counts one. The contract then says not_listed with
-    // "our filter kept none of N", and the drop account says dropped-all
-    // (no breaker miss). The titleMiss mark stays for older readers.
-    function wrongFilm(s, found) {
-        const acct = createDropAccount(s.rec.id, { tmdbId: s.title.tmdbId });
-        acct.found(found, 'runtime');
-        acct.drop('policy', 'runtime', found);
-        const summary = acct.summary([]);
-        return attach(Object.assign([], { titleMiss: true }), opts.trial ? summary : recordDrops(summary));
-    }
-
-    const runtimeOn = (s) => s.title.type === 'movie' && !(s.rec.checks && s.rec.checks.runtime === false);
-
-    async function readFiles(s, found) {
-        const headers = { ...(s.source.playbackHeaders || {}) };
-        const say = hook(s.rec, 'label');
-        const ctx = { source: s.source, title: s.title, label: s.label };
-        const originalTags = (link, said) => (said.original ? shapeTags(s.d.cachedTags(link.url)) : null);
-        // A hook's answer is data: only these three facts are read, and an
-        // original track is never labelled from its name (fileRow).
-        const said = (await Promise.all(found.links.map((l) => say(l, ctx)))).map((x) => ({
-            original: Boolean(x && x.original),
-            audioName: String((x && x.audioName) || 'Unknown').slice(0, 40),
-            language: x && typeof x.language === 'string' ? x.language : null,
-        }));
-        const rows = found.links.map((l, i) => fileRow(s.rec, l, said[i], found.subtitles, originalTags(l, said[i]), headers));
-        if (!rows.length) return Object.assign([], { notListed: true });
-        // One head read proves the files are there and, for a film, the right one:
-        // the best Telugu file first, else the best file.
-        const pick = [...rows].sort((a, b) => Number(b.languages.includes('Telugu')) - Number(a.languages.includes('Telugu')) || heightOf(b) - heightOf(a))[0];
-        let head;
-        try {
-            head = await s.read(pick.url, { bytes: true, maxBytes: HEAD_BYTES + 1, headers: { ...headers, Range: `bytes=0-${HEAD_BYTES}` } });
-        } catch (e) {
-            throw new Error(`${s.label} file unreachable (${String(e && e.message).slice(0, 60)})`);
-        }
-        if (s.statuses.throttled.includes(head.status)) throw throttled(s.label, 'file', head);
-        if (head.status !== 200 && head.status !== 206) throw new Error(`${s.label} file HTTP ${head.status}`);
-        const bytes = Buffer.isBuffer(head.bytes) ? head.bytes : Buffer.from(head.bytes || []);
-        if (!/ftyp/.test(bytes.subarray(0, 64).toString('latin1'))) throw new Error(`${s.label} file not mp4`);
-        if (runtimeOn(s)) {
-            const { mp4Seconds } = require('../../lib/selfheal/proof');
-            const { runtimeVerdict } = require('../../lib/selfheal/canary');
-            const seconds = mp4Seconds(bytes);
-            const want = await s.d.runtimeMinutes(s.title.tmdbId).catch(() => null);
-            if (runtimeVerdict(seconds, want) === 'mismatch') {
-                console.log(`${s.tag} wrong film ${s.title.tmdbId}: file ${Math.round(seconds / 60)}m vs TMDB ${want}m; rows dropped`);
-                return wrongFilm(s, rows.length);
-            }
-        }
-        const cold = rows.map((row, i) => ({ row, url: found.links[i].url })).filter((x, i) => said[i].original && s.d.cachedTags(found.links[i].url) === undefined);
-        if (cold.length) s.d.probeLater(s.rec.id, s.title.tmdbId, cold);
-        console.log(`${s.tag} ${s.desc}: ${rows.length} file(s) ` + rows.map((r) => `${r.quality}:${r.languages.join('/') || 'und'}`).join(','));
-        return rows;
-    }
-
-    async function readMaster(s, found, refind) {
-        const headers = { ...(s.source.playbackHeaders || {}) };
-        const hosts = (s.rec.hostRoutes || []).map((h) => h.host).filter(Boolean);
-        let master = null;
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const url = found.links[0].url;
-            const host = new URL(url).hostname;
-            if (hosts.length && !hosts.includes(host)) console.log(`${s.tag} master on a new host ${host} for ${s.desc}`);
-            master = await s.read(url, { headers });
-            // An expired link from the finder: one fresh finder answer, then stop.
-            if (!s.statuses.expired.includes(master.status) || attempt === 1) break;
-            console.log(`${s.tag} master ${master.status} for ${s.desc}: finder read again for a fresh link`);
-            found = await refind();
-            if (found.notListed) return Object.assign([], { notListed: true });
-        }
-        if (s.statuses.throttled.includes(master.status)) throw throttled(s.label, 'master', master);
-        if (master.status !== 200) throw Object.assign(new Error(`${s.label} master HTTP ${master.status}`), { status: master.status });
-        const masterUrl = found.links[0].url;
-        const row = tagged.rowFromMaster(master.text, masterUrl, { provider: s.rec.id, display: s.label, headers, subtitles: found.subtitles });
-        if (!row) throw new Error(`${s.label} master has no variants`);
-        if (runtimeOn(s)) {
-            const want = await s.d.runtimeMinutes(s.title.tmdbId).catch(() => null);
-            const rc = await tagged.runtimeCheck(master.text, masterUrl, want, (u) => s.read(u, { headers }));
-            if (rc.verdict === 'mismatch') {
-                console.log(`${s.tag} wrong film ${s.title.tmdbId}: ${Math.round(rc.seconds / 60)}m vs TMDB ${want}m; row dropped`);
-                return wrongFilm(s, 1);
-            }
-            if (rc.seconds) console.log(`${s.tag} ${s.desc} runtime ${Math.round(rc.seconds / 60)}m vs TMDB ${want || '-'}m (${rc.verdict})`);
-        }
-        console.log(`${s.tag} ${s.desc}: 1 master ${row.quality} audio=${row.languages.join('/') || 'und'}`);
-        return [row];
-    }
-
-    /** The host read for a finder's answer. `refind` gives a fresh answer once on an expired link. */
-    function readHost(s, found, refind) {
-        return found.kind === 'master' ? readMaster(s, found, refind) : readFiles(s, found);
-    }
-
-    /** The older form: an array with marks, or a throw. */
-    let engine2 = null;
-    async function legacy(tmdbId, mediaType = 'movie', season = null, episode = null) {
-        if (engineOf(current().source) >= 2) {
-            engine2 = engine2 || require('./jsonSource2').createV2({ record, current, deps, opts, patternKey });
-            return engine2.legacy(tmdbId, mediaType, season, episode);
-        }
-        const type = mediaType === 'movie' ? 'movie' : 'tv';
-        const accepts = current().source.accepts || {};
-        if (!accepts[type]) return Object.assign([], { notListed: true });
-        if (type === 'tv' && !(season && episode)) return Object.assign([], { notListed: true });
-        const s = setup(type, season, episode, tmdbId);
-        const ids = { tmdb: String(tmdbId), imdb: null };
-        if (accepts.id === 'imdb') {
-            ids.imdb = await s.d.imdbOf(type, tmdbId).catch(() => null);
-            if (!ids.imdb) { console.log(`${s.tag} no IMDb id for ${s.desc}`); return Object.assign([], { notListed: true }); }
-        }
-        const found = await find(s, ids);
-        if (found.notListed) {
-            if (found.why) console.log(`${s.tag} not listed ${s.desc}: ${found.why}`);
-            return Object.assign([], { notListed: true });
-        }
-        return readHost(s, found, () => find(s, ids));
-    }
-
-    const resolve = fromLegacy(legacy);
-    return { resolve, legacy, find, readHost, setup };
+    return require('./jsonSourceFlow').create(record, opts, { assertRunnable });
 }
 
-// Shared with jsonSource2.js (engine 2). Not a public interface.
-const _internal = { at, pathFor, firstOf, httpsUrl, httpsLink, rscText, objectAt, shapeError, subtitlesOf, shapeTags, fileRow, heightOf, throttled,
-    FORBIDDEN, PATH, HEAD_BYTES, TEXT_MAX, FILES_MAX, keepFiles, DEFAULT_STATUSES, LIMIT_RANGE, clampLimit, engineOf, isObj, defaultDeps };
-
-module.exports = { create, checkSource, assertRunnable, at, rscText, objectAt, subtitlesOf, shapeTags, ENGINE_VERSION, ENGINE_DEFAULTS, DEFAULTS, _internal };
+module.exports = { create, checkSource, assertRunnable, at, rscText, objectAt, subtitlesOf, shapeTags, ENGINE_VERSION, FORM_ENGINE, ENGINE_DEFAULTS, DEFAULTS };

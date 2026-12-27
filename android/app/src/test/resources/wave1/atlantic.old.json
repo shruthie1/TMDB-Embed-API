@@ -1,0 +1,119 @@
+{
+ "id": "atlantic",
+ "label": "Atlantic",
+ "group": "Atlantic",
+ "type": "json-source",
+ "entry": null,
+ "state": "on",
+ "order": null,
+ "surfaces": {
+  "server": true,
+  "web": true,
+  "apk": true
+ },
+ "resolveOn": "server",
+ "needsProxy": {
+  "web": false,
+  "apk": false
+ },
+ "routeCheckedAt": "2026-12-26",
+ "client": {
+  "race": true,
+  "muxedTs": false
+ },
+ "linkedPage": false,
+ "scored": false,
+ "hostRoutes": [
+  {
+   "host": "bcdnt.hakunaymatata.com",
+   "needsProxy": {
+    "web": false,
+    "apk": false
+   },
+   "why": "2026-12-26: Atlantic files Range 0-1023 206 + ACAO * with no Referer, 429 with a Referer (laptop and VM1); links not IP-bound (laptop link 206 from VM1)."
+  }
+ ],
+ "languages": {
+  "from": "stream",
+  "tagsOnly": false
+ },
+ "checks": {
+  "canary": true,
+  "teluguTitles": false,
+  "runtime": true,
+  "secondTitle": null
+ },
+ "heal": {
+  "auto": [],
+  "path": "none",
+  "why": "one API host and no candidate list; a move shows on the admin page only",
+  "servedToApk": false
+ },
+ "config": {
+  "enabled": true
+ },
+ "source": {
+  "engine": 1,
+  "accepts": {
+   "movie": true,
+   "tv": true,
+   "id": "tmdb"
+  },
+  "base": "https://stream.hls.lol",
+  "requestUrls": {
+   "movie": "{base}/mbox?tmdbId={tmdb}&type=movie",
+   "tv": "{base}/mbox?tmdbId={tmdb}&type=tv&seasonId={season}&episodeId={episode}"
+  },
+  "requestHeaders": {
+   "Accept": "application/json"
+  },
+  "extract": {
+   "from": "json"
+  },
+  "pick": {
+   "item": ""
+  },
+  "output": "files",
+  "fields": {
+   "list": "tracks",
+   "url": "url",
+   "quality": "quality",
+   "language": "lang",
+   "codec": "codec",
+   "kind": "kind",
+   "mode": "mode"
+  },
+  "fileKind": "mp4",
+  "subtitles": {
+   "list": "subtitles",
+   "url": [
+    "url"
+   ],
+   "languageHint": [
+    "lang"
+   ],
+   "label": [
+    "label",
+    "lang"
+   ],
+   "idPrefix": "atl-sub"
+  },
+  "originalAudio": [
+   "original"
+  ],
+  "playbackHeaders": {},
+  "statuses": {
+   "notListed": [
+    404
+   ],
+   "throttled": [
+    429
+   ],
+   "expired": []
+  },
+  "expiry": {
+   "param": "t",
+   "addSec": 10500
+  }
+ }
+}

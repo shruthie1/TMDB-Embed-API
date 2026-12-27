@@ -18,7 +18,7 @@ const FILELESS_TYPES = Object.freeze(['json-source']);
 const fileless = (id) => records.isCustom(id) || FILELESS_TYPES.includes((records.get(id) || {}).type);
 function getProviderFiles() {
   return records.serverOrder().map((id) => (fileless(id)
-    ? { name: id, file: `custom:${id}`, functionName: 'legacy', custom: true }
+    ? { name: id, file: `custom:${id}`, functionName: 'resolveTitle', custom: true }
     : { name: id, file: `${id}.js`, functionName: records.get(id).entry }));
 }
 // The list follows admin changes (records.live): the same list while none lands.
@@ -38,7 +38,7 @@ function customDeps(record) {
   };
 }
 const CUSTOM_TYPES = Object.freeze(['embed-hls', 'catalogue-hls', 'linked', 'json-source']);
-/** The resolver of a data-type record ({ resolve, legacy }), built by its type. Throws on a bad record. */
+/** The resolver of a data-type record ({ resolve, resolveTitle }), built by its type. Throws on a bad record. */
 function customResolver(record, opts = {}) {
   if (!CUSTOM_TYPES.includes(record.type)) throw new Error(`${record.id}: type ${record.type} cannot run from a record`);
   // sandbox: admin patterns run in the pattern worker with a hard time limit.
@@ -57,7 +57,7 @@ function customModule(id) {
   let module = null;
   try {
     const r = customResolver(record, records.isShipped(id) ? { current: () => records.get(id) } : {});
-    module = { resolve: r.resolve, legacy: r.legacy };
+    module = { resolve: r.resolve, resolveTitle: r.resolveTitle };
     records.noteBuild(id, record, null);
   } catch (e) {
     console.error(`Failed to build custom provider ${id}:`, e.message);
@@ -338,7 +338,9 @@ async function healNowIn(name, kind) {
 function verifyTitleOf(name) {
   const info = providerInfos().find((p) => p.name === String(name).toLowerCase());
   const module = info && loadProvider(info.file);
-  return (module && module.UPSTREAM && module.UPSTREAM.verifyTitle) || (module && module.CANARY_TITLE) || null;
+  // A record with no code file names its title in checks.verifyTitle (wave 1).
+  const own = (records.get(name) || {}).checks;
+  return (module && module.UPSTREAM && module.UPSTREAM.verifyTitle) || (module && module.CANARY_TITLE) || (own && own.verifyTitle) || null;
 }
 
 /**
@@ -377,12 +379,23 @@ const TMDB_LOOKUPS = {
 function runEngine(info, module, title) {
   return require('../lib/net/addressGuard').asProvider(() => runEngineIn(info, module, title));
 }
+const legacyMissing = new Set();
 async function runEngineIn(info, module, title) {
   const old = module[info.functionName];
   if (engineOf(info.name) === 'legacy') {
-    const kept = path.join(__dirname, 'legacy', info.file);
-    const fn = require('fs').existsSync(kept) ? require(kept)[info.functionName] : old;
-    return fn(title.tmdbId, title.type, title.season, title.episode);
+    // A record with no code file (json-source): its kept file is providers/legacy/<id>.js,
+    // function record.entry or resolveTitle. None kept: one log line, the engine runs.
+    if (info.custom) {
+      const rec = records.get(info.name) || {};
+      const keptFile = path.join(__dirname, 'legacy', `${info.name}.js`);
+      const fn = records.isShipped(info.name) && require('fs').existsSync(keptFile) ? require(keptFile)[rec.entry || 'resolveTitle'] : null;
+      if (typeof fn === 'function') return fn(title.tmdbId, title.type, title.season, title.episode);
+      if (!legacyMissing.has(info.name)) { legacyMissing.add(info.name); console.warn(`legacy ${info.name}: no kept file`); }
+    } else {
+      const kept = path.join(__dirname, 'legacy', info.file);
+      const fn = require('fs').existsSync(kept) ? require(kept)[info.functionName] : old;
+      return fn(title.tmdbId, title.type, title.season, title.episode);
+    }
   }
   const resolve = typeof module.resolve === 'function' ? module.resolve : contract.fromLegacy(old);
   const ctx = contract.createContext({ title, record: records.get(info.name), lookups: TMDB_LOOKUPS });

@@ -12,13 +12,13 @@
 //   seasons                 field names in that array: {season, episodes, episode, url, subtitles}
 //   notListedStatus         page HTTP statuses that mean "no such title" (kept out of the breaker)
 //   subtitles               {pattern, languages, idPrefix}, or null for none
-//   budgetMs, stepTimeoutMs optional; clamped by lib/mmhub/extractorConfig.js
+//   budgetMs, stepTimeoutMs optional; clamped by lib/media/runConfig.js
 //
 // A live config layer (resolve-config, selfheal) may override any of these at
 // call time, as before. Language comes only from the master
-// (lib/media/taggedHlsRow.js); the page's own labels are never used.
+// (lib/media/masterRow.js); the page's own labels are never used.
 
-const tagged = require('../../lib/media/taggedHlsRow');
+const tagged = require('../../lib/media/masterRow');
 const template = require('./template');
 const sandbox = require('../../lib/providers/patternSandbox');
 const { fromArray, failure } = require('../../lib/providers/contract');
@@ -161,7 +161,7 @@ function create(record, opts = {}) {
     const run = (fn, args) => (opts.sandbox ? sandbox.call('embed-hls', fn, args, patternKey) : PURE[fn](...args));
 
     /** The older form: an array with marks, or a throw. Same answers as providers/insertunit.js gave. */
-    async function legacy(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null, imdbLookup = null) {
+    async function resolveTitle(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null, imdbLookup = null) {
         const d = deps();
         const type = mediaType === 'tv' ? 'tv' : 'movie';
         if (type === 'tv' && !(seasonNum && episodeNum)) {
@@ -169,12 +169,11 @@ function create(record, opts = {}) {
             return [];
         }
         const rec = current();
-        const lim = require('../../lib/providers/records').runLimits(rec);
-        const config = require('../../lib/mmhub/extractorConfig').current(record.id, { ...defaults, ...lim }, { ...(opts.limits || {}), ...lim });
+        const config = require('../../lib/media/runConfig').recordConfig(record.id, rec, defaults, opts.limits || {});
         if (!config.enabled) return Object.assign([], { notListed: true });
         const t0 = Date.now();
         const deadline = t0 + config.budgetMs;
-        const left = () => require('../../lib/mmhub/extractorConfig').remaining(deadline, config.stepTimeoutMs);
+        const left = () => require('../../lib/media/runConfig').remaining(deadline, config.stepTimeoutMs);
         const pageTemplate = (type === 'tv' && config.pageUrls && config.pageUrls.tv) || (config.pageUrls || shipped.pageUrls).movie;
         const wants = template.placeholders(pageTemplate);
         let imdb = null;
@@ -230,11 +229,11 @@ function create(record, opts = {}) {
     async function resolve(ctx) {
         const { type, tmdbId, season, episode } = ctx.title;
         try {
-            return fromArray(await legacy(tmdbId, type, season || null, episode || null, ctx.imdbId || null));
+            return fromArray(await resolveTitle(tmdbId, type, season || null, episode || null, ctx.imdbId || null));
         } catch (e) { return failure(e); }
     }
 
-    return { resolve, legacy };
+    return { resolve, resolveTitle };
 }
 
 const PURE = { masterFromPage, seasonsFromPage, subtitlesFromPage };

@@ -8,7 +8,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { canonicalLanguage, normaliseStream, isoLanguageName } = require('../utils/streamSchema');
-const tagged = require('../lib/media/taggedHlsRow');
+const tagged = require('../lib/media/masterRow');
 const JVM = require('./fixtures/jvmLanguageNames.json');
 const { NOT_ONE_LANGUAGE } = require('../utils/streamSchema');
 

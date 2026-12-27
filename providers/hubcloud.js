@@ -6,7 +6,8 @@ const player = require('../lib/mmhub/hubcloudPage');
 const { fetchPublic, publicBase } = require('../lib/mmhub/publishedSources');
 const { quotaError } = require('../lib/mmhub/upstreamFailure');
 const redirectMove = require('../lib/selfheal/redirectMove');
-const { rowFromMaster, runtimeCheck } = require('../lib/media/taggedHlsRow');
+const { rowFromMaster, runtimeCheck } = require('../lib/media/masterRow');
+const relayHosts = require('../lib/media/relayHosts');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // sealSecrets: the v2 seal secret, first is current, the rest are fallbacks
@@ -33,29 +34,13 @@ const limitedUntil = new Map();
 // Master hosts: a title lists a primary host and up to 3 relays (`rv`) that
 // serve the same path. Like player.js (pa_q), a host that failed is skipped
 // for 12 h and the last host that worked goes first when a title lists it.
-// Hosts are only reordered or skipped, never added.
-const BAD_HOST_MS = 12 * 3600 * 1000;
-const BAD_HOST_MAX = 64;
-const badHosts = new Map();
-let goodHost = null;
-function markBad(host, ms = BAD_HOST_MS) {
-    if (!badHosts.has(host) && badHosts.size >= BAD_HOST_MAX) badHosts.delete(badHosts.keys().next().value);
-    badHosts.set(host, Math.max(badHosts.get(host) || 0, _deps.now() + ms));
-    if (goodHost === host) goodHost = null;
-}
-function hostOrder(url, relays) {
-    const primary = new URL(url).origin;
-    const all = [primary, ...relays.filter(h => h !== primary)];
-    const now = _deps.now();
-    for (const [host, until] of badHosts) if (until <= now) badHosts.delete(host);
-    let order = all.filter(h => !badHosts.has(h));
-    // Every listed host failed lately: try them all in page order instead of
-    // giving up on the title for 12 h.
-    if (!order.length) order = all;
-    if (goodHost && order.includes(goodHost)) order = [goodHost, ...order.filter(h => h !== goodHost)];
-    return order;
-}
-const isPlaylist = text => typeof text === 'string' && text.replace(/^\uFEFF/, '').trimStart().startsWith('#EXTM3U');
+// Hosts are only reordered or skipped, never added. The rules are the shared
+// lib/media/relayHosts.js; every listed host failed lately: all are tried in
+// page order instead of giving up on the title for 12 h.
+const hostState = relayHosts.newState();
+const markBad = (host, ms = relayHosts.BAD_HOST_MS) => relayHosts.markBad(hostState, host, ms, _deps.now());
+const hostOrder = (url, relays) => relayHosts.hostOrder(hostState, url, relays, _deps.now());
+const { isPlaylist } = relayHosts;
 
 function active(signal) { if (signal.aborted) throw signal.reason || new Error('HubCloud cancelled'); }
 function notListed() { return Object.assign([], { notListed: true }); }
@@ -74,13 +59,13 @@ async function readMaster(url, relays, read, signal) {
     let last;
     for (const host of hostOrder(url, relays)) {
         active(signal);
-        const target = new URL(url);
-        const candidate = host + target.pathname + target.search;
+        const candidate = relayHosts.onHost(host, url);
         try {
             const master = await read(candidate);
             if (!isPlaylist(master.text)) throw new Error('HubCloud master is not a playlist');
-            badHosts.delete(host);
-            goodHost = new URL(master.url).origin === host ? host : goodHost;
+            relayHosts.markGood(hostState, host, master.url);
+            // An unreadable final URL still fails this host, as before.
+            if (!URL.canParse(master.url)) throw new TypeError('Invalid URL');
             return master;
         } catch (error) {
             active(signal);
@@ -193,7 +178,7 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
                 if (quota) {
                     // Only the configured origin's own 429 starts the provider
                     // cooldown (provider-scope throttle). A relay or CDN 429 is
-                    // that host's: it is skipped like a failed host (badHosts),
+                    // that host's: it is skipped like a failed host (hostState.bad),
                     // and HubCloud keeps serving (review 2026-12-19 finding 3).
                     const from = new URL(url).origin;
                     // The moved player host is this provider's too (review 2026-12-24).
@@ -303,8 +288,8 @@ async function getHubcloudStreams(tmdbId, mediaType = 'movie', season = null, ep
     } finally { clearTimeout(timeout); }
 }
 
-module.exports = { getHubcloudStreams, CONFIG_DEFAULTS, _deps, _reset: () => { limitedUntil.clear(); badHosts.clear(); goodHost = null; },
-    _hosts: () => ({ bad: [...badHosts.keys()], good: goodHost }),
+module.exports = { getHubcloudStreams, CONFIG_DEFAULTS, _deps, _reset: () => { limitedUntil.clear(); hostState.bad.clear(); hostState.good = null; },
+    _hosts: () => ({ bad: [...hostState.bad.keys()], good: hostState.good }),
     // Rate-limit state in and out of an admin test child (lib/providers/throttles.js).
     throttle: { get: () => Object.fromEntries(limitedUntil),
         absorb: (o) => { for (const [k, v] of Object.entries(o || {})) if (v > (limitedUntil.get(k) || 0) && (limitedUntil.has(k) || limitedUntil.size < 32)) limitedUntil.set(k, v); } },

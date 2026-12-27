@@ -25,11 +25,11 @@ test('2: a test resolver of a linked provider never changes what the live one fe
         const deps = (who) => ({ resolveLinked: async (url) => { starts.push(`${who} ${url}`); return [{ url: 'https://cdn.example/m.m3u8', provider: 'lnkp' }]; },
             imdbOf: async () => 'tt1', read: async () => ({}), fetchPage: async () => ({ status: 200, text: '' }) });
         const rec = (pattern) => ({ id: 'lnkp', label: 'L', type: 'linked', state: 'on', config: {},
-            source: { base: 'https://good.example', directUrls: { movie: '{base}/e/{tmdb}?k={key}' }, keyParam: 'k', linkFinderServer: pattern } });
+            source: { base: 'https://good.example', directUrls: { movie: '{base}/e/{tmdb}?k={key}' }, keyParam: 'k', linkFinderServer: pattern, cataloguePage: 'multimovies' } });
         const live = linked.create(rec('GoodServer'), { deps: deps('live') });
-        await live.legacy('1', 'movie');
-        await linked.create(rec('OtherServer'), { deps: deps('test') }).legacy('1', 'movie');
-        await live.legacy('1', 'movie');
+        await live.resolveTitle('1', 'movie');
+        await linked.create(rec('OtherServer'), { deps: deps('test') }).resolveTitle('1', 'movie');
+        await live.resolveTitle('1', 'movie');
         assert.deepEqual(starts, ['live https://good.example/e/1?k=goodkey', 'test https://other.example/e/1?k=otherkey', 'live https://good.example/e/1?k=goodkey']);
     } finally { lf.server = saved; }
 });
@@ -46,7 +46,7 @@ test('2: an admin test of a catalogue provider stores no drop account for the li
                 primaryFolder: 'hls', extraFolders: ['other'], rejectLinkPatterns: ['\\.mp4$'] } };
         const deps = { fetchText: async (url) => (url.includes('/hls/') ? { status: 404, text: '' } : { status: 200, text: JSON.stringify('https://x.example/a.mp4') }),
             runtimeMinutes: async () => null };
-        for (const trial of [true, false]) await cat.create(record, { deps, trial }).legacy('1', 'movie');
+        for (const trial of [true, false]) await cat.create(record, { deps, trial }).resolveTitle('1', 'movie');
         assert.equal(puts.length, 1, 'only the live run stores its drop account');
     } finally { st.selfhealDropsPut = savedPut; }
 });
@@ -84,7 +84,7 @@ test('4: a custom provider runs its patterns in the worker, on a page cut to the
         source: { base: 'https://a.example', pageUrls: { movie: '{base}/p/{tmdb}' }, hlsPatterns: ['hls:\\s*"((a|aa)+)"'] } };
     const deps = { fetchText: async () => ({ status: 200, text: `player({ hls: "${'a'.repeat(60)}!` }), imdbOf: async () => 'tt1', runtimeMinutes: async () => null };
     try {
-        await assert.rejects(embed.create(record, { deps, sandbox: true }).legacy('1', 'movie'), /ran over 250 ms/);
+        await assert.rejects(embed.create(record, { deps, sandbox: true }).resolveTitle('1', 'movie'), /ran over 250 ms/);
         assert.equal(sandbox.cut('x'.repeat(sandbox.TEXT_MAX + 5)).length, sandbox.TEXT_MAX);
     } finally { sandbox._stop(); }
 });
@@ -199,6 +199,6 @@ test('9: a data type runs with the record limits', async () => {
     const record = { id: 'limp', label: 'L', type: 'embed-hls', state: 'on', checks: { runtime: false }, limits: { budgetMs: 1000, stepTimeoutMs: 700 },
         source: { base: 'https://a.example', pageUrls: { movie: '{base}/p/{tmdb}' }, hlsPatterns: ['hls:"([^"]+)"'] } };
     const deps = { fetchText: async (url, h, ms) => { seen.push(ms); return { status: 200, text: '' }; }, imdbOf: async () => 'tt1', runtimeMinutes: async () => null };
-    await embed.create(record, { deps }).legacy('1', 'movie');
+    await embed.create(record, { deps }).resolveTitle('1', 'movie');
     assert.ok(seen.length && seen.every((ms) => ms <= 700), `step timeouts ${seen.join(',')}`);
 });

@@ -1,13 +1,13 @@
 # json-source engine 2
 
-Engine 2 is built. Node runs it in `providers/types/jsonSource2.js` (engine 1 records stay in `providers/types/json-source.js`). The app runs it in `android/app/src/main/java/com/chitram/app/engine/`. Both follow this file. Shared test vectors: `test/fixtures/engine-shared/`. Overview: [provider-framework.md](provider-framework.md), section 10.
+Engine 2 is built. Node runs engine 1, 2 and 3 in one flow, `providers/types/jsonSourceFlow.js`: `profileOf(source.engine)` picks the settings, and `resolveTitle` is the one title start. Validation: `providers/types/json-source.js` (engine 1), `providers/types/jsonSource2.js` (engine 2), `providers/types/jsonSource3Check.js` (engine 3 blocks). The app runs the same flow in `android/app/src/main/java/com/chitram/app/engine/JsonSourceEngine.kt`. Both follow this file. Engine 3 blocks: [provider-engine3-spec.md](provider-engine3-spec.md). Shared test vectors: `test/fixtures/engine-shared/`. Overview: [provider-framework.md](provider-framework.md), section 10.
 
 ## 0. Rules that hold everywhere
 
 - A record with `source.engine: 1` runs exactly as engine 1. Same rows, same errors, same logs.
 - Every key in section 2 marked **v2** needs `engine: 2`. With `engine: 1` it is an error: `<path>: needs engine 2`.
 - An engine that is older than `source.engine` skips that record only and logs `needs engine N`.
-- No scripts, no expressions. Hooks are names from a fixed registry (section 5).
+- No scripts, no expressions. A record can name no point hook (section 5). An engine 3 block may name a block hook from a fixed registry.
 - Unknown key, unknown hook, unknown placeholder, or a value the engine would ignore: error naming the path.
 - Engine 2 key names are final. Engine 3 adds capability blocks; it renames nothing (`requests` stays, it is what engine 3 calls `find.steps`).
 - Capability blocks (section 10) live inside `source` and need `source.engine: 3`. At record top level they are refused: `<block>: a capability block lives inside source and needs source.engine 3`. `heal` and `languages` are record fields today and keep that meaning at top level.
@@ -33,7 +33,7 @@ Engine 2 is built. Node runs it in `providers/types/jsonSource2.js` (engine 1 re
 
 | Key | Engine | Type | Meaning |
 |---|---|---|---|
-| `engine` | 1 | int 1..2 | version the record needs |
+| `engine` | 1 | int 1..3 | version the record needs |
 | `accepts` | 1 | `{ movie: bool, tv: bool, id: 'tmdb'\|'imdb' }` | titles it serves |
 | `base` | 1 | https url | `{base}` |
 | `requestUrls` | 1 | `{ movie?, tv? }` templates | one GET. Not allowed together with `requests` |
@@ -50,7 +50,7 @@ Engine 2 is built. Node runs it in `providers/types/jsonSource2.js` (engine 1 re
 | `statuses` | 1 | 2.6 | |
 | `expiry` | 1 | `{ param, addSec }` | |
 | `secrets` | **v2** | `{ <name>: <REF> }` up to 3 | 2.7 |
-| `hooks` | 1 | `{ <point>: <name> }` | section 5 |
+| `hooks` | 1 | `{ <point>: <name> }` | refused: no point hook is registered (section 5) |
 | `budgetMs`, `stepTimeoutMs` | 1 only | number | refused with engine 2 |
 
 ### 2.1 `requests[i]` (v2)
@@ -67,7 +67,7 @@ Engine 2 is built. Node runs it in `providers/types/jsonSource2.js` (engine 1 re
 ```
 
 - Steps run in order. A step's `take` values are available to every later step, to `subtitles.request`, and to `fields.urlBase`, as `{v.<valueName>}`. Value names are unique across steps.
-- The last step's root goes to `pick` (or to the `pick` hook).
+- The last step's root goes to `pick`.
 - `choose`: the first item of `list` (array) whose every `where` holds. Compare: both sides as strings (section 3.2), trimmed, case-insensitive. No item matches: **not listed** (`why: no match in <step>`). `list` not an array: shape changed.
 - `take` path missing or blank: **not listed** (`why: <step> has no <valueName>`).
 - A step with no `choose` and no `take` that is not the last step is an error.
@@ -165,37 +165,33 @@ v1 keys + **v2** `request`, `urlBase`.
 
 1. Gate: `accepts`, season and episode present for a series.
 2. Ids: tmdb; imdb when `accepts.id: imdb` or any template uses `{imdb}`; title and year only when a template uses them. A missing one: not listed with a reason.
-3. Find: `hooks.find` if named, else `requests` in order (or the v1 `requestUrls` single GET).
-4. Per step: `buildRequest` hook (optional) -> request -> statuses -> `decode` -> `extract` -> `choose` -> `take`.
+3. Find: `requests` in order (or the v1 `requestUrls` single GET).
+4. Per step: request -> statuses -> `extract` -> `choose` -> `take`.
 5. `pick` on the last root -> `{ kind: 'files'|'master', links, subtitles }` or not listed.
 6. Proof (section 6).
 7. Subtitle request, if any.
-8. `label` on the whole list of links (section 5).
+8. Label the whole list of links (`originalAudio`, the language field).
 9. Read: files: one head read of the best link (Telugu first, then height), mp4 check, runtime check, later tag probe (as v1). Masters: read every master (in parallel, within the budget). A master that fails is dropped and named in the log (`<tag> master <i> failed: <reason>`); rows of the others are kept. All fail: the first failure is the error. Runtime check on the first Telugu master, else the first master. The length rule is in section 6.
 10. Rows: one row per file; one row per master (`rowFromMaster`). A master with its own audio `LANGUAGE` tags keeps them. A master with none takes the link's stated language (`fields.language`, else `languageValue`), canonicalised; else stays unknown. Nothing is removed.
 11. Expired (status in `expired`) on a master: one fresh find, as v1.
 
 Failures: not listed (no count) / throttled (no count, `throttleScope: provider`) / broken, shape changed, timeout, missing secret, hook crash (counts). Partial (some masters or the subtitle request failed): rows kept, failed part named.
 
-## 5. Hooks (v2 contract)
+## 5. Hooks
 
-Points: `buildRequest`, `find`, `decode`, `extract`, `pick`, `label`.
+Point hooks are removed. None ever shipped. Node and the app keep the six point names (`buildRequest`, `find`, `decode`, `extract`, `pick`, `label`) only for the error text:
 
-| Point | Signature | Returns |
-|---|---|---|
-| `buildRequest` | `(ctx)` ctx.step = the step | `{ method, url, headers, body }` |
-| `find` | `(ctx)` | root object for `pick`, or `null` = not listed. Replaces step 3/4 |
-| `decode` | `(text, ctx)` | string |
-| `extract` | `(text, ctx)` | object or null |
-| `pick` | `(root, ctx)` | as engine 1 `pick` |
-| `label` | `(links, ctx)` (whole list) | array, same length: `{ audioName, language, original }` |
+- An unknown point: `source.hooks.<point>: unknown hook point; points: buildRequest, find, decode, extract, pick, label`.
+- A known point: `source.hooks.<point>: unknown hook; registered: none` (app: `unknown hook; this app has: none`).
+- The flow calls no point hook. `hooks.describe()` returns `{}`, so the admin hook lists are empty.
+- The `not with hooks.find`, `not with hooks.pick` and `not with hooks.extract` rules stay, so their saved texts hold.
 
-`ctx` = `{ source, title: { type, season, episode, tmdbId }, ids: { tmdb, imdb, title, year }, values (taken v.*), now, label, request, secret, runPattern }`.
+Block hooks remain. An engine 3 block names one: today only `decode.hook` (Node registry `jsonSourceHooks.getBlock('decode', name)`, one hook, `sealedPage`; the app has none). Contract: [provider-engine3-spec.md](provider-engine3-spec.md), section 2.8.
+
+`ctx` for a block hook = `{ source, title: { type, season, episode, tmdbId }, ids: { tmdb, imdb, title, year }, values (taken v.*), now, label, request, secret, runPattern }` plus `deadline`, `signal`, `maxIterations`, `secretNames`.
 - `ctx.request({ method, url, headers, body })` -> `{ status, text, url }`. The engine applies https, address guard, the step timeout, the budget, 1 MB text cap, statuses for throttle. At most 6 calls per title. Hooks never open connections.
 - A hook's answer is data. The engine checks it; a bad answer is shape changed. A hook throwing counts against the server and the hook name is logged.
-- A hook cannot remove a proof check, and `label` cannot give a language for an `original` link (only file tags can).
-- Engine-1 records keep the per-link `label(link, ctx)` call. Engine 2 records get the whole-list form.
-- `hooks.describe()` -> `{ <point>: [{ name, about }] }` for the admin hook lists.
+- A hook cannot remove a proof check.
 - Hook names say what the hook does (`decrypt.aesCbc`, `decrypt.module`, `sealedPage`, `computeProof`, `findKey`), never which site uses it. The registry refuses a name that holds a record id (shipped or retired, 4 characters or more, case and `.`/`-` ignored), a name that ends like a host (`.com`, `.net`, `.io` and similar), and a name outside 1 to 40 of `A-Z a-z 0-9 . -` starting with a letter. Node `jsonSourceHooks.nameProblem`, app `SourceSpec.hookNameProblem`; shared cases `test/fixtures/engine-shared/hooknames.json`.
 
 ## 6. Proof (identity)
@@ -209,11 +205,12 @@ Points: `buildRequest`, `find`, `decode`, `extract`, `pick`, `label`.
   - 0.6 to 0.82 (and at least 40 min, or 0.6 x runtime for a film under 40 min): a shorter copy. Rows are kept. The measured row carries `durationSec` (0.1 s). The answer's `sameNameFilm` and `lengthSuspect` (server `lib/media/filmIdentity.js`) and the players' strict rule then decide. The engine never drops it.
   - Below that: wrong film. Every row is a `policy` drop (`runtime`).
   - Length unknown: rows kept, no mark.
+  - The rule is one function with a per-record setting, `lengthRule` (`lib/media/masterRow.js` `lengthVerdict`, `lengthRuleOf`; app `engine/parts/MasterRow.kt`): `twoLevel` for engine 2 and 3, `oneLevel` for engine 1, catalogue-hls, linked and embed-hls. It is resolved from the record, never stored.
   - Engine 1 keeps one level (0.82). The server's code resolvers also drop under 0.82 today; the app's resolvers keep 0.6 to 0.82. Engine 2 keeps and marks, so no row is lost while the two differ.
 
 ## 7. Admin contract (server <-> web form)
 
-- `GET /providers` adds `jsonSource: { engine: 2, hooks: hooks.describe(), placeholders: [...] }` and `broken: [ { id, error, schemaVersion, provider } ]`. `provider` is the admin row of that id, for undo, delete and history. A broken record is listed only in `broken`, never in `providers`.
+- `GET /providers` adds `jsonSource: { engine: 2, maxEngine: 3, hooks: {}, placeholders: [...] }` (`engine` is the form default, `maxEngine` the server's `ENGINE_VERSION`) and `broken: [ { id, error, schemaVersion, provider } ]`. `provider` is the admin row of that id, for undo, delete and history. A broken record is listed only in `broken`, never in `providers`.
 - Create, edit, test, enable, disable, delete, undo: the same routes as every other type.
 - `POST /providers/test` and `/providers/:id/test` with no title run the film test (default RRR 579974) and, when `accepts.tv`, a series test (default from the record test defaults). Answer: `{ test: { passed, film: <result>, series: <result>|null } }`. Each result: `{ passed, videoBytes, languages, qualities, proof, steps, title, advice }`.
 - Turning on (`state: 'on'`) needs a fresh pass (24 h, this exact content) of the film test and, when `accepts.tv`, the series test, each having read real video bytes (master, variant, segment). Else 409 `TEST_REQUIRED` naming the missing part.
@@ -221,7 +218,7 @@ Points: `buildRequest`, `find`, `decode`, `extract`, `pick`, `label`.
 
 ## 8. What engine 2 does not do (engine 3)
 
-`session`, `prove`, `rowKey`, racing or in-turn sources, late rows, `delegate`, heal modes. Shapes 5 (iframe embeds of other servers) and 8 (raced mirrors, inline playlist) stay "cannot" in engine 2. Engine 3 brings them as capability blocks (section 10).
+Engine 2 has no capability blocks. Engine 3 adds the built blocks in [provider-engine3-spec.md](provider-engine3-spec.md): in-turn and hedged sources, relay hosts, followed moves, title search, page proof, the decode block and `heal.redirectMove`. Not built in any engine: `session`, `rowKey`, racing or phased sources, late rows, `delegate`, the other heal modes. Shapes 5 (iframe embeds of other servers) and 8 (raced mirrors, inline playlist) stay "cannot".
 
 ## 9. Details both engines follow
 
@@ -257,23 +254,37 @@ Rows and requests:
 - A device app skips a record with `secrets` and logs `<id>: server only (secrets)`. `resolveOn` `device` or `both` with `secrets` is refused at save.
 - A template needs `{title}` or `{year}` and TMDB has none: not listed, no request sent, no count.
 
-## 10. Rules that cannot be turned off (engine 3 capability flow)
+## 10. Engine 3 capability flow
 
-Engine 3 runs the general flow in [provider-framework.md](provider-framework.md), section 11. A record turns a capability on by writing its block inside `source`. These rules hold whatever a record writes:
+Engine 3 runs the general flow in [provider-framework.md](provider-framework.md), section 11. The contract as built is [provider-engine3-spec.md](provider-engine3-spec.md). A record turns a capability on by writing its block inside `source`, with `source.engine: 3`.
+
+Built keys (Node `jsonSource3Check.BUILT`, app `Capabilities.KEYS`). Each block also takes `on`: `server`, `device` or `both`; every block that sets `on` must set the same value.
+
+| Block | Built keys |
+|---|---|
+| `gate` | `coolDown` {maxSec} |
+| `ids` | `imdb` {required, optional, fallback, waitMs} |
+| `hosts` | `followMove` {}, `relays` {from, max} or {list}, `badHostMs` |
+| `find` | `retry` {on, times, delayMs}, `titleSearch` {step, list, title, year, spellings {withYear}} |
+| `decode` | `hook`, `into`, `secrets`, `maxIterations` |
+| `pageProof` | `idOnPage` {path, required, whenPresent}, `episodeOnPage` {season, episode, kind, filmKind}, `sameTitle` {yearSlack} |
+| `sources` | `mode` (`all`, `inTurn`, `hedge`), `afterMs`, `askEach` {as, list, fromStep} |
+| `lengthProof` | `pageRuntime`, `perSource` |
+| `heal` | `redirectMove` {} |
+| `media` | `readHeaders` |
+| inside engine 2 keys | `pick.answerOk`, `fields.thumbs` {vtt, sprite}, `requests[i].extract` {from: `script`, names} |
+
+Not built: `session`, `languages`, `verify`, `finish`, `late`, `delegate`, `throttle`, `playback`, and every other key of a built block. Each is refused as `<path>: unknown field`. Two texts stay `not built yet` because saved cases check them: `source.find.mode` and `source.sources.mode` `race` or `phased`. There is no `lengthProof.runtime` key: record `checks.runtime` is the switch.
+
+Rules that hold whatever a record writes:
 
 | Step | Always |
 |---|---|
 | `hosts` | The address guard on every hop |
 | `find` | Secrets go only to listed origins |
 | `decode` | 1 MB cap |
-| `pick` | The cut of files (40) and masters keeps Telugu first, then one per language, and is logged |
-| `sources` | One source failing is partial, and named |
-| `media` | A row keeps the headers that worked |
-| `lengthProof` | Two levels on Node and the app: under 0.6 or 40 min is wrong film, dropped; 0.6 to 0.82 is a shorter copy, kept with `durationSec` |
-| `languages` | No invented language for an original link; no language dropped without a stated reason |
-| `verify` | Slow is not dead; 401, 403, 429 and timeouts are unknown, never dead; reads use the row's own headers |
-| `finish` | Merge by source key unites languages, audio and subtitles, and never merges rows whose headers differ; a late subtitle answer is patched into the saved answer, else the answer is marked partial |
-| `late` | Late rows pass `pageProof` to `finish` like other rows; the late store and partial heal work for any record id |
-| `delegate` | The child's languages, language source, audio, subtitles and headers pass through as built; the parent adds provider, label and group only |
-| `throttle` | A challenge page is reported as blocked; the engine never tries to pass it |
-| engine | A call that began under older settings returns `obsolete` |
+| `pick` | The cut of files (40) and masters (8) keeps Telugu first, then one per language, and is logged |
+| `sources` | With a `sources` block on: one source failing is partial, and named |
+| `lengthProof` | Two levels on Node and the app (`lengthRule: twoLevel`): under 0.6 or 40 min is wrong film, dropped; 0.6 to 0.82 is a shorter copy, kept with `durationSec` |
+
+The design also names "always" rules for `media` (a row keeps the headers that worked), `languages`, `verify`, `finish`, `late`, `delegate` and `throttle` ([provider-framework.md](provider-framework.md), section 11). Those blocks are not built, so the rules are not engine rules yet.

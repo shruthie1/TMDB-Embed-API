@@ -12,7 +12,7 @@ const RECORD=require('../lib/providers/records').get('cineverse');
 const _deps={read:page.read,resolveLinked,imdbOf:(type,id)=>require('../utils/tmdb').resolveImdbId(type,id),fetchPage:fetchPublic};
 // current: the live record on each call, so an admin label edit reaches the rows.
 const resolver=linked.create(RECORD,{deps:_deps,current:()=>require('../lib/providers/records').get('cineverse')});
-function getCineverseStreams(tmdbId,mediaType='movie',season=null,episode=null){return resolver.legacy(tmdbId,mediaType,season,episode);}
+function getCineverseStreams(tmdbId,mediaType='movie',season=null,episode=null){return resolver.resolveTitle(tmdbId,mediaType,season,episode);}
 // Late-bound, so a replaced getCineverseStreams (tests, fixture capture) is the one called.
 const bridge=require('../lib/providers/contract').fromLegacy((...a)=>module.exports.getCineverseStreams(...a));
 async function resolve(ctx){return linked.withFailedProvider(await bridge(ctx),'cineverse');}

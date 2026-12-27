@@ -47,10 +47,11 @@ test('an older module gives the very same array and the very same error on both 
 
 test('each kept old file loads and exports the entry its record names', () => {
     const dir = path.join(__dirname, '..', 'providers', 'legacy');
-    const files = fs.readdirSync(dir);
+    // Wave 1: frozen sources (*.json) sit beside the kept files; a fileless record's function is entry or resolveTitle.
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
     assert.ok(files.length > 0);
     for (const f of files) {
         const id = f.replace(/\.js$/, '');
-        assert.equal(typeof require(path.join(dir, f))[records.get(id).entry], 'function', id);
+        assert.equal(typeof require(path.join(dir, f))[records.get(id).entry || 'resolveTitle'], 'function', id);
     }
 });

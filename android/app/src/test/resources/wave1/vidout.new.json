@@ -1,0 +1,254 @@
+{
+ "id": "vidout",
+ "label": "VIDOUT",
+ "group": "VIDOUT",
+ "type": "json-source",
+ "entry": "getVidoutStreams",
+ "state": "on",
+ "order": null,
+ "surfaces": {
+  "server": true,
+  "web": true,
+  "apk": true
+ },
+ "resolveOn": "both",
+ "needsProxy": {
+  "web": true,
+  "apk": false
+ },
+ "proxyReason": {
+  "code": "referer_required",
+  "note": "web: 404 without Referer vidout.pages.dev. APK direct: VM row 200 x3, TS 5.94 Mbit/s."
+ },
+ "routeCheckedAt": "2026-12-19",
+ "hostRoutes": [
+  {
+   "host": "globalexportgoods.shop",
+   "needsProxy": {
+    "web": false,
+    "apk": false
+   },
+   "webReferrer": "origin",
+   "why": "404 with no Referer or an http one; 200 + ACAO = our origin with any https Referer. Chrome 159 and WebKit 26.4 played via referrerPolicy origin (2026-12-20)."
+  },
+  {
+   "pathPattern": "^\\/[A-Za-z0-9]+\\/hls3\\/\\d+\\/\\d+\\/[A-Za-z0-9]+_[a-z,.]*(?:\\.urlset)?\\/master\\.txt$",
+   "needsProxy": {
+    "web": false,
+    "apk": false
+   },
+   "webReferrer": "origin",
+   "why": "The VIDOUT CDN rotates its root domain per title (21 domains in prod last_known_good, 2026-12-21) but keeps one master shape: /<token>/hls3/01/<n>/<id>_,l,n,h,.urlset/master.txt. 10 of 10 domains measured: 404 with no or an http Referer, 200 + ACAO = our origin with any https one; Chrome 159 played master, variant and TS on 5 of them via referrerPolicy origin. docs/diagnostics/2026-12-21-gdmirror.md. pathPatterns is server-only (the web reads the row's route); the APK table does not carry it and the APK route is direct either way."
+  }
+ ],
+ "client": {
+  "race": true,
+  "muxedTs": false
+ },
+ "languages": {
+  "from": "stream",
+  "tagsOnly": true
+ },
+ "linkedPage": true,
+ "scored": true,
+ "checks": {
+  "canary": true,
+  "teluguTitles": false,
+  "runtime": true,
+  "secondTitle": null,
+  "verifyTitle": {
+   "tmdbId": "857598",
+   "mediaType": "movie"
+  }
+ },
+ "heal": {
+  "auto": [],
+  "path": "none",
+  "why": "base on a private suffix (pages.dev): a sibling is anyone's name",
+  "servedToApk": false
+ },
+ "config": {
+  "enabled": true,
+  "prewarm": false,
+  "base": "https://vidout.pages.dev",
+  "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+ },
+ "source": {
+  "engine": 3,
+  "accepts": {
+   "movie": true,
+   "tv": true,
+   "id": "tmdb"
+  },
+  "base": "https://vidout.pages.dev",
+  "gate": {
+   "throttle": "plainError"
+  },
+  "requests": [
+   {
+    "name": "catalogue",
+    "url": {
+     "movie": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/{v.folder}/movie/{tmdb}",
+     "tv": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/{v.folder}/tv/{tmdb}/S{season}.json"
+    },
+    "headers": {
+     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    },
+    "extract": {
+     "from": {
+      "movie": "text",
+      "tv": "json"
+     },
+     "unreadable": "notListed"
+    }
+   }
+  ],
+  "sources": {
+   "mode": "hedge",
+   "afterMs": 12000,
+   "firstErrorStops": true,
+   "askEach": {
+    "as": "folder",
+    "fromStep": "catalogue",
+    "list": [
+     "hls",
+     "orion",
+     "bigbang",
+     "kisskh"
+    ],
+    "playbackHeaders": {
+     "orion": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+     },
+     "bigbang": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+     },
+     "kisskh": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+     }
+    }
+   }
+  },
+  "pick": {
+   "item": "",
+   "dropWhen": [
+    {
+     "match": "^https?://\\S+$",
+     "in": "link",
+     "when": "notMatches",
+     "then": "skip",
+     "onlyFor": [
+      "hls"
+     ]
+    },
+    {
+     "match": "#",
+     "in": "link",
+     "then": "skip",
+     "onlyFor": [
+      "hls"
+     ]
+    },
+    {
+     "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+     "in": "link",
+     "then": "skip",
+     "onlyFor": [
+      "hls"
+     ]
+    },
+    {
+     "match": "^https?://\\S+$",
+     "in": "link",
+     "when": "notMatches",
+     "then": "drop",
+     "reason": "shape",
+     "onlyFor": [
+      "orion",
+      "bigbang",
+      "kisskh"
+     ]
+    },
+    {
+     "match": "#",
+     "in": "link",
+     "then": "drop",
+     "reason": "shape",
+     "onlyFor": [
+      "orion",
+      "bigbang",
+      "kisskh"
+     ]
+    },
+    {
+     "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+     "in": "link",
+     "then": "drop",
+     "reason": "shape",
+     "onlyFor": [
+      "orion",
+      "bigbang",
+      "kisskh"
+     ]
+    },
+    {
+     "match": "[?&]api_key=",
+     "in": "query",
+     "then": "drop",
+     "reason": "policy",
+     "onlyFor": [
+      "orion",
+      "bigbang",
+      "kisskh"
+     ]
+    },
+    {
+     "match": "\\.m3u8$",
+     "in": "path",
+     "when": "notMatches",
+     "then": "drop",
+     "reason": "unsupported-kind",
+     "onlyFor": [
+      "orion",
+      "bigbang",
+      "kisskh"
+     ]
+    }
+   ]
+  },
+  "output": "master",
+  "fields": {
+   "url": {
+    "movie": "text",
+    "tv": "{episode}"
+   }
+  },
+  "pageProof": {
+   "idInAddress": {}
+  },
+  "lengthProof": {
+   "rule": "oneLevel",
+   "onDevice": false,
+   "wrongFilm": "notListed"
+  },
+  "playbackHeaders": {
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+   "Referer": "{base}/",
+   "Origin": "{base}"
+  },
+  "statuses": {
+   "notListed": [
+    404
+   ],
+   "throttled": [
+    429
+   ],
+   "expired": []
+  }
+ },
+ "limits": {
+  "budgetMs": 12000,
+  "stepTimeoutMs": 6000
+ }
+}

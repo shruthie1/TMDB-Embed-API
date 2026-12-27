@@ -69,7 +69,7 @@ test('throttleSeconds reads a provider-wide 429 and ignores other errors', () =>
 test('Atlantic and Silverline mark a 429 as a provider-wide throttle for Retry-After', async () => {
     const records = require('../lib/providers/records');
     const jsonSource = require('../providers/types/json-source');
-    const run = (id, read, ...args) => jsonSource.create(records.get(id), { deps: { read, runtimeMinutes: async () => null, cachedTags: () => undefined, probeLater: () => {} } }).legacy(...args);
+    const run = (id, read, ...args) => jsonSource.create(records.get(id), { deps: { read, runtimeMinutes: async () => null, cachedTags: () => undefined, probeLater: () => {} } }).resolveTitle(...args);
     await assert.rejects(() => run('atlantic', async () => ({ status: 429, text: 'Too Many Requests', retryAfter: '600' }), '579974', 'movie'), (e) => throttleSeconds(e) === 600);
     const list = JSON.stringify({ tracks: [{ url: 'https://bcdnt.hakunaymatata.com/a.mp4?sign=x&t=1', quality: '1080p', lang: 'Telugu', mode: 'dub', kind: 'mp4' }] });
     await assert.rejects(() => run('atlantic', async (u, o) => (o.bytes ? { status: 429, bytes: Buffer.alloc(0), retryAfter: '120' } : { status: 200, text: list }), '579974', 'movie'),

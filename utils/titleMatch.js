@@ -413,9 +413,10 @@ function findTitleMatch(rows, title, { getTitle, year = null, getYear = null, al
         // must not: a stated year on both sides has to be equal.
         ...(joined ? [(r) => sameJoined(readTitle(r), title) && (!year || !getYear || !getYear(r) || String(getYear(r)) === String(year))] : []),
     ];
-    for (const pass of passes) {
-        const hits = pool.filter(pass);
-        if (hits.length) return all ? hits : hits[0];
+    for (let n = 0; n < passes.length; n++) {
+        const hits = pool.filter(passes[n]);
+        // all: the 1-based pass number rides on the list, not enumerable (engine3 SPEC 10 R14 log).
+        if (hits.length) return all ? Object.defineProperty(hits, 'pass', { value: n + 1 }) : hits[0];
     }
     return all ? [] : null;
 }
@@ -445,10 +446,57 @@ function findBestMatch(query, candidates) {
     return { best: best || null };
 }
 
+// Engine 3 find.titleSearch + pageProof.sameTitle (engine3 SPEC 2.6): the
+// CastleTV row rule for any catalogue (providers/castletv.js matchCastleRows calls it).
+// Pass A = findTitleMatches with joined false (9 passes), pass B = the same
+// compact title (4 letters or more); each with year gate d = 0, then d = 1 when
+// yearSlack is 1. A row passes the gate when TMDB has no year, the row has no
+// year, or they differ by d at most. getYear gives a year number or null
+// (catalogueYear). App twin: engine/SameTitle.kt.
+function matchCatalogueRows(rows, title, { year = null, yearSlack = 0, getTitle, getYear = null } = {}) {
+    const list = Array.isArray(rows) ? rows.filter(Boolean) : [];
+    const readTitle = getTitle || ((r) => (typeof r === 'string' ? r : (r.title || r.name || '')));
+    const want = Number(year) || null;
+    const within = (d) => (r) => {
+        if (!want || !getYear) return true;
+        const y = getYear(r);
+        return y == null || Math.abs(y - want) <= d;
+    };
+    const joined = compactTitle(title);
+    const sameCompact = (l) => (joined.length < 4 ? [] : l.filter((r) => compactTitle(String(readTitle(r) || '')) === joined));
+    const passes = [(l) => findTitleMatches(l, title, { getTitle: (r) => String(readTitle(r) || ''), joined: false }), sameCompact];
+    for (const match of passes) {
+        for (const d of want && yearSlack === 1 ? [0, 1] : [0]) {
+            const hits = match(list.filter(within(d)));
+            // The pass that matched: 1 to 9 (pass A), 10 (pass B), not enumerable.
+            if (hits.length) return match === sameCompact ? Object.defineProperty(hits, 'pass', { value: 10 }) : hits;
+        }
+    }
+    return [];
+}
+
+// A catalogue year (engine3 SPEC 2.6): a 4-digit string or number; another
+// number is epoch seconds (below 1e11) or milliseconds, UTC year; a string
+// starting YYYY-MM-DD gives YYYY; anything else is unknown. A year outside
+// 1900..(UTC year of now) + 2 is unknown. castletv keeps its own castleYear.
+function catalogueYear(value, now = Date.now()) {
+    let y = null;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        if (Number.isInteger(value) && value >= 1000 && value <= 9999) y = value;
+        else if (value > 0) y = new Date(value < 1e11 ? value * 1000 : value).getUTCFullYear();
+    } else if (typeof value === 'string') {
+        const t = value.trim();
+        if (/^\d{4}$/.test(t)) y = Number(t);
+        else if (/^\d{4}-\d{2}-\d{2}/.test(t)) y = Number(t.slice(0, 4));
+    }
+    return y != null && y >= 1900 && y <= new Date(now).getUTCFullYear() + 2 ? y : null;
+}
+
 module.exports = {
     findBestMatch,
     SUFFIX_NOISE,
     deaccent, normalizeTitle, looseTitle, compactTitle, sameJoined, otherNames, matchByOtherNames, findExactTitleMatches, OTHER_NAMES_MAX, withoutArticle, stripLanguageTag, stripTrailingAltTitle,
     partNumber, conflictingParts, samePart, splitPart,
     isPrefixWithSuffixNoise, searchSpellings, findTitleMatch, findTitleMatches,
+    matchCatalogueRows, catalogueYear,
 };

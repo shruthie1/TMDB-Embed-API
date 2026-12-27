@@ -15,7 +15,7 @@ const sl = {
     _deps,
     getSilverlineStreams: (...a) => jsonSource.create(records.get('silverline'), { deps: {
         read: (url, o) => _deps.read(url, o), runtimeMinutes: (id) => _deps.runtimeMinutes(id),
-    } }).legacy(...a),
+    } }).resolveTitle(...a),
 };
 test.afterEach(() => { for (const k of Object.keys(_deps)) delete _deps[k]; });
 

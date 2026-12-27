@@ -32,7 +32,7 @@ test('Atlantic and Silverline are on, found on the server and played direct', ()
         assert.equal(r.type, 'json-source');
         assert.equal(r.entry, null);
         assert.equal(fs.existsSync(path.join(__dirname, '..', 'providers', `${id}.js`)), false, id);
-        assert.equal(typeof require('../providers/registry').loadProvider(`custom:${id}`).legacy, 'function');
+        assert.equal(typeof require('../providers/registry').loadProvider(`custom:${id}`).resolveTitle, 'function');
     }
 });
 
@@ -47,13 +47,13 @@ test('old APKs get each deleted id as a turned-off section, and no providers ent
     }
 });
 
-test('the shipped settings carry version 10 everywhere', () => {
+test('the shipped settings carry version 11 everywhere', () => {
     const root = path.join(__dirname, '..');
-    assert.equal(require('../routes/resolve-config.json').version, 10);
-    assert.equal(require('../web/public/resolve-config.json').version, 10);
-    assert.equal(require('../lib/providers/records.json').configVersion, 10);
+    assert.equal(require('../routes/resolve-config.json').version, 11);
+    assert.equal(require('../web/public/resolve-config.json').version, 11);
+    assert.equal(require('../lib/providers/records.json').configVersion, 11);
     const kt = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/chitram/app/resolve/ResolveConfig.kt'), 'utf8');
-    assert.match(kt, /val version: Int = 10\b/);
+    assert.match(kt, /val version: Int = 11\b/);
 });
 
 test('the MultiMovies page no longer names a Nexus extractor', () => {

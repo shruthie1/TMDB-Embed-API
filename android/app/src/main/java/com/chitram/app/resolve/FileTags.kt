@@ -115,7 +115,7 @@ object FileTags {
      * the query is the file: its sha1 joins the key (lib/media/mp4AudioProbe.js cacheKey).
      */
     fun fileKey(url: String): String {
-        val inner = MultiMoviesResolver.unwrap(url)
+        val inner = com.chitram.app.resolve.shared.SourceKey.unwrap(url)
         val u = inner.toHttpUrlOrNull() ?: return inner
         val last = u.encodedPath.substringAfterLast('/')
         val q = u.encodedQuery

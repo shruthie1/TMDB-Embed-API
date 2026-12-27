@@ -1,0 +1,1051 @@
+'use strict';
+// json-source: the one flow for every source.engine (1, 2 and 3).
+//
+// source.engine stays the stored and served key. profileOf(engine) gives the
+// settings the flow reads; resolveTitle is the one title start:
+//   accepts gate -> setup (limits, reader, block state) -> gate.coolDown
+//   -> ids (IMDb, title, year) -> find -> proof -> subtitles -> secret screen
+//   -> read (files: one head read; masters) -> length rule -> rows
+// Profile settings:
+//   lengthRule  'oneLevel' | 'twoLevel' (lib/media/masterRow.lengthVerdict)
+//   find        'oneRequest' (engine 1: requestUrls, one read, the engine 1 pick)
+//               | 'requests' (engine 2 and 3: steps, choose, take, the engine 2 pick)
+//   limits      'source' (engine 1 source.budgetMs/stepTimeoutMs, then limits) | 'record' (limits, clamped)
+//   secrets     engine 2 and 3: {secret.*}, scrubbed errors, secret screens
+//   blocks      engine 3: capability blocks (jsonSource3.js), each a step the
+//               flow calls when the record turns it on. With none on, the run
+//               is the engine 2 run (lead decision L4).
+// Validation lives in json-source.js (engine 1), jsonSource2.js (engine 2) and
+// jsonSource3Check.js (blocks). Point hooks are gone; the decode block names
+// its hook (jsonSourceHooks.getBlock).
+
+const template = require('./template');
+const P = require('./jsonSourceParts');
+const B = require('./jsonSource3');
+const tagged = require('../../lib/media/masterRow');
+const { knownLanguage } = require('../../utils/streamSchema');
+const { fromLegacy } = require('../../lib/providers/contract');
+const { scrubError } = require('../../lib/providers/secretScrub');
+const { createDropAccount, attach, record: recordDrops } = require('../../lib/selfheal/dropAccount');
+
+const { isObj, blank, notListed, at, pathFor, httpsUrl, httpsLink, str, sameText, shapeError } = P;
+const HOOK_CALLS_MAX = 6;
+
+const PROFILES = Object.freeze({
+    1: Object.freeze({ version: 1, lengthRule: 'oneLevel', find: 'oneRequest', limits: 'source', secrets: false, blocks: false }),
+    2: Object.freeze({ version: 2, lengthRule: 'twoLevel', find: 'requests', limits: 'record', secrets: true, blocks: false }),
+    3: Object.freeze({ version: 3, lengthRule: 'twoLevel', find: 'requests', limits: 'record', secrets: true, blocks: true }),
+});
+/** The settings profile of a source.engine value (3 and above: engine 3, as ENGINE_VERSION is the newest). */
+function profileOf(version) {
+    const v = Number.isInteger(version) ? version : 1;
+    return v >= 3 ? PROFILES[3] : v === 2 ? PROFILES[2] : PROFILES[1];
+}
+
+const rowsNotListed = (why) => Object.assign([], { notListed: true, ...(why !== undefined ? { why } : {}) });
+
+// ---- engine 1 steps (profile find 'oneRequest') ------------------------------------------------
+
+// json-source.js DEFAULTS: the engine 1 buildRequest, decode, extract, pick and label.
+// Engine 2 and 3 use its extract for a json, pattern or next-rsc answer.
+const ONE = () => require('./json-source').DEFAULTS;
+
+// ---- the resolver -----------------------------------------------------------------------------
+
+/**
+ * The resolver for one record: { resolve, resolveTitle, find, readHost, setup }.
+ * env.assertRunnable: json-source.js's check (passed in: no require cycle).
+ * opts.deps (merged over the defaults), opts.current() (the live record, read
+ * on each call), opts.sandbox (patterns run in the pattern worker), opts.trial,
+ * opts.limits, opts.maxEngine.
+ */
+function create(record, opts, env) {
+    const { assertRunnable } = env;
+    const maxEngine = opts.maxEngine || P.ENGINE_VERSION;
+    assertRunnable(record, { maxEngine });
+    const current = () => (typeof opts.current === 'function' && opts.current()) || record;
+    const deps = () => ({ ...P.defaultDeps(), ...(opts.deps || {}) });
+    const patternKey = { key: opts.trial ? `${record.id}:trial` : record.id };
+
+    function limitsOf(profile, rec) {
+        const source = rec.source;
+        const runLimits = require('../../lib/providers/records').runLimits(rec);
+        if (profile.limits === 'source') {
+            // Engine 1 keeps source.budgetMs / stepTimeoutMs, clamped like limits (docs/provider-engine-spec.md section 1).
+            return { ...P.ENGINE_DEFAULTS, ...(Number.isFinite(source.budgetMs) ? { budgetMs: P.clampLimit('budgetMs', source.budgetMs) } : {}),
+                ...(Number.isFinite(source.stepTimeoutMs) ? { stepTimeoutMs: P.clampLimit('stepTimeoutMs', source.stepTimeoutMs) } : {}),
+                ...runLimits, ...(opts.limits || {}) };
+        }
+        const lim = { ...P.ENGINE_DEFAULTS };
+        for (const k of ['budgetMs', 'stepTimeoutMs']) if (Number.isFinite(runLimits[k])) lim[k] = P.clampLimit(k, runLimits[k]);
+        return Object.assign(lim, opts.limits || {});
+    }
+
+    /** The title state: record, profile, reader, block state (s.run). */
+    function setup(type, season, episode, tmdbId) {
+        const rec = current();
+        if (rec !== record) assertRunnable(rec, { maxEngine });
+        const source = rec.source;
+        const profile = profileOf(source.engine);
+        const lim = limitsOf(profile, rec);
+        const d = deps();
+        const signal = AbortSignal.timeout(lim.budgetMs);
+        const label = rec.label || rec.id;
+        // The values of the secrets this title filled in, for the reader's
+        // cross-origin rule (review I1) and the scrub of its errors (B1).
+        const secretValues = new Set();
+        const runPattern = async (src, text) => {
+            if (opts.sandbox) return require('../../lib/providers/patternSandbox').call('fns', 'firstGroup', [src, 'i', require('../../lib/providers/patternSandbox').cut(text)], patternKey);
+            return require('../../lib/providers/patternFns').firstGroup(src, 'i', text);
+        };
+        // pick.dropWhen (wave 1 K5): true when the pattern matches, flag i.
+        const testPattern = async (src, text) => {
+            if (opts.sandbox) return Boolean(await require('../../lib/providers/patternSandbox').call('fns', 'test', [src, 'i', require('../../lib/providers/patternSandbox').cut(text)], patternKey));
+            return require('../../lib/providers/patternFns').test(src, 'i', text);
+        };
+        const blocks = profile.blocks && require('./jsonSource3Check').anyBuilt(source, { side: 'server' }) ? B.blocksOf(source) : null;
+        const s = { rec, source, profile, d, label, statuses: { ...P.DEFAULT_STATUSES, ...(source.statuses || {}) },
+            title: { type, season, episode, tmdbId: String(tmdbId) }, runPattern, testPattern, secretValues, now: d.now(), tag: `[${rec.id}]`,
+            signal, budgetMs: lim.budgetMs, startedAt: Date.now(), desc: `${type} ${tmdbId}${type === 'tv' ? ` S${season}E${episode}` : ''}` };
+        // The length rule: lengthProof.rule (engine 3) or the engine's own (wave 1 K2).
+        s.lengthRule = profile.version >= 3 && source.lengthProof && tagged.LENGTH_RULES.includes(source.lengthProof.rule) ? source.lengthProof.rule : profile.lengthRule;
+        s.run = B.runState(rec, blocks, d);
+        s.run.on = Boolean(blocks);
+        if (!profile.secrets) {
+            s.read = async (url, { headers = {}, bytes = false, maxBytes } = {}) => {
+                if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
+                return d.read(url, { signal, headers, timeoutMs: lim.stepTimeoutMs, ...(bytes ? { bytes: true, maxBytes } : { maxBytes: P.TEXT_MAX }) });
+            };
+            return s;
+        }
+        // followRedirects false: hosts.followMove only. cancel: the sources hedge only,
+        // a loser's own abort signal joined to the title's (engine3 SPEC 10 R9).
+        const readOnce = async (url, { method = 'GET', headers = {}, body, bytes = false, maxBytes, followRedirects, cancel } = {}) => {
+            if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
+            try {
+                return await d.read(url, { signal: cancel ? AbortSignal.any([signal, cancel]) : signal, headers, timeoutMs: lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
+                    ...(bytes ? { bytes: true, maxBytes } : { maxBytes: P.TEXT_MAX }), ...(secretValues.size ? { secretValues: [...secretValues] } : {}),
+                    ...(followRedirects === false ? { followRedirects: false } : {}) });
+            } catch (e) {
+                // An engine error never holds the request address (review B1): a reader may copy it in.
+                throw scrubError(P.withoutAddress(e, url), [...secretValues], { record: rec });
+            }
+        };
+        // gate.coolDown watches every answer of the title (no-op when off).
+        s.read = (url, o) => readOnce(url, o).then((res) => { B.watchThrottle(s, url, res); return res; });
+        return s;
+    }
+
+    // A wrong film (the length rule): every row it found is a `policy` drop,
+    // as catalogue-hls counts one. The contract then says not_listed with
+    // "our filter kept none of N", and the drop account says dropped-all
+    // (no breaker miss). The titleMiss mark stays for older readers.
+    // lengthProof.wrongFilm 'notListed' (review 2 F4, old HubCloud and the old catalogue-hls first
+    // folder): the answer is also notListed, with no drop account, so the route, the breaker and the
+    // late-miss cache read it as "not in its catalogue". A later askEach source (index > 0) and a
+    // title where another master failed (`failed`) keep the drop account, as the old code did not
+    // call those not listed.
+    function wrongFilm(s, n, { failed = false } = {}) {
+        if (s.run && s.run.on && s.run.blocks.wrongFilmNotListed && !failed && !(s.sourceIndex > 0)) {
+            console.log(`${s.tag} not listed ${s.desc}: wrong film by length`);
+            return Object.assign([], { notListed: true, titleMiss: true, why: 'wrong film by length' });
+        }
+        const acct = createDropAccount(s.rec.id, { tmdbId: s.title.tmdbId });
+        acct.found(n, 'runtime');
+        acct.drop('policy', 'runtime', n);
+        const summary = acct.summary([]);
+        return attach(Object.assign([], { titleMiss: true }), opts.trial ? summary : recordDrops(summary));
+    }
+
+    const runtimeOn = (s) => s.title.type === 'movie' && !(s.rec.checks && s.rec.checks.runtime === false);
+    const clean = (s, text) => P.clean(s.rec, text, s.d);
+
+    // ---- title start (one for every profile) ----
+
+    /**
+     * The ids the record needs: { ids } or { rows } (not listed). Engine 1 never
+     * uses {title} or {year}; ids.imdb (engine 3 block) waits at most waitMs.
+     */
+    async function titleIds(s) {
+        const { type, tmdbId } = s.title;
+        const accepts = s.source.accepts || {};
+        const b = s.run.blocks;
+        const used = s.profile.find === 'requests' ? require('./jsonSource2').namesUsed(s.source) : new Set();
+        const ids = { tmdb: String(tmdbId), imdb: null, ...(s.profile.find === 'requests' ? { title: null, year: null } : {}) };
+        // An optional IMDb id is asked only when this title's type uses {imdb} (review 2: old HubCloud
+        // never asked it for a series; a second TMDB ask cost 1.5 s when the first hung).
+        if (b.imdb) {
+            if (b.imdb.required === true || accepts.id === 'imdb' || namesFor(s.source, type).has('imdb')) {
+                const r = await B.imdbFor(s, ids);
+                if (r.notListed) return { rows: quietNotListed(s, r.why) };
+                ids.imdb = r.imdb;
+                if (r.fallback) ids.imdbFallback = true;
+            }
+        } else if (accepts.id === 'imdb' || used.has('imdb')) {
+            ids.imdb = await s.d.imdbOf(type, tmdbId).catch(() => null);
+            if (!ids.imdb) { console.log(`${s.tag} no IMDb id for ${s.desc}`); return { rows: rowsNotListed() }; }
+        }
+        if (used.has('title') || used.has('year') || b.titleSearch) {
+            const info = s.d.titleInfo ? await s.d.titleInfo(type, tmdbId).catch(() => null) : null;
+            ids.title = info && !blank(info.title) ? String(info.title) : null;
+            ids.year = info && /^\d{4}$/.test(String(info.year || '')) ? String(info.year) : null;
+            if ((used.has('title') || b.titleSearch) && !ids.title) return { rows: quietNotListed(s, 'no title') };
+            if (used.has('year') && !ids.year) return { rows: quietNotListed(s, 'no year') };
+        }
+        return { ids };
+    }
+    /** The {names} the templates use for one title type: a { movie, tv } split counts only its own side. */
+    function namesFor(source, type) {
+        const other = type === 'movie' ? 'tv' : 'movie';
+        const names = new Set();
+        for (const { where, t } of require('./jsonSource2').templatesOf(source)) {
+            if (new RegExp(`\\.${other}$`).test(where)) continue;
+            for (const m of t.matchAll(/\{([^{}]*)\}/g)) names.add(m[1]);
+        }
+        return names;
+    }
+    function quietNotListed(s, why) {
+        console.log(`${s.tag} not listed ${s.desc}: ${why}`);
+        return rowsNotListed(why || undefined);
+    }
+
+    /** The one title start. Every error of a profile with secrets is scrubbed of the record's secret values (review B1). */
+    async function resolveTitle(tmdbId, mediaType = 'movie', season = null, episode = null) {
+        if (!profileOf(current().source.engine).secrets) return titleRun(tmdbId, mediaType, season, episode);
+        try {
+            return await titleRun(tmdbId, mediaType, season, episode);
+        } catch (e) {
+            throw scrubError(e, P.secretValuesOf(current(), deps()), { record: current() });
+        }
+    }
+
+    async function titleRun(tmdbId, mediaType, season, episode) {
+        const type = mediaType === 'movie' ? 'movie' : 'tv';
+        const accepts = current().source.accepts || {};
+        if (!accepts[type]) return rowsNotListed();
+        if (type === 'tv' && !(season && episode)) return rowsNotListed();
+        const s = setup(type, season, episode, tmdbId);
+        B.coolDownCheck(s);
+        const start = await titleIds(s);
+        if (start.rows) return start.rows;
+        const { ids } = start;
+        if (s.profile.find === 'oneRequest') {
+            const found = await findOne(s, ids);
+            if (found.notListed) {
+                if (found.why) console.log(`${s.tag} not listed ${s.desc}: ${found.why}`);
+                return rowsNotListed();
+            }
+            return readHost(s, found, () => findOne(s, ids));
+        }
+        return titleSteps(s, ids);
+    }
+
+    // ---- engine 1 find and read (profile find 'oneRequest') ----
+
+    /** The engine 1 finder: { kind, links, subtitles } or { notListed, why }. Throws on a broken or throttled answer. */
+    async function findOne(s, ids) {
+        const ctx = { source: s.source, title: s.title, ids, now: s.d.now(), label: s.label, runPattern: s.runPattern };
+        const req = await ONE().buildRequest(ctx);
+        if (!req || typeof req.url !== 'string') throw new Error(`${s.label} request could not be built`);
+        const res = await s.read(req.url, { headers: req.headers || {} });
+        // A throttle answer first (old quotaError ran before any status rule).
+        { const t = B.throttleError(s, 'request', res); if (t) throw t; }
+        if (s.statuses.notListed.includes(res.status)) return { notListed: true };
+        if (res.status !== 200) throw Object.assign(new Error(`${s.label} request HTTP ${res.status}`), { status: res.status });
+        const text = await ONE().decode(String(res.text == null ? '' : res.text), ctx);
+        if (typeof text !== 'string') throw shapeError(s.label);
+        const root = await ONE().extract(text, ctx);
+        if (root == null) return { notListed: true };
+        const found = await ONE().pick(root, ctx);
+        if (!found || found.notListed) return { notListed: true, why: found && found.why };
+        if (!['files', 'master'].includes(found.kind) || !Array.isArray(found.links)) throw shapeError(s.label);
+        const links = found.links.filter((l) => l && httpsLink(l.url));
+        if (!links.length) return { notListed: true };
+        return { kind: found.kind, links, subtitles: Array.isArray(found.subtitles) ? found.subtitles : [] };
+    }
+
+    /** The engine 1 host read for a finder's answer. `refind` gives a fresh answer once on an expired link. */
+    function readHost(s, found, refind) {
+        return found.kind === 'master' ? readMasterOne(s, found, refind) : readFilesOne(s, found);
+    }
+
+    /** One head read proves the files are there and, for a film, the right one: the best Telugu file first, else the best file. */
+    async function headRead(s, rows, headers) {
+        const best = [...rows].sort((a, b) => Number(b.languages.includes('Telugu')) - Number(a.languages.includes('Telugu')) || P.heightOf(b) - P.heightOf(a))[0];
+        let head;
+        try {
+            head = await s.read(best.url, { bytes: true, maxBytes: P.HEAD_BYTES + 1, headers: { ...headers, Range: `bytes=0-${P.HEAD_BYTES}` } });
+        } catch (e) {
+            const said = s.profile.secrets ? clean(s, String(e && e.message)) : String(e && e.message);
+            throw new Error(`${s.label} file unreachable (${said.slice(0, 60)})`);
+        }
+        { const t = B.throttleError(s, 'file', head); if (t) throw t; }
+        if (head.status !== 200 && head.status !== 206) throw new Error(`${s.label} file HTTP ${head.status}`);
+        const bytes = Buffer.isBuffer(head.bytes) ? head.bytes : Buffer.from(head.bytes || []);
+        if (!/ftyp/.test(bytes.subarray(0, 64).toString('latin1'))) throw new Error(`${s.label} file not mp4`);
+        return { best, bytes };
+    }
+
+    /** The file's length under the record's length rule: 'ok' | 'shorter' | 'mismatch' | 'unknown', with seconds and want. */
+    async function fileLength(s, bytes) {
+        const { mp4Seconds } = require('../../lib/selfheal/proof');
+        const seconds = mp4Seconds(bytes);
+        const want = await s.d.runtimeMinutes(s.title.tmdbId).catch(() => null);
+        return { verdict: tagged.lengthVerdict(s.lengthRule, seconds, want), seconds, want };
+    }
+
+    async function readFilesOne(s, found) {
+        const headers = { ...(s.source.playbackHeaders || {}) };
+        const ctx = { source: s.source, title: s.title, label: s.label };
+        const originalTags = (link, said) => (said.original ? P.shapeTags(s.d.cachedTags(link.url)) : null);
+        const said = (await Promise.all(found.links.map((l) => ONE().label(l, ctx)))).map((x) => ({
+            original: Boolean(x && x.original),
+            audioName: String((x && x.audioName) || 'Unknown').slice(0, 40),
+            language: x && typeof x.language === 'string' ? x.language : null,
+        }));
+        const rows = found.links.map((l, i) => P.fileRow(s.rec, l, said[i], found.subtitles, originalTags(l, said[i]), headers));
+        if (!rows.length) return rowsNotListed();
+        const { best, bytes } = await headRead(s, rows, headers);
+        if (runtimeOn(s)) {
+            const { verdict, seconds, want } = await fileLength(s, bytes);
+            if (verdict === 'mismatch') {
+                console.log(`${s.tag} wrong film ${s.title.tmdbId}: file ${Math.round(seconds / 60)}m vs TMDB ${want}m; rows dropped`);
+                return wrongFilm(s, rows.length);
+            }
+            if (verdict === 'shorter') B.markShorter(s, best, seconds, want);
+        }
+        probeCold(s, rows, found, said);
+        return rows;
+    }
+
+    function probeCold(s, rows, found, said) {
+        const cold = rows.map((row, i) => ({ row, url: found.links[i].url })).filter((x, i) => said[i].original && s.d.cachedTags(found.links[i].url) === undefined);
+        if (cold.length) s.d.probeLater(s.rec.id, s.title.tmdbId, cold);
+        console.log(`${s.tag} ${s.desc}: ${rows.length} file(s) ` + rows.map((r) => `${r.quality}:${r.languages.join('/') || 'und'}`).join(','));
+    }
+
+    /** A master's length under the record's length rule (the smallest variant, one read). */
+    async function masterLength(s, text, url, want, headers) {
+        const rc = await tagged.runtimeCheck(text, url, want, (u) => s.read(u, { headers }));
+        return { ...rc, oneLevel: rc.verdict, verdict: rc.verdict === 'mismatch' ? tagged.lengthVerdict(s.lengthRule, rc.seconds, want) : rc.verdict };
+    }
+
+    async function readMasterOne(s, found, refind) {
+        const headers = { ...(s.source.playbackHeaders || {}) };
+        const hosts = (s.rec.hostRoutes || []).map((h) => h.host).filter(Boolean);
+        let master = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const url = found.links[0].url;
+            const host = new URL(url).hostname;
+            if (hosts.length && !hosts.includes(host)) console.log(`${s.tag} master on a new host ${host} for ${s.desc}`);
+            master = await s.read(url, { headers });
+            // An expired link from the finder: one fresh finder answer, then stop.
+            if (!s.statuses.expired.includes(master.status) || attempt === 1) break;
+            console.log(`${s.tag} master ${master.status} for ${s.desc}: finder read again for a fresh link`);
+            found = await refind();
+            if (found.notListed) return rowsNotListed();
+        }
+        { const t = B.throttleError(s, 'master', master); if (t) throw t; }
+        if (master.status !== 200) throw Object.assign(new Error(`${s.label} master HTTP ${master.status}`), { status: master.status });
+        const masterUrl = found.links[0].url;
+        const row = tagged.rowFromMaster(master.text, masterUrl, { provider: s.rec.id, display: s.label, headers, subtitles: found.subtitles });
+        if (!row) throw new Error(`${s.label} master has no variants`);
+        if (runtimeOn(s)) {
+            const want = await s.d.runtimeMinutes(s.title.tmdbId).catch(() => null);
+            const rc = await masterLength(s, master.text, masterUrl, want, headers);
+            if (rc.verdict === 'mismatch') {
+                console.log(`${s.tag} wrong film ${s.title.tmdbId}: ${Math.round(rc.seconds / 60)}m vs TMDB ${want}m; row dropped`);
+                return wrongFilm(s, 1);
+            }
+            if (rc.verdict === 'shorter') B.markShorter(s, row, rc.seconds, want);
+            if (rc.seconds) console.log(`${s.tag} ${s.desc} runtime ${Math.round(rc.seconds / 60)}m vs TMDB ${want || '-'}m (${rc.oneLevel})`);
+        }
+        console.log(`${s.tag} ${s.desc}: 1 master ${row.quality} audio=${row.languages.join('/') || 'und'}`);
+        return [row];
+    }
+
+    // ---- engine 2 and 3 (profile find 'requests') ----
+
+    /** Per-title state: values taken, the decode hook's request count, secrets. */
+    function titleState(s, ids) {
+        const values = {};
+        const secrets = s.source.secrets || {};
+        let secretUses = 0;
+        const secretOf = (name) => {
+            if (!Object.prototype.hasOwnProperty.call(secrets, name)) throw new Error(`${s.label} secret ${name} is not named in source.secrets`);
+            const v = P.secretValue(s.rec, secrets[name], s.d);
+            if (blank(v)) throw Object.assign(new Error(`${s.label} missing secret ${name}`), { code: 'MISSING_SECRET' });
+            // Fix brief R3: a short value would make the scrub damage normal text. Named by its variable only.
+            if (String(v).length < require('../../lib/providers/secretScrub').MIN_LENGTH) {
+                const ref = require('./jsonSource2').secretRefOf(secrets[name]);
+                throw Object.assign(new Error(`${s.label} secret ${name}: env PROVIDER_SECRET_${ref} is under ${require('../../lib/providers/secretScrub').MIN_LENGTH} characters; refused`), { code: 'SHORT_SECRET' });
+            }
+            s.secretValues.add(String(v));
+            secretUses++;
+            return String(v);
+        };
+        const lookup = (name) => {
+            if (name.startsWith('v.')) return values[name.slice(2)];
+            if (name.startsWith('secret.')) return secretOf(name.slice(7));
+            switch (name) {
+                case 'base': return s.run.base;
+                case 'tmdb': return ids.tmdb;
+                case 'imdb': return ids.imdb;
+                case 'season': return s.title.season == null ? null : String(s.title.season);
+                case 'episode': return s.title.episode == null ? null : String(s.title.episode);
+                case 'timestamp': return String(Math.floor(s.now / 1000));
+                case 'title': return ids.title;
+                case 'year': return ids.year;
+                default: return null;
+            }
+        };
+        let hookCalls = 0;
+        let lastUrl = null;
+        // ctx.request of the decode block hook.
+        const ctxRequest = async (req) => {
+            if (++hookCalls > HOOK_CALLS_MAX) throw new Error(`${s.label} hook made more than ${HOOK_CALLS_MAX} requests`);
+            if (!isObj(req) || typeof req.url !== 'string') throw shapeError(s.label);
+            const method = req.method || 'GET';
+            if (!['GET', 'POST'].includes(method)) throw shapeError(s.label);
+            const headers = P.checkedHeaders(s, req.headers || {});
+            if (req.body !== undefined && typeof req.body !== 'string') throw shapeError(s.label);
+            // Fix brief R2: a hook request that carries a secret goes only to an origin the record lists.
+            if (P.carriesSecret(s, { url: req.url, headers, body: req.body })) P.secretHostOk(s, { name: 'hook request' }, req.url);
+            const res = await s.read(req.url, { method, headers, body: req.body });
+            { const t = B.throttleError(s, 'hook request', res); if (t) throw t; }
+            lastUrl = res.url || req.url;
+            return { status: res.status, text: String(res.text == null ? '' : res.text), url: lastUrl };
+        };
+        return { values, lookup, secretOf, ctxRequest, lastUrl: () => lastUrl, secretUses: () => secretUses };
+    }
+
+    /** One request step (or the subtitle request): { root, url } or { notListed, why }. Throws on a broken answer. */
+    async function runStep(s, ids, st, step, { last = false, choose = null, retry = true } = {}) {
+        const type = s.title.type;
+        const urlT = pathFor(step.url, type);
+        if (!urlT) return notListed(`${step.name} has no ${type} address`);
+        const method = step.method || 'GET';
+        const usesBefore = st.secretUses();
+        const headers = P.fillHeaders(s, st, step.headers);
+        let body;
+        if (step.body) {
+            const entries = Object.entries(step.body.fields).map(([k, v]) => [k, typeof v === 'string' ? template.fillV2(v, st.lookup, 'raw') : v]);
+            if (step.body.type === 'json') { body = JSON.stringify(Object.fromEntries(entries)); headers['Content-Type'] = 'application/json'; }
+            else { body = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString(); headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
+        }
+        const req = { method, url: template.fillV2(urlT, st.lookup, 'url'), headers, body };
+        // Fix brief C2: a step that filled a secret (url, header or body) goes only to a host
+        // the record lists; a host taken from an answer ({v.*}) never gets one.
+        if (st.secretUses() > usesBefore || P.carriesSecret(s, req)) P.secretHostOk(s, step, req.url);
+        // find.retry and hosts.followMove (blocks); off, one plain read.
+        const res = await B.stepRead(s, st, step, req, { retry });
+        // A throttle answer first (old quotaError ran before any status rule).
+        { const t = B.throttleError(s, step.name, res); if (t) throw t; }
+        if (s.statuses.notListed.includes(res.status)) return notListed(step.name === 'request' ? null : `${step.name} HTTP ${res.status}`);
+        if (res.status !== 200) throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status}`), { status: res.status });
+        const text = String(res.text == null ? '' : res.text);
+        const script = s.run.on && step.extract && step.extract.from === 'script';
+        // extract.from 'text' or { movie, tv } (wave 1 K3): the trimmed body is the root's `text`.
+        const kindOf = step.extract && isObj(step.extract.from) ? step.extract.from[type] : step.extract && step.extract.from;
+        const extract = step.extract && isObj(step.extract.from) ? { ...step.extract, from: kindOf } : step.extract;
+        const ctx = { source: { ...s.source, extract: extract || { from: 'json' } }, title: s.title, label: s.label, runPattern: s.runPattern };
+        // extract.unreadable 'notListed' (wave 1 review fault 4): a JSON answer that does not parse
+        // to an object is "not listed" at this step, not a changed answer.
+        const unreadable = s.run.on && step.extract && step.extract.unreadable === 'notListed' && kindOf !== 'text' && !script;
+        let root;
+        try { root = script ? B.scriptRoot(s, text, step.extract) : kindOf === 'text' ? { text: text.trim() } : await ONE().extract(text, ctx); }
+        catch (e) {
+            if (unreadable && /answer shape changed$/.test(String(e && e.message))) return notListed(`${step.name} answer unreadable`);
+            throw e;
+        }
+        if (root == null) return notListed(last ? null : `${step.name} has no data`);
+        if (typeof root !== 'object') throw shapeError(s.label);
+        let from = root;
+        if (choose) {
+            // find.titleSearch: the same-title match picks the item in place of choose.
+            const c = choose(root);
+            if (c.empty || c.notListed) return c;
+            from = c.item;
+        } else if (step.choose) {
+            const list = at(root, step.choose.list);
+            if (!Array.isArray(list)) throw shapeError(s.label);
+            const want = step.choose.where.map((w) => ({ path: w.path, value: template.fillV2(w.equals, st.lookup, 'raw') }));
+            from = list.find((it) => want.every((w) => sameText(str(at(it, w.path)), w.value)));
+            if (from === undefined) return notListed(`no match in ${step.name}`);
+        }
+        for (const [n, p] of Object.entries(step.take || {})) {
+            const v = str(at(from, p));
+            if (v == null) return notListed(`${step.name} has no ${n}`);
+            st.values[n] = v;
+        }
+        return { root, url: res.url || req.url };
+    }
+
+    const stepsOf = (source) => (Array.isArray(source.requests) ? source.requests
+        : [{ name: 'request', method: 'GET', url: source.requestUrls, headers: source.requestHeaders, extract: source.extract }]);
+    const chooseProves = (source) => require('./jsonSource2').chooseProves(source);
+
+    /** Runs steps [from, to), the decode block, then pick: { kind, links, subtitles, proof, ... } or { notListed }. */
+    async function findSteps(s, ids, st, steps, { from = 0, root: root0 = null, answerUrl: url0 = null } = {}) {
+        let root = root0; let answerUrl = url0;
+        for (let i = from; i < steps.length; i++) {
+            const r = await stepAt(s, ids, st, steps[i], i === steps.length - 1);
+            if (r.notListed) return r;
+            root = r.root; answerUrl = r.url;
+        }
+        root = await B.decodeRoot(s, ids, st, root);
+        const found = await pick(s, ids, st, root, answerUrl);
+        if (!found || found.notListed) return notListed(found && found.why);
+        if (found.dropped) return { dropped: found.dropped };
+        if (!['files', 'master'].includes(found.kind) || !Array.isArray(found.links)) throw shapeError(s.label);
+        // Spec 2.6: links present but none usable is a changed answer, not "not listed".
+        const usable = found.links.filter((l) => l && httpsLink(l.url));
+        if (!found.links.length) return notListed();
+        if (!usable.length) throw shapeError(s.label);
+        let proof = found.proof || null;
+        if (!proof && chooseProves(s.source)) proof = 'id';
+        // hosts.followMove: the move is adopted once pick passed on the candidate's page.
+        if (st.move && !s.run.moved) { s.run.moved = st.move; s.run.base = st.move.to; }
+        // R6-a: the move this source's own rows came through.
+        if (st.move && s.ev) s.ev.moved = st.move.to;
+        return { kind: found.kind, links: usable, subtitles: Array.isArray(found.subtitles) ? found.subtitles : [], proof, answerUrl,
+            relays: B.relaysOf(s, root), pageRuntime: st.pageItem !== undefined ? B.pageRuntimeOf(s, st.pageItem) : null };
+    }
+    const stepAt = (s, ids, st, step, last) => (s.run.blocks.titleSearch && step.name === s.run.blocks.titleSearch.step
+        ? B.titleSearchStep(s, ids, st, step, last, runStep)
+        : runStep(s, ids, st, step, { last }));
+
+    function fillPath(p, ids, s) {
+        if (!p || !p.includes('{')) return p;
+        const vals = { tmdb: ids.tmdb, imdb: ids.imdb, season: s.title.season == null ? null : String(s.title.season), episode: s.title.episode == null ? null : String(s.title.episode) };
+        return template.fillV2(p, (n) => vals[n], 'path');
+    }
+
+    function urlBaseOf(spec, st, answerUrl) {
+        if (spec === undefined) return null;
+        if (spec === 'answer') return answerUrl && httpsUrl(answerUrl) ? answerUrl : null;
+        let u;
+        try { u = template.fillV2(spec, st.lookup, 'url'); } catch { return null; }
+        return httpsUrl(u) ? u : null;
+    }
+
+    /** The engine 2 pick, with the engine 3 pick steps (answerOk, pageProof, thumbs, decode list root) when on. */
+    async function pick(s, ids, st, root, answerUrl) {
+        const { source, title } = s;
+        const type = title.type;
+        const p = source.pick || {};
+        const fields = source.fields || {};
+        // {season} and {episode} in fields paths (wave 1 K4).
+        const F = (k) => { const f = pathFor(fields[k], type); return f && f.includes('{') ? fillPath(f, ids, s) : f; };
+        B.answerOk(s, root);
+        let item;
+        try { item = at(root, fillPath(pathFor(p.item, type) || '', ids, s)); } catch { return notListed('a path value holds a dot'); }
+        // pageProof.idOnPage / episodeOnPage, read on the picked item.
+        const page = B.pageProof(s, ids, st, item, answerUrl);
+        if (page.notListed) return page;
+        const idPath = pathFor(p.titleId, type);
+        const want = String(ids[(source.accepts || {}).id] || ids.tmdb);
+        let proof = null;
+        const compareId = (o) => {
+            const id = idPath ? str(at(o, idPath)) : null;
+            if (id == null) return null;
+            return id === want ? 'id' : `page is for ${id}`;
+        };
+        if (type === 'tv' && p.episodes) {
+            // Spec 2.3: {season} {episode} {tmdb} {imdb} are filled in these paths as in pick.item (review N1).
+            let e;
+            try { e = Object.fromEntries(Object.entries(p.episodes).map(([k, v]) => [k, fillPath(v, ids, s)])); } catch (err) {
+                if (err && err.code === 'PATH_VALUE') return notListed('a path value holds a dot');
+                throw err;
+            }
+            const seasons = at(item, e.seasons);
+            if (!item || !Array.isArray(seasons)) return notListed();
+            const r = compareId(item);
+            if (r && r !== 'id') return notListed(r);
+            proof = r;
+            const se = seasons.find((x) => P.sameNumber(at(x, e.seasonNumber), title.season));
+            const list = se ? at(se, e.list) : null;
+            item = Array.isArray(list) ? list.find((x) => P.sameNumber(at(x, e.episodeNumber), title.episode)) : null;
+            if (!item || (e.ready && at(item, e.ready) === false)) return notListed();
+        } else if (idPath) {
+            if (item && typeof item === 'object') {
+                const r = compareId(item);
+                if (r && r !== 'id') return notListed(r);
+                proof = r;
+            }
+        }
+        if (page.proof && !proof) proof = page.proof;
+        if (!item || typeof item !== 'object') return notListed();
+        const base = urlBaseOf(fields.urlBase, st, answerUrl);
+        const subSpec = source.subtitles || {};
+        const subtitles = P.subtitlesOf2(at(item, pathFor(subSpec.list, type)), subSpec, urlBaseOf(subSpec.urlBase, st, answerUrl));
+        const linkOf = (o, parent) => {
+            const own = (k) => (F(k) ? at(o, F(k)) : undefined);
+            const up = (k) => (parent && fields.parent && pathFor(fields.parent[k], type) ? at(parent, pathFor(fields.parent[k], type)) : undefined);
+            const pickV = (k) => { const v = own(k); return blank(v) && parent ? up(k) : v; };
+            return { raw: own('url'), url: P.resolveLink(own('url'), base), quality: pickV('quality'), language: pickV('language'), codec: pickV('codec'), mode: pickV('mode'),
+                kind: fields.kind ? own('kind') : null, label: F('label') ? own('label') : undefined };
+        };
+        if (source.output === 'master') {
+            let links;
+            if (fields.list !== undefined) {
+                const list = at(B.listRoot(s, root, item, F('list')), F('list'));
+                if (list != null && !Array.isArray(list)) throw shapeError(s.label);
+                links = (list || []).filter((t) => t && typeof t === 'object').map((t) => B.withThumbs(s, linkOf(t, null), t));
+            } else {
+                links = [linkOf(item, null)];
+            }
+            const drops = await dropWhen(s, st, links);
+            links = drops.links;
+            const present = links.filter((l) => !blank(l.raw));
+            if (!present.length && drops.count) return { kind: 'master', links: [], dropped: drops.reasons, subtitles, proof };
+            // Spec 4: at most MASTERS_MAX; Telugu first, then one per language, as for files.
+            const ok = P.keepFiles(present.filter((l) => l.url).filter((l, i, a) => a.findIndex((x) => x.url === l.url) === i),
+                P.MASTERS_MAX, (m) => console.log(`${s.tag} ${m}`), 'masters');
+            if (!present.length) return notListed();
+            if (!ok.length) throw shapeError(s.label);
+            return { kind: 'master', links: ok.map((l) => ({ url: l.url, language: str(l.language), label: str(l.label), ...(l.thumbs ? { thumbs: l.thumbs } : {}) })), subtitles, proof };
+        }
+        const list = at(item, F('list'));
+        if (list != null && !Array.isArray(list)) throw shapeError(s.label);
+        const entries = [];
+        for (const t of list || []) {
+            if (!t || typeof t !== 'object') continue;
+            if (fields.each !== undefined) {
+                const inner = at(t, pathFor(fields.each, type));
+                if (inner == null) continue;
+                if (!Array.isArray(inner)) throw shapeError(s.label);
+                for (const x of inner) if (x && typeof x === 'object') entries.push(linkOf(x, t));
+            } else entries.push(linkOf(t, null));
+        }
+        // Same rule as engine 1 (86b1840): items there but none usable (no https
+        // link of the wanted kind) is a changed answer; none at all is not listed.
+        const kindWanted = String(source.fileKind || 'mp4').toLowerCase();
+        const fd = await dropWhen(s, st, entries);
+        if (!fd.links.length && fd.count) return { kind: 'files', links: [], dropped: fd.reasons, subtitles, proof };
+        const anyItem = fd.links.length > 0;
+        const links = fd.links.filter((t) => t.url && String(t.kind || kindWanted).toLowerCase() === kindWanted)
+            .filter((t, i, a) => a.findIndex((x) => x.url === t.url) === i)
+            .map((t) => ({ url: t.url, quality: P.QUALITY_WORD.test(String(str(t.quality) || '')) ? `${String(t.quality)}p` : t.quality,
+                language: t.language, codec: t.codec, mode: t.mode, kind: t.kind }));
+        if (!links.length) { if (anyItem) throw shapeError(s.label); return notListed(); }
+        return { kind: 'files', links: P.keepFiles(links, P.FILES_MAX, (m) => console.log(`${s.tag} ${m}`)), subtitles, proof };
+    }
+
+    /** True when `id` is one whole path segment (percent-decoded) or one whole query value of `url`. */
+    function addressHolds(url, id) {
+        let u;
+        try { u = new URL(url); } catch { return false; }
+        const seg = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
+        return u.pathname.split('/').some((x) => seg(x) === id) || [...u.searchParams.values()].some((v) => v === id);
+    }
+
+    /** Every link was dropped (pick.dropWhen): [] with one drop account for the title. */
+    function droppedAll(s, droppedBy) {
+        const acct = createDropAccount(s.rec.id, { tmdbId: s.title.tmdbId });
+        for (const { stage, reasons } of droppedBy) {
+            const n = Object.values(reasons).reduce((a, b) => a + b, 0);
+            acct.found(n, stage || undefined);
+            for (const [why, k] of Object.entries(reasons)) acct.drop(why, stage || undefined, k);
+        }
+        const summary = acct.summary([]);
+        return attach([], opts.trial ? summary : recordDrops(summary));
+    }
+
+    /**
+     * pick.dropWhen (wave 1 K5): each picked link, in entry order; the first entry
+     * that applies decides. skip: the link is absent. drop: removed and counted
+     * by reason. path and query apply only to a value that is a URL.
+     */
+    async function dropWhen(s, st, links) {
+        const list = s.run.blocks.dropWhen;
+        const reasons = {};
+        let count = 0;
+        if (!list) return { links, reasons, count };
+        const ask = s.run.blocks.sources && s.run.blocks.sources.askEach;
+        const word = ask ? st.values[ask.as] : undefined;
+        const kept = [];
+        for (const l of links) {
+            const raw = typeof l.raw === 'string' ? l.raw : null;
+            let then = null;
+            for (const e of raw == null ? [] : list) {
+                if (e.onlyFor && !e.onlyFor.includes(word)) continue;
+                let part = raw;
+                if (e.in !== 'link') {
+                    let u;
+                    try { u = new URL(raw); } catch { continue; }
+                    part = e.in === 'path' ? u.pathname : u.search;
+                }
+                const hit = await s.testPattern(e.match, part);
+                if (hit === (e.when !== 'notMatches')) { then = e; break; }
+            }
+            if (!then) { kept.push(l); continue; }
+            if (then.then === 'drop') { reasons[then.reason] = (reasons[then.reason] || 0) + 1; count++; }
+        }
+        return { links: kept, reasons, count };
+    }
+
+    /** Spec 2.5: the subtitle request. Never fails the title. */
+    async function subtitleRequest(s, ids, st, found) {
+        const spec = s.source.subtitles;
+        if (!spec || !spec.request) return found.subtitles;
+        try {
+            // find.retry never repeats the subtitle request (engine3 SPEC 10 R10).
+            const r = await runStep(s, ids, st, { name: 'subtitles', ...spec.request }, { last: true, retry: false });
+            if (r.notListed) throw new Error(r.why || 'not listed');
+            const list = at(r.root, pathFor(spec.list, s.title.type));
+            return P.subtitlesOf2(list, spec, urlBaseOf(spec.urlBase, st, r.url), found.subtitles);
+        } catch (e) {
+            console.log(`${s.tag} subtitles failed: ${clean(s, String(e && e.message)).slice(0, 80)}`);
+            return found.subtitles;
+        }
+    }
+
+    /** Spec 5: the whole-list label. The record's originalAudio always wins. */
+    function labels(s, links) {
+        const originals = (s.source.originalAudio || []).map((v) => String(v).trim().toLowerCase());
+        const isOriginal = (l) => originals.length > 0 && [l.mode, l.language].some((v) => originals.includes(String(v || '').trim().toLowerCase()));
+        const fixed = s.source.fields && s.source.fields.languageValue ? knownLanguage(s.source.fields.languageValue) : null;
+        return links.map((l) => {
+            const stated = String(l.language || '').trim();
+            const name = stated || fixed || 'Unknown';
+            const original = isOriginal(l);
+            return { original, audioName: original ? 'Original' : name.slice(0, 40), language: original ? null : knownLanguage(name) };
+        });
+    }
+
+    async function readFiles(s, found, headers) {
+        const said = labels(s, found.links);
+        const originalTags = (link, x) => (x.original ? P.shapeTags(s.d.cachedTags(link.url)) : null);
+        const rows = found.links.map((l, i) => P.fileRow(s.rec, l, said[i], found.subtitles, originalTags(l, said[i]), headers));
+        if (!rows.length) return rowsNotListed();
+        const { best, bytes } = await headRead(s, rows, headers);
+        if (runtimeOn(s)) {
+            const { verdict, seconds, want } = await fileLength(s, bytes);
+            // A move is kept only with a full length (engine3 SPEC 10 R6).
+            if (s.run.on && verdict === 'ok') { s.run.lengthOk = true; if (s.ev) s.ev.lengthOk = true; }
+            if (verdict === 'mismatch') {
+                console.log(`${s.tag} wrong film ${s.title.tmdbId}: file ${Math.round(seconds / 60)}m vs TMDB ${want}m; rows dropped`);
+                return wrongFilm(s, rows.length);
+            }
+            if (verdict === 'shorter') B.markShorter(s, best, seconds, want);
+        }
+        probeCold(s, rows, found, said);
+        return rows;
+    }
+
+    /** Spec 4 step 10: an untagged master takes the link's stated language. Nothing is removed. */
+    // The audio name is the master's label (fields.label) when it has one, else the language (spec 4 step 10).
+    function stateLanguage(row, lang, label) {
+        if (!lang || row.languages.length) return row;
+        const name = String(label || '').trim().slice(0, 40) || null;
+        // Several untagged renditions (review I3): the row keeps the stated
+        // language for the ranking (CLAUDE.md rule 1), but no track is guessed
+        // to be that one: the audio entries stay as the master has them.
+        if (row.audio.length > 1) { /* tracks unchanged */ }
+        else if (row.audio.length === 1) row.audio[0] = { ...row.audio[0], language: lang, name: name || row.audio[0].name || lang };
+        else row.audio = [{ tagged: false, language: lang, languageCode: null, name: name || lang, uri: null, channels: null, codec: null, default: true }];
+        row.languages = [lang];
+        row.languageSource = 'record';
+        row.title = row.title.replace(/ · Unknown$/, ` · ${lang}`);
+        return row;
+    }
+
+    /** One master read into a row (hosts.relays, media.readHeaders and the 2.14 fields when on): { row, text, url } or throws. */
+    async function masterRow(s, found, link, headers) {
+        let r; let url = link.url;
+        if (found.relays) {
+            ({ r, url } = await B.relayRead(s, link.url, found.relays, found.readHeaders || headers));
+        } else {
+            r = await s.read(link.url, { headers: found.readHeaders || headers });
+            { const t = B.throttleError(s, 'master', r); if (t) throw t; }
+            if (r.status !== 200) throw Object.assign(new Error(`${s.label} master HTTP ${r.status}`), { status: r.status });
+        }
+        const display = link.label ? `${s.label} ${String(link.label).slice(0, 30)}` : s.label;
+        let row = tagged.rowFromMaster(r.text, url, { provider: s.rec.id, display, headers, subtitles: found.subtitles });
+        if (!row) throw new Error(`${s.label} master has no variants`);
+        const fixed = s.source.fields && s.source.fields.languageValue ? knownLanguage(s.source.fields.languageValue) : null;
+        const lang = (link.language && knownLanguage(link.language)) || fixed;
+        row = stateLanguage(row, lang, link.label);
+        if (s.run.on) B.rowFields(s, row, link, headers);
+        return { row, text: r.text, url };
+    }
+
+    /**
+     * Reads masters (SPEC 3 steps 9 and 10). Every master at once and a failed one
+     * is dropped. With the sources block (no askEach) each master is a source:
+     * mode all or inTurn, partial when one fails and another gives rows.
+     */
+    async function readMasters(s, found, headers, asSources, refind) {
+        const b = s.run.blocks;
+        // lengthProof.seriesRuntime 'page' (K18): a series is checked against the page runtime alone.
+        const series = Boolean(s.run.on && b && b.seriesRuntime === 'page' && s.title.type !== 'movie' && !(s.rec.checks && s.rec.checks.runtime === false));
+        const runtime = runtimeOn(s) || series;
+        // lengthProof.waitInBudget (K17): the length proof finishes inside the title budget or gives no row.
+        const waitIn = Boolean(s.run.on && b && b.waitInBudget);
+        const cut = () => { if (waitIn && s.signal && s.signal.aborted) throw s.signal.reason; };
+        let wantAt = null;
+        const want = () => (wantAt = wantAt || (series ? Promise.resolve(found.pageRuntime || null) : B.wantedRuntime(s, found)));
+        // Wave 1 review fault 3: the TMDB runtime is asked now but never waited for before the
+        // masters (old engine 1 and catalogue-hls read the master first). A slow runtime costs no row.
+        // With waitInBudget it is waited for first, never past the budget (old HubCloud).
+        if (runtime && s.run.on) {
+            if (waitIn) await B.inBudget(s, want());
+            else want().catch(() => {});
+        }
+        const per = runtime && b.perSource;
+        const mode = asSources ? b.sources.mode : 'all';
+        const hosts = s.run.on ? [] : (s.rec.hostRoutes || []).map((h) => h.host).filter(Boolean);
+        const one = async (link) => {
+            if (hosts.length && !hosts.includes(new URL(link.url).hostname)) console.log(`${s.tag} master on a new host ${new URL(link.url).hostname} for ${s.desc}`);
+            const m = await masterRow(s, found, link, headers);
+            if (per && asSources) { m.verdict = await B.lengthOf(s, m, await want(), found.readHeaders || headers); cut(); }
+            return m;
+        };
+        const readAll = async () => {
+            const out = [];
+            if (mode === 'inTurn') {
+                for (const link of found.links) {
+                    const x = await one(link).then((m) => ({ m }), (e) => ({ e }));
+                    out.push(x);
+                    if (x.e && B.isThrottle(x.e)) break;
+                }
+            } else {
+                out.push(...await Promise.all(found.links.map((l) => one(l).then((m) => ({ m }), (e) => ({ e })))));
+            }
+            return out;
+        };
+        let results = await readAll();
+        // An expired master status reads the finder once more for a fresh link.
+        if (refind && results.some((x) => x.e && s.statuses.expired.includes(x.e.status))) {
+            console.log(`${s.tag} master expired for ${s.desc}: finder read again for a fresh link`);
+            found = await refind();
+            if (found.notListed) return rowsNotListed();
+            results = await readAll();
+        }
+        if (per && !asSources) {
+            for (const x of results) {
+                if (!x.m) continue;
+                x.m.verdict = await B.lengthOf(s, x.m, await want(), found.readHeaders || headers);
+                if (waitIn && s.signal && s.signal.aborted) { x.e = s.signal.reason; delete x.m; }
+            }
+        }
+        const failures = results.filter((x) => x.e).map((x) => x.e);
+        // The log names a failed master by its link index (engine 2) or its failure index (blocks on).
+        if (found.links.length > 1) {
+            const named = s.run.on ? failures.map((e, i) => [i, e]) : results.map((x, i) => [i, x.e]).filter(([, e]) => e);
+            for (const [i, e] of named) console.log(`${s.tag} master ${i} failed: ${clean(s, String(e.message)).slice(0, 80)}`);
+        }
+        const good = results.filter((x) => x.m).map((x) => x.m);
+        // Wave 1 K7: no row and a master ended on a host 429: the last host 429 wins.
+        // sources.failedError 'generic' (wave 1 gate 2, old HubCloud): else a provider throttle,
+        // else the title's own stop, else "<label> has no verified playable source" with no status.
+        if (!good.length && s.run.on && b.failedGeneric) {
+            const stop = failures.filter((e) => e && e.hostThrottle).pop() || failures.find((e) => B.isThrottle(e));
+            if (stop) throw stop;
+            if (s.signal && s.signal.aborted) throw s.signal.reason;
+            throw new Error(`${s.label} has no verified playable source`);
+        }
+        if (!good.length) throw failures.filter((e) => e && e.hostThrottle).pop() || failures.find((e) => !(e && e.hostSkip)) || failures[0];
+        let kept = good;
+        if (per) {
+            kept = good.filter((m) => m.verdict !== 'mismatch');
+            if (!kept.length) {
+                // lengthProof.wrongFilm 'notListed' (review 2 F4, old HubCloud): no row, a wrong film and a
+                // failed master is an error, never "not listed": the host 429 when a master ended on one,
+                // the title's own stop when it fired, else "no verified playable source".
+                if (failures.length && s.run.on && b.wrongFilmNotListed) {
+                    const host = failures.filter((e) => e && e.hostThrottle).pop();
+                    if (host) throw host;
+                    if (s.signal && s.signal.aborted) throw s.signal.reason;
+                    throw new Error(`${s.label} has no verified playable source`);
+                }
+                return wrongFilm(s, good.length, { failed: failures.length > 0 });
+            }
+        } else if (runtime) {
+            const rows = good.map((m) => m.row);
+            const iTel = rows.findIndex((r) => r.languages.includes('Telugu'));
+            const t = good[iTel >= 0 ? iTel : 0];
+            const wanted = await want();
+            const rc = await masterLength(s, t.text, t.url, wanted, found.readHeaders || headers);
+            cut();
+            if (rc.verdict === 'mismatch') {
+                console.log(`${s.tag} wrong film ${s.title.tmdbId}: ${Math.round(rc.seconds / 60)}m vs TMDB ${wanted}m; rows dropped`);
+                return wrongFilm(s, rows.length);
+            }
+            if (rc.verdict === 'ok') { s.run.lengthOk = true; if (s.ev) s.ev.lengthOk = true; }
+            if (rc.verdict === 'shorter') B.markShorter(s, t.row, rc.seconds, wanted);
+            if (rc.seconds && !s.run.on) console.log(`${s.tag} ${s.desc} runtime ${Math.round(rc.seconds / 60)}m vs TMDB ${wanted || '-'}m (${rc.oneLevel})`);
+        }
+        const rows = kept.map((m) => m.row);
+        if (asSources && failures.length) {
+            s.run.partial = true;
+            if (failures.some((e) => B.isBudget(s, e)) && !failures.some((e) => !B.isBudget(s, e))) s.run.incomplete = true;
+        }
+        console.log(`${s.tag} ${s.desc}: ${rows.length} master(s) ` + rows.map((r) => `${r.quality}:${r.languages.join('/') || 'und'}`).join(','));
+        return rows;
+    }
+
+    function secretDropError(s, dropped) {
+        return Object.assign(new Error(secretDropText(s, dropped)), { code: 'ESECRETROW' });
+    }
+    function secretDropText(s, { rows, subs }) {
+        const parts = [...(rows ? [`${rows} row(s)`] : []), ...(subs ? [`${subs} subtitle(s)`] : [])];
+        return `${s.label}: ${parts.join(' and ')} dropped: each held a secret, and a link with a secret is never published`;
+    }
+
+    /**
+     * Fix brief R1, last step: no row, subtitle, header or label leaves with one of the record's
+     * secrets. Each such item is dropped (never scrubbed: a scrubbed link cannot play), counted in
+     * the drop account, and named in the error: the title's error when no row is left, else the
+     * partial error (rows.upstreamError).
+     */
+    function withoutSecretItems(s, rows, dropped) {
+        if (!Array.isArray(rows) || !P.ownSecrets(s).length) return rows;
+        for (let i = rows.length - 1; i >= 0; i--) {
+            const row = rows[i];
+            if (row && Array.isArray(row.subtitles)) {
+                const keep = row.subtitles.filter((x) => !P.itemHolds(s, x));
+                dropped.subs += row.subtitles.length - keep.length;
+                if (keep.length !== row.subtitles.length) rows[i] = { ...row, subtitles: keep };
+            }
+            if (P.itemHolds(s, rows[i])) { rows.splice(i, 1); dropped.rows++; }
+        }
+        if (!dropped.rows && !dropped.subs) return rows;
+        const text = secretDropText(s, dropped);
+        console.log(`${s.tag} ${s.desc}: ${text}`);
+        if (!rows.length && !rows.titleMiss && !rows.notListed) throw secretDropError(s, dropped);
+        const acct = createDropAccount(s.rec.id, { tmdbId: s.title.tmdbId });
+        acct.found(rows.length + dropped.rows);
+        if (dropped.rows) acct.drop('secret', null, dropped.rows);
+        if (dropped.subs) acct.drop('secret-subtitle', null, dropped.subs);
+        const summary = acct.summary(rows);
+        attach(rows, opts.trial ? summary : recordDrops(summary));
+        if (rows.length) rows.upstreamError = text;
+        return rows;
+    }
+
+    /**
+     * Engine 2 and 3 after the ids (SPEC section 3): steps, proof, subtitles, the
+     * secret screen, the read. sources.askEach runs the steps from fromStep once
+     * per value (runSources); else one run.
+     */
+    async function titleSteps(s0, ids) {
+        const b = s0.run.blocks;
+        const st = titleState(s0, ids);
+        const steps = stepsOf(s0.source);
+        const ask = b.sources && isObj(b.sources.askEach) ? b.sources.askEach : null;
+        const split = ask ? Math.max(0, steps.findIndex((x) => x.name === ask.fromStep)) : steps.length;
+        const dropped = { rows: 0, subs: 0 };
+        const tagValue = (e) => {
+            if (e && e.code === 'TEMPLATE_VALUE') return notListed(`no ${String(e.placeholder || 'value').replace(/^v\./, '')}`);
+            throw e;
+        };
+
+        // Steps before askEach.fromStep run once (all steps without askEach run in the tail).
+        let common = { root: null, answerUrl: null };
+        if (ask && split > 0) {
+            for (let i = 0; i < split; i++) {
+                let r;
+                try { r = await stepAt(s0, ids, st, steps[i], false); } catch (e) { r = tagValue(e); }
+                if (r.notListed) return quietNotListed(s0, r.why || 'not in its answer');
+                common = { root: r.root, answerUrl: r.url };
+            }
+        }
+
+        const screen = (s, f) => {
+            const before = { links: f.links.length, subs: f.subtitles.length };
+            f.links = f.links.filter((l) => !P.itemHolds(s, l));
+            f.subtitles = f.subtitles.filter((x) => !P.itemHolds(s, x));
+            return { links: before.links - f.links.length, subs: before.subs - f.subtitles.length };
+        };
+
+        const tail = async (value, cancel) => {
+            const sv = B.forSource(s0, cancel);
+            const s = sv === s0 ? { ...s0 } : sv;
+            s.ev = { moved: null, id: false, lengthOk: false };   // R6-a: this source's proof
+            // Its place in the askEach list (lengthProof.wrongFilm reads it).
+            s.sourceIndex = ask ? ask.list.indexOf(value) : 0;
+            let stx = st;
+            if (ask) {
+                stx = titleState(s, ids);
+                Object.assign(stx.values, st.values, { [ask.as]: value });
+                // A move reached by the steps before askEach is adopted by each source at its pick (as the app).
+                if (st.move) stx.move = st.move;
+            }
+            const findOnce = async () => {
+                try { return await findSteps(s, ids, stx, steps, ask ? { from: split, ...common } : {}); } catch (e) { return tagValue(e); }
+            };
+            const found = await findOnce();
+            if (found.notListed) return quietNotListed(s, found.why || 'not in its answer');
+            // pick.dropWhen dropped every link: no rows, no error (wave 1 K11 joins these).
+            if (found.dropped) {
+                const stage = ask ? stx.values[ask.as] : null;
+                console.log(`${s.tag} ${stage ? `${stage} ` : ''}link not playable for ${s.desc} (${Object.keys(found.dropped).join(', ')}) - dropped`);
+                return Object.assign([], { droppedBy: [{ stage, reasons: found.dropped }] });
+            }
+            // Spec 6: no id and no runtime check = no proof; not listed.
+            // pageProof.idInAddress (wave 1 K1): the last step's final address holds the id.
+            if (!found.proof && b.idInAddress && addressHolds(found.answerUrl, String(ids[(s.source.accepts || {}).id] || ids.tmdb))) found.proof = 'address';
+            if (!found.proof) {
+                if (runtimeOn(s)) found.proof = 'runtime';
+                else return quietNotListed(s, 'no id to prove the title');
+            }
+            found.subtitles = await subtitleRequest(s, ids, stx, found);
+            // Fix brief R1: a link or subtitle that holds a secret is dropped before any read.
+            const first = screen(s, found);
+            dropped.rows += first.links; dropped.subs += first.subs;
+            if (!found.links.length) throw secretDropError(s, dropped);
+            // sources.askEach.playbackHeaders (wave 1 K6): this source's own set replaces source.playbackHeaders.
+            const own = ask && ask.playbackHeaders && isObj(ask.playbackHeaders[value]) ? ask.playbackHeaders[value] : null;
+            const headers = P.fillHeaders(s, stx, own || s.source.playbackHeaders, true);
+            const readHeaders = B.readHeadersOf(s, stx, headers);
+            let rows;
+            if (found.kind === 'master') {
+                found.readHeaders = readHeaders;
+                const refind = async () => {
+                    const f2 = await findOnce();
+                    if (f2.notListed) return f2;
+                    f2.readHeaders = readHeaders;
+                    f2.subtitles = await subtitleRequest(s, ids, stx, f2);
+                    const again = screen(s, f2);
+                    // The fresh find's drop counts replace this run's first counts.
+                    dropped.rows += again.links - first.links;
+                    dropped.subs += again.subs - first.subs;
+                    if (!f2.links.length) throw secretDropError(s, dropped);
+                    return f2;
+                };
+                rows = await readMasters(s, found, headers, Boolean(b.sources && !ask), refind);
+            } else {
+                rows = await readFiles(s, found, headers);
+                if (s.run.on && Array.isArray(rows) && !rows.notListed && !rows.titleMiss) rows.forEach((r) => B.rowFields(s, r, null, headers));
+            }
+            if (!rows.titleMiss && !rows.notListed) {
+                rows.proof = found.proof;
+                s.ev.id = found.proof === 'id';
+                if (s.run.on) rows.evidence = [s.ev];
+            }
+            return rows;
+        };
+
+        const rows = ask
+            ? await B.runSources(s0, b.sources.mode, b.sources.afterMs, ask.list.map((v) => (cancel) => tail(v, cancel)), { firstErrorStops: b.sources.firstErrorStops })
+            : await tail(null);
+        if (Array.isArray(rows) && !rows.length && rows.droppedBy) return droppedAll(s0, rows.droppedBy);
+        // With blocks on, a not-listed or wrong-film answer leaves as it is (engine 3); with none on,
+        // it passes the secret screen as in engine 2.
+        if (s0.run.on && (rows.notListed || rows.titleMiss)) return rows;
+        B.keepMove(s0, rows);
+        const out = withoutSecretItems(s0, rows, dropped);
+        if (Array.isArray(out) && out.length && s0.run.partial) {
+            out.upstreamError = s0.run.incomplete ? `${s0.label}: lookup incomplete` : `${s0.label}: some sources were unavailable`;
+        }
+        return out;
+    }
+
+    const resolve = fromLegacy(resolveTitle);
+    // find and readHost: the engine 1 finder and host read (find(s, ids), readHost(s, found, refind)).
+    return { resolve, resolveTitle, find: findOne, readHost, setup };
+}
+
+module.exports = { create, profileOf, PROFILES };

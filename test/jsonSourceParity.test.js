@@ -25,10 +25,13 @@ for (const sc of SCENARIOS) {
         const engine = jsonSource.create(records.get(sc.provider), { deps });
         const log = console.log; console.log = () => {};
         let got;
-        try { got = await outcome(() => engine.legacy(...sc.args), deps); } finally { console.log = log; }
+        try { got = await outcome(() => engine.resolveTitle(...sc.args), deps); } finally { console.log = log; }
         const want = JSON.parse(JSON.stringify(expected[sc.name]));
         if (want.error) want.error.message = words(want.error.message);
-        assert.deepEqual(JSON.parse(JSON.stringify(got)), want);
+        // Wave 1: the live record runs engine 3 with blocks on, so rows gain serverLabel and
+        // providerGroup (spec 2.14, additive). Everything else must equal the old answer.
+        const added = (k, v) => (k === 'serverLabel' || k === 'providerGroup' ? undefined : v);
+        assert.deepEqual(JSON.parse(JSON.stringify(got, added)), want);
     });
 }
 

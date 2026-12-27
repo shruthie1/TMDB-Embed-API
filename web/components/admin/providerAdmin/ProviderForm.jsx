@@ -352,6 +352,21 @@ function SourceField({ fd, src, setS, err }) {
       </div>
     );
   }
+  if (fd.kind === 'choice') {
+    const v = src[fd.key] || '';
+    // A stored value the page does not know stays shown, so a save never changes it silently.
+    const opts = v && !fd.options.some((o) => o.value === v) ? [...fd.options, { value: v, label: v }] : fd.options;
+    return (
+      <label className="con-field">{label}
+        <select className="con-select" value={v} onChange={setS(fd.key)} aria-label={fd.label}>
+          {!v && <option value="">Pick one</option>}
+          {opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        {fd.hint && <span className="con-pa-hint">{fd.hint}</span>}
+        {err}
+      </label>
+    );
+  }
   const multi = fd.kind === 'patterns' || fd.kind === 'headers';
   return (
     <label className="con-field">{label}

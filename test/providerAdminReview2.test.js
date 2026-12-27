@@ -135,8 +135,8 @@ test('N1: a custom provider passes its id, so its hang does not stall another cu
     const good = rec('calmp', '<p>no player here</p>');
     try {
         const t0 = Date.now();
-        const hangs = Array.from({ length: 12 }, () => embed.create(bad.record, { deps: bad.deps, sandbox: true }).legacy('1', 'movie').then(() => 'answered', (e) => e.code || e.message));
-        const calm = await embed.create(good.record, { deps: good.deps, sandbox: true }).legacy('1', 'movie').then((v) => v, (e) => e);
+        const hangs = Array.from({ length: 12 }, () => embed.create(bad.record, { deps: bad.deps, sandbox: true }).resolveTitle('1', 'movie').then(() => 'answered', (e) => e.code || e.message));
+        const calm = await embed.create(good.record, { deps: good.deps, sandbox: true }).resolveTitle('1', 'movie').then((v) => v, (e) => e);
         const calmMs = Date.now() - t0;
         assert.ok(calmMs < 1500, `the calm provider finished after ${calmMs} ms`);
         assert.ok(!(calm instanceof Error) || !/PATTERN/.test(calm.code || ''), 'the calm provider was not refused');

@@ -71,7 +71,7 @@ function install({ keep = [], mischievous = false, allowLoopback = false } = {})
         stub('providers/types/json-source.js', { ...real, create(record, opts) {
             const fn = fileless.get(record.id);
             if (!fn) return real.create(record, opts);
-            return { legacy: fn, resolve: contract.fromLegacy(fn) };
+            return { resolveTitle: fn, resolve: contract.fromLegacy(fn) };
         } });
     }
     const realTmdb = require(path.join(root, 'utils/tmdb'));

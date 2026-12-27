@@ -48,6 +48,8 @@ const partialHeal = require('../lib/mmhub/partialHeal');
 const dropAccount = require('../lib/selfheal/dropAccount');
 const headerProfile = require('../lib/selfheal/headerProfile');
 const { knownLanguage } = require('../utils/streamSchema');
+const { sourceKey } = require('../lib/providers/shared/sourceKey');
+const { lastClaimWins } = require('../lib/providers/shared/claimWinner');
 
 // EVERY VIDBOLT SERVER. /api/resolve with no server choice walks VidBolt's
 // servers and returns the first that has the title, and which one answers
@@ -306,16 +308,7 @@ function knownServers() {
 // rotating signatures). `?url=` wrappers (dash-hls-bridge) are unwrapped up to
 // 3 deep. Same rule as the APK's MultiMoviesResolver.masterKey.
 function masterKey(url) {
-    let u = String(url || '');
-    for (let i = 0; i < 3; i++) {
-        let inner = null;
-        try { inner = new URL(u).searchParams.get('url'); } catch { break; }
-        if (!inner || !/^https?:/i.test(inner)) break;
-        u = inner;
-    }
-    const id = /\/(\d{10,})_/.exec(u);
-    if (id) return id[1];
-    try { const p = new URL(u); return p.host + p.pathname; } catch { return u.split('?')[0]; }
+    return sourceKey(url);
 }
 
 // "[4] Telugu", "1. English", "Hindi (Original)" -> "Telugu", "English", "Hindi".
@@ -366,17 +359,7 @@ const TELUGU = 'Telugu';
 // three rows when B was taken out first; A, as at b2f8b37, keeps it.
 // Pure, exported.
 function teluguClaimWinner(lists, out = () => false) {
-    const claims = (list) => [...new Set((list || [])
-        .filter((s) => s && s.url && sourceLanguage(s) === TELUGU)
-        .map((s) => masterKey(s.url)))];
-    const all = new Set((lists || []).flatMap(claims).filter((k) => !out(k)));
-    if (all.size < 2) return null;
-    for (const list of lists) {
-        const keys = claims(list);
-        const open = keys.filter((k) => !out(k));
-        if (keys.length >= 2 && open.length) return open[open.length - 1];
-    }
-    return '';
+    return lastClaimWins(lists, { isClaim: (s) => Boolean(s && s.url && sourceLanguage(s) === TELUGU), keyOf: (s) => masterKey(s.url), out });
 }
 
 // ---- MPD audio lang (2026-11-22, telugu-rule-check.md). Every MovieBox

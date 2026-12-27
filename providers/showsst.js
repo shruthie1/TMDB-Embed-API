@@ -73,6 +73,8 @@ const { envBase } = require('../lib/media/mmDash');
 const { createDropAccount, attach, record: recordDrops } = require('../lib/selfheal/dropAccount');
 const { canonicalLanguage } = require('../utils/streamSchema');
 const { heightToTier } = require('../lib/media/hlsManifest');
+const { sideCall } = require('../lib/providers/shared/sideCall');
+const { hedge: hedgeSources } = require('../lib/media/sourcesHedge');
 const playerFor = (api) => upstream.getPlayer('showsst', api)
     || staticMirrors().find((m) => m.api === api)?.player
     || (/^https:\/\/api\./.test(api) ? api.replace('//api.', '//player.') : null);
@@ -395,17 +397,23 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     const done = new AbortController();
     const signal = AbortSignal.any([budget, done.signal]);
 
-    // The first source in the learned order, with mirror failover.
+    // The first source in the learned order, with mirror failover. The others
+    // start together after HEDGE_MS or when read (lib/media/sourcesHedge.js);
+    // every source uses `signal`, so `done` aborts them all.
     let firstMirror = null;
-    const firstP = firstAnswer(tmdbId, pathOf(base, order[0]), signal)
-        .then((r) => { firstMirror = r.mirror; return r; }, (error) => ({ error }));
+    const asks = hedgeSources([
+        () => firstAnswer(tmdbId, pathOf(base, order[0]), signal)
+            .then((r) => { firstMirror = r.mirror; return r; }, (error) => ({ error })),
+        ...order.slice(1).map((src) => () => askOne(src)),
+    ], Number(process.env.SHOWSST_HEDGE_MS) || HEDGE_MS, { unref: false });
+    const firstP = asks.at(0);
     const subsPath = subtitlesPath(tmdbId, mediaType, seasonNum, episodeNum);
-    let subsP = null;
     // On the mirror that gave the answer; any failure is "no extra subtitles".
     // Bound by the budget only, not by `done`: an answer after the wait is
     // kept and joins the rows on the next read (languagesLater.subtitlesWithin).
-    const askSubs = (m) => (subsP = subsP || callMirror(m, subsPath, budget)
+    const subs = sideCall((m) => callMirror(m, subsPath, budget)
         .then((b) => parseSubtitles(b, 'sst-u'), () => []));
+    const askSubs = subs.start;
     // The others: on the mirror that answered, or the primary mirror when
     // hedged before it answered (then on the answering mirror if that differs).
     const askOne = async (src) => {
@@ -416,13 +424,10 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             try { return { body: await callMirror(f.mirror, pathOf(base, src), signal), mirror: f.mirror }; } catch (e2) { return { error: e2, mirror: f.mirror }; }
         }
     };
-    let rest = null;
-    const launch = () => (rest = rest || order.slice(1).map(askOne));
-    const hedge = setTimeout(launch, Number(process.env.SHOWSST_HEDGE_MS) || HEDGE_MS);
     try {
         return await readInOrder();
     } finally {
-        clearTimeout(hedge);
+        asks.stopTimer();
         done.abort();
     }
 
@@ -436,7 +441,7 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     for (let i = 0; i < order.length; i++) {
         const src = order[i];
         const v = variantOf(src);
-        const r = i === 0 ? await firstP : await launch()[i - 1];
+        const r = await asks.at(i);
         if (r.error) {
             // The first source failed on every mirror: unknown, not empty,
             // and its status feeds the canary's host repair. Nothing more is
@@ -468,9 +473,9 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             variants().fail('showsst', v, `dead segments: ${out.dead}`);
             continue;
         }
-        if (subsP && out.rows.every((row) => !row.subtitles.length)) {
+        if (subs.started() && out.rows.every((row) => !row.subtitles.length)) {
             const extra = await languagesLater.subtitlesWithin({ provider: 'showsst', tmdbId,
-                title: { type: mediaType, tmdbId, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subsP,
+                title: { type: mediaType, tmdbId, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subs.answer(),
                 waitMs: Number(process.env.SHOWSST_SUBS_WAIT_MS) || SUBS_WAIT_MS, rows: out.rows });
             if (extra && extra.length) {
                 for (const row of out.rows) row.subtitles = extra;

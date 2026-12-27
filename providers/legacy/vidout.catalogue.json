@@ -1,0 +1,33 @@
+{
+  "type": "catalogue-hls",
+  "config": {
+    "enabled": true,
+    "prewarm": false,
+    "base": "https://vidout.pages.dev",
+    "catalogue": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  },
+  "source": {
+    "entryUrls": {
+      "movie": "{base}/movie/{tmdb}",
+      "tv": "{base}/tv/{tmdb}/S{season}.json"
+    },
+    "tvEntry": "episode-map",
+    "masterHeaders": {
+      "Referer": "{base}/",
+      "Origin": "{base}"
+    },
+    "rejectLinkPatterns": [
+      "#",
+      "\\/(e|v|embed)\\/[a-z0-9]+$"
+    ],
+    "primaryFolder": "hls",
+    "extraFolders": [
+      "orion",
+      "bigbang",
+      "kisskh"
+    ],
+    "extraPolicyPattern": "[?&]api_key=",
+    "extraNeedsPattern": "\\.m3u8$"
+  }
+}

@@ -27,7 +27,7 @@ data class Master(
 }
 
 object Hls {
-    /** Same measured-dimension tier rule as lib/media/taggedHlsRow.js. */
+    /** Same measured-dimension tier rule as lib/media/masterRow.js. */
     fun tier(width: Int, height: Int): String {
         val byHeight = when { height >= 2000 -> 2160; height >= 1400 -> 1440; height >= 1000 -> 1080; height >= 700 -> 720; height >= 460 -> 480; height > 0 -> 360; else -> 0 }
         val byWidth = when { width >= 1800 -> 1080; width >= 1200 -> 720; width >= 800 -> 480; width > 0 -> 360; else -> 0 }

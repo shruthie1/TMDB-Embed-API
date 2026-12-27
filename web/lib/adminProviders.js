@@ -245,6 +245,12 @@ export const TYPE_INFO = {
 };
 
 /**
+ * Catalogue pages a linked record can name (lib/media/cataloguePage.js NAMES;
+ * the server rejects any other value).
+ */
+export const CATALOGUE_PAGES = Object.freeze([{ value: 'multimovies', label: 'MultiMovies' }]);
+
+/**
  * Source fields per data type (lib/providers/schema.js SOURCE). `example` is
  * the filled example shown when the type is picked. Fields not listed here go
  * in "More source fields" as JSON.
@@ -273,6 +279,8 @@ export const SOURCE_FIELDS = {
     { key: 'directUrls', kind: 'templates', label: 'Direct link', required: true, hint: 'Placeholders: {base} {tmdb} {imdb} {season} {episode} {key}.',
       example: { movie: '{base}/embed/movie/{imdb}', tv: '{base}/embed/tv/{tmdb}/{season}/{episode}' } },
     { key: 'linkFinderServer', kind: 'pattern', label: 'Server name on the listing page', required: true, hint: 'A pattern, any case.', example: '^example mirror$' },
+    { key: 'cataloguePage', kind: 'choice', label: 'Listing page', required: true, hint: 'The catalogue page that lists the servers.',
+      options: CATALOGUE_PAGES, example: 'multimovies' },
     { key: 'keyParam', kind: 'text', label: 'Key field', hint: 'Optional. The query field that holds {key}.', example: '' },
     { key: 'listedPattern', kind: 'pattern', label: 'Listed pattern', hint: 'Optional. Matches only when the site lists the title.', example: '' },
   ],

@@ -42,10 +42,10 @@ object TitleMatch {
 
     fun normalize(v: String): String = deaccent(v).lowercase().replace("&", " and ").replace(Regex("[^a-z0-9]+"), " ").trim()
 
-    private fun loose(v: String) = normalize(v).replace(Regex("([aeiou])\\1+"), "$1")
-    private fun withoutArticle(v: String) = v.replace(LEADING_ARTICLE, "").trim()
+    internal fun loose(v: String) = normalize(v).replace(Regex("([aeiou])\\1+"), "$1")
+    internal fun withoutArticle(v: String) = v.replace(LEADING_ARTICLE, "").trim()
 
-    private fun isPrefixWithSuffixNoise(row: String, want: String): Boolean {
+    internal fun isPrefixWithSuffixNoise(row: String, want: String): Boolean {
         if (row.isEmpty() || want.isEmpty()) return false
         val (short, long) = if (row.length <= want.length) row to want else want to row
         if (short.length < 4) return false // "RRR" must match exactly
@@ -62,14 +62,14 @@ object TitleMatch {
         return m.groupValues[1].trim() to part
     }
 
-    private fun samePart(a: String, b: String): Boolean {
+    internal fun samePart(a: String, b: String): Boolean {
         val (ba, pa) = splitPart(a)
         val (bb, pb) = splitPart(b)
         if (pa == null || pb == null || pa != pb || ba.length < 4) return false
         return ba == bb
     }
 
-    private fun conflictingParts(a: String, b: String): Boolean {
+    internal fun conflictingParts(a: String, b: String): Boolean {
         val shorter = if (a.length <= b.length) a else b
         val pa = partNumber(if (a.startsWith(shorter)) a.substring(shorter.length).trim() else "")
         val pb = partNumber(if (b.startsWith(shorter)) b.substring(shorter.length).trim() else "")
@@ -98,7 +98,7 @@ object TitleMatch {
     }
 
     /** Title with every space and punctuation mark gone: "Ala Vaikunthapurramuloo" = "Alavaikunthapurramuloo". */
-    private fun compact(v: String) = normalize(stripLanguageTag(v)).replace(" ", "")
+    internal fun compact(v: String) = normalize(stripLanguageTag(v)).replace(" ", "")
 
     /**
      * Telugu transliteration fold on top of [compact]: a glide y before i drops

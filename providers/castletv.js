@@ -1,6 +1,6 @@
 const { createDecipheriv } = require('crypto');
 const { getDetails } = require('../utils/tmdb');
-const { searchSpellings, findTitleMatch, findTitleMatches, compactTitle, otherNames, matchByOtherNames: sharedMatchByOtherNames, findExactTitleMatches } = require('../utils/titleMatch');
+const { searchSpellings, findTitleMatch, matchCatalogueRows, otherNames, matchByOtherNames: sharedMatchByOtherNames, findExactTitleMatches } = require('../utils/titleMatch');
 const filmIdentity = require('../lib/media/filmIdentity');
 const { canonicalLanguage } = require('../utils/streamSchema');
 
@@ -9,7 +9,7 @@ const hls = require('../lib/media/hlsManifest');
 const tsLang = require('../lib/media/tsLanguages');
 const languagesLater = require('../lib/media/languagesLater');
 const rowLength = require('../lib/media/rowLength');
-const { fetchText } = require('../lib/media/taggedHlsRow');
+const { fetchText } = require('../lib/media/masterRow');
 const { knownLanguage } = require('../utils/streamSchema');
 
 // Seed only; castleBase() is the live host (utils/upstreamBase.js).
@@ -873,22 +873,12 @@ async function pickSameTitle(secKey, matches, want, tmdbId, { detailsOf = getCas
     return got[i] ? { row: cands[i], details: got[i] } : { row: cands[i], details: null };
 }
 
+// The shared catalogue rule (utils/titleMatch.js matchCatalogueRows): the
+// shared passes first (exact year, then one either side), then the same title
+// with its spaces ignored (the app's order, TitleMatch.kt search; under 4
+// letters never matches this way). Series: title only.
 function matchCastleRows(rows, title, { year = null, series = false } = {}) {
-    const want = Number(year) || null;
-    const gated = !series && want;
-    const within = (d) => (r) => { const y = castleYear(r); return !gated || y == null || Math.abs(y - want) <= d; };
-    // The shared passes first (exact year, then one either side), then the same
-    // title with its spaces ignored: the app's order (TitleMatch.kt search).
-    // Under 4 letters never matches this way.
-    const joined = compactTitle(title);
-    const sameJoined = (list) => (joined.length < 4 ? [] : list.filter((r) => compactTitle(r.title || r.name || '') === joined));
-    for (const match of [(list) => findTitleMatches(list, title, { joined: false }), sameJoined]) {
-        for (const d of gated ? [0, 1] : [0]) {
-            const hits = match(rows.filter(within(d)));
-            if (hits.length) return hits;
-        }
-    }
-    return [];
+    return matchCatalogueRows(rows, title, { year: series ? null : year, yearSlack: 1, getYear: castleYear });
 }
 
 /**

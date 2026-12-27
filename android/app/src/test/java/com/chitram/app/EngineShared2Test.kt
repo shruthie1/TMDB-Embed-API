@@ -111,7 +111,7 @@ class EngineShared2Test {
     private class Ran(val outcome: String, val rows: List<JsonObject>, val error: JsonObject?, val requests: List<JsonObject>,
                       val unexpected: List<String>, val message: String?, val invalid: List<String>)
 
-    private fun run(c: JsonObject): Ran = runBlocking {
+    private fun run(c: JsonObject, appEngine: Int = 2): Ran = runBlocking {
         val fake = Fake(c["answers"]?.jsonArray ?: JsonArray(emptyList()))
         val t = c.getValue("title").jsonObject
         val title = EngineTitle(str(t["type"])!!, str(t["tmdbId"])!!.toLong(), str(t["season"])?.toInt() ?: 0, str(t["episode"])?.toInt() ?: 0)
@@ -119,7 +119,7 @@ class EngineShared2Test {
         val runtime = str(c["runtimeMinutes"])?.toDouble()?.toInt()
         val imdb = str(c["imdb"])
         val info = str(t["titleText"]) to str(t["year"])
-        val checked = SourceSpec.check(c.getValue("record").jsonObject, 2)
+        val checked = SourceSpec.check(c.getValue("record").jsonObject, appEngine)
         var invalid = emptyList<String>()
         val result: Any = when (checked) {
             is Checked.Newer -> "skipped"
@@ -155,11 +155,28 @@ class EngineShared2Test {
 
     @Test fun everyRecords2CaseMatchesWithAppEngine2() {
         assertTrue("records2.json has cases", cases.size >= 10)
+        matchAll(cases, 2)
+        println("[engine-shared2] ${cases.size} of ${cases.size} records2.json cases match (appEngine 2)")
+    }
+
+    /** Engine 3 step 1 (engine3 SPEC section 1): every engine 2 case again with source.engine 3 on an engine 3 app. */
+    @Test fun everyEngine2CaseAsEngine3MatchesWithAppEngine3() {
+        val as3 = cases.filter { str(it.getValue("record").jsonObject.getValue("source").jsonObject["engine"]) == "2" }.map { c ->
+            val rec = c.getValue("record").jsonObject
+            JsonObject(c + mapOf("name" to JsonPrimitive("${str(c["name"])} as engine 3"),
+                "record" to JsonObject(rec + ("source" to JsonObject(rec.getValue("source").jsonObject + ("engine" to JsonPrimitive(3)))))))
+        }
+        assertEquals(38, as3.size)
+        matchAll(as3, 3)
+        println("[engine-shared2] ${as3.size} of ${as3.size} engine 2 cases match as engine 3 (appEngine 3)")
+    }
+
+    private fun matchAll(cases: List<JsonObject>, appEngine: Int) {
         val failures = mutableListOf<String>()
         for (c in cases) {
             val name = str(c["name"])!!
             val exp = c.getValue("expected").jsonObject
-            val r = run(c)
+            val r = run(c, appEngine)
             fun check(what: String, want: Any?, got: Any?) { if (want != got) failures += "$name $what\n  want $want\n  got  $got" }
             check("outcome", str(exp["outcome"]), r.outcome)
             check("rows", exp["rows"] ?: JsonArray(emptyList()), JsonArray(r.rows))
@@ -178,7 +195,6 @@ class EngineShared2Test {
             if (r.outcome == "error") println("[engine-shared2] $name error: ${r.message}")
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
-        println("[engine-shared2] ${cases.size} of ${cases.size} records2.json cases match (appEngine 2)")
     }
 
     // ---- not in the shared fixtures ------------------------------------------------------

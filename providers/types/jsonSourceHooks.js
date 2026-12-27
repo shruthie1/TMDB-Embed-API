@@ -1,46 +1,19 @@
 'use strict';
-// Named hooks for the json-source engine (providers/types/json-source.js,
-// docs/provider-architecture.md section 3). A record may name a hook per hook
-// point, e.g. "hooks": { "decode": "<name>" }. Hooks are repo code registered
-// here by name and shared by name, never by provider. Nothing is loaded at run
-// time from an admin, the database or a URL; an unknown name fails validation.
-//
-// Hook points and what each gets and returns (data in, data out):
-//   buildRequest(ctx)          -> { method, url, headers, body }   ctx.step: the step (engine 2)
-//   find(ctx)                  -> root object for pick | null       engine 2 only: replaces the requests
-//   decode(text, ctx)          -> text                the answer body before extraction
-//   extract(text, ctx)         -> object | null       the JSON root; null = not listed
-//   pick(root, ctx)            -> { kind, links, subtitles } | { notListed, why }
-//   label                      engine 1: (link, ctx) -> { audioName, language, original }
-//                              engine 2: (links, ctx) -> array, same length, of that shape
-// ctx (engine 2): { source, title, ids, values, now, label, request, secret, runPattern }.
-// ctx.request({ method, url, headers, body }) -> { status, text, url }: the engine
-// applies https, the address guard, the step timeout, the budget and the 1 MB
-// cap; at most 6 calls per title. Hooks never open connections.
-// The engine still owns fetching, address checks, limits, throttling, title and
-// runtime checks, language rules, drops, errors and the row shape: it checks a
-// hook's answer and treats a bad one as a broken answer.
+// Hooks for the json-source engine (docs/provider-engine-spec.md section 5;
+// block hooks: docs/provider-engine3-spec.md section 2.8).
+// Point hooks (source.hooks) are gone: none ever shipped, so every name in
+// source.hooks fails validation ("unknown hook; registered: none") and the flow
+// (jsonSourceFlow.js) calls none. The point names stay for that error text.
+// Engine 3 block hooks remain: a capability block names one (decode.hook).
+// Hooks are repo code registered here by name, never loaded from an admin, the
+// database or a URL.
 
 const POINTS = Object.freeze(['buildRequest', 'find', 'decode', 'extract', 'pick', 'label']);
 // Points an engine 1 record may name.
 const V1_POINTS = Object.freeze(['buildRequest', 'decode', 'extract', 'pick', 'label']);
 
-// No hook ships yet: Atlantic and Silverline use the defaults.
-// Each entry: { fn, about }.
-const REGISTRY = { buildRequest: {}, find: {}, decode: {}, extract: {}, pick: {}, label: {} };
-
-function get(point, name) {
-    if (!POINTS.includes(point)) return null;
-    return Object.prototype.hasOwnProperty.call(REGISTRY[point], name) ? REGISTRY[point][name].fn : null;
-}
-function names(point) { return POINTS.includes(point) ? Object.keys(REGISTRY[point]) : []; }
-
-/** For the admin hook lists: { <point>: [{ name, about }] }. */
-function describe() {
-    const out = {};
-    for (const p of POINTS) out[p] = Object.entries(REGISTRY[p]).map(([name, e]) => ({ name, about: e.about }));
-    return out;
-}
+/** For the admin hook lists: no point hook is registered. */
+function describe() { return {}; }
 
 // Hook name rule (docs/provider-engine-spec.md, hooks): a name says what the
 // hook does (decrypt.aesCbc, sealedPage, computeProof), never which site uses
@@ -64,13 +37,33 @@ function recordIds() {
     return [...(doc.providers || []), ...(doc.retired || [])].map((r) => r.id);
 }
 
-/** Tests only: register a hook, returns an undo. The name rule applies. */
-function _registerForTests(point, name, fn, about = '') {
-    if (!POINTS.includes(point)) throw new Error(`unknown hook point ${point}`);
+// Engine 3 block hooks (docs/provider-engine3-spec.md 2.8): named by a capability block, not a
+// hook point, so they stay out of POINTS and source.hooks. decode block hook:
+// (root, ctx) -> { value, partial }. Byte transforms are code named by method.
+const BLOCK_KINDS = Object.freeze(['decode']);
+const BLOCK_HOOKS = { decode: {} };
+let blocksLoaded = false;
+function loadBlocks() {
+    if (blocksLoaded) return;
+    blocksLoaded = true;
+    BLOCK_HOOKS.decode.sealedPage = { fn: require('./hooks/sealedPage').sealedPage,
+        about: 'player page with plain or sealed (proof of work + keyed) stream list' };
+}
+function getBlock(kind, name) {
+    if (!BLOCK_KINDS.includes(kind)) return null;
+    loadBlocks();
+    return Object.prototype.hasOwnProperty.call(BLOCK_HOOKS[kind], name) ? BLOCK_HOOKS[kind][name].fn : null;
+}
+function blockNames(kind) { if (!BLOCK_KINDS.includes(kind)) return []; loadBlocks(); return Object.keys(BLOCK_HOOKS[kind]); }
+
+/** Tests only: register a block hook (kind 'decode'), returns an undo. The name rule applies. */
+function _registerForTests(kind, name, fn, about = '') {
+    if (!BLOCK_KINDS.includes(kind)) throw new Error(`unknown hook kind ${kind}`);
     const problem = nameProblem(name, recordIds());
     if (problem) throw new Error(`hook name ${name}: ${problem}`);
-    REGISTRY[point][name] = { fn, about: String(about || '') };
-    return () => { delete REGISTRY[point][name]; };
+    loadBlocks();
+    BLOCK_HOOKS[kind][name] = { fn, about: String(about || '') };
+    return () => { delete BLOCK_HOOKS[kind][name]; };
 }
 
-module.exports = { POINTS, V1_POINTS, get, names, describe, nameProblem, recordIds, _registerForTests };
+module.exports = { POINTS, V1_POINTS, BLOCK_KINDS, describe, nameProblem, recordIds, _registerForTests, getBlock, blockNames };

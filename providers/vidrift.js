@@ -44,6 +44,7 @@ const hls = require('../lib/media/hlsManifest');
 // Page readers shared with the heal (lib/selfheal/vidrift.js).
 const { parseEmbedMeta, bigbangUrls } = require('../lib/media/vidriftPage');
 const { trackNameLanguage, knownLanguage } = require('../utils/streamSchema');
+const { lastClaimWins } = require('../lib/providers/shared/claimWinner');
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) '
     + 'Chrome/124.0 Mobile Safari/537.36';
@@ -237,8 +238,7 @@ function pageLanguage(entry) {
 // index in `entries`, or null with fewer than two claims. Telugu only: a
 // wrong Telugu row plays first. Pure, exported.
 function teluguClaimWinner(entries) {
-    const idx = (entries || []).map((e, i) => (pageLanguage(e).language === 'Telugu' ? i : -1)).filter((i) => i >= 0);
-    return idx.length >= 2 ? idx[idx.length - 1] : null;
+    return lastClaimWins([entries || []], { isClaim: (e) => pageLanguage(e).language === 'Telugu', keyOf: (_e, i) => i, noneTogether: null });
 }
 
 // Tier from height. Width only lifts a letterboxed encode (1920x800 is a

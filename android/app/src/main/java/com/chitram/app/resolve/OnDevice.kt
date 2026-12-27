@@ -159,8 +159,7 @@ class OnDeviceResolver(
     private fun engineOn(): com.chitram.app.engine.JsonSourceEngine? = engineDefault
 
     /** The served engine record [name] runs, or null for a built-in resolver (or none served). */
-    private fun engineRecord(name: String): com.chitram.app.engine.EngineRecord? =
-        if (name in BUILT_IN || engineOn() == null) null else com.chitram.app.engine.EngineRecords.device().firstOrNull { it.id == name }
+    private fun engineRecord(name: String): com.chitram.app.engine.EngineRecord? = engineOn()?.let { engineFor(name, com.chitram.app.engine.EngineRecords.device()) }
 
     fun launch(scope: CoroutineScope, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String = PREFERRED_DEFAULT, title: String? = null): List<Deferred<Source?>> =
         names().map { n -> scope.async(kotlinx.coroutines.Dispatchers.Default) { resolveOne(n, type, id, season, episode, codecs, preferred, fresh = false, title = title) } }
@@ -1033,8 +1032,24 @@ class OnDeviceResolver(
         const val VIDRIFT = "vidrift"
         const val VIDOUT = "vidout"
         const val HUBCLOUD = "hubcloud"
-        /** Ids with a built-in resolver: an engine record never takes one of them over. */
+        /** Ids with a built-in resolver: an engine record never takes one of them over, but for [ENGINE_MAY_TAKE]. */
         private val BUILT_IN = setOf(MAPPLE, VAPLAYER, CASTLE, MULTIMOVIES, NETMIRROR, SHOWSST, ONETOUCH, VIDRIFT, VIDOUT, HUBCLOUD)
+        /**
+         * Wave 1 switch: built-in ids an engine 3 record may take over. The switch is the served
+         * record: while the server sends this id as a json-source record with an engine 3 source
+         * that this app finds valid, the engine runs it; otherwise (no source served, an older
+         * engine, or the record skipped as invalid) the compiled resolver runs, as before.
+         * Installed apps without this set keep their compiled resolver whatever is served.
+         */
+        private val ENGINE_MAY_TAKE = setOf(VIDOUT)
+
+        /** The served engine record that runs [name], or null for its built-in resolver (or none served). */
+        internal fun engineFor(name: String, served: List<com.chitram.app.engine.EngineRecord>): com.chitram.app.engine.EngineRecord? {
+            if (name in BUILT_IN && name !in ENGINE_MAY_TAKE) return null
+            val r = served.firstOrNull { it.id == name } ?: return null
+            if (name in BUILT_IN && com.chitram.app.engine.JsonSourceEngine.versionOf(r.source) < 3) return null
+            return r
+        }
         const val NOTE_NOT_ON_NETMIRROR = "Not on NetMirror"
         const val NOTE_UNAVAILABLE = "NetMirror unavailable"
         /** The provider's name on the Check row: its record label, else the name itself. */

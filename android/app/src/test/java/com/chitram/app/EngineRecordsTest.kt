@@ -46,8 +46,8 @@ class EngineRecordsTest {
         EngineRecords.use(list)
         println("device=${ids()} skipped=${EngineRecords.skipped()} log=$lines")
         assertEquals(listOf("fx-files", "fx-master"), ids())
-        assertEquals(mapOf("fx-future" to "needs engine 99, app has 2"), EngineRecords.skipped())
-        assertEquals(listOf("[engine] skip fx-future: needs engine 99, app has 2"), lines)
+        assertEquals(mapOf("fx-future" to "needs engine 99, app has 3"), EngineRecords.skipped())
+        assertEquals(listOf("[engine] skip fx-future: needs engine 99, app has 3"), lines)
         // The same document again (cached copy, refetch): no second log line.
         EngineRecords.use(list)
         assertEquals(listOf("fx-files", "fx-master"), ids())
@@ -81,7 +81,7 @@ class EngineRecordsTest {
         // Today's documents: no json-source record runs on the device.
         EngineRecords.use(null)
         assertEquals(emptyList<String>(), ids())
-        EngineRecords.use(EngineRecords.providersOf("""{"version":10,"providers":[{"id":"mapple","state":"on"}]}"""))
+        EngineRecords.use(EngineRecords.providersOf("""{"version":11,"providers":[{"id":"mapple","state":"on"}]}"""))
         assertEquals(emptyList<String>(), ids())
         assertEquals(null, EngineRecords.providersOf("not json"))
     }
@@ -90,7 +90,7 @@ class EngineRecordsTest {
 
     private fun cfg(providers: List<JsonElement>?): com.chitram.app.resolve.ResolveConfig {
         val doc = buildMap<String, JsonElement> {
-            put("version", JsonPrimitive(10)); put("mapple", JsonObject(emptyMap()))
+            put("version", JsonPrimitive(11)); put("mapple", JsonObject(emptyMap()))
             if (providers != null) put("providers", JsonArray(providers))
         }
         return com.chitram.app.resolve.ResolveConfig.parse(JsonObject(doc).toString())

@@ -191,6 +191,43 @@ describe('provider admin page', () => {
     expect(post.body.source).toMatchObject({ catalogue: 'https://catalogue.example.com/api', entryUrls: { movie: '{base}/movie/{tmdb}' }, masterHeaders: { Referer: '{base}/' } });
   });
 
+  it('create form: linked picks its listing page from a list and sends cataloguePage', async () => {
+    const { calls } = stubApi({
+      'GET /api/admin/providers': listBody([shipped()]),
+      'POST /api/admin/providers': json({ success: true, provider: {} }, 201),
+    });
+    renderPage();
+    await row('castletv');
+    fireEvent.click(screen.getByRole('button', { name: 'New provider' }));
+    const drawer = screen.getByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('radio', { name: /linked/ }));
+    const page = within(drawer).getByRole('combobox', { name: 'Listing page' });
+    expect(page.value).toBe('multimovies');
+    expect([...page.options].map((o) => o.value)).toEqual(['multimovies']);
+    expect(within(drawer).getByPlaceholderText('{"budgetMs": 16000}').value).toBe(''); // no raw JSON needed
+    fireEvent.change(within(drawer).getByPlaceholderText('myembed'), { target: { value: 'newlink' } });
+    fireEvent.change(within(drawer).getByPlaceholderText('My Embed'), { target: { value: 'New Link' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create (starts off)' }));
+    await giveReason('first linked', 'Create');
+    const post = calls.find((c) => c.key === 'POST /api/admin/providers');
+    expect(post.body).toMatchObject({ id: 'newlink', type: 'linked' });
+    expect(post.body.source).toMatchObject({ base: 'https://links.example.com', linkFinderServer: '^example mirror$', cataloguePage: 'multimovies' });
+  });
+
+  it('edit form: a linked record shows its stored listing page, and an unknown one is kept as is', async () => {
+    const linked = (page) => custom({ id: 'mylink', type: 'linked', record: { ...custom().record, id: 'mylink', label: 'My Link', type: 'linked',
+      source: { base: 'https://links.example.com', directUrls: { movie: '{base}/e/{imdb}' }, linkFinderServer: '^x$', cataloguePage: page } } });
+    stubApi({ 'GET /api/admin/providers': listBody([linked('multimovies')]) });
+    renderPage();
+    fireEvent.click(within(await row('mylink')).getByRole('button', { name: 'Edit' }));
+    expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Listing page' }).value).toBe('multimovies');
+    cleanup();
+    stubApi({ 'GET /api/admin/providers': listBody([linked('otherpage')]) });
+    renderPage();
+    fireEvent.click(within(await row('mylink')).getByRole('button', { name: 'Edit' }));
+    expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Listing page' }).value).toBe('otherpage');
+  });
+
   it('create form: json-source opens with engine 2 as real fields, with no JSON box', async () => {
     const { calls } = stubApi({
       'GET /api/admin/providers': { ...listBody([shipped()]), types: ['embed-hls', 'catalogue-hls', 'linked', 'json-source'] },
@@ -469,6 +506,9 @@ describe('provider admin rules', () => {
     expect(formToSource('catalogue-hls', sourceToForm('catalogue-hls', src))).toEqual(src);
     expect(() => formToSource('catalogue-hls', { ...sourceToForm('catalogue-hls', src), masterHeaders: 'no colon' })).toThrow(/Name: value/);
     expect(() => formToSource('catalogue-hls', { ...sourceToForm('catalogue-hls', src), extra: '{bad' })).toThrow(/JSON object/);
+    const linkedSrc = { base: 'https://l.example.com', directUrls: { movie: '{base}/m/{imdb}' }, linkFinderServer: '^x$', cataloguePage: 'multimovies' };
+    expect(sourceToForm('linked', linkedSrc)).toMatchObject({ cataloguePage: 'multimovies', extra: '' });
+    expect(formToSource('linked', sourceToForm('linked', linkedSrc))).toEqual(linkedSrc);
   });
   it('diffChanges keeps only what differs', () => {
     const rec = custom().record;

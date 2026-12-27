@@ -129,7 +129,7 @@ class EngineSpecTest {
     @Test fun engine2RecordIsNewerForAnEngine1App() {
         val r = SourceSpec.check(steps, appEngine = 1)
         assertEquals(Checked.Newer("fx2-steps", 2), r)
-        assertEquals(2, ENGINE_VERSION)
+        assertEquals(3, ENGINE_VERSION)
     }
 
     private val steps = records2.first { it.getValue("name").jsonPrimitive.content == "steps-choose-take" }.getValue("record").jsonObject

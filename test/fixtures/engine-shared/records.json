@@ -3691,6 +3691,93 @@
           }
         ]
       }
+    },
+    {
+      "name": "length-rule-one-level-066-dropped",
+      "about": "lengthRule oneLevel (engine 1): a copy 0.66 of the TMDB runtime (99 of 150 min, as the Leo 949229 Telugu copies) is below 0.82: wrong film, rows dropped.",
+      "record": {
+        "id": "fx-lr1",
+        "label": "FxLr1",
+        "type": "json-source",
+        "state": "on",
+        "surfaces": {
+          "server": true,
+          "web": true,
+          "apk": true
+        },
+        "resolveOn": "both",
+        "checks": {
+          "runtime": true
+        },
+        "hostRoutes": [],
+        "source": {
+          "engine": 1,
+          "accepts": {
+            "movie": true,
+            "tv": false,
+            "id": "tmdb"
+          },
+          "base": "https://api.example",
+          "requestUrls": {
+            "movie": "{base}/m/{tmdb}"
+          },
+          "pick": {
+            "item": "data",
+            "titleId": "id"
+          },
+          "output": "master",
+          "fields": {
+            "url": "url"
+          },
+          "playbackHeaders": {},
+          "extract": {
+            "from": "json"
+          }
+        }
+      },
+      "title": {
+        "type": "movie",
+        "tmdbId": "9231",
+        "season": null,
+        "episode": null
+      },
+      "now": 1798250000000,
+      "runtimeMinutes": 150,
+      "imdb": null,
+      "answers": [
+        {
+          "url": "https://api.example/m/9231",
+          "status": 200,
+          "text": "{\"data\":{\"id\":\"9231\",\"url\":\"https://media.example/lr/9231/m.m3u8\"}}"
+        },
+        {
+          "url": "https://media.example/lr/9231/m.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS=\"avc1.64001f,mp4a.40.2\"\n720/index.m3u8\n"
+        },
+        {
+          "url": "https://media.example/lr/9231/720/index.m3u8",
+          "status": 200,
+          "text": "#EXTM3U\n#EXT-X-TARGETDURATION:990\n#EXTINF:990,\ns.ts\n#EXTINF:990,\ns.ts\n#EXTINF:990,\ns.ts\n#EXTINF:990,\ns.ts\n#EXTINF:990,\ns.ts\n#EXTINF:990,\ns.ts\n#EXT-X-ENDLIST\n"
+        }
+      ],
+      "expected": {
+        "outcome": "wrongFilm",
+        "requests": [
+          {
+            "url": "https://api.example/m/9231",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/lr/9231/m.m3u8",
+            "headers": {}
+          },
+          {
+            "url": "https://media.example/lr/9231/720/index.m3u8",
+            "headers": {}
+          }
+        ]
+      }
     }
   ]
 }

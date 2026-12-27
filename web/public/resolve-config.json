@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "ttlSec": 300,
   "mmhub": {
     "site": "https://m1.multimovies.living",
@@ -419,6 +419,180 @@
       "client": {
         "race": true,
         "muxedTs": false
+      },
+      "type": "json-source",
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://vidout.pages.dev",
+        "gate": {
+          "throttle": "plainError"
+        },
+        "requests": [
+          {
+            "name": "catalogue",
+            "url": {
+              "movie": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/{v.folder}/movie/{tmdb}",
+              "tv": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/{v.folder}/tv/{tmdb}/S{season}.json"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            },
+            "extract": {
+              "from": {
+                "movie": "text",
+                "tv": "json"
+              },
+              "unreadable": "notListed"
+            }
+          }
+        ],
+        "sources": {
+          "mode": "hedge",
+          "afterMs": 12000,
+          "firstErrorStops": true,
+          "askEach": {
+            "as": "folder",
+            "fromStep": "catalogue",
+            "list": [
+              "hls",
+              "orion",
+              "bigbang",
+              "kisskh"
+            ],
+            "playbackHeaders": {
+              "orion": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+              },
+              "bigbang": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+              },
+              "kisskh": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+              }
+            }
+          }
+        },
+        "pick": {
+          "item": "",
+          "dropWhen": [
+            {
+              "match": "^https?://\\S+$",
+              "in": "link",
+              "when": "notMatches",
+              "then": "skip",
+              "onlyFor": [
+                "hls"
+              ]
+            },
+            {
+              "match": "#",
+              "in": "link",
+              "then": "skip",
+              "onlyFor": [
+                "hls"
+              ]
+            },
+            {
+              "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+              "in": "link",
+              "then": "skip",
+              "onlyFor": [
+                "hls"
+              ]
+            },
+            {
+              "match": "^https?://\\S+$",
+              "in": "link",
+              "when": "notMatches",
+              "then": "drop",
+              "reason": "shape",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "#",
+              "in": "link",
+              "then": "drop",
+              "reason": "shape",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+              "in": "link",
+              "then": "drop",
+              "reason": "shape",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "[?&]api_key=",
+              "in": "query",
+              "then": "drop",
+              "reason": "policy",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "\\.m3u8$",
+              "in": "path",
+              "when": "notMatches",
+              "then": "drop",
+              "reason": "unsupported-kind",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            }
+          ]
+        },
+        "output": "master",
+        "fields": {
+          "url": {
+            "movie": "text",
+            "tv": "{episode}"
+          }
+        },
+        "pageProof": {
+          "idInAddress": {}
+        },
+        "lengthProof": {
+          "rule": "oneLevel",
+          "onDevice": false,
+          "wrongFilm": "notListed"
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Referer": "{base}/",
+          "Origin": "{base}"
+        },
+        "statuses": {
+          "notListed": [
+            404
+          ],
+          "throttled": [
+            429
+          ],
+          "expired": []
+        }
       }
     },
     {
@@ -582,5 +756,5 @@
       }
     }
   ],
-  "revision": "fdd8d9c2b37e3669"
+  "revision": "62a4d8880e9b4697"
 }

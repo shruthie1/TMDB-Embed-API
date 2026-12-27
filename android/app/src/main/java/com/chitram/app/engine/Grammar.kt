@@ -323,6 +323,22 @@ object Grammar {
         }
     }
 
+    /**
+     * Wave 1 K5 (pick.dropWhen): true when [p] (flag i) matches anywhere in [text]. Same compile,
+     * cut and time limit as [firstGroup]; an invalid pattern never matches.
+     */
+    fun patternFinds(p: String, text: String): Boolean {
+        val re = compiled(p) ?: return false
+        val t = if (text.length > TEXT_MAX) text.substring(0, TEXT_MAX) else text
+        return try {
+            re.matcher(Deadline(t, System.nanoTime() + PATTERN_LIMIT_MS * 1_000_000)).find()
+        } catch (e: Deadline.Passed) {
+            throw PatternTimeout("pattern passed ${PATTERN_LIMIT_MS} ms")
+        } catch (e: StackOverflowError) {
+            throw PatternTimeout("pattern too deep for this text")
+        }
+    }
+
     /** Text whose charAt throws once the deadline passes: a time limit for java.util.regex. */
     private class Deadline(val s: String, val until: Long) : CharSequence {
         class Passed : RuntimeException()

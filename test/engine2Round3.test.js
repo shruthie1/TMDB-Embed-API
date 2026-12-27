@@ -11,7 +11,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const J = require('../providers/types/json-source');
-const hooks = require('../providers/types/jsonSourceHooks');
 const S = require('../lib/providers/secretScrub');
 const { mp4Head } = require('./fixtures/json-source/scenarios');
 
@@ -43,7 +42,7 @@ async function run(src, answer, { secret = SECRET, extra = {} } = {}) {
     };
     const deps = { read, secret: (ref) => (ref === 'PROBE_KEY' ? secret : null), runtimeMinutes: async () => null,
         cachedTags: () => null, probeLater: () => {}, now: () => Date.now(), imdbOf: async () => null };
-    const r = await captured(() => J.create(recordOf(src, extra), { deps, trial: true }).legacy('579974', 'movie'));
+    const r = await captured(() => J.create(recordOf(src, extra), { deps, trial: true }).resolveTitle('579974', 'movie'));
     return { rows: r.value, error: r.error, lines: r.lines, sent };
 }
 const forms = (v) => [v, encodeURIComponent(v), Buffer.from(v).toString('base64').replace(/=+$/, '')];
@@ -83,48 +82,6 @@ test('R1 save: urlBase answer stays allowed when the secret is in a header only'
 
 // ---- R1 at run time: an item that holds a secret is dropped, counted and named -----
 
-const hookFindAt = (name, path) => hooks._registerForTests('find', name, async (ctx) => {
-    const a = await ctx.request({ url: `${BASE}${path(ctx.secret('k'))}` });
-    return JSON.parse(a.text);
-});
-
-test('R1 run: a row whose link resolves against a secret address is dropped; the error says so', async () => {
-    const undo = hookFindAt('r1PathFind', (k) => `/k/${k}/f/579974`);
-    try {
-        const r = await run(source({ requests: undefined, hooks: { find: 'r1PathFind' }, fields: { list: 'files', url: 'url', urlBase: 'answer' } }),
-            () => ({ id: '579974', files: [{ url: 'v.mp4' }] }));
-        leakFree(r);
-        assert.ok(r.error, 'the title failed');
-        assert.equal(r.error.code, 'ESECRETROW');
-        assert.match(r.error.message, /1 row\(s\) .*held a secret/);
-    } finally { undo(); }
-});
-
-test('R1 run: one leaking row of two is dropped, the other kept, and the partial error names the drop', async () => {
-    const undo = hookFindAt('r1QueryFind', (k) => `/f/579974?k=${k}`);
-    try {
-        const r = await run(source({ requests: undefined, hooks: { find: 'r1QueryFind' }, fields: { list: 'files', url: 'url', urlBase: 'answer' } }),
-            () => ({ id: '579974', files: [{ url: '#t=0' }, { url: 'https://cdn.t.example/clean.mp4' }] }));
-        leakFree(r);
-        assert.equal(r.error, undefined);
-        assert.deepEqual(r.rows.map((x) => x.url), ['https://cdn.t.example/clean.mp4']);
-        assert.match(String(r.rows.upstreamError), /1 row\(s\) .*held a secret/);
-        assert.equal(r.rows.drops.drops.secret, 1);
-    } finally { undo(); }
-});
-
-test('R1 run: a subtitle that holds a secret is dropped and the row kept', async () => {
-    const undo = hookFindAt('r1SubFind', (k) => `/k/${k}/f/579974`);
-    try {
-        const r = await run(source({ requests: undefined, hooks: { find: 'r1SubFind' }, subtitles: { list: 'subs', url: ['u'], urlBase: 'answer' } }),
-            () => ({ id: '579974', files: [{ url: 'https://cdn.t.example/a.mp4' }], subs: [{ u: 'te.vtt', label: 'Telugu' }, { u: 'https://subs.t.example/hi.vtt', label: 'Hindi' }] }));
-        leakFree(r);
-        assert.equal(r.rows.length, 1);
-        assert.deepEqual(r.rows[0].subtitles.map((x) => x.url), ['https://subs.t.example/hi.vtt']);
-        assert.match(String(r.rows.upstreamError), /1 subtitle\(s\) .*held a secret/);
-    } finally { undo(); }
-});
-
 test('R1 run: a link that holds the secret in an encoded form is dropped', async () => {
     const b64 = Buffer.from(SECRET).toString('base64');
     const r = await run(source({ requests: [{ name: 'get', url: '{base}/f/{tmdb}', headers: { 'X-Api-Key': '{secret.k}' } }] }),
@@ -133,16 +90,6 @@ test('R1 run: a link that holds the secret in an encoded form is dropped', async
     leakFree(r);
     assert.deepEqual(r.rows.map((x) => x.url), ['https://cdn.t.example/c.mp4']);
     assert.match(String(r.rows.upstreamError), /2 row\(s\)/);
-});
-
-test('R1 run: a row whose label holds the secret is dropped', async () => {
-    const undo = hooks._registerForTests('label', 'r1LeakLabel', async (links, ctx) => links.map((l, i) => ({ audioName: i === 0 ? `Telugu ${ctx.secret('k')}` : 'Hindi', language: i === 0 ? 'Telugu' : 'Hindi' })));
-    try {
-        const r = await run(source({ requests: [{ name: 'get', url: '{base}/f/{tmdb}', headers: { 'X-Api-Key': '{secret.k}' } }], hooks: { label: 'r1LeakLabel' } }),
-            () => ({ id: '579974', files: [{ url: 'https://cdn.t.example/te.mp4' }, { url: 'https://cdn.t.example/hi.mp4' }] }));
-        leakFree(r);
-        assert.deepEqual(r.rows.map((x) => x.url), ['https://cdn.t.example/hi.mp4']);
-    } finally { undo(); }
 });
 
 // ---- R2: the whole origin, port included ------------------------------------------
@@ -160,29 +107,6 @@ test('R2: the listed origin with its default port written out still gets the sec
         (url) => (url.includes('/s/') ? { next: 'https://api.t.example:443/g' } : { id: '579974', files: [{ url: 'https://cdn.t.example/v.mp4' }] }));
     assert.equal(r.error, undefined);
     assert.equal(r.rows.length, 1);
-});
-
-test('R2: a hook ctx.request that carries a secret goes only to a listed origin', async () => {
-    for (const next of ['https://evil.example/g', 'https://api.t.example:8443/g']) {
-        const undo = hooks._registerForTests('find', 'r2Find', async (ctx) => {
-            const a = await ctx.request({ url: `${BASE}/s/1` });
-            const b = await ctx.request({ url: JSON.parse(a.text).next, headers: { 'X-Api-Key': ctx.secret('k') } });
-            return JSON.parse(b.text);
-        });
-        try {
-            const r = await run(source({ requests: undefined, hooks: { find: 'r2Find' } }),
-                (url) => (url.includes('/s/') ? { next } : { id: '579974', files: [{ url: 'https://cdn.t.example/v.mp4' }] }));
-            // The hook wrapper reports it as a hook crash; the refusal text is kept.
-            assert.match(String(r.error && r.error.message), /a secret is never sent to (evil\.example|api\.t\.example:8443)/, next);
-            assert.ok(!r.sent.some((x) => JSON.stringify(x).includes(SECRET)), `no secret sent (${next})`);
-        } finally { undo(); }
-    }
-    const undo = hooks._registerForTests('find', 'r2FindOk', async (ctx) => JSON.parse((await ctx.request({ url: `${BASE}/g`, headers: { 'X-Api-Key': ctx.secret('k') } })).text));
-    try {
-        const ok = await run(source({ requests: undefined, hooks: { find: 'r2FindOk' } }), () => ({ id: '579974', files: [{ url: 'https://cdn.t.example/v.mp4' }] }));
-        assert.equal(ok.error, undefined);
-        assert.equal(ok.rows.length, 1);
-    } finally { undo(); }
 });
 
 // ---- R3: the scrub ----------------------------------------------------------------

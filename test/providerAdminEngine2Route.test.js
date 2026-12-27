@@ -42,9 +42,9 @@ const deps = { read, imdbOf: async () => 'tt8178634', titleInfo: async () => ({ 
 // The admin tester, in this process: the real engine and the real test steps, stubbed reads.
 async function tester(record, title) {
     const registry = require('../providers/registry');
-    const tagged = require('../lib/media/taggedHlsRow');
+    const tagged = require('../lib/media/masterRow');
     return require('../lib/providers/adminTest').runTest(record, title, {
-        run: (t) => registry.customResolver(record, { deps, trial: true }).legacy(t.tmdbId, t.type, t.season || null, t.episode || null),
+        run: (t) => registry.customResolver(record, { deps, trial: true }).resolveTitle(t.tmdbId, t.type, t.season || null, t.episode || null),
         fetchText: async (url) => ({ status: 200, text: 'not a playlist', url }),
         fetchBytes: async (url) => ({ status: 206, bytes: FILE, url }),
         runtimeMinutes: async () => 100,

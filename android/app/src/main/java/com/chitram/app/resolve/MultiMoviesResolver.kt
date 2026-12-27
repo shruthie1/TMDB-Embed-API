@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.chitram.app.resolve.shared.ClaimWinner
+import com.chitram.app.resolve.shared.SourceKey
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -965,31 +967,12 @@ class MultiMoviesResolver(
         }
         /** Left of the caller's budget after the masters, so the outer budget never fires first. */
         private const val BUDGET_MARGIN_MS = 250L
-        private val SACDN_ID = Regex("""/(\d{10,})_""")
 
-        /** A url's inner target: `?url=` wrappers (m3u8-proxy, dash-hls-bridge) decoded, up to 3 deep. */
-        internal fun unwrap(url: String): String {
-            var u = url
-            repeat(3) {
-                val inner = u.toHttpUrlOrNull()?.queryParameter("url")?.takeIf { it.startsWith("http") } ?: return u
-                u = inner
-            }
-            return u
-        }
+        /** A url's inner target (moved to resolve/shared/SourceKey.kt). */
+        internal fun unwrap(url: String): String = SourceKey.unwrap(url)
 
-        /**
-         * Stable id for one master across re-resolves: the sacdn encode id when
-         * the url names one, else a hash of the inner host and path (the query
-         * holds rotating signatures and keys).
-         */
-        internal fun masterKey(url: String): String {
-            val inner = unwrap(url)
-            SACDN_ID.find(inner)?.let { return it.groupValues[1] }
-            val h = inner.toHttpUrlOrNull()
-            val stem = if (h != null) h.host + h.encodedPath else inner.substringBefore('?')
-            val d = java.security.MessageDigest.getInstance("SHA-1").digest(stem.toByteArray())
-            return d.take(5).joinToString("") { "%02x".format(it) }
-        }
+        /** Stable id for one master across re-resolves (moved to resolve/shared/SourceKey.kt). */
+        internal fun masterKey(url: String): String = SourceKey.of(url)
         fun streamHeaders(origin: String) = mapOf("User-Agent" to UA, "Referer" to "$origin/", "Origin" to origin)
         private fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
@@ -1187,12 +1170,8 @@ class MultiMoviesResolver(
          * claim in it that is not out wins (server twin; review of app 1.2.110, fault 3:
          * [[A 1080p, B 480p tam], [C]] lost Telugu on all three rows; A, as at b2f8b37, keeps it).
          */
-        internal fun teluguClaimWinner(lists: List<List<Pair<String, String?>>>, out: (String) -> Boolean = { false }): String? {
-            fun claims(list: List<Pair<String, String?>>) = list.filter { sourceLanguage(it.second) == TELUGU }.map { masterKey(it.first) }.distinct()
-            if (lists.flatMap { claims(it) }.distinct().count { !out(it) } < 2) return null
-            for (l in lists) claims(l).let { keys -> val open = keys.filter { !out(it) }; if (keys.size >= 2 && open.isNotEmpty()) return open.last() }
-            return ""
-        }
+        internal fun teluguClaimWinner(lists: List<List<Pair<String, String?>>>, out: (String) -> Boolean = { false }): String? =
+            ClaimWinner.lastClaimWins(lists, { sourceLanguage(it.second) == TELUGU }, { p, _ -> masterKey(p.first) }, "", out)
 
         /**
          * VidBolt's per-source `language` when it names a KNOWN audio language

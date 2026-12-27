@@ -47,7 +47,7 @@ const quiet = async (fn) => {
 const recordOf = (source, extra = {}) => ({ id: 'vaddr', label: 'Vaddr', type: 'json-source', state: 'on', source, checks: { runtime: false }, hostRoutes: [], ...extra });
 const depsWith = (read) => ({ read, secret: (ref) => (ref === 'VADDR_KEY' ? SECRET : null), runtimeMinutes: async () => null,
     cachedTags: () => null, probeLater: () => {}, now: () => Date.now(), imdbOf: async () => null });
-const run = (rec, read) => quiet(() => J.create(rec, { deps: depsWith(read) }).legacy('579974', 'movie'));
+const run = (rec, read) => quiet(() => J.create(rec, { deps: depsWith(read) }).resolveTitle('579974', 'movie'));
 const errOf = (p) => p.then(() => null, (e) => e);
 
 /** Step 1 at base hands out the next address; step 2 reads `{v.u}`. */

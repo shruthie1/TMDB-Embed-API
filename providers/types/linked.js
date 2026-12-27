@@ -1,13 +1,15 @@
 'use strict';
 // linked: a site's embed page lists other services; each is resolved by that
 // service's own code (lib/mmhub/linkedResolver.js), docs/provider-architecture.md
-// section 3. Moved from providers/cineverse.js and providers/gdmirror.js.
+// section 3. Moved from two provider files.
 // Everything that belongs to one site comes from the record: `source` (server only, never served to apps)
 // and `config` (also served in /api/resolve-config):
 //
 //   base                    the embed site's address ({base} in directUrls)
 //   directUrls {movie, tv}  templates (providers/types/template.js)
-//   linkFinderServer        the server name on the MultiMovies page (regex, any case)
+//   linkFinderServer        the server name on the catalogue page (regex, any case)
+//   cataloguePage           which catalogue page lists the servers
+//                           (lib/media/cataloguePage.js NAMES; required)
 //   keyParam                when a template uses {key}: the query field of the page's
 //                           server link that holds it. Learned once from the page, kept
 //                           in memory only, learned again after the direct link fails.
@@ -17,14 +19,14 @@
 //                           no row, the answer is "not in its catalogue", not a failure.
 //   budgetMs                optional, default 16000
 //
-// The MultiMovies page (lib/linkfinder/multimovies.js) is read only to learn a
+// The catalogue page (lib/media/cataloguePage.js) is read only to learn a
 // key, or after the direct link failed: to find a moved address, or to hear
 // that the title is not listed. A child service's failure keeps that child's
 // id in failedProvider, so its fault is not charged to this provider.
 
 const template = require('./template');
 const contract = require('../../lib/providers/contract');
-const linkfinder = require('../../lib/linkfinder/multimovies');
+const { cataloguePage } = require('../../lib/media/cataloguePage');
 
 const ENGINE_DEFAULTS = Object.freeze({ budgetMs: 16000, stepTimeoutMs: 8000 });
 // What the page taught ({ base, key }) lives in each create(): an admin test
@@ -44,7 +46,7 @@ function childFailure(text, selfId = null) {
 
 // The parent's own faults in a linked error text (lib/mmhub/linkedResolver.js):
 // its embed page or a sub-page answered badly, its directory, the walk ran
-// out, or the MultiMovies page (its link finder) was unreachable.
+// out, or the catalogue page (its link finder) was unreachable.
 const OWN_FAULT = /(?:^|[\s(,])(?:linked-http-\d+|linked-page|directory-partial|discovery-incomplete|runtime-mismatch)(?=[,)]|$)|catalog lookup unavailable/;
 
 /** Pure: true when a linked error text names a fault of the parent itself. */
@@ -70,8 +72,8 @@ function linkFacts(url, keyParam) {
     return { base: u.origin, key: keyParam ? u.searchParams.get(keyParam) || null : null };
 }
 
-const defaultDeps = () => ({
-    read: linkfinder._deps.read,
+const defaultDeps = (page) => ({
+    read: page.finder._deps.read,
     resolveLinked: (...a) => require('../../lib/mmhub/linkedResolver').resolveLinked(...a),
     imdbOf: (type, id) => require('../../utils/tmdb').resolveImdbId(type, id),
     fetchPage: (url, options) => require('../../lib/mmhub/publishedSources').fetchPublic(url, options),
@@ -83,12 +85,14 @@ function create(record, opts = {}) {
     template.check(shipped.directUrls, `${record.id}.directUrls`);
     if (!shipped.directUrls || !shipped.directUrls.movie) throw new Error(`${record.id}: linked needs config.directUrls.movie`);
     if (!shipped.linkFinderServer) throw new Error(`${record.id}: linked needs config.linkFinderServer`);
+    let page;
+    try { page = cataloguePage(shipped.cataloguePage); } catch (e) { throw new Error(`${record.id}: ${e.message}`); }
     if (shipped.listedPattern) template.placeholders(shipped.listedPattern);
     const usesKey = Object.values(shipped.directUrls).some((t) => template.placeholders(t).includes('key'));
     if (usesKey && !shipped.keyParam) throw new Error(`${record.id}: a {key} template needs config.keyParam`);
     const id = record.id;
     const defaults = { ...ENGINE_DEFAULTS, ...shipped };
-    const deps = () => ({ ...defaultDeps(), ...(opts.deps || {}) });
+    const deps = () => ({ ...defaultDeps(page), ...(opts.deps || {}) });
     // `opts.current()`: the live record, read on each call (label, limits).
     const current = () => (typeof opts.current === 'function' && opts.current()) || record;
     // This resolver's own memory of the page's link.
@@ -102,13 +106,12 @@ function create(record, opts = {}) {
     const pick = sandbox ? (names, pattern) => sandbox.call('fns', 'pickIndex', [names.map((n) => sandbox.cut(n, sandbox.VALUE_MAX)), pattern, 'i'], patternKey) : undefined;
 
     /** The older form: an array with marks, or a throw. */
-    async function legacy(tmdbId, mediaType = 'movie', season = null, episode = null) {
+    async function resolveTitle(tmdbId, mediaType = 'movie', season = null, episode = null) {
         if (mediaType !== 'movie' && !(season && episode)) return notListed();
         const d = deps();
         const rec = current();
         const label = rec.label || id;
-        const lim = require('../../lib/providers/records').runLimits(rec);
-        const config = require('../../lib/mmhub/extractorConfig').current(id, { ...defaults, ...lim }, lim);
+        const config = require('../../lib/media/runConfig').recordConfig(id, rec, defaults);
         const signal = AbortSignal.timeout(config.budgetMs);
         const ctx = { tmdbId: String(tmdbId), type: mediaType === 'movie' ? 'movie' : 'tv', season, episode };
         const title = { tmdbId: ctx.tmdbId, type: ctx.type, season, episode };
@@ -128,10 +131,10 @@ function create(record, opts = {}) {
             memory = next;
             return changed;
         };
-        const ask = async () => { pageUsed = true; return linkfinder.server(title, config.linkFinderServer, { signal, read: d.read, ...(pick ? { pick } : {}) }); };
+        const ask = async () => { pageUsed = true; return page.finder.server(title, config.linkFinderServer, { signal, read: d.read, ...(pick ? { pick } : {}) }); };
         const unlistedAnswer = (found) => {
             // Prod 2026-12-19: 7 runs said only "returned 0 streams". Name the empty.
-            const why = found.status === 'no_server' || found.path ? `MultiMovies page ${found.path} has no ${label} server` : 'MultiMovies catalogue has no page for the title';
+            const why = found.status === 'no_server' || found.path ? `${page.label} page ${found.path} has no ${label} server` : `${page.label} catalogue has no page for the title`;
             console.warn(`[${id}] ${ctx.tmdbId} not listed: ${why}`);
             return notListed();
         };
@@ -204,8 +207,8 @@ function create(record, opts = {}) {
         return final(out);
     }
 
-    const resolve = async (ctx) => withFailedProvider(await contract.fromLegacy(legacy)(ctx), id);
-    return { resolve, legacy };
+    const resolve = async (ctx) => withFailedProvider(await contract.fromLegacy(resolveTitle)(ctx), id);
+    return { resolve, resolveTitle };
 }
 
 module.exports = { create, childFailure, ownFault, withFailedProvider, linkFacts, ENGINE_DEFAULTS, _reset() { generation++; } };

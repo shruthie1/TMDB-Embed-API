@@ -23,12 +23,13 @@ test('the 12 shapes: 10 run from a record, 2 stay cannot', () => {
     assert.deepEqual(SHAPES.filter((s) => s.cls === 'hook').map((s) => s.n), [7, 9]);
 });
 
-for (const shape of SHAPES.filter((s) => s.record)) {
+// Shapes 7 and 9 need a point hook; point hooks are gone (wave 0 fault 7, S/moves/wave0/dropped-tests.md).
+for (const shape of SHAPES.filter((s) => s.record && !s.hooks)) {
     test(`shape ${shape.n}: ${shape.name}`, () => withHooks(shape, async () => {
         const record = recordOf(shape);
         assert.doesNotThrow(() => jsonSource.assertRunnable(record));
         const deps = shapeDeps(shape);
-        const rows = await quiet(() => jsonSource.create(record, { deps, trial: true }).legacy(...shape.title));
+        const rows = await quiet(() => jsonSource.create(record, { deps, trial: true }).resolveTitle(...shape.title));
         assert.equal(rows.length, shape.expect.rows, JSON.stringify(rows.map((r) => r.url)));
         assert.deepEqual([...new Set(rows.flatMap((r) => r.languages))].sort(), shape.expect.languages);
         assert.ok(['id', 'runtime'].includes(rows.proof), `proof ${rows.proof}`);
@@ -45,7 +46,7 @@ for (const shape of SHAPES.filter((s) => s.record)) {
 test('shape 3: the request and the rows carry the filled Referer, never the literal {base}', () => withHooks(SHAPES[2], async () => {
     const shape = SHAPES.find((s) => s.n === 3);
     const deps = shapeDeps(shape);
-    const rows = await quiet(() => jsonSource.create(recordOf(shape), { deps, trial: true }).legacy(...shape.title));
+    const rows = await quiet(() => jsonSource.create(recordOf(shape), { deps, trial: true }).resolveTitle(...shape.title));
     assert.equal(deps.calls[0].headers.Referer, 'https://cat.three.example/');
     assert.ok(rows.every((r) => r.headers.Referer === 'https://cat.three.example/'));
 }));
@@ -53,7 +54,7 @@ test('shape 3: the request and the rows carry the filled Referer, never the lite
 test('shape 12: the POST carries a JSON body and its Content-Type', async () => {
     const shape = SHAPES.find((s) => s.n === 12);
     const deps = shapeDeps(shape);
-    await quiet(() => jsonSource.create(recordOf(shape), { deps, trial: true }).legacy(...shape.title));
+    await quiet(() => jsonSource.create(recordOf(shape), { deps, trial: true }).resolveTitle(...shape.title));
     const post = deps.calls.find((c) => c.method === 'POST');
     assert.equal(post.headers['Content-Type'], 'application/json');
     assert.deepEqual(JSON.parse(post.body), { tmdb: '900001', type: 'movie', v: 2 });
@@ -73,8 +74,8 @@ test('the same shapes with engine 1 are refused by path, except the two engine 1
 test('shapes 1 and 2 as engine 1 records give the same rows on this server, without the engine 2 proof mark', async () => {
     for (const n of [1, 2]) {
         const shape = SHAPES.find((s) => s.n === n);
-        const one = await quiet(() => jsonSource.create(recordOf(shape, { ...shape.record, engine: 1 }), { deps: shapeDeps(shape), trial: true }).legacy(...shape.title));
-        const two = await quiet(() => jsonSource.create(recordOf(shape), { deps: shapeDeps(shape), trial: true }).legacy(...shape.title));
+        const one = await quiet(() => jsonSource.create(recordOf(shape, { ...shape.record, engine: 1 }), { deps: shapeDeps(shape), trial: true }).resolveTitle(...shape.title));
+        const two = await quiet(() => jsonSource.create(recordOf(shape), { deps: shapeDeps(shape), trial: true }).resolveTitle(...shape.title));
         assert.deepEqual(JSON.parse(JSON.stringify(one)), JSON.parse(JSON.stringify(two)), `shape ${n}`);
         assert.equal(one.proof, undefined);
         assert.equal(two.proof, 'id');
@@ -83,7 +84,8 @@ test('shapes 1 and 2 as engine 1 records give the same rows on this server, with
 
 // The admin validator (lib/providers/schema.js) leaves requestUrls or requests
 // to the engine.
-for (const shape of SHAPES.filter((s) => s.record)) {
+// Shapes 7 and 9 need a point hook; point hooks are gone (wave 0 fault 7, S/moves/wave0/dropped-tests.md).
+for (const shape of SHAPES.filter((s) => s.record && !s.hooks)) {
     test(`admin create accepts shape ${shape.n}`, () => withHooks(shape, async () => {
         const { validateCreate } = require('../lib/providers/schema');
         const guard = require('../lib/net/addressGuard');

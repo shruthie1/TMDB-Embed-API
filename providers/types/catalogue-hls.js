@@ -20,7 +20,7 @@
 //
 // A catalogue 404 is the upstream saying "no such title": not a failure.
 
-const tagged = require('../../lib/media/taggedHlsRow');
+const tagged = require('../../lib/media/masterRow');
 const template = require('./template');
 const sandbox = require('../../lib/providers/patternSandbox');
 const { fromArray, failure } = require('../../lib/providers/contract');
@@ -183,20 +183,19 @@ function create(record, opts = {}) {
     }
 
     /** The older form: an array with marks, or a throw. Same answers as providers/vidout.js gave. */
-    async function legacy(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
+    async function resolveTitle(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
         const d = deps();
         const type = mediaType === 'tv' ? 'tv' : 'movie';
         if (type === 'tv' && !(seasonNum && episodeNum)) {
             console.log(`${tag} tv ${tmdbId} without season/episode - no rows (never guess S1E1)`);
             return [];
         }
-        const lim = require('../../lib/providers/records').runLimits(current());
-        const config = require('../../lib/mmhub/extractorConfig').current(record.id, { ...defaults, ...lim }, { ...(opts.limits || {}), ...lim });
+        const config = require('../../lib/media/runConfig').recordConfig(record.id, current(), defaults, opts.limits || {});
         if (!config.enabled) return notListed();
         const headers = masterHeaders(config);
         const t0 = Date.now();
         const deadline = t0 + config.budgetMs;
-        const left = () => require('../../lib/mmhub/extractorConfig').remaining(deadline, config.stepTimeoutMs);
+        const left = () => require('../../lib/media/runConfig').remaining(deadline, config.stepTimeoutMs);
         const primary = config.primaryFolder || 'primary';
         const extras = (config.extraFolders || []).join(', ');
         const cat = await d.fetchText(catalogueUrl(config.entryUrls, tmdbId, type, seasonNum, config.catalogue), { 'User-Agent': config.userAgent }, left());
@@ -230,10 +229,10 @@ function create(record, opts = {}) {
     /** resolve(ctx) per lib/providers/contract.js. */
     async function resolve(ctx) {
         const { type, tmdbId, season, episode } = ctx.title;
-        try { return fromArray(await legacy(tmdbId, type, season || null, episode || null)); } catch (e) { return failure(e); }
+        try { return fromArray(await resolveTitle(tmdbId, type, season || null, episode || null)); } catch (e) { return failure(e); }
     }
 
-    return { resolve, legacy };
+    return { resolve, resolveTitle };
 }
 
 const PURE = { usableLink, extraDropReason };

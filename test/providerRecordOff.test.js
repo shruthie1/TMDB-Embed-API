@@ -23,7 +23,7 @@ for (const r of shipped.providers) {
 // Data-only records (entry null) run through the json-source engine: stub it.
 const jsonSource = require('../providers/types/json-source');
 const contract = require('../lib/providers/contract');
-stub('providers/types/json-source.js', { ...jsonSource, create: (rec) => { const fn = counter(rec.id); return { legacy: fn, resolve: contract.fromLegacy(fn) }; } });
+stub('providers/types/json-source.js', { ...jsonSource, create: (rec) => { const fn = counter(rec.id); return { resolveTitle: fn, resolve: contract.fromLegacy(fn) }; } });
 const realTmdb = require('../utils/tmdb');
 stub('utils/tmdb.js', { ...realTmdb, resolveImdbId: async () => 'tt0000001' });
 

@@ -1,5 +1,5 @@
 {
-  "configVersion": 10,
+  "configVersion": 11,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",
@@ -247,7 +247,7 @@
       "id": "hubcloud",
       "label": "HubCloud",
       "group": "HubCloud",
-      "type": "code",
+      "type": "json-source",
       "entry": "getHubcloudStreams",
       "state": "on",
       "order": null,
@@ -279,14 +279,29 @@
       "checks": {
         "canary": true,
         "teluguTitles": false,
-        "runtime": false,
-        "secondTitle": null
+        "runtime": true,
+        "secondTitle": null,
+        "verifyTitle": {
+          "tmdbId": "1709391",
+          "mediaType": "movie"
+        }
       },
       "heal": {
         "auto": [],
         "path": "hubcloud",
         "proof": "player page item.tmdb_id / imdb_id",
-        "servedToApk": false
+        "servedToApk": false,
+        "servedFields": [
+          {
+            "field": "base",
+            "shape": "origin"
+          },
+          {
+            "field": "sealSecrets",
+            "shape": "hex64List",
+            "max": 8
+          }
+        ]
       },
       "config": {
         "enabled": true,
@@ -296,6 +311,191 @@
         "sealSecrets": [
           "f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"
         ]
+      },
+      "limits": {
+        "budgetMs": 12000
+      },
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://hdplay4u.net",
+        "gate": {
+          "coolDown": {
+            "defaultSec": 900,
+            "dailyLimit": true,
+            "quotaSec": 3600,
+            "fromBody": true
+          }
+        },
+        "ids": {
+          "imdb": {
+            "optional": true,
+            "fallback": "tmdb-{tmdb}",
+            "waitMs": 1500
+          }
+        },
+        "hosts": {
+          "followMove": {},
+          "relays": {
+            "from": "decoded.relays",
+            "max": 3
+          },
+          "badHostMs": 43200000,
+          "timeoutMarksBad": true
+        },
+        "requests": [
+          {
+            "name": "page",
+            "url": {
+              "movie": "{base}/watch/{imdb}?embed=1",
+              "tv": "{base}/series/tmdb-tv-{tmdb}/s-{season}/ep-{episode}?embed=1"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Accept": "application/json,text/html,text/plain",
+              "Referer": "{base}/",
+              "Origin": "{base}"
+            },
+            "extract": {
+              "from": "script",
+              "names": {
+                "play": "__PA_PLAY__",
+                "sealKey": "__PA_SEAL_KEY__"
+              }
+            }
+          }
+        ],
+        "find": {
+          "retry": {
+            "on": "reset",
+            "times": 3,
+            "delayMs": 100,
+            "per": "hop"
+          }
+        },
+        "secrets": {
+          "seal0": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 0,
+            "env": "HUBCLOUD_SEAL"
+          },
+          "seal1": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 1,
+            "env": "HUBCLOUD_SEAL_OLD"
+          },
+          "seal2": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 2
+          },
+          "seal3": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 3
+          },
+          "seal4": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 4
+          },
+          "seal5": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 5
+          },
+          "seal6": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 6
+          },
+          "seal7": {
+            "from": "healField",
+            "field": "sealSecrets",
+            "index": 7
+          }
+        },
+        "decode": {
+          "hook": "sealedPage",
+          "secrets": [
+            "seal0",
+            "seal1",
+            "seal2",
+            "seal3",
+            "seal4",
+            "seal5",
+            "seal6",
+            "seal7"
+          ],
+          "into": "decoded"
+        },
+        "pick": {
+          "item": "play",
+          "answerOk": "play.ok"
+        },
+        "pageProof": {
+          "idOnPage": {
+            "path": "item.tmdb_id",
+            "required": true,
+            "whenPresent": [
+              "movie.tmdb_id"
+            ]
+          },
+          "episodeOnPage": {
+            "season": "item.season",
+            "episode": "item.episode",
+            "kind": "item.type_slug",
+            "filmKind": "movie"
+          },
+          "mismatch": "error",
+          "otherEpisodeInPath": "notListed"
+        },
+        "output": "master",
+        "fields": {
+          "list": "decoded.sources",
+          "url": "url",
+          "label": "label",
+          "thumbs": {
+            "vtt": "thumbs.vtt",
+            "sprite": "thumbs.sprite"
+          }
+        },
+        "sources": {
+          "mode": "inTurn",
+          "on": "server",
+          "failedError": "generic"
+        },
+        "lengthProof": {
+          "pageRuntime": [
+            "item.runtime_minutes",
+            "movie.runtime_minutes"
+          ],
+          "perSource": true,
+          "rule": "oneLevel",
+          "waitInBudget": true,
+          "seriesRuntime": "page",
+          "wrongFilm": "notListed"
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Referer": "{base}/",
+          "Origin": "{base}"
+        },
+        "media": {
+          "readHeaders": {
+            "Accept": "application/json,text/html,text/plain"
+          }
+        },
+        "heal": {
+          "redirectMove": {},
+          "on": "server"
+        }
       }
     },
     {
@@ -530,7 +730,7 @@
       "id": "vidout",
       "label": "VIDOUT",
       "group": "VIDOUT",
-      "type": "catalogue-hls",
+      "type": "json-source",
       "entry": "getVidoutStreams",
       "state": "on",
       "order": null,
@@ -583,7 +783,11 @@
         "canary": true,
         "teluguTitles": false,
         "runtime": true,
-        "secondTitle": null
+        "secondTitle": null,
+        "verifyTitle": {
+          "tmdbId": "857598",
+          "mediaType": "movie"
+        }
       },
       "heal": {
         "auto": [],
@@ -599,27 +803,181 @@
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
       },
       "source": {
-        "entryUrls": {
-          "movie": "{base}/movie/{tmdb}",
-          "tv": "{base}/tv/{tmdb}/S{season}.json"
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
         },
-        "tvEntry": "episode-map",
-        "masterHeaders": {
+        "base": "https://vidout.pages.dev",
+        "gate": {
+          "throttle": "plainError"
+        },
+        "requests": [
+          {
+            "name": "catalogue",
+            "url": {
+              "movie": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/{v.folder}/movie/{tmdb}",
+              "tv": "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/{v.folder}/tv/{tmdb}/S{season}.json"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            },
+            "extract": {
+              "from": {
+                "movie": "text",
+                "tv": "json"
+              },
+              "unreadable": "notListed"
+            }
+          }
+        ],
+        "sources": {
+          "mode": "hedge",
+          "afterMs": 12000,
+          "firstErrorStops": true,
+          "askEach": {
+            "as": "folder",
+            "fromStep": "catalogue",
+            "list": [
+              "hls",
+              "orion",
+              "bigbang",
+              "kisskh"
+            ],
+            "playbackHeaders": {
+              "orion": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+              },
+              "bigbang": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+              },
+              "kisskh": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+              }
+            }
+          }
+        },
+        "pick": {
+          "item": "",
+          "dropWhen": [
+            {
+              "match": "^https?://\\S+$",
+              "in": "link",
+              "when": "notMatches",
+              "then": "skip",
+              "onlyFor": [
+                "hls"
+              ]
+            },
+            {
+              "match": "#",
+              "in": "link",
+              "then": "skip",
+              "onlyFor": [
+                "hls"
+              ]
+            },
+            {
+              "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+              "in": "link",
+              "then": "skip",
+              "onlyFor": [
+                "hls"
+              ]
+            },
+            {
+              "match": "^https?://\\S+$",
+              "in": "link",
+              "when": "notMatches",
+              "then": "drop",
+              "reason": "shape",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "#",
+              "in": "link",
+              "then": "drop",
+              "reason": "shape",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+              "in": "link",
+              "then": "drop",
+              "reason": "shape",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "[?&]api_key=",
+              "in": "query",
+              "then": "drop",
+              "reason": "policy",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            },
+            {
+              "match": "\\.m3u8$",
+              "in": "path",
+              "when": "notMatches",
+              "then": "drop",
+              "reason": "unsupported-kind",
+              "onlyFor": [
+                "orion",
+                "bigbang",
+                "kisskh"
+              ]
+            }
+          ]
+        },
+        "output": "master",
+        "fields": {
+          "url": {
+            "movie": "text",
+            "tv": "{episode}"
+          }
+        },
+        "pageProof": {
+          "idInAddress": {}
+        },
+        "lengthProof": {
+          "rule": "oneLevel",
+          "onDevice": false,
+          "wrongFilm": "notListed"
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
           "Referer": "{base}/",
           "Origin": "{base}"
         },
-        "rejectLinkPatterns": [
-          "#",
-          "\\/(e|v|embed)\\/[a-z0-9]+$"
-        ],
-        "primaryFolder": "hls",
-        "extraFolders": [
-          "orion",
-          "bigbang",
-          "kisskh"
-        ],
-        "extraPolicyPattern": "[?&]api_key=",
-        "extraNeedsPattern": "\\.m3u8$"
+        "statuses": {
+          "notListed": [
+            404
+          ],
+          "throttled": [
+            429
+          ],
+          "expired": []
+        }
+      },
+      "limits": {
+        "budgetMs": 12000,
+        "stepTimeoutMs": 6000
       }
     },
     {
@@ -703,7 +1061,8 @@
           "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
         },
         "linkFinderServer": "^gd mirror$",
-        "keyParam": "key"
+        "keyParam": "key",
+        "cataloguePage": "multimovies"
       }
     },
     {
@@ -780,7 +1139,8 @@
           "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
         },
         "linkFinderServer": "^cineverse$",
-        "listedPattern": "data-code=\"(?!{tmdb}:)[^\"]+\""
+        "listedPattern": "data-code=\"(?!{tmdb}:)[^\"]+\"",
+        "cataloguePage": "multimovies"
       }
     },
     {
@@ -1135,7 +1495,7 @@
         "enabled": true
       },
       "source": {
-        "engine": 1,
+        "engine": 3,
         "accepts": {
           "movie": true,
           "tv": true,
@@ -1196,6 +1556,12 @@
         "expiry": {
           "param": "t",
           "addSec": 10500
+        },
+        "pageProof": {
+          "idInAddress": {}
+        },
+        "lengthProof": {
+          "rule": "oneLevel"
         }
       }
     },
@@ -1254,7 +1620,7 @@
         "enabled": true
       },
       "source": {
-        "engine": 1,
+        "engine": 3,
         "accepts": {
           "movie": true,
           "tv": true,
@@ -1328,6 +1694,12 @@
           "expired": [
             410
           ]
+        },
+        "pageProof": {
+          "idInAddress": {}
+        },
+        "lengthProof": {
+          "rule": "oneLevel"
         }
       }
     }

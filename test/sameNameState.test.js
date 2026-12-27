@@ -35,7 +35,7 @@ async function engineRows(tmdbId, sec, runtimeMin) {
     };
     const deps = { read, secret: () => null, runtimeMinutes: async () => runtimeMin, cachedTags: () => null, probeLater: () => {},
         now: () => Date.now(), imdbOf: async () => null };
-    return J.create(engineRec, { deps, trial: true }).legacy(String(tmdbId), 'movie');
+    return J.create(engineRec, { deps, trial: true }).resolveTitle(String(tmdbId), 'movie');
 }
 
 const plan = {};

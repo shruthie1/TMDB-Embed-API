@@ -4,7 +4,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const jsonSource = require('../providers/types/json-source');
-const hooks = require('../providers/types/jsonSourceHooks');
 const template = require('../providers/types/template');
 const { shapeDeps, recordOf, master, KEY_REF } = require('./fixtures/json-source/shapes');
 
@@ -27,14 +26,15 @@ async function run(source, routes, { title = TITLE, deps = {}, record = {} } = {
     const rec = { ...recordOf({ n: 0 }, source), ...record };
     let out; let error = null;
     const r = await quiet(async () => {
-        try { out = await jsonSource.create(rec, { deps: d, trial: true }).legacy(...title); } catch (e) { error = e; }
+        try { out = await jsonSource.create(rec, { deps: d, trial: true }).resolveTitle(...title); } catch (e) { error = e; }
     });
     return { rows: out, error, calls: d.calls, lines: r.lines };
 }
 
-test('engine version: this server runs engine 2', () => {
-    assert.equal(jsonSource.ENGINE_VERSION, 2);
-    assert.match(errorsOf(base({ engine: 3 })).join(), /source\.engine: needs engine 3; this server has engine 2/);
+test('engine version: this server runs engine 3; an engine 2 server skips engine 3', () => {
+    assert.equal(jsonSource.ENGINE_VERSION, 3);
+    assert.match(errorsOf(base({ engine: 4 })).join(), /source\.engine: needs engine 4; this server has engine 3/);
+    assert.throws(() => jsonSource.assertRunnable({ id: 'fx', source: base({ engine: 3 }) }, { maxEngine: 2 }), /source\.engine: needs engine 3; this server has engine 2/);
 });
 
 test('every engine 2 key with engine 1 says "needs engine 2" at its path', () => {
@@ -252,46 +252,10 @@ test('subtitles.request: its failure keeps every row; found subtitles merge afte
     assert.ok(bad.lines.some((l) => /subtitles failed/.test(l)));
 });
 
-test('hooks: find with ctx.request (at most 6 calls), whole-list label, describe()', async () => {
-    const undo = [
-        hooks._registerForTests('find', 'test-find', async (ctx) => { const r = await ctx.request({ url: `${ctx.source.base}/f/${ctx.ids.tmdb}` }); return JSON.parse(r.text); }, 'reads one address'),
-        hooks._registerForTests('find', 'test-greedy', async (ctx) => { for (let i = 0; i < 7; i++) await ctx.request({ url: `${ctx.source.base}/x` }); return {}; }),
-        hooks._registerForTests('label', 'test-list', (links) => links.map((l) => ({ audioName: `${l.language}!`, language: l.language, original: false }))),
-        hooks._registerForTests('label', 'test-short', () => []),
-        hooks._registerForTests('label', 'test-liar2', (links) => links.map(() => ({ audioName: 'Telugu', language: 'Telugu', original: false }))),
-    ];
-    try {
-        const routes = (req) => (req.path === '/f/900001' ? json(FILES) : req.path === '/x' ? json({}) : undefined);
-        const src = base({ hooks: { find: 'test-find' } });
-        delete src.requestUrls;
-        assert.deepEqual(errorsOf(src), []);
-        assert.equal((await run(src, routes)).rows.length, 2);
-        const greedy = await run({ ...src, hooks: { find: 'test-greedy' } }, routes);
-        assert.match(greedy.error.message, /more than 6 requests/);
-        const labelled = await run(base({ hooks: { label: 'test-list' } }), routes);
-        assert.deepEqual(labelled.rows.map((r) => r.name.split(' | ')[2]), ['Telugu!', 'Hindi!']);
-        assert.match((await run(base({ hooks: { label: 'test-short' } }), routes)).error.message, /answer shape changed/);
-        const liar = await run(base({ originalAudio: ['original'], fields: { ...base().fields, mode: 'm' }, hooks: { label: 'test-liar2' } }),
-            (req) => (req.path === '/f/900001' ? json({ id: '900001', files: [{ url: 'https://c.t.example/o.mp4', m: 'original' }] }) : undefined));
-        assert.deepEqual(liar.rows[0].languages, [], 'a label hook cannot name the language of an original link');
-        const d = hooks.describe();
-        assert.deepEqual(Object.keys(d), ['buildRequest', 'find', 'decode', 'extract', 'pick', 'label']);
-        assert.deepEqual(d.find.find((h) => h.name === 'test-find'), { name: 'test-find', about: 'reads one address' });
-    } finally { undo.forEach((u) => u()); }
-});
-
-test('a hook that throws counts against the server and is named', async () => {
-    const undo = hooks._registerForTests('decode', 'test-boom', () => { throw new Error('bad key'); });
-    try {
-        const r = await run(base({ hooks: { decode: 'test-boom' } }), (req) => (req.path === '/f/900001' ? json(FILES) : undefined));
-        assert.match(r.error.message, /hook decode "test-boom" failed: bad key/);
-    } finally { undo(); }
-});
-
 test('the default reader refuses a POST it cannot send a body with', async () => {
     const sf = require('../lib/providers/safeFetch');
     if (sf.read.acceptsBody) return; // the reader sends bodies now: nothing to refuse
-    const read = jsonSource._internal.defaultDeps().read;
+    const read = require('../providers/types/jsonSourceParts').defaultDeps().read;
     await assert.rejects(read('https://x.example/', { method: 'POST', body: 'a=1' }), /POST needs a reader that sends a body/);
 });
 

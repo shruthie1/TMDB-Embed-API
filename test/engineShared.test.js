@@ -174,7 +174,7 @@ async function runRecord(c) {
     }
     const t = c.title;
     try {
-        const rows = await quiet(() => engine.legacy(t.tmdbId, t.type, t.season, t.episode));
+        const rows = await quiet(() => engine.resolveTitle(t.tmdbId, t.type, t.season, t.episode));
         if (rows.titleMiss) return { outcome: 'wrongFilm', requests };
         if (rows.notListed) return { outcome: 'notListed', requests };
         return { outcome: 'rows', rows: rows.map(projectRow), requests };
@@ -287,7 +287,7 @@ async function runRecord(c) {
         }
         const t = c.title;
         try {
-            const rows = await quiet(() => engine.legacy(t.tmdbId, t.type, t.season, t.episode));
+            const rows = await quiet(() => engine.resolveTitle(t.tmdbId, t.type, t.season, t.episode));
             if (rows.titleMiss) return { outcome: 'wrongFilm', requests };
             if (rows.notListed) return { outcome: 'notListed', requests };
             return { outcome: 'rows', rows: rows.map(projectRow2), requests };
@@ -318,7 +318,11 @@ async function runRecord(c) {
             console.log(`records2 written from ${WRITE2}; changed: ${diffs.join(', ') || 'none'}`);
         });
     }
-    if (!WRITE2) for (const c of doc.cases) {
+    // Engine 3 step 1 (engine3 SPEC section 1): every engine 2 case again with source.engine 3
+    // gives the case's own expected block.
+    const asEngine3 = (c) => ({ ...c, name: `${c.name} as engine 3`, record: { ...c.record, source: { ...c.record.source, engine: 3 } } });
+    const runs = [...doc.cases, ...doc.cases.filter((c) => c.record.source.engine === 2).map(asEngine3)];
+    if (!WRITE2) for (const c of runs) {
         const skip = v2Skip || (c.runsOn === 'device' && 'device-only rule: Node runs server-side');
         test(`records2.json ${c.name}`, { skip }, async () => {
             const got = JSON.parse(JSON.stringify(await runRecord2(c)));
@@ -336,4 +340,137 @@ async function runRecord(c) {
             assert.deepEqual(got.requests.slice(from).map(key).sort(), want.requests.slice(from).map(key).sort(), 'unordered requests (spec vs Node)');
         });
     }
+}
+
+// ---- records3.json (engine 3 blocks, expected written from engine3 SPEC.md) -----------------
+// Node is the server side: runsOn "device" cases are skipped, expectedDevice is ignored.
+// Never written by ENGINE_SHARED_WRITE: a failure is a spec-vs-Node difference to report.
+{
+    const doc = load('records3.json');
+    let js3 = null;
+    try { js3 = require('../providers/types/jsonSource3'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+    const { nextHop } = require('../lib/providers/safeFetch');
+    test('records3.json: names unique, every case since 3, expected from the spec or Node engine 3', () => {
+        const names = doc.cases.map((c) => c.name);
+        assert.equal(new Set(names).size, names.length);
+        for (const c of doc.cases) { assert.equal(c.since, 3, c.name); assert.match(c.expectedFrom, /^(spec|node-engine3@[0-9a-f]{7,40})$/, c.name); }
+    });
+    const mockDeps3 = (c, clock) => {
+        const requests = [];
+        const used = new Map();
+        function answer(url) {
+            const all = c.answers.filter((a) => a.url === url);
+            if (!all.length) throw new Error(`unexpected request ${url}`);
+            const n = used.get(url) || 0; used.set(url, n + 1);
+            return all[Math.min(n, all.length - 1)];
+        }
+        async function read(url, opts = {}) {
+            let at = url;
+            let method = opts.method || 'GET';
+            let body = opts.body == null ? undefined : String(opts.body);
+            let headers = { ...(opts.headers || {}) };
+            for (let hop = 0; hop <= 5; hop++) {
+                requests.push({ url: at, headers: { ...headers }, ...(method !== 'GET' ? { method } : {}), ...(body !== undefined ? { body } : {}) });
+                const a = answer(at);
+                if (a.fail === 'reset') throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+                if (a.fail === 'timeout') throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'AbortError', stepTimeout: true });
+                const h = Object.fromEntries(Object.entries(a.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+                if (a.status >= 300 && a.status < 400 && h.location) {
+                    if (opts.followRedirects === false) return { status: a.status, text: '', retryAfter: h['retry-after'] || null, url: at, location: h.location };
+                    const next = new URL(h.location, at).href;
+                    ({ method, body, headers } = nextHop({ status: a.status, method, body, headers, from: at, to: next, secretValues: opts.secretValues || [] }));
+                    at = next;
+                    continue;
+                }
+                const buf = a.bytesBase64 != null ? Buffer.from(a.bytesBase64, 'base64') : Buffer.from(a.text || '', 'utf8');
+                const out = { status: a.status, retryAfter: h['retry-after'] || null, url: a.finalUrl || at };
+                return opts.bytes ? { ...out, bytes: buf } : { ...out, text: buf.toString('utf8') };
+            }
+            throw new Error(`too many redirects from ${url}`);
+        }
+        read.acceptsBody = true;
+        const secrets = c.secrets || {};
+        return { requests, deps: {
+            read,
+            imdbOf: c.imdbLate ? () => new Promise(() => {}) : async () => c.imdb,
+            runtimeMinutes: async () => c.runtimeMinutes,
+            titleInfo: async (type, id) => {
+                const t = clock.title || {};
+                void type; void id;
+                return { title: t.titleText == null ? null : t.titleText, year: t.year == null ? null : t.year };
+            },
+            secret: (ref) => (Object.prototype.hasOwnProperty.call(secrets, ref) ? secrets[ref] : 'fixture-secret'),
+            cachedTags: () => undefined, probeLater: () => {}, now: () => clock.now,
+            storeBase: () => (c.storeAnswer === undefined ? true : c.storeAnswer),
+            renewBase: () => false,
+            baseOf: (id, seed) => seed,
+        } };
+    };
+    const projectRow3 = (r) => ({
+        ...projectRow(r), ...(r.durationSec != null ? { durationSec: r.durationSec } : {}), serverLabel: r.serverLabel,
+        ...(r.thumbnails ? { thumbnails: { vtt: r.thumbnails.vtt, ...(r.thumbnails.sprite ? { sprite: r.thumbnails.sprite } : {}), headers: r.thumbnails.headers } } : {}),
+    });
+    const build = (c, deps) => jsonSource.create(c.record, { deps });
+    const runCase3 = async (c) => {
+        if (js3) js3._reset();
+        const titles = c.titles || [c.title];
+        const nows = Array.isArray(c.now) ? c.now : titles.map(() => c.now);
+        const clock = { now: nows[0], title: titles[0] };
+        const { requests, deps } = mockDeps3(c, clock);
+        let engine;
+        try { engine = build(c, deps); } catch (e) {
+            if (e.code !== 'RECORD_INVALID') throw e;
+            return [{ outcome: 'invalid', message: e.message, requests: [] }];
+        }
+        const out = [];
+        for (let i = 0; i < titles.length; i++) {
+            const t = titles[i];
+            clock.now = nows[i]; clock.title = t;
+            const from = requests.length;
+            const got = await quiet(async () => {
+                try {
+                    const rows = await engine.resolveTitle(t.tmdbId, t.type, t.season, t.episode);
+                    if (rows.titleMiss) return { outcome: 'wrongFilm' };
+                    if (rows.notListed) return { outcome: 'notListed', ...(rows.why ? { why: rows.why } : {}) };
+                    return { outcome: 'rows', rows: rows.map(projectRow3), ...(rows.upstreamError ? { upstreamError: rows.upstreamError } : {}) };
+                } catch (e) {
+                    if (/^unexpected request /.test(e.message)) throw e;
+                    const th = e.throttleScope === 'provider';
+                    return { outcome: 'error', message: e.message, error: { ...(e.status ? { status: e.status } : {}), throttled: th, ...(th ? { retryAfterSec: e.retryAfter } : {}) } };
+                }
+            });
+            got.requests = requests.slice(from);
+            out.push(got);
+        }
+        return out;
+    };
+    for (const c of doc.cases) {
+        const wants = Array.isArray(c.expected) ? c.expected : [c.expected];
+        const invalid = wants[0].outcome === 'invalid';
+        const skip = (c.runsOn === 'device' && 'device-only case: Node runs server-side')
+            || (!js3 && 'providers/types/jsonSource3.js absent');
+        test(`records3.json ${c.name}`, { skip }, async () => {
+            const gots = JSON.parse(JSON.stringify(await runCase3(c)));
+            if (invalid) {
+                assert.equal(gots[0].outcome, 'invalid', gots[0].message);
+                assert.ok(gots[0].message.includes(`${wants[0].invalid.path}:`), `error names ${wants[0].invalid.path}: ${gots[0].message}`);
+                if (wants[0].invalid.contains) assert.ok(gots[0].message.includes(wants[0].invalid.contains), gots[0].message);
+                return;
+            }
+            assert.equal(gots.length, wants.length);
+            wants.forEach((want, i) => {
+                const got = gots[i]; const at = `call ${i + 1}`;
+                assert.equal(got.outcome, want.outcome, `${at} outcome: ${got.message || got.why || ''}`);
+                if (want.why !== undefined) assert.equal(got.why, want.why, `${at} why`);
+                if (want.rows) assert.deepEqual(got.rows, want.rows, `${at} rows`);
+                if (want.upstreamError !== undefined || got.upstreamError !== undefined) assert.equal(got.upstreamError, want.upstreamError, `${at} upstreamError`);
+                if (want.error) assert.deepEqual(got.error, want.error, `${at} error`);
+                if (want.message !== undefined) assert.equal(got.message, want.message, `${at} error text`);
+                const from = want.requestsUnordered ? want.requestsUnordered.from : want.requests.length;
+                assert.deepEqual(got.requests.slice(0, from), want.requests.slice(0, from), `${at} ordered requests`);
+                assert.deepEqual(got.requests.slice(from).map(key3).sort(), want.requests.slice(from).map(key3).sort(), `${at} unordered requests`);
+            });
+        });
+    }
+    const key3 = (r) => JSON.stringify(r);
 }

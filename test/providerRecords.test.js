@@ -50,8 +50,12 @@ test('ids are permanent keys, and a proxy always has a reason', () => {
 });
 
 test('the public list carries no config, note or key', () => {
+    // Wave 1: a json-source record the app may run (resolveOn device or both, no secrets) also
+    // carries type and source for the Kotlin engine (clientDoc.publicRecord); VIDOUT is the first.
+    const appRuns = (id) => { const r = records.get(id); return r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets; };
     for (const p of providerList()) {
-        assert.deepEqual(Object.keys(p).sort(), ['client', 'group', 'id', 'label', 'needsProxy', 'order', 'resolveOn', 'state', 'surfaces']);
+        const extra = appRuns(p.id) ? ['source', 'type'] : [];
+        assert.deepEqual(Object.keys(p).sort(), ['client', 'group', 'id', 'label', 'needsProxy', 'order', 'resolveOn', 'state', 'surfaces', ...extra].sort());
     }
 });
 
@@ -120,7 +124,8 @@ test('canary lists are unchanged; the VidBolt label gains one capital letter', (
     assert.deepEqual(sorted(c.APK_ONLY_ON_VM), sorted(before.canary.apkOnlyOnVm));
     assert.deepEqual(sorted(c.TELUGU_EXTRA), sorted(before.canary.teluguExtra));
     assert.deepEqual(c.SECOND_TITLE, before.canary.secondTitle);
-    assert.deepEqual(sorted(c.RUNTIME_CHECK), sorted(before.canary.runtimeCheck));
+    // Accepted change, wave 1: the HubCloud record checks the runtime (checks.runtime true).
+    assert.deepEqual(sorted(c.RUNTIME_CHECK), sorted([...before.canary.runtimeCheck, 'hubcloud']));
     const { displayName } = require('../lib/mmhub/canary');
     // Accepted change 2026-12-25: the record label 'VidBolt' replaces 'Vidbolt'.
     const want = { ...before.canary.mmLabels, multimovies: 'VidBolt' };

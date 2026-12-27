@@ -166,7 +166,7 @@ class EngineOnDeviceTest {
     /** Brief (engine 2 fixes): an edited engine record drops the rows the app kept from the old record. */
     @Test fun anEditedRecordDropsTheRowsKeptFromTheOldOne() = runBlocking {
         val base = record("master-tagged-audio").jsonObject
-        fun doc(r: JsonElement) = JsonObject(mapOf("version" to JsonPrimitive(10), "mapple" to JsonObject(emptyMap()), "providers" to JsonArray(listOf(r)))).toString()
+        fun doc(r: JsonElement) = JsonObject(mapOf("version" to JsonPrimitive(11), "mapple" to JsonObject(emptyMap()), "providers" to JsonArray(listOf(r)))).toString()
         val edited = JsonObject(base + ("source" to JsonObject(base.getValue("source").jsonObject + ("playbackHeaders" to Json.parseToJsonElement("""{"Referer":"https://player2.example/"}""")))))
         var served = doc(base)
         val vm = OkHttpClient.Builder().addInterceptor { chain ->
