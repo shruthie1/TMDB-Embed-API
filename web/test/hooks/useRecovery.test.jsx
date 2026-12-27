@@ -214,6 +214,8 @@ describe('useRecovery', () => {
     const api = {};
     const video = document.createElement('video');
     Object.defineProperty(video, 'currentTime', { value: 30, writable: true });
+    // A playing video is not paused (jsdom says paused): the mid-play clock counts only wanted play.
+    Object.defineProperty(video, 'paused', { value: false, writable: true });
     const videoRef = { current: video };
     const hlsRef = { current: { bandwidthEstimate: 8_000_000, startLoad: vi.fn() } };
     const onReResolve = vi.fn();

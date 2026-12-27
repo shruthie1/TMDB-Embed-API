@@ -48,15 +48,63 @@ const SHORT = {
   sr: 'srp', bg: 'bul',
 };
 
-export const languageName = (code) => {
-  if (!code) return '';
+// English name of any ISO 639 code the platform names, or null. HubCloud
+// 656908 (2026-12-27) tagged a track `bho`: the web showed "BHO" while the app
+// said Bhojpuri. Same rule as the app's Ranking.codeName (JVM Locale names) and
+// the server's streamSchema isoLanguageName: ICU's name, except where the JVM
+// names a code differently (test/fixtures/jvmLanguageNames.json).
+const ISO_NAMES = typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
+  ? new Intl.DisplayNames('en', { type: 'language', fallback: 'code' }) : null;
+// Codes that are not one spoken language get no name (76c71ec behaviour):
+// ISO 639-2 collective codes (a language family, Bihari included) and the
+// special codes und, mul, zxx, mis; qaa-qtz (local use) by range. bh is
+// Bihari's 2-letter code. One list per side: server utils/streamSchema.js.
+export const NOT_ONE_LANGUAGE = new Set([
+  'afa', 'alg', 'apa', 'art', 'ath', 'aus', 'bad', 'bai', 'bat', 'ber', 'bih', 'bnt', 'btk', 'cai', 'cau', 'cel',
+  'cmc', 'cpe', 'cpf', 'cpp', 'crp', 'cus', 'day', 'dra', 'fiu', 'gem', 'him', 'ijo', 'inc', 'ine', 'ira', 'iro', 'kar', 'khi', 'kro',
+  'map', 'mkh', 'mno', 'mun', 'myn', 'nah', 'nai', 'nic', 'nub', 'oto', 'paa', 'phi', 'pra', 'roa', 'sai', 'sal', 'sem', 'sgn', 'sio',
+  'sit', 'sla', 'smi', 'son', 'ssa', 'tai', 'tup', 'tut', 'wak', 'wen', 'ypk', 'znd',
+  'mis', 'mul', 'und', 'zxx',
+]);
+const NOT_ONE_LANGUAGE_2 = { bh: 'bih' };
+const LOCAL_USE = /^q[a-t][a-z]$/;
+const JVM_NAMES = {
+  ff: 'Fulah', ful: 'Fulah', mi: 'Maori', mri: 'Maori', mo: 'Moldavian', mol: 'Moldavian',
+  tl: 'Tagalog', tgl: 'Tagalog', tw: 'Twi', twi: 'Twi', bn: 'Bengali', ben: 'Bengali',
+};
+const ISO_CODE_TAG = /^([a-z]{2,3})(?:-(?:[a-z]{2}|[a-z]{4}|\d{3}))?$/;
+export const isoLanguageName = (value) => {
+  const m = ISO_CODE_TAG.exec(String(value || '').trim().toLowerCase().replace(/_/g, '-'));
+  if (!m) return null;
+  const base = m[1];
+  if (NOT_ONE_LANGUAGE.has(base) || NOT_ONE_LANGUAGE_2[base] || LOCAL_USE.test(base)) return null;
+  if (JVM_NAMES[base]) return JVM_NAMES[base];
+  let name;
+  try { name = ISO_NAMES && ISO_NAMES.of(base); } catch { return null; }
+  return name && name.toLowerCase() !== base ? name : null;
+};
+
+/**
+ * The subtitle table's name for a code, or null. Label readers use only this:
+ * a word split from a track label ("SO", "IS", "MY") is an ISO code too and
+ * must not become a language (test/isoLanguageFreeText.test.js).
+ */
+export const tableLanguageName = (code) => {
+  if (!code) return null;
   const raw = String(code);
   if (NAMES[raw]) return NAMES[raw];
   const lower = raw.toLowerCase();
   if (NAMES[lower]) return NAMES[lower];
   if (lower === 'pt-br') return NAMES.pob;
   const base = lower.split('-')[0];
-  return NAMES[SHORT[base]] || NAMES[base] || raw.toUpperCase();
+  return NAMES[SHORT[base]] || NAMES[base] || null;
+};
+
+/** A language TAG's name: the table, else any ISO 639 name, else the code in capitals. */
+export const languageName = (code) => {
+  if (!code) return '';
+  const raw = String(code);
+  return tableLanguageName(raw) || isoLanguageName(raw) || raw.toUpperCase();
 };
 
 /** Comparison key for a language: its display name, trimmed and lower case. */

@@ -4,6 +4,7 @@ import com.chitram.app.data.Source
 import com.chitram.app.resolve.Hls
 import com.chitram.app.resolve.MasterPlaylist
 import com.chitram.app.resolve.PlaylistCache
+import com.chitram.app.resolve.PlaylistInterceptor
 import com.chitram.app.resolve.SegmentStash
 import com.chitram.app.resolve.StartCap
 import kotlinx.coroutines.CoroutineScope
@@ -730,7 +731,7 @@ object RowRace {
             req++; bytes += m.text?.length ?: 0
             if (m.tooLarge) return Result(Verdict.UNKNOWN, "playlist too large", requests = req, bytes = bytes)
             val master = m.text ?: return Result(Verdict.REFUSED, "master http ${m.code}", requests = req, bytes = bytes)
-            if (!master.trimStart().startsWith("#EXTM3U")) return Result(Verdict.REFUSED, if (looksLikeHtml(master.toByteArray(Charsets.ISO_8859_1), minOf(master.length, 512))) "master html" else "master not hls", requests = req, bytes = bytes)
+            if (!PlaylistInterceptor.isPlaylistText(master)) return Result(Verdict.REFUSED, if (looksLikeHtml(master.toByteArray(Charsets.ISO_8859_1), minOf(master.length, 512))) "master html" else "master not hls", requests = req, bytes = bytes)
             val mediaText: String
             val mediaUrl: String
             if (MasterPlaylist.isMaster(master)) {
@@ -741,7 +742,7 @@ object RowRace {
                 req++; bytes += t.text?.length ?: 0
                 if (t.tooLarge) return Result(Verdict.UNKNOWN, "playlist too large", requests = req, bytes = bytes)
                 mediaText = t.text ?: return Result(Verdict.REFUSED, "playlist http ${t.code}", requests = req, bytes = bytes)
-                if (!mediaText.trimStart().startsWith("#EXTM3U")) return Result(Verdict.REFUSED, "playlist not hls", requests = req, bytes = bytes)
+                if (!PlaylistInterceptor.isPlaylistText(mediaText)) return Result(Verdict.REFUSED, "playlist not hls", requests = req, bytes = bytes)
                 mediaUrl = t.finalUrl
             } else { mediaText = master; mediaUrl = m.finalUrl }
             val md = media(mediaText, mediaUrl)

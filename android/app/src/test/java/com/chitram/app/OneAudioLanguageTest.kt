@@ -75,16 +75,21 @@ class OneAudioLanguageTest {
         assertNull(MasterPlaylist.oneAudioLanguage(untagged, listOf("te")).kept)
     }
 
-    @Test fun laterSwitchLoadsThatLanguageFromTheKeptMaster() {
+    @Test fun laterSwitchLoadsThatLanguageFromTheKeptMaster() = laterSwitch("/m/master.m3u8", "application/vnd.apple.mpegurl")
+
+    /** HubCloud live 2026-12-27: the master at /range/<token>.js as application/javascript. */
+    @Test fun laterSwitchFromAKeptHubcloudDisguisedMaster() = laterSwitch("/range/master.js", "application/javascript; charset=utf-8")
+
+    private fun laterSwitch(path: String, type: String) {
         val server = MockWebServer()
-        server.enqueue(MockResponse().setBody(master(seven, default = "hin")).setHeader("Content-Type", "application/vnd.apple.mpegurl"))
-        repeat(10) { server.enqueue(MockResponse().setBody("#EXTM3U\n#EXT-X-ENDLIST\n").setHeader("Content-Type", "application/vnd.apple.mpegurl")) }
+        server.enqueue(MockResponse().setBody(master(seven, default = "hin")).setHeader("Content-Type", type))
+        repeat(10) { server.enqueue(MockResponse().setBody("#EXTM3U\n#EXT-X-ENDLIST\n").setHeader("Content-Type", type)) }
         server.start()
         try {
             val cache = PlaylistCache()
             var iso = listOf("te", "Telugu")
             val client = PlaylistInterceptor.attach(OkHttpClient(), cache) { iso }
-            val url = server.url("/m/master.m3u8").toString()
+            val url = server.url(path).toString()
             val first = client.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() }
             assertEquals(listOf("audio-tel-2.m3u8"), uris(first))
             assertEquals(7, cache.trimmedLanguages(url)!!.size)
@@ -93,7 +98,7 @@ class OneAudioLanguageTest {
             val again = client.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() }
             assertEquals(listOf("audio-tam-2.m3u8"), uris(again))
             val asked = (0 until server.requestCount).map { server.takeRequest().path!! }
-            assertEquals(1, asked.count { it.endsWith("master.m3u8") })
+            assertEquals(1, asked.count { it == path })
             assertTrue(asked.toString(), asked.none { it.contains("audio-") && !it.contains("-tel-") })
             // Prefetches may still hold a connection: close them so the server can stop.
             client.dispatcher.cancelAll(); client.connectionPool.evictAll()
@@ -114,10 +119,8 @@ class OneAudioLanguageTest {
 
     @Test fun manualPickWithBytesAndNoFrameGoesBackInsteadOfRepeating() {
         // Phone 1.2.108: "no frame in 45s, bytes flowing" then a re-resolve of the same row.
-        assertTrue(FailPolicy.backToPrevious(FailPolicy.Action.RERESOLVE, pickedByHand = true, hasPrevious = true, bytesCame = true))
-        // A refused or expired on-device link keeps its one re-resolve.
-        assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.RERESOLVE, pickedByHand = true, hasPrevious = true, bytesCame = false))
-        assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.WAIT_ONLINE, pickedByHand = true, hasPrevious = true, bytesCame = true))
+        assertTrue(FailPolicy.backToPrevious(FailPolicy.Action.RERESOLVE, pickedByHand = true, hasPrevious = true))
+        assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.WAIT_ONLINE, pickedByHand = true, hasPrevious = true))
     }
 
     @Test fun startLimitFollowsProgress() {

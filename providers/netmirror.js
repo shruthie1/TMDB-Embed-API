@@ -1,6 +1,6 @@
 const { getDetails } = require('../utils/tmdb');
 const { getStore, mediaIdentityOf } = require('../utils/store');
-const { canonicalLanguage } = require('../utils/streamSchema');
+const { canonicalLanguage, textLanguage } = require('../utils/streamSchema');
 const hlsManifest = require('../lib/media/hlsManifest');
 const {
     normalizeTitle: normaliseTitle,
@@ -784,7 +784,7 @@ function audioFromMaster(body, postLangs = []) {
         const code = (line.match(/LANGUAGE="([^"]*)"/) || [])[1] || '';
         const name = ((line.match(/NAME="([^"]*)"/) || [])[1] || '').replace(/^\[\d+\]\s*/, '').trim();
         const fromCode = canonicalLanguage(code);
-        const fromName = canonicalLanguage(name);
+        const fromName = textLanguage(name);
         out.push({ language: (fromCode && fromCode !== 'Unknown' ? fromCode : null)
             || (fromName && fromName !== 'Unknown' ? fromName : null) });
     }
@@ -1577,6 +1577,6 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
 // while the VIDEO rungs point at one shared decoy id. Measured 2026-09-22 on
 // 155 (The Dark Knight) and 693134 (Dune: Part Two) - both served video from
 // files/220884.
-module.exports = { getNetmirrorStreams, masterMatchesTitle, nmFetch, _resolveNewTvApi: resolveNewTvApi,
+module.exports = { audioFromMaster, getNetmirrorStreams, masterMatchesTitle, nmFetch, _resolveNewTvApi: resolveNewTvApi,
     _withMirror: withMirror, _apiMirrors: apiMirrors, _resetLiveMirror: () => { liveMirror = null; },
     _clearMirrorSkips: () => transientSkip.clear() };

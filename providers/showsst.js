@@ -402,13 +402,10 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     const subsPath = subtitlesPath(tmdbId, mediaType, seasonNum, episodeNum);
     let subsP = null;
     // On the mirror that gave the answer; any failure is "no extra subtitles".
-    const askSubs = (m) => (subsP = subsP || callMirror(m, subsPath, signal)
+    // Bound by the budget only, not by `done`: an answer after the wait is
+    // kept and joins the rows on the next read (languagesLater.subtitlesWithin).
+    const askSubs = (m) => (subsP = subsP || callMirror(m, subsPath, budget)
         .then((b) => parseSubtitles(b, 'sst-u'), () => []));
-    const subsWithin = (ms) => {
-        let timer;
-        return Promise.race([subsP, new Promise((r) => { timer = setTimeout(() => r(null), ms); })])
-            .finally(() => clearTimeout(timer));
-    };
     // The others: on the mirror that answered, or the primary mirror when
     // hedged before it answered (then on the answering mirror if that differs).
     const askOne = async (src) => {
@@ -472,12 +469,14 @@ async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
             continue;
         }
         if (subsP && out.rows.every((row) => !row.subtitles.length)) {
-            const extra = await subsWithin(Number(process.env.SHOWSST_SUBS_WAIT_MS) || SUBS_WAIT_MS);
+            const extra = await languagesLater.subtitlesWithin({ provider: 'showsst', tmdbId,
+                title: { type: mediaType, tmdbId, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subsP,
+                waitMs: Number(process.env.SHOWSST_SUBS_WAIT_MS) || SUBS_WAIT_MS, rows: out.rows });
             if (extra && extra.length) {
                 for (const row of out.rows) row.subtitles = extra;
                 console.log(`[showsst] ${tmdbId} sources=${v} had no subtitles; ${extra.length} from ${subsPath}`);
             } else if (extra === null) {
-                console.log(`[showsst] ${tmdbId} sources=${v} had no subtitles; ${subsPath} not answered within the wait`);
+                console.log(`[showsst] ${tmdbId} sources=${v} had no subtitles; ${subsPath} not answered within the wait (kept if it answers later)`);
             }
         }
         acct.found(out.rows.length + out.hevc, v);

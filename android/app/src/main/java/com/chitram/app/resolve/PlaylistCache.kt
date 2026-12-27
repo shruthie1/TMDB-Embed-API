@@ -9,6 +9,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.ByteString.Companion.encodeUtf8
+import okio.buffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -233,8 +235,11 @@ object MasterPlaylist {
      */
     data class AudioTrim(val text: String, val languages: List<String>, val kept: String?, val alternates: List<String> = emptyList(), val keptCopy: String? = null)
 
-    /** The viewer's audio wish for [oneAudioLanguage]: device channel limit and a copy picked by NAME in the menu. */
-    data class AudioWant(val maxChannels: Int = 2, val pickName: String? = null, val whole: Boolean = false)
+    /**
+     * The viewer's audio wish for [oneAudioLanguage]: device channel limit and a copy picked by NAME in the menu.
+     * [tagsOnly]: the row trusts only language tags (Source.audioTagsOnly, HubCloud), so a NAME alone never decides a trim.
+     */
+    data class AudioWant(val maxChannels: Int = 2, val pickName: String? = null, val whole: Boolean = false, val tagsOnly: Boolean = false)
 
     private val CH_51 = Regex("""(^|[^0-9])(5\.1|6ch)([^0-9]|$)""", RegexOption.IGNORE_CASE)
     private val CH_71 = Regex("""(^|[^0-9])(7\.1|8ch)([^0-9]|$)""", RegexOption.IGNORE_CASE)
@@ -262,13 +267,14 @@ object MasterPlaylist {
      */
     fun oneAudioLanguage(text: String, iso: List<String>, want: AudioWant = AudioWant()): AudioTrim {
         val lines = text.lines()
-        data class R(val at: Int, val group: String?, val lang: String?, val default: Boolean, val name: String?, val ch: Int?)
+        data class R(val at: Int, val group: String?, val lang: String?, val default: Boolean, val name: String?, val ch: Int?, val byTag: Boolean)
         val rs = lines.mapIndexedNotNull { i, raw ->
             val l = raw.trim()
             if (!l.startsWith("#EXT-X-MEDIA:")) return@mapIndexedNotNull null
             val a = attrs(l)
             if (a["TYPE"] != "AUDIO" || a["URI"] == null) return@mapIndexedNotNull null
-            R(i, a["GROUP-ID"], com.chitram.app.data.Ranking.trackLanguage(a["LANGUAGE"], a["NAME"]), a["DEFAULT"] == "YES", a["NAME"], channelsOf(a["CHANNELS"], a["NAME"]))
+            R(i, a["GROUP-ID"], com.chitram.app.data.Ranking.trackLanguage(a["LANGUAGE"], a["NAME"]), a["DEFAULT"] == "YES", a["NAME"], channelsOf(a["CHANNELS"], a["NAME"]),
+                byTag = com.chitram.app.data.Ranking.trackLanguage(a["LANGUAGE"], null) != null)
         }
         val all = rs.mapNotNull { it.lang }.distinctBy { com.chitram.app.data.Ranking.canonLang(it) ?: it.lowercase() }
         // Review 1.2.110: both copies undecodable: the whole master, as media3 had it at b2f8b37.
@@ -283,6 +289,9 @@ object MasterPlaylist {
             if (members.any { it.lang == null }) continue
             val copies = members.filter { same(it.lang, chosen) }
             if (copies.isEmpty()) continue
+            // A tag-only row (HubCloud) whose chosen language comes from a NAME alone
+            // could keep that copy and drop the tagged one: every track loads, as before the trim.
+            if (want.tagsOnly && copies.any { !it.byTag }) return AudioTrim(text, all, null)
             // Review 1.2.110: each copy has a name of its own, so two copies both NAMEd "Telugu" stay two menu entries.
             val names = copies.map { it.name ?: "${it.lang} ${it.ch ?: ""}".trim() }
             val ids = copies.mapIndexed { i, c -> when {
@@ -362,6 +371,15 @@ class PlaylistInterceptor(
     /** Marks a prefetch request: it fills the cache and never waits on itself. */
     object Prefetch
 
+    /**
+     * Tag on a player load's request ([withFlow]): told each time bytes of the body that load
+     * waits for arrive here before the player sees them (the read-ahead of a playlist, or the
+     * early fetch it joined). The player's watchdog counts only bytes the player reads, so a
+     * playlist read ahead on a 78 KB/s host looked silent for 11.6 s and was cut at 8 s.
+     * Never told for an early fetch nobody waits for, nor for a silent host.
+     */
+    fun interface Flow { fun bytes() }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
         if (req.method != "GET" || req.header("Range") != null) return chain.proceed(req)
@@ -369,14 +387,17 @@ class PlaylistInterceptor(
         // Start race (RowRace): keep the raw first segment; the player takes it once.
         if (req.tag(SegmentStash.Record::class.java) != null) {
             val res = chain.proceed(req)
-            if (res.isSuccessful && res.header("Content-Encoding") == null && !looksLikePlaylist(req.url, res)) {
+            if (res.isSuccessful && res.header("Content-Encoding") == null && !namedPlaylist(req.url, res)) {
+                // The race reads this body whole anyway: its own first bytes say whether it is a playlist (HubCloud /range/<token>.css).
                 runCatching { res.peekBody(SegmentStash.MAX_ENTRY_BYTES + 1L).bytes() }.getOrNull()
                     ?.takeIf { it.size <= SegmentStash.MAX_ENTRY_BYTES && (res.body?.contentLength() ?: -1L).let { n -> n < 0 || n == it.size.toLong() } }
+                    ?.takeIf { !startsHls(okio.Buffer().write(it)) }
                     ?.let { cache.segments.put(url, it, res.header("Content-Type"), req.tag(SegmentStash.Record::class.java)!!) }
             }
             return res
         }
         val prefetch = req.tag(Prefetch::class.java) != null
+        val flow = if (prefetch) null else req.tag(Flow::class.java)
         if (!prefetch) cache.segments.take(url)?.let { e ->
             android.util.Log.i("Chitram", "[race] segment reuse ${req.url.host} ${e.body.size}B, 0 requests")
             return Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -386,7 +407,7 @@ class PlaylistInterceptor(
         if (!prefetch) {
             cache.get(url)?.let { return oneLanguage(req, served(req, it, "memory")) }
             cache.pending(url)?.let { f ->
-                val e = joinPrefetch(f, { cache.lastProgress(url) })
+                val e = joinPrefetch(f, { cache.lastProgress(url) }, onMove = { flow?.bytes() })
                 if (e != null) return oneLanguage(req, served(req, e, "prefetched"))
                 // Gap 4.2: the prefetch failed, or no byte for WAIT_MS: cancel it, so this fetch is the only one.
                 cache.cancelPending(url)
@@ -394,15 +415,19 @@ class PlaylistInterceptor(
             }
         }
         val res = try { chain.proceed(req) } catch (e: Exception) { if (prefetch) cache.finish(url, null); throw e }
-        if (!res.isSuccessful || res.header("Content-Encoding") != null || !looksLikePlaylist(req.url, res)) {
+        // A row header that asks for gzip itself leaves the body compressed (OkHttp decodes only what it asked for).
+        val gz = gzipped(res)
+        if (!res.isSuccessful || (res.header("Content-Encoding") != null && !gz) || !looksLikePlaylist(req.url, res)) {
             if (prefetch) cache.finish(url, null)
             return res
         }
         val t0 = System.currentTimeMillis()
-        val body = runCatching { if (prefetch) readTracked(res, url) else res.peekBody(PlaylistCache.MAX_BODY + 1L).bytes() }.getOrNull()
-        if (body != null) cache.noteRate(req.url.host, body.size.toLong(), System.currentTimeMillis() - t0)
-        val text = body?.takeIf { it.size <= PlaylistCache.MAX_BODY }?.let { String(it, Charsets.UTF_8) }
-        if (text == null || !text.trimStart().startsWith("#EXTM3U")) { if (prefetch) cache.finish(url, null); return res }
+        val body = runCatching { readBody(res, url, prefetch, gz, flow) }.getOrNull()
+        // A decoded size over the time says nothing true about the link: gzip bodies give no rate.
+        if (body != null && !gz) cache.noteRate(req.url.host, body.size.toLong(), System.currentTimeMillis() - t0)
+        val raw = body?.takeIf { it.size <= PlaylistCache.MAX_BODY }?.let { String(it, Charsets.UTF_8) }
+        if (raw == null || !isPlaylistText(raw)) { if (prefetch) cache.finish(url, null); return res }
+        val text = raw.removePrefix(BOM)
         val master = MasterPlaylist.isMaster(text)
         // 1.2.56: the start variant first, so media3's first chunk is the one the cap plays.
         // One start cap for the order and the prefetch: a host of known rate starts lower, and the prefetch fetches that rung.
@@ -421,9 +446,9 @@ class PlaylistInterceptor(
         // The cache keeps every rendition; the player gets the viewer's language only (oneAudioLanguage).
         val out = if (master && !prefetch) trimFor(req, served) else served
         if (master) prefetchChildren(res.request, out, cap)
-        if (out === text && !prefetch) return res
+        if (out === text && !prefetch && !gz) return res
         val type = res.header("Content-Type")
-        return res.newBuilder().removeHeader("Content-Length")
+        return res.newBuilder().removeHeader("Content-Length").removeHeader("Content-Encoding")
             .body(out.toByteArray(Charsets.UTF_8).toResponseBody((type ?: M3U8).toMediaTypeOrNull())).build().also { res.close() }
     }
 
@@ -437,9 +462,21 @@ class PlaylistInterceptor(
         return t.text
     }
 
-    /** A prefetch body read here, so a player request joining it sees it move (cache.touch). */
-    private fun readTracked(res: Response, url: String): ByteArray? {
+    /**
+     * A playlist body, decoded when [gz]: a prefetch reads it ([readTracked]); the player's
+     * request only peeks it, so the response can still go out as it came.
+     */
+    private fun readBody(res: Response, url: String, prefetch: Boolean, gz: Boolean, flow: Flow?): ByteArray? {
         val src = res.body?.source() ?: return null
+        if (prefetch) return readTracked(if (gz) okio.GzipSource(src).buffer() else src, url)
+        val p = if (gz) okio.GzipSource(src.peek()).buffer() else src.peek()
+        val out = okio.Buffer()
+        while (out.size <= PlaylistCache.MAX_BODY && p.read(out, 8192) != -1L) flow?.bytes()
+        return out.readByteArray()
+    }
+
+    /** A prefetch body read here, so a player request joining it sees it move (cache.touch). */
+    private fun readTracked(src: okio.BufferedSource, url: String): ByteArray? {
         val buf = okio.Buffer()
         while (buf.size <= PlaylistCache.MAX_BODY) {
             if (src.read(buf, 8192) == -1L) break
@@ -504,22 +541,89 @@ class PlaylistInterceptor(
          * 1.2.108: 480 and audio asked twice). 1.2.110 gap 5: a prefetch that finishes while the
          * mark is read is taken, not fetched twice (PlaylistCache.finish drops the mark after).
          */
-        internal fun joinPrefetch(f: CompletableFuture<PlaylistCache.Entry?>, lastProgress: () -> Long, now: () -> Long = System::currentTimeMillis): PlaylistCache.Entry? {
+        internal fun joinPrefetch(f: CompletableFuture<PlaylistCache.Entry?>, lastProgress: () -> Long, now: () -> Long = System::currentTimeMillis, onMove: () -> Unit = {}): PlaylistCache.Entry? {
+            var seen = lastProgress()
             while (true) {
                 if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("player load cancelled")
                 val e = try { f.get(JOIN_TICK_MS, TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { null }
                     catch (_: InterruptedException) { Thread.currentThread().interrupt(); throw java.io.InterruptedIOException("player load cancelled") }
                     catch (_: Exception) { return null }
                 if (e != null || f.isDone) return e
-                if (now() - lastProgress() >= WAIT_MS) return if (f.isDone) runCatching { f.getNow(null) }.getOrNull() else null
+                // The joined fetch received bytes since the last tick: the player's load is moving.
+                val mark = lastProgress()
+                if (mark > seen) { seen = mark; onMove() }
+                if (now() - mark >= WAIT_MS) return if (f.isDone) runCatching { f.getNow(null) }.getOrNull() else null
             }
         }
 
-        fun looksLikePlaylist(url: HttpUrl, res: Response): Boolean {
+        /** The path or the Content-Type names HLS. */
+        fun namedPlaylist(url: HttpUrl, res: Response): Boolean {
             val path = url.encodedPath.lowercase()
             val type = res.header("Content-Type").orEmpty().lowercase()
             return path.endsWith(".m3u8") || path.endsWith(".m3u") || type.contains("mpegurl") || path.endsWith("/m3u8-proxy")
         }
+
+        /**
+         * Live 2026-12-27: HubCloud serves every playlist at /range/<token>.js|.html|.css|.jpg|.png
+         * as application/javascript, text/html or text/css, so the name and the type said "not a
+         * playlist" and the one-language trim, the memory and the early fetch never ran (68-77 s
+         * at 78 KB/s, 12-14 audio playlists). A body is a playlist when the name or type says so,
+         * else when its first bytes are #EXTM3U (after a UTF-8 BOM and blank space; gzip read
+         * decoded). A media body is never waited for or copied: a video or audio type, or a body
+         * longer than [PlaylistCache.MAX_BODY] (never kept as a playlist), is not read at all;
+         * any other is read ahead only to its first byte that is not BOM or blank (a segment
+         * stops at its first byte). The bytes read stay in the body for the player.
+         */
+        fun looksLikePlaylist(url: HttpUrl, res: Response): Boolean {
+            if (namedPlaylist(url, res)) return true
+            val body = res.body ?: return false
+            val type = res.header("Content-Type").orEmpty().lowercase()
+            if (type.startsWith("video/") || type.startsWith("audio/")) return false
+            val len = body.contentLength()
+            if (len == 0L || len > PlaylistCache.MAX_BODY) return false
+            return runCatching {
+                val src = body.source()
+                startsHls(if (gzipped(res)) okio.GzipSource(src.peek()).buffer() else src.peek())
+            }.getOrDefault(false)
+        }
+
+        /** Content-Encoding is gzip (OkHttp left it: the request asked for it itself). */
+        fun gzipped(res: Response): Boolean = res.header("Content-Encoding").equals("gzip", ignoreCase = true)
+
+        const val BOM = "\uFEFF"
+        private val HEADER = "#EXTM3U".encodeUtf8()
+        /** Blank space allowed before #EXTM3U. */
+        const val PEEK_MAX = 1024L
+
+        /** The text is an HLS playlist: #EXTM3U first, after a BOM and blank space. */
+        fun isPlaylistText(text: String): Boolean = text.removePrefix(BOM).trimStart().startsWith("#EXTM3U")
+
+        /** [src] starts with #EXTM3U after an optional BOM and up to [PEEK_MAX] blank bytes; reads no further than it must. */
+        internal fun startsHls(src: okio.BufferedSource): Boolean {
+            if (!src.request(1)) return false
+            var at = 0L
+            if (src.buffer[0] == 0xEF.toByte()) {
+                if (!src.request(3) || src.buffer[1] != 0xBB.toByte() || src.buffer[2] != 0xBF.toByte()) return false
+                at = 3
+            }
+            while (true) {
+                if (at >= PEEK_MAX || !src.request(at + 1)) return false
+                when (src.buffer[at]) {
+                    ' '.code.toByte(), '\t'.code.toByte(), '\r'.code.toByte(), '\n'.code.toByte() -> at++
+                    '#'.code.toByte() -> return src.request(at + HEADER.size) && src.buffer.rangeEquals(at, HEADER)
+                    else -> return false
+                }
+            }
+        }
+
+        /**
+         * [client] whose requests carry [flow] ([Flow]): one per player load source, bound to its
+         * row, so another row's or an unjoined early fetch's bytes never reach that row's watchdog.
+         * Prefetches go out through the interceptor's own client, untagged.
+         */
+        fun withFlow(client: OkHttpClient, flow: Flow): OkHttpClient = client.newBuilder().apply {
+            interceptors().add(0, okhttp3.Interceptor { c -> c.proceed(c.request().newBuilder().tag(Flow::class.java, flow).build()) })
+        }.build()
 
         /** [base] with this interceptor innermost, wired to its own client for prefetches. */
         fun attach(base: OkHttpClient, cache: PlaylistCache, audio: () -> MasterPlaylist.AudioWant = { MasterPlaylist.AudioWant() }, iso: () -> List<String>): OkHttpClient {

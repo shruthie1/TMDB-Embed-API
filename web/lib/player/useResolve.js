@@ -8,6 +8,7 @@ import { freezeForTitle } from './weightedOrder';
 import { getLastProvider } from '../lastProvider';
 import { oneTouchRowsCached } from '../clientPrewarm';
 import { keepPlayingRow } from './refreshModel';
+import { sameUpstream } from './switchRules';
 import { streamFromRow } from './directRoute';
 import { clearSegments } from './segmentCache';
 import { hedgeRows, runHedge, raceMark, clearRaceMarks, latePlan, lateDueAt } from './startRace';
@@ -174,8 +175,17 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   // timed as its own fresh wait rather than against the original press.
   const requestedAt = useRef(null);
 
-  const load = useCallback((refresh = false, { prefetched = null } = {}) => {
+  // `skipUrls`: an automatic reload after a row failed (Player autoReload). A
+  // row whose url already failed is not played again; with no other row,
+  // `onNothing()` runs instead. A viewer's Retry passes
+  // none, so it may always play the same url again.
+  // A reload whose partial answer held only failed urls: the rest of the
+  // answer (onMore) may still bring a new one. Set until it plays or ends.
+  const awaitingFresh = useRef(null);
+
+  const load = useCallback((refresh = false, { prefetched = null, skipUrls = null, onNothing = null } = {}) => {
     if (!ready) return;
+    awaitingFresh.current = null;
     // The moment the viewer is actually waiting from.
     //
     // startupMs used to be measured from the arrival of the stream URL, which
@@ -257,14 +267,25 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
         const list = Array.isArray(d.sources) ? d.sources : [];
         cancelRace();
         raceResults.current = new Map();
-        play(d);
-        const plan = ctx?.enabled && !hedgeUsed.current
-          ? hedgeRows(list, { head: d, dead: ctx.dead || new Set(), picked: Boolean(ctx.picked) }) : null;
-        if (ctx?.enabled) { raceRun.current.headId = d.id ?? null; raceRun.current.headAt = Date.now(); raceRun.current.play = play; }
-        if (plan?.rows?.length) {
-          startHedge(d, plan.rows, ctx, raceRun.current.headAt, play);
-        } else if (plan?.why && ctx?.enabled) {
-          try { console.info(`[race] hedge none why=${plan.why}`); } catch { /* log only */ }
+        const failedUrl = (row) => (skipUrls || []).some((u) => sameUpstream(u, row?.masterUrl));
+        const head = skipUrls?.length ? [d, ...list].find((r) => r?.masterUrl && !failedUrl(r)) : d;
+        if (!head && (d.partial || d.providerErrors?.length)) {
+          // Slower servers still run (backend wantsFull): wait for their rows.
+          awaitingFresh.current = { failedUrl, onNothing, play };
+          try { console.info(`[failover] reload gave back only failed urls so far; waiting for the full list`); } catch { /* log only */ }
+        } else if (!head) {
+          try { console.info(`[failover] reload gave back only failed urls; nothing new to play`); } catch { /* log only */ }
+          onNothing?.();
+        } else {
+          play(head);
+          const plan = ctx?.enabled && !hedgeUsed.current
+            ? hedgeRows(list, { head, dead: ctx.dead || new Set(), picked: Boolean(ctx.picked) }) : null;
+          if (ctx?.enabled) { raceRun.current.headId = head.id ?? null; raceRun.current.headAt = Date.now(); raceRun.current.play = play; }
+          if (plan?.rows?.length) {
+            startHedge(head, plan.rows, ctx, raceRun.current.headAt, play);
+          } else if (plan?.why && ctx?.enabled) {
+            try { console.info(`[race] hedge none why=${plan.why}`); } catch { /* log only */ }
+          }
         }
         setSameNameFilm((prev) => nextSameNameFilm(prev, d));
         // `done` carries everything validated so far, including on a cache hit
@@ -289,6 +310,18 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
       // non-Telugu row plays is switched to once by the player
       // (lib/player/lateTelugu.js, Player.jsx), not by this hook.
       onMore: (more, facts = {}) => {
+        const wait = awaitingFresh.current;
+        if (wait) {
+          // The id the merge below gives each row, so the one played is the listed one.
+          const held = sourcesRef.current || [];
+          const taken = new Set(held.map((m) => m.id));
+          for (const src of more || []) {
+            const known = held.find((m) => sameSource(m, src));
+            let id = known ? (known.id ?? src.id) : src.id;
+            if (!known) { for (let n = 2; id != null && taken.has(id); n++) id = `${src.id}~${n}`; taken.add(id); }
+            if (src?.masterUrl && !wait.failedUrl(src)) { awaitingFresh.current = null; wait.play({ ...src, id }); break; }
+          }
+        }
         setSameNameFilm((prev) => nextSameNameFilm(prev, facts));
         setSources(prev => {
           const merged = [...prev];
@@ -313,7 +346,14 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
         });
         setSourcesPending(false);
       },
-      onMorePending: (on) => setMorePending(Boolean(on)),
+      onMorePending: (on) => {
+        setMorePending(Boolean(on));
+        const wait = awaitingFresh.current;
+        if (on || !wait) return;
+        awaitingFresh.current = null;
+        try { console.info(`[failover] full list gave back only failed urls; nothing new to play`); } catch { /* log only */ }
+        wait.onNothing?.();
+      },
       onFail: (d) => setError({
         message: d.reason || 'No source available right now.',
         tried: d.tried || [], providers: d.providers || [],
@@ -502,6 +542,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
   /** The search gave up (45 s, no rows): drop the request so a late answer
    *  cannot start playback under the end card. Try again calls load(). */
   const stop = useCallback((reason) => {
+    awaitingFresh.current = null;
     cancelRef.current?.(); cancelRef.current = null; cancelRace();
     setSourcesPending(false);
     setError(reason);

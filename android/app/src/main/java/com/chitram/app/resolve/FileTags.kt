@@ -207,7 +207,7 @@ object FileTags {
     private suspend fun readHls(http: OkHttpClient, url: String): Tags? {
         var text = range(http, url, -1, HEAD_BYTES)?.toString(Charsets.UTF_8) ?: return null
         var base = url
-        if (!text.trimStart().startsWith("#EXTM3U")) return null
+        if (!PlaylistInterceptor.isPlaylistText(text)) return null
         val m = Hls.parse(text, base)
         m.firstVariant?.let { v -> text = range(http, v, -1, HEAD_BYTES)?.toString(Charsets.UTF_8) ?: return null; base = v }
         val seg = Hls.firstSegment(text, base) ?: return null
@@ -243,7 +243,7 @@ object FileTags {
             val hdlr = kids.firstOrNull { it.type == "hdlr" } ?: continue
             if (hdlr.body + 12 > hdlr.end || String(b, hdlr.body + 8, 4, Charsets.ISO_8859_1) != "soun") continue
             val code = kids.firstOrNull { it.type == "elng" }?.let { elng(b, it) } ?: kids.firstOrNull { it.type == "mdhd" }?.let { mdhd(b, it) }
-            val label = Ranking.languageLabel(code)?.takeIf { Ranking.languageCode(it) != null } ?: continue
+            val label = Ranking.tagLanguage(code) ?: continue
             if (out.none { it.equals(label, true) }) out += label
         }
         return out

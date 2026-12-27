@@ -342,3 +342,75 @@ describe('useResolve: Next episode (the player is not remounted)', () => {
     expect(api.sources.map((r) => r.masterUrl)).toEqual(ep1.map((r) => r.masterUrl));
   });
 });
+
+// An automatic reload after the only row
+// failed played the same dead url again, from 0 s, up to three times.
+describe('useResolve — an automatic reload skips a url that failed', () => {
+  const dead = { id: 'atlantic-0', provider: 'atlantic', masterUrl: 'https://a/m.m3u8' };
+  it('the same url back: nothing plays, onNothing says so', () => {
+    const api = harness();
+    const onNothing = vi.fn();
+    act(() => api.load(true, { skipUrls: [dead.masterUrl], onNothing }));
+    act(() => emit.fn.onDone({ ...dead, sources: [dead] }));
+    expect(api.stream).toBeNull();
+    expect(onNothing).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same url through the proxy is the same url', () => {
+    const api = harness();
+    const onNothing = vi.fn();
+    act(() => api.load(true, { skipUrls: [dead.masterUrl], onNothing }));
+    const proxied = { ...dead, masterUrl: `/m3u8-proxy?url=${encodeURIComponent(dead.masterUrl)}` };
+    act(() => emit.fn.onDone({ ...proxied, sources: [proxied] }));
+    expect(onNothing).toHaveBeenCalledTimes(1);
+  });
+
+  it('a fresh url plays; so does another row when the head is the failed one', () => {
+    const api = harness();
+    act(() => api.load(true, { skipUrls: [dead.masterUrl], onNothing: () => {} }));
+    const other = { id: 'gdmirror-1', provider: 'gdmirror', masterUrl: 'https://b/m.m3u8' };
+    act(() => emit.fn.onDone({ ...dead, sources: [dead, other] }));
+    expect(api.stream.masterUrl).toBe(other.masterUrl);
+    expect(api.currentSourceId).toBe('gdmirror-1');
+    const api2 = harness();
+    act(() => api2.load(true, { skipUrls: [dead.masterUrl], onNothing: () => {} }));
+    act(() => emit.fn.onDone({ ...dead, masterUrl: 'https://a/m.m3u8?exp=2', sources: [] }));
+    expect(api2.stream.masterUrl).toBe('https://a/m.m3u8?exp=2');
+  });
+
+  // A partial answer (slower servers still running) that holds only the failed
+  // url must wait for the rest: onNothing ended the play and stop() dropped them.
+  it('a partial answer with only the failed url waits for the full list', () => {
+    const api = harness();
+    const onNothing = vi.fn();
+    act(() => api.load(true, { skipUrls: [dead.masterUrl], onNothing }));
+    act(() => emit.fn.onDone({ ...dead, sources: [dead], partial: true }));
+    act(() => emit.fn.onMorePending(true));
+    expect(onNothing).not.toHaveBeenCalled();
+    const late = { id: 'castle-1', provider: 'castle', masterUrl: 'https://c/m.m3u8' };
+    act(() => emit.fn.onMore([late], {}));
+    act(() => emit.fn.onMorePending(false));
+    expect(onNothing).not.toHaveBeenCalled();
+    expect(api.stream.masterUrl).toBe(late.masterUrl);
+    expect(api.currentSourceId).toBe('castle-1');
+  });
+
+  it('a partial answer with only failed urls and nothing new later: onNothing once', () => {
+    const api = harness();
+    const onNothing = vi.fn();
+    act(() => api.load(true, { skipUrls: [dead.masterUrl], onNothing }));
+    act(() => emit.fn.onDone({ ...dead, sources: [dead], partial: true }));
+    act(() => emit.fn.onMorePending(true));
+    act(() => emit.fn.onMore([dead], {}));
+    act(() => emit.fn.onMorePending(false));
+    expect(api.stream).toBeNull();
+    expect(onNothing).toHaveBeenCalledTimes(1);
+  });
+
+  it('a viewer Retry (no skip list) may play it again', () => {
+    const api = harness();
+    act(() => api.load(true));
+    act(() => emit.fn.onDone({ ...dead, sources: [dead] }));
+    expect(api.stream.masterUrl).toBe(dead.masterUrl);
+  });
+});

@@ -35,10 +35,11 @@
     {"name":"lang-31-null","since":1,"input":null,"canonical":null,"known":null},
     {"name":"lang-32-Telugu-Dub","since":1,"input":"Telugu Dub","canonical":"Telugu dub","known":null},
     {"name":"lang-33-Hindi-Dubbed-","since":1,"input":"Hindi (Dubbed)","canonical":"Hindi (dubbed)","known":null},
-    {"name":"lang-34-zh","since":1,"input":"zh","canonical":"Zh","known":null},
-    {"name":"lang-35-ja","since":1,"input":"ja","canonical":"Ja","known":null},
-    {"name":"lang-36-pt-BR","since":1,"input":"pt-BR","canonical":"Pt-br","known":null},
+    {"name":"lang-34-zh","since":1,"input":"zh","canonical":"Chinese","known":null},
+    {"name":"lang-35-ja","since":1,"input":"ja","canonical":"Japanese","known":null},
+    {"name":"lang-36-pt-BR","since":1,"input":"pt-BR","canonical":"Portuguese","known":null},
     {"name":"lang-37-multi","since":1,"input":"multi","canonical":"Multi","known":null},
-    {"name":"lang-38-Tamil-Telugu","since":1,"input":"Tamil, Telugu","canonical":"Tamil, telugu","known":null}
+    {"name":"lang-38-Tamil-Telugu","since":1,"input":"Tamil, Telugu","canonical":"Tamil, telugu","known":null},
+    {"name":"lang-39-bho","since":1,"input":"bho","canonical":"Bhojpuri","known":null}
   ]
 }

@@ -9,7 +9,8 @@ vidrock._deps.runtimeMinutes = async () => null;
 
 const realFetch = global.fetch;
 const realFetchSubs = vidrock._deps.fetchSubs;
-afterEach(() => { global.fetch = realFetch; vidrock._deps.fetchSubs = realFetchSubs; });
+// A kept answer of one test (languagesLater late subtitles) must not reach the next.
+afterEach(() => { global.fetch = realFetch; vidrock._deps.fetchSubs = realFetchSubs; require('../lib/media/languagesLater')._lateSubs.clear(); });
 
 // One server whose master is a small master playlist (no crypto needed: the
 // recorded Nova entry from vidrock.test.js would do, but any url that fails

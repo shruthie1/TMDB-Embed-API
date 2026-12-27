@@ -100,14 +100,65 @@ function knownLanguage(value) {
     return null;
 }
 
+// English name of any ISO 639 code the platform names, or null. HubCloud
+// 656908 (2026-12-27) tagged a track `bho`: the row said "Bho" while the app
+// said Bhojpuri. Same rule as the app's Ranking.codeName (JVM Locale names)
+// and web subtitles.js isoLanguageName: ICU's name, except where the JVM names
+// a code differently (pinned below, test/fixtures/jvmLanguageNames.json).
+// Structured tags only: knownLanguage stays narrow, because label words such
+// as NEW or SUN are also ISO codes.
+const ISO_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames('en', { type: 'language', fallback: 'code' }) : null;
+// Codes that are not one spoken language get no name (76c71ec behaviour):
+// ISO 639-2 collective codes (a language family, Bihari included) and the
+// special codes und, mul, zxx, mis; qaa-qtz (local use) by range. bh is
+// Bihari's 2-letter code. One list per side: web subtitles.js NOT_ONE_LANGUAGE.
+// hybridStream's asked-language identity (bih -> bhojpuri) is separate.
+const NOT_ONE_LANGUAGE = new Set([
+    'afa', 'alg', 'apa', 'art', 'ath', 'aus', 'bad', 'bai', 'bat', 'ber', 'bih', 'bnt', 'btk', 'cai', 'cau', 'cel',
+    'cmc', 'cpe', 'cpf', 'cpp', 'crp', 'cus', 'day', 'dra', 'fiu', 'gem', 'him', 'ijo', 'inc', 'ine', 'ira', 'iro', 'kar', 'khi', 'kro',
+    'map', 'mkh', 'mno', 'mun', 'myn', 'nah', 'nai', 'nic', 'nub', 'oto', 'paa', 'phi', 'pra', 'roa', 'sai', 'sal', 'sem', 'sgn', 'sio',
+    'sit', 'sla', 'smi', 'son', 'ssa', 'tai', 'tup', 'tut', 'wak', 'wen', 'ypk', 'znd',
+    'mis', 'mul', 'und', 'zxx',
+]);
+const NOT_ONE_LANGUAGE_2 = { bh: 'bih' };
+const LOCAL_USE = /^q[a-t][a-z]$/;
+const JVM_NAMES = {
+    ff: 'Fulah', ful: 'Fulah', mi: 'Maori', mri: 'Maori', mo: 'Moldavian', mol: 'Moldavian',
+    tl: 'Tagalog', tgl: 'Tagalog', tw: 'Twi', twi: 'Twi', bn: 'Bengali', ben: 'Bengali',
+};
+const ISO_CODE_TAG = /^([a-z]{2,3})(?:-(?:[a-z]{2}|[a-z]{4}|\d{3}))?$/;
+function isoLanguageName(value) {
+    const m = ISO_CODE_TAG.exec(String(value || '').trim().toLowerCase().replace(/_/g, '-'));
+    if (!m) return null;
+    const base = m[1];
+    if (NOT_A_LANGUAGE.has(base) || NOT_ONE_LANGUAGE.has(base) || NOT_ONE_LANGUAGE_2[base] || LOCAL_USE.test(base)) return null;
+    if (JVM_NAMES[base]) return JVM_NAMES[base];
+    let name;
+    try { name = ISO_NAMES && ISO_NAMES.of(base); } catch { return null; }
+    return name && name.toLowerCase() !== base ? name : null;
+}
+
 function canonicalLanguage(value) {
     if (!value) return null;
     const key = String(value).trim().toLowerCase();
     if (!key || NOT_A_LANGUAGE.has(key)) return null;
     const known = knownLanguage(key);
     if (known) return known;
+    const iso = isoLanguageName(key);
+    if (iso) return iso;
     // Unrecognised but non-empty: title-case it rather than drop it.
     return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+// canonicalLanguage for FREE TEXT (a rendition NAME, a subtitle label): the
+// schema's own languages only, else the title-cased text, as before 2026-12-27.
+// "No", "It", "So" or "My" in a label are words, not Norwegian, Italian,
+// Somali or Burmese (test/isoLanguageFreeText.test.js).
+function textLanguage(value) {
+    if (!value) return null;
+    const key = String(value).trim().toLowerCase();
+    if (!key || NOT_A_LANGUAGE.has(key)) return null;
+    return knownLanguage(key) || key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 // Full language names (Telugu, hindi) as opposed to codes, for track labels.
@@ -285,7 +336,7 @@ function normaliseStream(raw) {
     const subtitles = Array.isArray(raw.subtitles)
         ? raw.subtitles.filter((s) => s && s.url).map((s, i) => ({
             url: s.url,
-            lang: canonicalLanguage(s.lang || s.language || s.label) || s.lang || `Subtitle ${i + 1}`,
+            lang: ((s.lang || s.language) ? canonicalLanguage(s.lang || s.language) : textLanguage(s.label)) || s.lang || `Subtitle ${i + 1}`,
             id: s.id || `sub-${i}`,
             // Names what `lang` cannot ("English - English (forced)").
             ...(typeof s.label === 'string' && s.label ? { label: s.label } : {}),
@@ -404,6 +455,6 @@ function normaliseStreams(list) {
 
 module.exports = {
     QUALITIES, LANG_CANON,
-    canonicalLanguage, knownLanguage, trackNameLanguage, canonicalQuality, languagesFromLabel, languagesFromReleaseName,
+    canonicalLanguage, knownLanguage, isoLanguageName, textLanguage, NOT_ONE_LANGUAGE, trackNameLanguage, canonicalQuality, languagesFromLabel, languagesFromReleaseName,
     inferContainer, stripLangBracket, normaliseStream, normaliseStreams,
 };

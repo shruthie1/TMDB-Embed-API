@@ -69,18 +69,34 @@ class SlowHostAudioLoadTest {
         return sb.toString().toByteArray()
     }
 
-    private val master = buildString {
-        append("#EXTM3U\n#EXT-X-VERSION:4\n")
-        for ((code, name) in LANGS) for (ch in listOf(6, 2))
-            append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"$code\",NAME=\"$name ${if (ch == 6) "5.1" else "2.0"}\",CHANNELS=\"$ch\",DEFAULT=${if (code == "hin" && ch == 6) "YES" else "NO"},URI=\"audio-$code-$ch.m3u8\"\n")
-        append("#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x804,AUDIO=\"a\",CODECS=\"avc1.640028\"\n1080.m3u8\n")
-        append("#EXT-X-STREAM-INF:BANDWIDTH=600000,RESOLUTION=854x356,AUDIO=\"a\",CODECS=\"avc1.4d001f\"\n480.m3u8\n")
+    /**
+     * Live 2026-12-27: HubCloud serves the same playlists at /range/<token>.js|.html|.css|.jpg|.png
+     * with Content-Type application/javascript, text/html, text/css and image types.
+     */
+    @Volatile private var disguised = false
+    private val EXTS = listOf("js", "html", "css", "jpg", "png")
+    private fun uri(name: String): String = if (!disguised) "$name.m3u8" else "$name.${EXTS[Math.floorMod(name.hashCode(), EXTS.size)]}"
+    /** Every disguised playlist lives under /range/, as on HubCloud. */
+    private val dir get() = if (disguised) "range/" else ""
+    private fun typeOf(path: String): String = if (!disguised) "application/vnd.apple.mpegurl" else when (path.substringAfterLast('.')) {
+        "js" -> "application/javascript; charset=utf-8"; "html" -> "text/html"; "css" -> "text/css"; "jpg" -> "image/jpeg"; else -> "image/png"
     }
 
-    private fun body(path: String): ByteArray = when {
-        path == "master.m3u8" -> master.toByteArray()
-        path.startsWith("audio-") -> mediaPlaylist(AUDIO_BYTES, path.removeSuffix(".m3u8"))
-        else -> mediaPlaylist(VIDEO_BYTES, path.removeSuffix(".m3u8"))
+    private val master get() = buildString {
+        append("#EXTM3U\n#EXT-X-VERSION:4\n")
+        for ((code, name) in LANGS) for (ch in listOf(6, 2))
+            append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"$code\",NAME=\"$name ${if (ch == 6) "5.1" else "2.0"}\",CHANNELS=\"$ch\",DEFAULT=${if (code == "hin" && ch == 6) "YES" else "NO"},URI=\"${uri("audio-$code-$ch")}\"\n")
+        append("#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x804,AUDIO=\"a\",CODECS=\"avc1.640028\"\n${uri("1080")}\n")
+        append("#EXT-X-STREAM-INF:BANDWIDTH=600000,RESOLUTION=854x356,AUDIO=\"a\",CODECS=\"avc1.4d001f\"\n${uri("480")}\n")
+    }
+
+    private fun body(path: String): ByteArray {
+        val name = path.removePrefix("range/").substringBeforeLast('.')
+        return when {
+            name == "master" -> master.toByteArray()
+            name.startsWith("audio-") -> mediaPlaylist(AUDIO_BYTES, name)
+            else -> mediaPlaylist(VIDEO_BYTES, name)
+        }
     }
 
     /** Minimal HTTP/1.1 with keep-alive (the Android test classpath has no JDK HttpServer). */
@@ -94,8 +110,9 @@ class SlowHostAudioLoadTest {
             requests.incrementAndGet()
             paths += line.split(' ')[1]
             headers.firstOrNull { it.startsWith("Accept-Encoding:", true) }?.let { encodings += it.substringAfter(':').trim() }
-            val b = body(line.split(' ')[1].substringBefore('?').removePrefix("/"))
-            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: ${b.size}\r\n\r\n".toByteArray())
+            val path = line.split(' ')[1].substringBefore('?').removePrefix("/")
+            val b = body(path)
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: ${typeOf(path)}\r\nContent-Length: ${b.size}\r\n\r\n".toByteArray())
             var at = 0
             while (at < b.size) { val n = minOf(8192, b.size - at); throttle(n); out.write(b, at, n); at += n }
             out.flush()
@@ -125,10 +142,10 @@ class SlowHostAudioLoadTest {
     private fun run(iso: List<String>): Run {
         val client = PlaylistInterceptor.attach(OkHttpClient.Builder().readTimeout(120, TimeUnit.SECONDS).build(), PlaylistCache()) { iso }
         val t0 = System.nanoTime()
-        val served = client.newCall(Request.Builder().url(base + "master.m3u8").build()).execute().use { it.body!!.string() }
+        val served = client.newCall(Request.Builder().url(base + dir + uri("master")).build()).execute().use { it.body!!.string() }
         val loads = media3PreFrame(served, iso)
         val loaders = Executors.newFixedThreadPool(loads.size)
-        loads.map { u -> loaders.submit<Unit> { client.newCall(Request.Builder().url(base + u).build()).execute().use { it.body!!.bytes() } } }.forEach { it.get() }
+        loads.map { u -> loaders.submit<Unit> { client.newCall(Request.Builder().url(base + dir + u).build()).execute().use { it.body!!.bytes() } } }.forEach { it.get() }
         loaders.shutdown()
         val secs = (System.nanoTime() - t0) / 1e9 * SCALE
         val audio = MasterPlaylist.audio(served).size
@@ -146,5 +163,15 @@ class SlowHostAudioLoadTest {
         assertTrue("bytes ${r.bytes}", r.bytes < 2_000_000)
         // media3 asks for playlists with gzip allowed (ParsingLoadable FLAG_ALLOW_GZIP); OkHttp sends it.
         assertTrue(encodings.toString(), encodings.isNotEmpty() && encodings.all { it.contains("gzip") })
+    }
+
+    @Test fun hubcloudDisguisedPathsAndTypesLoadOnlyTheViewersLanguageToo() {
+        disguised = true
+        val r = run(listOf("te", "Telugu"))
+        println("[measure] disguised 14-audio master at 78 KB/s: ${r.playlistRequests} playlist requests, ${r.bytes} B, ${"%.1f".format(r.phoneSeconds)} s at phone speed, ${r.audioPlaylists} audio playlists given to the player; asked: $paths")
+        assertEquals(1, r.audioPlaylists)
+        assertEquals("repeats in $paths", paths.size, paths.distinct().size)
+        assertTrue("playlist requests ${r.playlistRequests} $paths", paths.none { it.contains("audio-") && !it.contains("-tel-") })
+        assertTrue("bytes ${r.bytes}", r.bytes < 2_000_000)
     }
 }

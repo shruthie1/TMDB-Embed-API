@@ -104,6 +104,28 @@ test('a slow or missing subtitle service never holds the answer past the wait ca
     assert.ok(took < 1500, `took ${took} ms`);
 });
 
+test('a subtitle answer after the wait is not cut off: it joins the cached rows and the next run', async () => {
+    process.env.SHOWSST_SUBS_WAIT_MS = '50';
+    const later = require('../lib/media/languagesLater');
+    later._lateSubs.clear();
+    const { normaliseStream } = require('../utils/streamSchema');
+    const s = load(); s._setVariants(book(['s1', 's4', 's3', 's2', 'default']));
+    stub({ sources: { s1: S1 }, subs: { ms: 300, body: SUBS } });
+    const t0 = Date.now();
+    const rows = await s.getShowsstStreams('579974', 'movie');
+    assert.ok(Date.now() - t0 < 1500);
+    assert.deepEqual(rows[0].subtitles, []);
+    assert.equal(rows.upstreamError, undefined);
+    await new Promise((r) => setTimeout(r, 450));
+    const cached = rows.map((r) => normaliseStream(r));
+    assert.equal(later.apply(cached, { type: 'movie', tmdbId: '579974' })[0].subtitles.length, SUBS.length, 'late answer joined the cached row');
+    assert.equal((later.apply(cached, { type: 'movie', tmdbId: '1' })[0].subtitles || []).length, 0, 'not another title');
+    stub({ sources: { s1: S1 }, subs: { ms: 5000, body: [] } });
+    const again = await s.getShowsstStreams('579974', 'movie');
+    assert.equal(again[0].subtitles.length, SUBS.length, 'next run has it at once');
+    later._lateSubs.clear();
+});
+
 test('a subtitle service error does not turn a miss into an outage or a listing', async () => {
     const s = load(); s._setVariants(book(['s4', 's1', 's3', 's2', 'default']));
     stub({ sources: {}, subs: { status: 500, body: { error: 'x' } } });

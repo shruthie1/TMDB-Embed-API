@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { unchangedTarget } from './switchRules';
 
 /**
  * A server pick whose signed url has expired gets ONE fresh url before the
@@ -16,7 +17,8 @@ import { useCallback, useMemo, useRef } from 'react';
  *
  * Now a 403/410 on a viewer's own pick asks that provider again (refresh=1)
  * and plays the matching fresh row. Only when that also fails does the guard
- * revert and say so.
+ * revert and say so. A fresh row with the same upstream url is the same dead
+ * link: it is not played again (the app's FailPolicy.unchangedTarget).
  */
 
 const norm = (l) => (Array.isArray(l) ? l : []).map((x) => String(x).toLowerCase()).sort().join(',');
@@ -58,7 +60,7 @@ export function useStaleRefresh({ fetchRows, apply, giveUp, currentId }) {
       .then((found) => {
         if (!still()) return;
         const fresh = freshRowFor(target, found || []);
-        if (fresh) cb.current.apply(target, fresh);
+        if (fresh && !unchangedTarget(target, fresh)) cb.current.apply(target, fresh);
         else cb.current.giveUp();
       })
       .catch(() => { if (still()) cb.current.giveUp(); });

@@ -212,5 +212,7 @@ module.exports = {
   hashPassword,
   SESSION_TTL_MS,
   sessionSecretSource: () => { loadSessionSecret(); return sessionSecretSource; },
+  // A key for one other purpose, derived from the session secret (never the secret itself).
+  hmacKey: (purpose) => crypto.createHmac('sha256', loadSessionSecret()).update(`chitram-key|${purpose}`).digest(),
   AUTH_FILE
 };

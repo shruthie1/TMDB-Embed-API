@@ -215,7 +215,7 @@ class HubcloudResolver(
             try {
                 val doc = read(host + tail, headers, this.base)
                 if (doc.code == 429) throw throttled(doc, "Master")
-                if (doc.ok && doc.body.trimStart().startsWith("#EXTM3U")) { hostWorked(host); return doc }
+                if (doc.ok && PlaylistInterceptor.isPlaylistText(doc.body)) { hostWorked(host); return doc }
                 last = StepException(PROVIDER, doc.code, if (doc.ok) "Master is not an HLS playlist" else "Master HTTP ${doc.code}")
             } catch (error: Exception) {
                 if (error is CancellationException || error is HubcloudCooldownSkip || (error is StepException && error.code == 429)) throw error

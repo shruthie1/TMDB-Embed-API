@@ -22,8 +22,8 @@ android {
         applicationId = "com.chitram.app"
         minSdk = 25
         targetSdk = 35
-        versionCode = 123
-        versionName = "1.2.110"
+        versionCode = 124
+        versionName = "1.2.111"
         // A repo JSON file as a Java string literal for buildConfigField.
         fun jsonField(path: String): String = "\"" + rootProject.file(path).readText()
             .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
@@ -118,4 +118,18 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // PlayerVm harness (test only): the real view model on Robolectric with a faked network.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.media3:media3-test-utils-robolectric:1.5.1")
+    testImplementation("org.mockito:mockito-core:5.14.2")
+    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
+}
+
+// The PlayerVm scenarios (src/test/.../pvh/*ScenarioTest) run in real time, about 10 min for
+// PlayerVmScenarioTest and several minutes for HubCloudScenarioTest, so the normal suite leaves them out.
+// Run them with the property:
+//   ./gradlew :app:testDebugUnitTest -Ppvh --rerun --no-watch-fs --no-build-cache --tests 'com.chitram.app.pvh.*'
+tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("pvh")) exclude("com/chitram/app/pvh/*ScenarioTest*")
 }

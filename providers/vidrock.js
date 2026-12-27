@@ -417,10 +417,12 @@ async function getVidrockStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
     const sent = cold.filter((c) => out.includes(c.row));
     if (sent.length) languagesLater.later('vidrock', id, probeColdRows(sent));
     if (out.length) {
-        let timer;
-        const subs = await Promise.race([subsP, new Promise((r) => { timer = setTimeout(() => r(null), Number(process.env.VIDROCK_SUBS_WAIT_MS) || SUBS_WAIT_MS); })])
-            .finally(() => clearTimeout(timer));
-        if (subs === null) console.log(`[vidrock] ${id} subtitles: ${subsPath} not answered within the wait`);
+        // A later answer is kept and joins these rows on the next read
+        // (languagesLater.subtitlesWithin); the rows never wait longer.
+        const subs = await languagesLater.subtitlesWithin({ provider: 'vidrock', tmdbId: id,
+            title: { type, tmdbId: id, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subsP,
+            waitMs: Number(process.env.VIDROCK_SUBS_WAIT_MS) || SUBS_WAIT_MS, rows: out });
+        if (subs === null) console.log(`[vidrock] ${id} subtitles: ${subsPath} not answered within the wait (kept if it answers later)`);
         else if (subs.length) {
             for (const r of out) r.subtitles = subs.map((x) => ({ ...x }));
             console.log(`[vidrock] ${id} subtitles: ${subs.length} from ${subsPath}`);

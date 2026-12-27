@@ -1141,7 +1141,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
             providerErrorWhy[name] = `cached partial: ${hit.partialError}`.slice(0, 120);
             console.log(`[api] provider-partial-hit ${name} tmdbId=${tmdbId} rows=${hit.length}`);
           }
-          return languagesLater.apply([...hit]);
+          return languagesLater.apply([...hit], { type, tmdbId, season, episode });
         }
         if (providerEmptyCache.has(ck)) { providerTimings[name] = 0; return []; }
       }
@@ -1179,7 +1179,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         erroredProviders.push(name);
         providerErrorWhy[name] = String(o.error || o.outcome).slice(0, 120);
       }
-      return languagesLater.apply(urlExpiry.dropExpiredStreams(o.streams));
+      return languagesLater.apply(urlExpiry.dropExpiredStreams(o.streams), { type, tmdbId, season, episode });
     };
 
     const serverUrlEarly = publicBase(req);
@@ -1475,8 +1475,8 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     // File tags that landed while the answer waited (lib/media/languagesLater.js)
     // go on now, not only on the next request.
     const tagsAppliedAt = Date.now();
-    results = results.map((r) => languagesLater.apply(r));
-    castleStreams = languagesLater.apply(castleStreams);
+    results = results.map((r) => languagesLater.apply(r, { type, tmdbId, season, episode }));
+    castleStreams = languagesLater.apply(castleStreams, { type, tmdbId, season, episode });
     if (budgetSpent() && late.length) {
       console.log(`[api] request-budget spent after ${Date.now() - reqT0}ms for ${tmdbId}; late: ${late.map((x) => x.name).join(', ')}`);
     }
@@ -1804,7 +1804,7 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
     }
     // File tags and late rows that landed after the provider answered
     // (lib/media/languagesLater.js), as the aggregate route's runProvider does.
-    streams = languagesLater.apply(streams);
+    streams = languagesLater.apply(streams, { type, tmdbId, season, episode });
     const providerTimings = { [prov.name]: Date.now()-t0 };
     streams = applyFilters(streams, prov.name, config.minQualities, config.excludeCodecs);
     metrics.streamsReturned += streams.length;

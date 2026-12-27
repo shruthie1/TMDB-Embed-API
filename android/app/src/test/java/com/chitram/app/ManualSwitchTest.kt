@@ -104,8 +104,9 @@ class ManualSwitchTest {
             assertTrue("$a", FailPolicy.backToPrevious(a, pickedByHand = true, hasPrevious = true))
     }
 
-    @Test fun handPickKeepsItsOneTokenReResolveAndWaitsOffline() {
-        assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.RERESOLVE, pickedByHand = true, hasPrevious = true))
+    @Test fun handPickGoesBackInsteadOfReResolvingAndWaitsOffline() {
+        // pvh s03b: the re-resolve played the same dead URL again; back took 17.1 s, not 8.2 s.
+        assertTrue(FailPolicy.backToPrevious(FailPolicy.Action.RERESOLVE, pickedByHand = true, hasPrevious = true))
         assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.WAIT_ONLINE, pickedByHand = true, hasPrevious = true))
     }
 

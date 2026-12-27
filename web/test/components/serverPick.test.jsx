@@ -130,11 +130,12 @@ describe('picking a server', () => {
 });
 
 describe('useSwitchGuard', () => {
-  it('does nothing once the new stream landed', () => {
+  it('does nothing once the new stream landed and really played (5 s)', () => {
     const revert = vi.fn();
     const { result } = renderHook(() => useSwitchGuard({ revert }));
     result.current.begin({ id: 'a', masterUrl: 'https://x/a.m3u8' }, 'B');
     result.current.landed();
+    result.current.played(5000);
     expect(result.current.fail()).toBe(false);
     expect(revert).not.toHaveBeenCalled();
   });
@@ -145,7 +146,7 @@ describe('useSwitchGuard', () => {
     const prev = { id: 'a', masterUrl: 'https://x/a.m3u8', at: 812.5 };
     result.current.begin(prev, 'B');
     expect(result.current.fail()).toBe(true);
-    expect(revert).toHaveBeenCalledWith(prev);
+    expect(revert).toHaveBeenCalledWith(prev, null);
     // One revert per pick: a second fatal is the generic path's business.
     expect(result.current.fail()).toBe(false);
   });

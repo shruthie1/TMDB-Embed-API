@@ -408,6 +408,9 @@ object Grammar {
         val key = langKey(v)
         if (key.isNullOrEmpty() || key in NOT_A_LANGUAGE) return null
         knownKey(key)?.let { return it }
+        // Server isoLanguageName (2026-12-27): any ISO code the platform names (bho -> Bhojpuri), the app's
+        // one code-to-name function. Callers pass structured tags only (audio LANGUAGE, subtitle language).
+        com.chitram.app.data.Ranking.isoLanguageName(key)?.let { return it }
         // JS charAt(0).toUpperCase(): one UTF-16 unit, full-case mapping.
         return key.substring(0, 1).uppercase(java.util.Locale.ROOT) + key.substring(1)
     }

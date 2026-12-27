@@ -1,6 +1,7 @@
 import { PREFERRED_LANGUAGE } from '../backend';
 import { heightOf } from './trackChoices';
 import { providerLabel } from '../providers';
+import { isoLanguageName, languageKey } from '../subtitles';
 
 /**
  * The player's loading screen as a pure function (loading-ux spec, shared with
@@ -98,6 +99,8 @@ export const Copy = {
   wontPlay: (from, to) => `${from} won't play on this device. Trying ${to}.`,
   /** A language pick landed on a server that plays, but without that language (I2). */
   noLanguage: (from, lang, to) => `${from} has no ${lang} audio. Trying ${to}.`,
+  /** No row of the wanted language is left and another language plays (app LoadingModel.Copy.noLanguageLeft, pvh s05b). */
+  noLanguageLeft: (lang, playing) => `No ${lang} server left. Playing ${playing ? `${playing} audio.` : 'another language.'}`,
   /** Row status: the viewer picked another server while this one was starting. */
   ROW_LEFT: 'Left',
   /** Add <L> audio from another server (Step 2): the Details group heading. */
@@ -189,10 +192,29 @@ const LANG_NAMES = {
   ml: 'Malayalam', mal: 'Malayalam', kn: 'Kannada', kan: 'Kannada', en: 'English', eng: 'English',
   bn: 'Bengali', ben: 'Bengali', mr: 'Marathi', mar: 'Marathi',
 };
-/** "te" -> "Telugu": a language is shown by name, never by code. */
+/** "te" -> "Telugu", "bho" -> "Bhojpuri": a language is shown by name, never by code. */
 export function langName(l) {
   const s = String(l || '').trim();
-  return LANG_NAMES[s.toLowerCase()] || s;
+  return LANG_NAMES[s.toLowerCase()] || isoLanguageName(s) || s;
+}
+
+/**
+ * The notice for a failover to `row` (FailPolicy.languageGone, LanguageGoneTest.kt):
+ * shown only when a row of `wanted` existed and failed (`failed`), `row` is
+ * tagged with another language, and no row left to try (`left`) is tagged
+ * `wanted` or untagged: an untagged row may be Telugu. Null otherwise.
+ */
+export function noLanguageLeftNotice(wanted, row, { failed = [], left = [] } = {}) {
+  if (!wanted || !row) return null;
+  const want = languageKey(wanted);
+  const namesOf = (r) => (r?.languages || []).map(langName).filter(Boolean);
+  const carries = (r) => namesOf(r).some((n) => languageKey(n) === want);
+  const names = namesOf(row);
+  if (!names.length || carries(row)) return null;
+  if (!(failed || []).some(carries)) return null;
+  if ((left || []).some((r) => r && r !== row && (r.id == null || r.id !== row.id)
+    && (carries(r) || !namesOf(r).length))) return null;
+  return Copy.noLanguageLeft(langName(wanted), names[0]);
 }
 
 /** The language that will play: the preferred one when the row has it, else its first. */

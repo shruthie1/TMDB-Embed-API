@@ -81,7 +81,9 @@ describe('Player wiring', () => {
     expect(player).toMatch(/resolve\.stop\(\{ message: NO_STREAM_WORKS/);
     // Only the viewer's own actions re-resolve without the budget.
     const bare = player.split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l) && /resolve\.load\(true\)/.test(l));
-    expect(bare.length).toBe(3); // autoReload itself, retryAll, "Try another source"
+    expect(bare.length).toBe(2); // retryAll, "Try another source"
+    // autoReload re-resolves without the urls that already failed.
+    expect(player).toMatch(/resolve\.load\(true, \{ skipUrls:/);
   });
 
   it('resets the budget and the report set per play, and the budget on retry', () => {

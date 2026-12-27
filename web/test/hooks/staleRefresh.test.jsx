@@ -71,4 +71,14 @@ describe('useStaleRefresh', () => {
     expect(api.tryRefresh({ ...OTV, id: 'pair-OneTouchTV-11-CastleTV-0' })).toBe(false);
     expect(api.tryRefresh({ ...OTV, hybrid: true })).toBe(false);
   });
+
+  // The app's FailPolicy.unchangedTarget: a re-resolve that gives back the very
+  // url that failed is not played again; the pick goes back (giveUp) at once.
+  it('a refresh that returns the same url does not play it again', async () => {
+    const same = { ...FRESH, masterUrl: OTV.masterUrl };
+    const { api, apply, giveUp } = setup(async () => [same]);
+    expect(api.tryRefresh(OTV)).toBe(true);
+    await waitFor(() => expect(giveUp).toHaveBeenCalledTimes(1));
+    expect(apply).not.toHaveBeenCalled();
+  });
 });

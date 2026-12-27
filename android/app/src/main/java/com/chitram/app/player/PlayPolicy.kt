@@ -145,7 +145,7 @@ object PlayPolicy {
      * information, not a wait: it stays [SHORTER_NOTE_MS] first. Others clear as before.
      */
     fun noticeMayClear(notice: String, shownMs: Long): Boolean =
-        !notice.startsWith("Shorter version:") || shownMs >= SHORTER_NOTE_MS
+        !(notice.startsWith("Shorter version:") || LoadingModel.Copy.isNoLanguageLeft(notice)) || shownMs >= SHORTER_NOTE_MS
 
     /**
      * May the length be judged before the first frame (web runtimeCheck.judgeBeforeFrame)?

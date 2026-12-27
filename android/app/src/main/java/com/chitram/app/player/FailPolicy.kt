@@ -46,6 +46,25 @@ object FailPolicy {
         previous.provider.equals("mapple", true) && fresh.provider.equals("mapple", true) &&
             previous.url == fresh.url && previous.headers == fresh.headers && previous.segmentToken == fresh.segmentToken
 
+    /**
+     * Any server: a re-resolve that returned the very target that never answered (same
+     * url, headers, token; a direct row compared in its proxied form) is not played
+     * again (pvh s03d: HubCloud tried twice, 25.9 s). A new signed URL still gets its try.
+     */
+    fun unchangedTarget(previous: Source, fresh: Source): Boolean {
+        val prev = DirectRoute.proxyOf(previous)
+        val next = DirectRoute.proxyOf(fresh)
+        return prev.url == next.url && prev.headers == next.headers && prev.segmentToken == next.segmentToken
+    }
+
+    /**
+     * "No <lang> server left" (pvh s05b) is true only when [picked] is tagged with another
+     * language and no row left to try ([left]) is tagged [lang] or untagged: an untagged row
+     * may be Telugu.
+     */
+    fun languageGone(picked: Source, lang: String?, left: List<Source>): Boolean =
+        !lang.isNullOrBlank() && PlayPolicy.langRank(picked, lang) == 2 && left.none { it.id != picked.id && PlayPolicy.langRank(it, lang) <= 1 }
+
     fun hasDeviceTwin(provider: String?): Boolean = provider?.lowercase()?.let(::deviceTwin) == true
 
     /**
@@ -123,16 +142,16 @@ object FailPolicy {
         provider.equals("vidout", ignoreCase = true) && httpCode == 404 && !retried
 
     /**
-     * 1.2.83: a row picked by hand that fails before its first frame goes back to
-     * the row that was playing, at its position. No REFRESH of every provider, no
-     * device twin, no walk down the list. Kept: the one re-resolve of an on-device
-     * row (VaPlayer token bound to the phone's IP) and the wait while offline.
-     * [bytesCame]: the row sent bytes and no frame (phone 1.2.108, HubCloud 656908:
-     * 45 s, then a re-resolve of the same row that would wait again). A re-resolve
-     * cannot fix a slow host, so it goes back too (RACE-SPEC: no repeat of an alive row).
+     * 1.2.83: a row picked by hand that fails before it really played (StallSwitch.PLAY_RESET_MS)
+     * goes back to the row that was playing, at its position. No REFRESH of every
+     * provider, no device twin, no walk down the list.
+     * Kept: the wait while offline. A re-resolve is not tried for a pick either: with
+     * bytes it only repeats the wait (phone 1.2.108, HubCloud 656908), and without bytes
+     * it played the same dead URL again before going back (pvh s03b: 17.1 s against 8.2 s
+     * for the server-row twin). The viewer gets the row that was playing at once.
      */
-    fun backToPrevious(action: Action, pickedByHand: Boolean, hasPrevious: Boolean, bytesCame: Boolean = false): Boolean =
-        pickedByHand && hasPrevious && action != Action.WAIT_ONLINE && (action != Action.RERESOLVE || bytesCame)
+    fun backToPrevious(action: Action, pickedByHand: Boolean, hasPrevious: Boolean): Boolean =
+        pickedByHand && hasPrevious && action != Action.WAIT_ONLINE
 
     /**
      * The longest a failover waits for the ?full=1 rows before it leaves the wanted

@@ -1,4 +1,4 @@
-import { languageName } from '../subtitles';
+import { languageName, tableLanguageName } from '../subtitles';
 import { providerMuxedTs } from '../providers';
 
 // mul (several) and zxx (no speech) name no language: the APK and server hide them too.
@@ -34,6 +34,25 @@ function knownLanguageNames() {
   return knownNames;
 }
 
+let labelNames = null;
+/**
+ * Lower-case name -> name for the subtitle table only. Label words read
+ * against this, never against every ISO name: "SO", "MY" or "Latin" in a
+ * label or title are words (test/isoLanguageFreeText.test.js).
+ */
+function labelLanguageNames() {
+  if (labelNames) return labelNames;
+  labelNames = new Map();
+  const letters = 'abcdefghijklmnopqrstuvwxyz';
+  for (const a of letters) for (const b of letters) {
+    for (const code of [a + b, ...[...letters].map(c => a + b + c)]) {
+      const name = tableLanguageName(code);
+      if (name) labelNames.set(name.toLowerCase(), name);
+    }
+  }
+  return labelNames;
+}
+
 const CODE_TAG = /^[a-z]{2,3}(?:-[a-z0-9]+)*$/i;
 export const displayLanguage = value => {
   const tag = String(value).replace(/_/g, '-');
@@ -62,13 +81,13 @@ export function languageFromTrackName(name) {
   const cleaned = String(name || '').replace(/^\[\d+\]\s*/, '').trim();
   const tokens = cleaned.match(/[A-Za-z]+/g) || [];
   for (const token of tokens) {
-    const named = knownLanguageNames().get(token.toLowerCase());
+    const named = labelLanguageNames().get(token.toLowerCase());
     if (named) return named;
   }
   for (const token of tokens) {
     if (token.length > 3 || token !== token.toUpperCase() || CODE_STOPLIST.has(token)) continue;
-    const coded = languageName(token);
-    if (coded && coded !== token.toUpperCase()) return coded;
+    const coded = tableLanguageName(token);
+    if (coded) return coded;
   }
   return isKnownAudioLanguage(cleaned) ? cleaned : null;
 }
@@ -93,10 +112,9 @@ export function trackNameLanguage(name) {
   const found = new Set();
   for (const token of cleaned.match(/[A-Za-z]+/g) || []) {
     const lower = token.toLowerCase();
-    let lang = knownLanguageNames().get(lower);
+    let lang = labelLanguageNames().get(lower);
     if (!lang && token.length >= 2 && token.length <= 3 && token === token.toUpperCase() && !CODE_STOPLIST.has(token)) {
-      const coded = languageName(token);
-      if (coded && knownLanguageNames().has(coded.toLowerCase())) lang = coded;
+      lang = tableLanguageName(token) || null;
     }
     if (lang) found.add(lang);
     else if (!TRACK_WORDS.has(lower)) return null;

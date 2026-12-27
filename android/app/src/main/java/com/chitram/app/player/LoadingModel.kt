@@ -99,6 +99,9 @@ object LoadingModel {
         fun wontPlay(from: String, to: String) = "$from won't play on this device. Trying $to."
         /** A language pick landed on a server that plays, but without that language (I2). */
         fun noLanguage(from: String, lang: String, to: String) = "$from has no $lang audio. Trying $to."
+        /** No row of the wanted language is left and another language plays (pvh s05b). */
+        fun noLanguageLeft(lang: String, playing: String?) = "No $lang server left. Playing " + (playing?.takeIf { it.isNotBlank() }?.let { "$it audio." } ?: "another language.")
+        fun isNoLanguageLeft(notice: String) = notice.startsWith("No ") && notice.contains(" server left. Playing ")
         /** Add <L> audio from another server (Step 2): the Details group heading. */
         const val ADD_AUDIO_GROUP = "Add audio from another server"
         /** One row per missing language under ADD_AUDIO_GROUP. */

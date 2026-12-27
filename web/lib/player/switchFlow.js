@@ -2,6 +2,7 @@ import { languageCandidates } from './languageSources';
 import { PREFERRED_LANGUAGE } from '../backend';
 import { markDead, nextAlive } from './deadSources';
 import { PROVEN_NO_FRAME_MS } from './startRace';
+import { noByteLimitMs } from './segmentLimit';
 
 /**
  * One SOURCE switch, from the click to a decoded frame or a verdict of dead.
@@ -105,7 +106,10 @@ export function tickSourceSwitch(state, { streamKey, frames = false, alive = fal
   // for (owner decision 2026-12-26).
   const flowing = attached && bytesFlowing({ since: state.startedAt, lastProgressAt, now });
   if (proven && attached && elapsed >= PROVEN_NO_FRAME_MS) return { state: null, verdict: 'dead' };
-  if (elapsed >= (flowing ? SWITCH_FLOWING_MAX_MS : SWITCH_HARD_MS) || (attached && elapsed >= SWITCH_NO_LIFE_MS && !alive && !flowing)) {
+  // A server with its own segment limit (record segmentTimeoutMs) gets that
+  // long for its first frame: max(SWITCH_HARD_MS, limit), as the app's hardMs.
+  const hard = noByteLimitMs(state.target, SWITCH_HARD_MS);
+  if (elapsed >= (flowing ? Math.max(SWITCH_FLOWING_MAX_MS, hard) : hard) || (attached && elapsed >= SWITCH_NO_LIFE_MS && !alive && !flowing)) {
     return { state: null, verdict: 'dead' };
   }
   return { state: next, verdict: 'wait' };

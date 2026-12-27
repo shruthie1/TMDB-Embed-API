@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LINK_RECHECK_MS } from './linkCheck';
+import { noByteLimitMs } from './segmentLimit';
+import { createStallClock, STALL_TICK_MS } from './switchRules';
 
 /**
  * The stall ladder. Owns `stallStage`; nothing else writes it.
@@ -32,19 +34,44 @@ import { LINK_RECHECK_MS } from './linkCheck';
  *    118 requests for one segment, no switch (headless Chrome 2026-12-26,
  *    fcxmb.com reset mid-film; same on d2d06ee).
  *
+ * 4. After the row PLAYED (its first `playing`), the app's stall clock applies
+ *    (lib/player/switchRules.js, StallSwitch.kt): the time spent waiting while
+ *    the viewer wants play counts, and only PLAY_RESET_MS of real play (the
+ *    play position) ends a stall. A `playing` or `canplay` event does not
+ *    restart it, and recent bytes do not hold the switch: a row trickling
+ *    bytes below real time played 100 ms bursts for minutes (pvh s03c). Pause,
+ *    a hidden tab and an outage do not count; a seek starts from zero. The
+ *    switch reports `bytesCame`, and the player keeps the last row then
+ *    (its callback answers false). Before the first play the ladder below
+ *    runs as it was, gated on bytes (a server's segment limit, OneTouchTV 35 s).
+ *
  * A failure with no HTTP status is either the host or the viewer's own link.
  * `linkUp` (lib/player/linkCheck.js) asks our origin which: link up = the
  * host, switch (at 2.5 s when requests keep failing, else at 25 s); link down
  * = blame no server, hold on 'recovering', check again every LINK_RECHECK_MS,
  * and resume the same server when the link answers.
  */
-const STAGES = { buffering: 2500, recovering: 12000, switching: 25000, stuck: 40000 };
+export const STAGES = { buffering: 2500, recovering: 12000, switching: 25000, stuck: 40000 };
+
+/**
+ * The ladder for a row whose server record sets segmentTimeoutMs (OneTouchTV
+ * 35 s: its first segment byte comes at about 30 s). The nudge aborts the
+ * pending segment, and the switch sends a failure report, so neither comes
+ * before that limit: max(base, limit), as the app (PlayPolicy.stallMs). A row
+ * without it keeps STAGES.
+ */
+export function stagesFor(segmentTimeoutMs) {
+  const recovering = noByteLimitMs(segmentTimeoutMs, STAGES.recovering);
+  const switching = noByteLimitMs(segmentTimeoutMs, STAGES.switching);
+  return { buffering: STAGES.buffering, recovering, switching,
+    stuck: Math.max(STAGES.stuck, switching + (STAGES.stuck - STAGES.switching)) };
+}
 const PROGRESS_WINDOW_MS = 6000;
 // Failed requests since the last bytes that, with a stall, prove the host is
 // failing (hls.js retries a fragment about every 2 s): checked at 'buffering'.
 const HOST_FAILURES = 3;
 
-export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = true, titleKey, linkUp = null }) {
+export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = true, titleKey, linkUp = null, segmentTimeoutMs = null }) {
   const [stallStage, setStallStage] = useState(null);
   // A boolean, not a timestamp: `stallSince` was tested for truthiness, so
   // a Date.now() of 0 read as 'not stalling' and every repeated `waiting`
@@ -59,6 +86,8 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   const failsSinceBytes = useRef(0);
   const link = useRef(linkUp);
   link.current = linkUp;
+  const segLimit = useRef(segmentTimeoutMs);
+  segLimit.current = segmentTimeoutMs;
   const reResolves = useRef(0);
   const cb = useRef(onReResolve);
   cb.current = onReResolve;
@@ -68,6 +97,8 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   onlineRef.current = online;
   // Set by the ladder effect: restarts a stall's ladder from zero.
   const restart = useRef(null);
+  // The row played on this stream (its first `playing`): the mid-play clock applies (rule 4).
+  const playedOnce = useRef(false);
 
   /** Real bytes arrived (hls.js FRAG_LOADED, FRAG_BUFFERED). */
   const noteProgress = useCallback(() => { fragProgress.current = Date.now(); failsSinceBytes.current = 0; }, []);
@@ -89,6 +120,7 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
   // stream really plays (`playing`).
   useEffect(() => {
     stalling.current = false;
+    playedOnce.current = false;
     setStallStage(null);
     failsSinceBytes.current = 0;
     loadingAt.current = null;
@@ -176,48 +208,126 @@ export function useRecovery({ videoRef, hlsRef, stream, onReResolve, online = tr
       const kbps = hlsRef.current?.bandwidthEstimate
         ? hlsRef.current.bandwidthEstimate / 1000 : null;
       const patience = kbps && kbps < 2000 ? 1.6 : 1;
+      const at = stagesFor(segLimit.current);
 
       timers.push(setTimeout(() => {
         setStallStage('buffering');
         // Rule 3: requests keep failing and nothing arrives. Ask the link now
         // rather than waiting out the ladder.
         if (failsSinceBytes.current >= HOST_FAILURES && !downloading() && onlineRef.current) judge(mine);
-      }, STAGES.buffering * patience));
+      }, at.buffering * patience));
 
-      timers.push(setTimeout(() => {
+      // No nudge when it would fall due with the switch (a server limit of
+      // 25 s or more): its new request counts as progress and held the switch
+      // of a dead row until the 45 s give-up (headless case F, 2026-12-27).
+      if (at.recovering < at.switching) timers.push(setTimeout(() => {
         if (holding) return;
         if (downloading()) { setStallStage('buffering'); return; }
         setStallStage('recovering');
         nudge();
-      }, STAGES.recovering * patience));
+      }, at.recovering * patience));
 
       timers.push(setTimeout(() => {
         if (holding) return;
         if (downloading()) { setStallStage('buffering'); return; }
         if (!onlineRef.current) { setStallStage('switching'); return; }  // hold
         judge(mine);
-      }, STAGES.switching * patience));
+      }, at.switching * patience));
 
       timers.push(setTimeout(() => {
         if (holding || !onlineRef.current) return;          // held
         if (!downloading()) setStallStage('stuck');
-      }, STAGES.stuck * patience));
+      }, at.stuck * patience));
     };
-    restart.current = () => { clearAll(); stalling.current = false; on(); };
-
     const off = () => { clearAll(); run += 1; holding = false; stalling.current = false; setStallStage(null); };
-    const played = () => { reResolves.current = 0; off(); };
 
-    v.addEventListener('waiting', on);
-    v.addEventListener('stalled', on);
+    // ---- Rule 4: the mid-play stall clock, once the row has played. ----
+    const clock = createStallClock();
+    let waitingNow = false;
+    let tick = null;
+    let fired = {};
+    let midAt = null;
+    const stopTick = () => { if (tick) clearInterval(tick); tick = null; };
+    const fromZero = () => { clock.reset(); fired = {}; midAt = null; };
+    const midSwitch = () => {
+      if (reResolves.current >= 2) { setStallStage('stuck'); return; }
+      const kept = cb.current?.({ startup: false, bytesCame: clock.grew }) === false;
+      if (kept) { setStallStage('buffering'); fromZero(); return; }
+      reResolves.current += 1;
+      setStallStage('switching');
+    };
+    const midJudge = (mine) => {
+      const go = (up) => {
+        if (mine !== run || !playedOnce.current) return;
+        // The link is down: blame no server, judge again from zero when it answers.
+        if (!up) { setStallStage('recovering'); fromZero(); return; }
+        midSwitch();
+      };
+      if (typeof link.current !== 'function') { go(onlineRef.current); return; }
+      askLink().then(go);
+    };
+    const midTick = () => {
+      const counting = clock.counting;
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      const stalled = waitingNow && !v.paused && onlineRef.current && !hidden;
+      const w = clock.tick({ stalled, positionS: v.currentTime, bytesAt: fragProgress.current, now: Date.now() });
+      if (counting && !clock.counting) {           // real play ended the stall
+        fired = {}; midAt = null; reResolves.current = 0;
+        if (!waitingNow) { stopTick(); return; }
+      }
+      if (!stalled) return;
+      if (!midAt) {
+        const kbps = hlsRef.current?.bandwidthEstimate ? hlsRef.current.bandwidthEstimate / 1000 : null;
+        const patience = kbps && kbps < 2000 ? 1.6 : 1;
+        const at = stagesFor(segLimit.current);
+        midAt = { buffering: at.buffering * patience, recovering: at.recovering * patience,
+          switching: at.switching * patience, stuck: at.stuck * patience, nudge: at.recovering < at.switching };
+      }
+      const mine = run;
+      if (!fired.buffering && w >= midAt.buffering) {
+        fired.buffering = true;
+        setStallStage('buffering');
+        if (failsSinceBytes.current >= HOST_FAILURES && !downloading()) { fired.switching = true; midJudge(mine); return; }
+      }
+      // The nudge aborts the pending request: not while bytes still come (rule 1).
+      if (midAt.nudge && !fired.recovering && w >= midAt.recovering && !downloading()) {
+        fired.recovering = true;
+        setStallStage('recovering');
+        nudge();
+      }
+      if (!fired.switching && w >= midAt.switching) { fired.switching = true; midJudge(mine); return; }
+      if (fired.switching && !fired.stuck && w >= midAt.stuck) { fired.stuck = true; setStallStage('stuck'); }
+    };
+    const startTick = () => { if (!tick) tick = setInterval(midTick, STALL_TICK_MS); };
+    const midOn = () => { waitingNow = true; startTick(); };
+
+    restart.current = () => {
+      if (playedOnce.current) { fromZero(); return; }
+      clearAll(); stalling.current = false; on();
+    };
+    const waiting = () => (playedOnce.current ? midOn() : on());
+    const played = () => {
+      reResolves.current = playedOnce.current ? reResolves.current : 0;
+      if (!playedOnce.current) { playedOnce.current = true; off(); return; }
+      waitingNow = false;
+      setStallStage(null);
+    };
+    const canplay = () => { if (!playedOnce.current) off(); };
+    const seeking = () => { if (playedOnce.current) { fromZero(); setStallStage(null); } };
+
+    v.addEventListener('waiting', waiting);
+    v.addEventListener('stalled', waiting);
     v.addEventListener('playing', played);
-    v.addEventListener('canplay', off);
+    v.addEventListener('canplay', canplay);
+    v.addEventListener('seeking', seeking);
     return () => {
       clearAll();
+      stopTick();
       run += 1;                                // a link check still out is dropped
       restart.current = null;
-      v.removeEventListener('waiting', on); v.removeEventListener('stalled', on);
-      v.removeEventListener('playing', played); v.removeEventListener('canplay', off);
+      v.removeEventListener('waiting', waiting); v.removeEventListener('stalled', waiting);
+      v.removeEventListener('playing', played); v.removeEventListener('canplay', canplay);
+      v.removeEventListener('seeking', seeking);
     };
   }, [stream, videoRef, hlsRef]);
 

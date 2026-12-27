@@ -21,10 +21,12 @@ import useAudioSync from '../lib/player/useAudioSync';
 import useNetmirrorSources from '../lib/player/useNetmirrorSources';
 import useSwitchGuard from '../lib/player/useSwitchGuard';
 import useStaleRefresh from '../lib/player/staleRefresh';
+import useRepick from '../lib/player/repick';
 import { videoChoices, videoIdOf } from '../lib/player/trackChoices';
 import {
-  CHECK_SERVER, Copy, Phase, Reason, RowState, labelRows, loadingView, reasonFromText,
+  CHECK_SERVER, Copy, Phase, Reason, RowState, labelRows, loadingView, noLanguageLeftNotice, reasonFromText,
 } from '../lib/player/loadingModel';
+import { stallAction } from '../lib/player/switchRules';
 import EmbedStage from './player/EmbedStage';
 import useFocusTrap from './useFocusTrap';
 import { VA_EMBED_ID, vaEmbedChoice, shouldAutoEmbed } from '../lib/player/vaEmbed';
@@ -41,6 +43,7 @@ import { playRuntime, useEpisodeRuntime } from '../lib/player/episodeRuntime';
 import {
   SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, tickSourceSwitch,
 } from '../lib/player/switchFlow';
+import { noByteLimitMs } from '../lib/player/segmentLimit';
 import { createWarmScheduler } from '../lib/player/warmSources';
 import { createLongFrameMonitor } from '../lib/player/longFrames';
 import useNoPictureGuard from '../lib/player/useNoPictureGuard';
@@ -87,6 +90,20 @@ import { configFor, isTvDevice, tvLevelCap, networkLevelCap, defaultLevelCap } f
  * racing. See lib/player/README.md.
  */
 /** Random per playback session, never per device or install. */
+// "No Telugu server left" for an automatic failover onto `alt`: a failed row
+// carried the language and no row left to try is tagged with it or untagged
+// (loadingModel noLanguageLeftNotice). More rows still coming: say nothing yet.
+function languageLeftFor({ lang, alt, rows, dead, failed = null, morePending = false }) {
+  if (morePending) return null;
+  const list = rows || [];
+  const gone = (s) => dead.has(deadKey(s)) || (failed != null && s === failed)
+    || (failed?.id != null && s.id === failed.id);
+  return noLanguageLeftNotice(lang, alt, {
+    failed: [...list.filter(gone), ...(failed ? [failed] : [])],
+    left: list.filter((s) => s?.masterUrl && !gone(s)),
+  });
+}
+
 function newPlayId() {
   const c = globalThis.crypto;
   if (c?.randomUUID) return c.randomUUID().replace(/-/g, '');
@@ -189,6 +206,13 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // hooks that must keep their current order.
   const switchSourceRef = useRef(null);
   const recoverBySwitchingRef = useRef(null);
+  const pickSourceRef = useRef(null);
+  const repickRef = useRef(null);
+  // "No Telugu server left. Playing Hindi audio.": set by an automatic
+  // failover onto a row without the wanted language, shown at its first frame.
+  const languageLeftRef = useRef(null);
+  // Urls that failed and were reloaded away from in this title (autoReload).
+  const reloadFailedUrlsRef = useRef(new Set());
   const sourceListRef = useRef([]);
   const currentSourceRef = useRef(null);
   const currentSourceIdRef = useRef(null);
@@ -231,7 +255,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Declared with switchSource below; onFatal reaches it through this ref.
   const failSwitchRef = useRef(null);
   const switchGuard = useSwitchGuard({
-    revert: (prev) => {
+    revert: (prev, target) => {
+      // A second pick of this row asks for a fresh url first (repick.js).
+      repickRef.current?.noteBack(target);
       stopSwitchRef.current?.();
       resumeAt.current = prev.at || 0;
       resolve.setError(null);
@@ -295,6 +321,22 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     const vid = videoIdOf(id, sources);
     return (vid != null && rowLabels[vid]) || fallback || 'That server';
   }, [rowLabels, sources]);
+  // A pick that went back: picked again, it plays only a fresh url (repick.js).
+  const repick = useRepick({
+    fetchRows: (target) => listBackendSources(title.mediaType, title.tmdbId, {
+      season, episode, provider: String(target.provider).toLowerCase(), refresh: true,
+    }),
+    apply: (target, fresh) => {
+      resolve.replaceSource(target.id, fresh);
+      pickSourceRef.current?.({ ...target, ...fresh, id: target.id });
+    },
+    stay: (target) => {
+      const here = rowLabel(currentSourceIdRef.current, resolve.currentSource);
+      setNotice(`${rowLabel(target.id, target.provider)} has no new link. Staying on ${here}.`);
+    },
+    currentId: () => currentSourceIdRef.current,
+  });
+  repickRef.current = repick;
 
   /*
    * The loading screen's clock and attempts (lib/player/loadingModel.js).
@@ -341,6 +383,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     firstListSizeRef.current = 0;
     framedOnceRef.current = false;
     setFramedOnce(false);
+    languageLeftRef.current = null;
+    reloadFailedUrlsRef.current = new Set();
     pendingReasonRef.current = null;
     putAttempts([]);
   }, [titleKey, putAttempts]);
@@ -521,11 +565,22 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // Every row has failed. Re-resolve once per play (a refresh can find new
   // rows); after that end on the "no stream works" card, whose Try again is
   // the viewer's. movie/1793054 looped 18 minutes without this.
+  // An automatic reload (every row failed) never plays a url that already
+  // failed in this title, and keeps the viewer's position for a fresh one.
+  // Nothing new back: the normal error. An outage is
+  // not a dead url, so offline marks nothing.
   const autoReload = useCallback((why) => {
-    if (failoverBudgetRef.current.take()) { resolve.load(true); return; }
-    try { console.info(`[failover] every row failed again (${why}); no stream works`); } catch { /* log only */ }
-    try { videoRef.current?.pause(); } catch { /* no element */ }
-    resolve.stop({ message: NO_STREAM_WORKS });
+    const noStream = () => {
+      try { console.info(`[failover] every row failed again (${why}); no stream works`); } catch { /* log only */ }
+      try { videoRef.current?.pause(); } catch { /* no element */ }
+      resolve.stop({ message: NO_STREAM_WORKS });
+    };
+    if (!failoverBudgetRef.current.take()) { noStream(); return; }
+    const url = resolve.stream?.masterUrl;
+    if (url && canFailOver(globalThis.navigator?.onLine)) reloadFailedUrlsRef.current.add(url);
+    resumeAt.current = retryResumeAt(videoRef.current?.currentTime, lastPlayedAtRef.current);
+    resolve.load(true, { skipUrls: [...reloadFailedUrlsRef.current],
+      onNothing: () => { resumeAt.current = 0; noStream(); } });
   }, [resolve]);
 
   const recoverBySwitching = useCallback((reason = 'switch', { reported = false, prefer = null } = {}) => {
@@ -565,6 +620,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     }
     const alt = step.alt;
     if (!alt) return false;
+    languageLeftRef.current = languageLeftFor({ lang, alt, rows: resolve.sources,
+      dead: deadSources.current, morePending: resolve.morePending });
     switchSourceRef.current?.(alt);
     return alt;
   }, [resolve, reportMetrics, reportFailure, autoReload, closeAttempt, beginFullWait, title.mediaType, title.tmdbId, season, episode]);
@@ -992,6 +1049,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   const recovery = useRecovery({
     videoRef, hlsRef: hls.hlsRef, stream, online, titleKey,
+    // The server record's own no-byte limit (lib/player/segmentLimit.js).
+    segmentTimeoutMs: currentRow?.segmentTimeoutMs ?? null,
     // A failure with no HTTP status: our origin answers = the host's fault,
     // switch; no answer = the viewer's link, hold and resume this server.
     linkUp,
@@ -1010,10 +1069,20 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // A source that never started (`startup`) only switches: with nothing
     // left, the ladder's own 'stuck' stage offers the manual escape instead
     // of a refresh=1 fan-out every 25s against rate-limited providers.
-    onReResolve: ({ startup = false } = {}) => {
-      if (!canFailOver(globalThis.navigator?.onLine)) return;  // outage, not a dead source
+    // A mid-play stall (lib/player/switchRules.js stallAction): a hand pick
+    // that has not really played goes back; the last row left is kept while
+    // its bytes still come (returning false tells the ladder it was kept).
+    onReResolve: ({ startup = false, bytesCame = false } = {}) => {
+      if (!canFailOver(globalThis.navigator?.onLine)) return undefined;  // outage, not a dead source
+      const current = resolve.currentSourceId;
+      const otherAlive = Boolean(resolve.morePending) || resolve.sources.some((s) => s?.masterUrl
+        && s.id !== current && !deadSources.current.has(deadKey(s)));
+      const action = stallAction({ guardPending: switchGuard.isPending(), startup, bytesCame, otherAlive });
+      if (action === 'back' && switchGuard.fail()) return undefined;
+      if (action === 'keep') return false;
       playbackStats.current.recoveries += 1;
       if (!recoverBySwitching(startup ? 'startup stall' : 'stall') && !startup) autoReload('stall');
+      return undefined;
     },
   });
   recoveryRef.current = recovery;
@@ -1649,6 +1718,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       startedRef.current = true;
       closeAttempt(null, RowState.PLAYING);
       if (!framedOnceRef.current) { framedOnceRef.current = true; setFramedOnce(true); }
+      if (languageLeftRef.current) { setNotice(languageLeftRef.current); languageLeftRef.current = null; }
       playedStreamRef.current = stream;
       setPlaying(true);
       confirmPlayback();
@@ -1660,7 +1730,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       ['play', 'pause'].forEach(e => v.removeEventListener(e, sync));
       v.removeEventListener('playing', onPlaying);
     };
-  }, [stream, reportMetrics, rejectRuntimeMismatch, confirmPlayback, closeAttempt]);
+  }, [stream, reportMetrics, rejectRuntimeMismatch, confirmPlayback, closeAttempt, setNotice]);
 
   // A new stream means a new wait: clear the flag so the loader shows again
   // for a source switch, which is a fresh load however long the last one ran.
@@ -1712,7 +1782,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     leftShortRef.current = new Set();
     // Row ids repeat across titles ("OneTouchTV-11"), so a new title starts clean.
     staleRefresh.reset();
-  }, [title.mediaType, title.tmdbId, season, episode, staleRefresh]);
+    repick.reset();
+  }, [title.mediaType, title.tmdbId, season, episode, staleRefresh, repick]);
 
   // Startup server switch (15 s, longer while bytes arrive, cap 45 s; once per
   // stream): lib/player/useStartupSwitch.js.
@@ -1726,7 +1797,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   };
   useStartupSwitch({ stream, videoRef, usedRef: startupFallbackUsedRef,
     startedRef, sourceListRef, currentSourceRef, currentSourceIdRef, deadRef: deadSources, recoverBySwitchingRef, giveUpRef: startupGiveUpRef,
-    isProven: () => resolve.raceVerdict(currentSourceIdRef.current) === 'proven', isHeld });
+    isProven: () => resolve.raceVerdict(currentSourceIdRef.current) === 'proven', isHeld,
+    segmentTimeoutMs: currentRow?.segmentTimeoutMs ?? null });
 
   // Measure viewer-visible stalls, not hls.js retries. A repeated `waiting`
   // event belongs to one stall episode and must not inflate the metric.
@@ -1974,7 +2046,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       // What the viewer reads: nothing at all in 8s, or something but no
       // frame by the 20s cap (the verdicts themselves are switchFlow's).
       const took = Date.now() - (srcSwitch.current?.startedAt ?? Date.now());
-      failSwitchRef.current?.('switch timeout', took >= SWITCH_HARD_MS ? Reason.NO_PICTURE : Reason.NO_ANSWER);
+      failSwitchRef.current?.('switch timeout', took >= noByteLimitMs(srcSwitch.current?.target, SWITCH_HARD_MS) ? Reason.NO_PICTURE : Reason.NO_ANSWER);
     }, SWITCH_TICK_MS);
   }, [warm, endSourceSwitch, switchGuard, videoRef, beginAttempt, isHeld]);
   useEffect(() => () => clearInterval(srcTick.current), []);
@@ -2000,7 +2072,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     closeAttempt(uiReason || pendingReasonRef.current || reasonFromText(reason));
     endSourceSwitch();
     // Advancing replaces the old "go back" revert for a server pick.
-    switchGuard.landed();
+    switchGuard.drop();
     const failed = m.target;
     forgetProvider(title.mediaType, title.tmdbId, failed.provider, season, episode);
     forgetTitleStreams(title.mediaType, title.tmdbId, { season, episode, reason: 'switch-failed' });
@@ -2050,6 +2122,10 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     if (framedOnceRef.current || missingLang) {
       setNotice(advanceNotice(m.label, rowLabel(alt.id, alt.provider),
         attemptsRef.current[attemptsRef.current.length - 1]?.reason === Reason.UNSUPPORTED, false, missingLang));
+    }
+    if (!missingLang && !m.ctx.strictLanguage) {
+      languageLeftRef.current = languageLeftFor({ lang: wantedLanguage({ picked: m.ctx.picked, from: failed, ctx: m.ctx }),
+        alt, rows: sourceListRef.current, dead: deadSources.current, failed, morePending: resolve.morePending });
     }
     switchSourceRef.current?.(alt, m.ctx.strictLanguage ? m.ctx.lang : null, { at: m.at, ctx: m.ctx });
     return true;
@@ -2265,7 +2341,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     viewerChoseRef.current = true;
     pickedIdRef.current = src?.id ?? null;
     if (src?.id == null || src.id !== currentSourceId) {
-      switchGuard.begin(snapshot(), rowLabel(src?.id, src?.provider));
+      // It went back once: its provider is asked for a fresh url first.
+      if (repick.tryPick(src)) return undefined;
+      switchGuard.begin(snapshot(), rowLabel(src?.id, src?.provider), src);
     }
     // A plain pick ends any add-audio run; it never starts one. After the
     // guard, so the guard's snapshot can still see the run (M5).
@@ -2274,7 +2352,8 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // server…" and not that the old server was slow.
     opts = { ...opts, asked: true };
     return switchSource(src, lang, opts);
-  }, [switchSource, switchGuard, snapshot, rowLabel, currentSourceId, setNotice, addAudioJourney]);
+  }, [switchSource, switchGuard, snapshot, rowLabel, currentSourceId, setNotice, addAudioJourney, repick]);
+  pickSourceRef.current = pickSource;
   const pickLanguage = useCallback((language) => {
     if (srcSwitch.current) { setNotice(`Still switching to ${srcSwitch.current.label}…`); return; }
     viewerChoseRef.current = true;
@@ -2411,7 +2490,30 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     else pickSource(s);
   }, [pickEmbed, pickSource]);
 
-  // The new stream decoded a frame: the pick landed, nothing to go back to.
+  // Real play on this stream (the play position, not a frame or an event):
+  // a hand pick keeps its way back until PLAY_RESET_MS of it (useSwitchGuard).
+  // A jump over 1.5 s is a seek, not play.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !stream) return undefined;
+    let total = 0;
+    let last = null;
+    const onTime = () => {
+      const t = v.currentTime;
+      if (last != null && !v.seeking) {
+        const d = t - last;
+        if (d > 0 && d < 1.5) { total += d * 1000; switchGuard.played(total); }
+      }
+      last = t;
+    };
+    const onSeek = () => { last = null; };
+    v.addEventListener('timeupdate', onTime);
+    v.addEventListener('seeking', onSeek);
+    return () => { v.removeEventListener('timeupdate', onTime); v.removeEventListener('seeking', onSeek); };
+  }, [stream, switchGuard]);
+
+  // The new stream decoded a frame: the pick has a picture. Its way back stays
+  // until real play (above); staleRefresh may try this row again.
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !stream) return;

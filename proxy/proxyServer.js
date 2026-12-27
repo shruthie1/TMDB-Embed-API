@@ -8,6 +8,7 @@ const http = require('http');
 const https = require('https');
 const { publicBase } = require('../lib/runtime/publicBase');
 const headerTokens = require('../lib/routing/headerTokens');
+const segmentWait = require('../lib/routing/segmentWait');
 const { playlistCompression } = require('./playlistCompression');
 const playlistTextCache = require('./playlistTextCache');
 const hlsManifest = require('../lib/media/hlsManifest');
@@ -417,9 +418,10 @@ function encodeQueryValue(v) {
 // (lib/routing/headerTokens.js) in place of the row's headers as JSON on
 // every line. /ts-proxy still accepts the old `headers=` form, so a player
 // holding a playlist rewritten before this change keeps working.
-function tsProxyLine(baseProxyUrl, absUrl, headers) {
+// `wait` is the row's signed segment limit for this url (lib/routing/segmentWait.js), or ''.
+function tsProxyLine(baseProxyUrl, absUrl, headers, wait = '') {
     const id = headerTokens.put(headers);
-    return `${baseProxyUrl}/ts-proxy?url=${encodeQueryValue(absUrl)}${id ? `&h=${id}` : ''}&seg=1`;
+    return `${baseProxyUrl}/ts-proxy?url=${encodeQueryValue(absUrl)}${id ? `&h=${id}` : ''}&seg=1${wait}`;
 }
 
 // CODECS for a proxied master's #EXT-X-STREAM-INF lines.
@@ -456,6 +458,15 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, ptsOffset = 0, o
     // Measured 2026-09-22 on movie/1408162.
     let afterStreamInf = false;
     const knownCodecs = completeCodecs(opts.knownCodecs);
+    // The row's segment limit (verified by the caller), signed again for each
+    // line's own host, once per host (lib/routing/segmentWait.js).
+    const waitByHost = new Map();
+    const w = (u) => {
+        if (!opts.segmentWaitMs) return '';
+        let h = ''; try { h = new URL(u).host; } catch { return ''; }
+        if (!waitByHost.has(h)) waitByHost.set(h, segmentWait.waitParam(opts.segmentWaitMs, u));
+        return waitByHost.get(h);
+    };
     let codecsKept = 0; let codecsAdded = 0; let codecsMissing = 0;
     for (const line of lines) {
         if (line.startsWith('#')) {
@@ -471,7 +482,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, ptsOffset = 0, o
             if (line.startsWith('#EXT-X-KEY:')) {
                 const regex = /https?:\/\/[^""\s]+/g; const keyUrl = regex.exec(line)?.[0];
                 if (keyUrl) {
-                    const proxyUrl = tsProxyLine(baseProxyUrl, keyUrl, headers);
+                    const proxyUrl = tsProxyLine(baseProxyUrl, keyUrl, headers, w(keyUrl));
                     out.push(line.replace(keyUrl, proxyUrl));
                     if (!isCacheDisabled()) prefetchSegment(keyUrl, headers);
                 } else out.push(line);
@@ -483,7 +494,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, ptsOffset = 0, o
                 if (uriMatch) {
                     try {
                         const initUrl = new URL(uriMatch[1], targetUrl).href;
-                        const proxyUrl = tsProxyLine(baseProxyUrl, initUrl, headers);
+                        const proxyUrl = tsProxyLine(baseProxyUrl, initUrl, headers, w(initUrl));
                         out.push(line.replace(uriMatch[1], proxyUrl));
                     } catch { out.push(line); }
                 } else out.push(line);
@@ -492,7 +503,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, ptsOffset = 0, o
                 if (uriMatch) {
                     try {
                         const mediaUrl = new URL(uriMatch[1], targetUrl).href;
-                        const proxyUrl = `${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
+                        const proxyUrl = `${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}${w(mediaUrl)}`;
                         out.push(line.replace(uriMatch[1], proxyUrl));
                     } catch { out.push(line); }
                 } else out.push(line);
@@ -506,7 +517,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, ptsOffset = 0, o
             try {
                 const abs = new URL(line, targetUrl).href;
                 if (isVariant || /\.m3u8(\?|$)/i.test(abs)) {
-                    out.push(`${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}`);
+                    out.push(`${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}${w(abs)}`);
                 } else {
                     // Any non-playlist line in an m3u8 body is a media segment,
                     // whatever its extension. Several providers disguise
@@ -519,7 +530,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, ptsOffset = 0, o
                     segmentUrls.push(abs);
                     out.push(ptsOffset
                         ? `${baseProxyUrl}/${segRoute}?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}${segExtra}&seg=1`
-                        : tsProxyLine(baseProxyUrl, abs, headers));
+                        : tsProxyLine(baseProxyUrl, abs, headers, w(abs)));
                 }
             } catch { out.push(line); }
         } else out.push(line);
@@ -562,7 +573,7 @@ function mediaCacheControl(req, status) {
     return (req.headers.range || status === 206) ? 'private, no-store' : 'public, max-age=3600';
 }
 
-function pipeUpstream(resp, res, label) {
+function pipeUpstream(resp, res, label, stallMs = BODY_STALL_MS) {
     const body = resp.body;
     if (!body) { res.end(); return; }
     // The client can hang up while the upstream headers are in flight. Its
@@ -616,9 +627,9 @@ function pipeUpstream(resp, res, label) {
                 cleanup();
                 return;
             }
-            console.warn(`[${label}] upstream body stalled ${BODY_STALL_MS}ms, dropping`);
+            console.warn(`[${label}] upstream body stalled ${stallMs}ms, dropping`);
             cleanup(new Error('upstream body stalled'));
-        }, BODY_STALL_MS);
+        }, stallMs);
     };
 
     // Register end/error before pipe() so a body that drains immediately cannot
@@ -792,8 +803,12 @@ function createProxyRoutes(app) {
             // A hybrid's audio playlist carries `rebase=1&pts=<n>`; everything
             // else rewrites exactly as before.
             const ptsOffset = req.query.rebase === '1' ? (Number(req.query.pts) || 0) : 0;
+            // A signed segment limit for this playlist's host goes on to its
+            // lines; anything else (absent, free, forged) is ignored.
+            const segmentWaitMs = req.query.wait ? segmentWait.verifyWait(req.query.wait, targetUrl) : null;
+            if (req.query.wait && !segmentWaitMs) mstage('segment wait value refused');
             const rewritten = rewriteM3u8(text, targetUrl, baseProxyUrl, headers, ptsOffset,
-                { knownCodecs: req.query.codecs });
+                { knownCodecs: req.query.codecs, segmentWaitMs });
             res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             res.setHeader('Access-Control-Allow-Origin', '*');
@@ -826,6 +841,12 @@ function createProxyRoutes(app) {
         });
         res.on('finish', () => stage(`finish bytes=${bytesOut}`));
         const targetUrl = req.query.url; if (!targetUrl) return res.status(400).json({ error: 'URL parameter required' });
+        // A server with its own segment limit (record segmentTimeoutMs, signed
+        // on the url by this server, lib/routing/segmentWait.js) gets that
+        // long, capped; every other url keeps BODY_TIMEOUT_MS / BODY_STALL_MS.
+        const deadline = segmentWait.proxyDeadlines(req.query.wait, targetUrl, { headerMs: BODY_TIMEOUT_MS, stallMs: BODY_STALL_MS });
+        if (deadline.segmentMs) stage(`segment limit ${deadline.segmentMs}ms: headers ${deadline.headerMs}ms, stall ${deadline.stallMs}ms`);
+        else if (req.query.wait) stage('segment wait value refused');
         const debug = req.query.debug === '1';
         const noSynth = req.query.noSynth === '1';
         const force200 = req.query.force200 === '1';
@@ -1073,7 +1094,7 @@ function createProxyRoutes(app) {
                 const desired = initChunkKB * 1024;
                 const chunkSize = Math.min(desired, Math.max(0, total - 1));
                 const syntheticRange = `bytes=0-${chunkSize}`;
-                const resp = await fetchWithTimeout(targetUrl, { signal: gone.signal, headers: { 'User-Agent': DEFAULT_UA, ...headers, 'Range': syntheticRange } });
+                const resp = await fetchWithTimeout(targetUrl, { signal: gone.signal, headers: { 'User-Agent': DEFAULT_UA, ...headers, 'Range': syntheticRange } }, deadline.headerMs);
                 if (resp.status === 206) {
                     if (debug) console.log('[ts-proxy] synthetic 206', syntheticRange);
                     const upstreamCT = inferContentType(resp.headers.get('content-type'), targetUrl);
@@ -1086,7 +1107,7 @@ function createProxyRoutes(app) {
                     res.setHeader('Cache-Control', mediaCacheControl(req, res.statusCode));
                     res.setHeader('Access-Control-Allow-Origin', '*');
                     // Pipe first chunk then leave connection open? Simpler: end after chunk; player will request next range.
-                    return pipeUpstream(resp, res, `ts-proxy#${reqId}`);
+                    return pipeUpstream(resp, res, `ts-proxy#${reqId}`, deadline.stallMs);
                 }
                 // If server ignored range (e.g., returned 200), fall through to normal logic below.
                 // That response is not used, so release its socket now.
@@ -1105,7 +1126,7 @@ function createProxyRoutes(app) {
             // If client supplied a suffix range like bytes=0- we pass it; force200 strips Range
             if (force200 && headers.Range) delete headers.Range;
             stage('main fetch start');
-            const resp = await fetchWithTimeout(targetUrl, upstreamOptions);
+            const resp = await fetchWithTimeout(targetUrl, upstreamOptions, deadline.headerMs);
             stage(`main fetch headers status=${resp.status}`);
             if (!resp.ok && resp.status !== 206) {
                 // One greppable line per upstream 403 (vercetti, CloudFront...):
@@ -1159,7 +1180,7 @@ function createProxyRoutes(app) {
             res.setHeader('Access-Control-Allow-Origin', '*');
             if (debug) console.log('[ts-proxy] streaming body', { status: resp.status, ct: upstreamCT, cl, contentRange: force200 ? undefined : contentRange });
             stage('piping body');
-            pipeUpstream(resp, res, `ts-proxy#${reqId}`);
+            pipeUpstream(resp, res, `ts-proxy#${reqId}`, deadline.stallMs);
         } catch (e) {
             if (gone.signal.aborted) { console.log(`[proxy] client gone, upstream cancelled (ts-proxy#${reqId}, before headers)`); return; }
             if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);

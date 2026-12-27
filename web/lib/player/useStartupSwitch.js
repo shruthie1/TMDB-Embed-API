@@ -1,9 +1,10 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { canFailOver } from './offlineRecovery';
 import { bytesFlowing, SWITCH_FLOWING_MAX_MS, SWITCH_TICK_MS } from './switchFlow';
 import { PROVEN_NO_FRAME_MS } from './startRace';
 import { deadKey } from './deadSources';
+import { noByteLimitMs } from './segmentLimit';
 
 // A server-side validation only proves that bytes exist from the VM. On a
 // user's device the first frame can still take 14-19s, especially when a
@@ -47,10 +48,18 @@ export function startupAlternate(list, { currentId = null, currentProvider = nul
 }
 
 export default function useStartupSwitch({ stream, restartKey = 0, videoRef, usedRef, startedRef,
-  sourceListRef, currentSourceRef, currentSourceIdRef = null, deadRef = null, recoverBySwitchingRef, giveUpRef = null, isProven = null, isHeld = null }) {
+  sourceListRef, currentSourceRef, currentSourceIdRef = null, deadRef = null, recoverBySwitchingRef, giveUpRef = null, isProven = null, isHeld = null,
+  segmentTimeoutMs = null }) {
+  // Read at each check: the row's value can land after the stream does.
+  const segLimit = useRef(segmentTimeoutMs);
+  segLimit.current = segmentTimeoutMs;
   useEffect(() => {
     if (!stream) return undefined;
     const startedAt = Date.now();
+    // A server whose record sets segmentTimeoutMs (OneTouchTV 35 s) is not
+    // switched away before that limit: max(base, limit), as the app's hardMs.
+    const switchMs = () => noByteLimitMs(segLimit.current, STARTUP_SWITCH_MS);
+    const giveUpMs = () => noByteLimitMs(segLimit.current, STARTUP_GIVE_UP_MS);
     // RACE-SPEC.md: a row PROVEN in the start race that shows no frame within
     // PROVEN_NO_FRAME_MS is left, bytes or not. With no other row to go to it
     // keeps today's patience (the checks below, give-up at 45 s).
@@ -78,7 +87,7 @@ export default function useStartupSwitch({ stream, restartKey = 0, videoRef, use
         recoverBySwitchingRef.current?.('startup: proven, no frame');
         return;
       }
-      if (proven && now - startedAt < STARTUP_SWITCH_MS) { timer = setTimeout(check, STARTUP_SWITCH_MS - (now - startedAt)); return; }
+      if (now - startedAt < switchMs()) { timer = setTimeout(check, switchMs() - (now - startedAt)); return; }
       if (now - startedAt < SWITCH_FLOWING_MAX_MS && bytesFlowing({ since: startedAt, lastProgressAt, now })) {
         timer = setTimeout(check, SWITCH_TICK_MS);
         return;
@@ -89,7 +98,7 @@ export default function useStartupSwitch({ stream, restartKey = 0, videoRef, use
         // Nothing to switch to yet: keep watching for a late row, and end the
         // start at STARTUP_GIVE_UP_MS (bytes still flowing or not).
         if (!giveUpRef) return;
-        if (now - startedAt < STARTUP_GIVE_UP_MS) { timer = setTimeout(check, SWITCH_TICK_MS); return; }
+        if (now - startedAt < giveUpMs()) { timer = setTimeout(check, SWITCH_TICK_MS); return; }
         usedRef.current = true;
         giveUpRef.current?.('startup give-up');
         return;

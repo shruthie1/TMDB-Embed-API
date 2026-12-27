@@ -206,6 +206,53 @@ object Ranking {
         return null
     }
 
+    /**
+     * The language a file's own tag names, or null. te, tel and tel-IN give Telugu; an ISO 639-2
+     * code with no two-letter code counts too when the platform names it (HubCloud 656908, live
+     * 2026-12-27: `bho` -> Bhojpuri was dropped from the row, so it said 6 languages of 7).
+     * und, mul, zxx, placeholders and codes the platform cannot name (qaa) give null.
+     */
+    fun tagLanguage(tag: String?): String? {
+        if (isoBase(tag)?.let(::notOneLanguage) == true) return null
+        val label = languageLabel(tag)?.takeIf(::isKnownAudioLanguage) ?: return null
+        if (languageCode(label) != null) return label
+        return isoLanguageName(tag)?.takeIf(::isKnownAudioLanguage)
+    }
+
+    private val ISO_CODE_TAG = Regex("^([a-z]{2,3})(?:-(?:[a-z]{2}|[a-z]{4}|\\d{3}))?$")
+
+    /**
+     * The English name of a structured ISO 639 code (bho, BHO, bho-IN -> Bhojpuri), or null when
+     * the platform cannot name it (qaa) or it is not one language ([NOT_ONE_LANGUAGE]). The app's one code-to-name
+     * function ([codeName], JVM Locale names); the server's isoLanguageName pins the same names
+     * (test/fixtures/jvmLanguageNames.json). Codes only: never call it on free text, where
+     * "no", "it" or "my" are ISO codes too.
+     */
+    fun isoLanguageName(value: String?): String? {
+        val base = isoBase(value) ?: return null
+        if (notOneLanguage(base)) return null
+        return codeName(base)
+    }
+
+    private fun isoBase(value: String?): String? =
+        value?.trim()?.lowercase(java.util.Locale.ROOT)?.replace('_', '-')?.let { ISO_CODE_TAG.matchEntire(it)?.groupValues?.get(1) }
+
+    /**
+     * Codes that are not one spoken language get no name (76c71ec behaviour): ISO 639-2 collective
+     * codes (a language family, Bihari and its 2-letter bh included), und, mul, zxx, mis and qaa-qtz.
+     * The same list as the server (utils/streamSchema.js NOT_ONE_LANGUAGE) and web subtitles.js.
+     */
+    val NOT_ONE_LANGUAGE = setOf(
+        "afa", "alg", "apa", "art", "ath", "aus", "bad", "bai", "bat", "ber", "bih", "bnt", "btk", "cai", "cau", "cel",
+        "cmc", "cpe", "cpf", "cpp", "crp", "cus", "day", "dra", "fiu", "gem", "him", "ijo", "inc", "ine", "ira", "iro", "kar", "khi", "kro",
+        "map", "mkh", "mno", "mun", "myn", "nah", "nai", "nic", "nub", "oto", "paa", "phi", "pra", "roa", "sai", "sal", "sem", "sgn", "sio",
+        "sit", "sla", "smi", "son", "ssa", "tai", "tup", "tut", "wak", "wen", "ypk", "znd",
+        "mis", "mul", "und", "zxx",
+    )
+    private val NOT_ONE_LANGUAGE_2 = mapOf("bh" to "bih")
+    private val LOCAL_USE = Regex("^q[a-t][a-z]$")
+    private fun notOneLanguage(base: String) = base in NOT_ONE_LANGUAGE || base in NOT_ONE_LANGUAGE_2 || LOCAL_USE.matches(base)
+
     /** ISO 639-1 code for a language in any spelling (Telugu, tel, tel-IN -> te), or null. */
     fun languageCode(value: String?): String? {
         val name = languageLabel(value) ?: return null
@@ -346,7 +393,7 @@ object Ranking {
         // the name is; only then does the raw tag stand, as before. A name-only value
         // counts only when it is a real ISO language, so 'Commentary' never becomes one.
         val trackLanguages = s.audio?.mapNotNull { t ->
-            (if (s.audioTagsOnly) languageLabel(t.languageCode ?: t.language)?.takeIf { languageCode(it) != null }
+            (if (s.audioTagsOnly) tagLanguage(t.languageCode ?: t.language)
                 else tagOrNameLanguage(t.language, t.name) ?: tagOrNameLanguage(t.languageCode, null)
                 ?: trackLanguage(t.language, null) ?: trackLanguage(t.languageCode, null)
                 ?: languageFromTrackName(t.name)?.takeIf { languageCode(it) != null })?.let { it to t }

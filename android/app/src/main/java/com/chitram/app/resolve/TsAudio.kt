@@ -250,7 +250,7 @@ class TsAudioSwap(preferred: String, private val onPick: (String) -> Unit = {}) 
 
         /** PMT tags as labels ("tel" -> Telugu); untagged and und tracks are unknown, so left out. */
         fun fileLanguages(tracks: List<TsAudio.Track>): List<String> =
-            tracks.mapNotNull { t -> t.lang?.let(com.chitram.app.data.Ranking::languageLabel)?.takeIf { com.chitram.app.data.Ranking.languageCode(it) != null } }
+            tracks.mapNotNull { t -> com.chitram.app.data.Ranking.tagLanguage(t.lang) }
                 .distinctBy { it.lowercase() }
     }
 }

@@ -6,7 +6,7 @@ import com.chitram.app.data.Level
 data class AudioTrack(val language: String?, val name: String?, val isDefault: Boolean, val tagged: Boolean = false,
     val uri: String? = null, val channels: Int? = null, val codec: String? = null) {
     /** "Telugu" for te/tel, else the rendition NAME. null when neither says anything. */
-    val label: String? get() = if (tagged) com.chitram.app.data.Ranking.languageLabel(language)?.takeIf { com.chitram.app.data.Ranking.languageCode(it) != null }
+    val label: String? get() = if (tagged) com.chitram.app.data.Ranking.tagLanguage(language)
         else Hls.languageLabel(language)
         ?: com.chitram.app.data.Ranking.languageFromTrackName(name) ?: name?.takeUnless { it.isBlank() || it.equals("audio", true) }
 }

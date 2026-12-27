@@ -33,6 +33,7 @@ import { clearPlaylists } from './player/playlistCache';
 import { rowThumbnails } from './player/seekThumbs';
 import { rowProviderOnWeb } from './providers';
 import { liftOrder } from './player/weightedOrder';
+import { segmentTimeoutOf } from './player/segmentLimit';
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -310,6 +311,9 @@ export function toSource(s, i = 0) {
     // 'origin': this direct CDN needs a Referer; the player sends our own
     // origin on its requests (fetch referrerPolicy). Server: providerRoutes.
     webReferrer: s.route?.web === 'direct' && s.route?.webReferrer === 'origin' ? 'origin' : null,
+    // The server record's own no-byte limit (OneTouchTV 35 s), or null: the
+    // player's no-byte cuts wait max(base, this) for this row (segmentLimit.js).
+    segmentTimeoutMs: segmentTimeoutOf(s.route?.segmentTimeoutMs),
     referer: null,
     // Anything not HLS goes to <video src> directly rather than through
     // hls.js - useHls branches on this.

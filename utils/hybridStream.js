@@ -44,7 +44,7 @@ const crypto = require('crypto');
 // The provider-agnostic sync primitives. See utils/ptsRebase.js.
 const ptsRebase = require('./ptsRebase');
 const { guardedFetch } = require('../lib/net/addressGuard');
-const { canonicalLanguage, trackNameLanguage, LANG_CANON } = require('./streamSchema');
+const { canonicalLanguage, textLanguage, trackNameLanguage, LANG_CANON } = require('./streamSchema');
 
 const DURATION_TOLERANCE_SECONDS = Number(process.env.AUDIO_MERGE_TOLERANCE_SECONDS) || 15;
 
@@ -804,7 +804,7 @@ function languageRenditionIndex(renditions, language, opts = {}) {
     if (!wanted) return -1;
     return list.findIndex((r) =>
         canonicalLanguage(r.language) === wanted
-        || canonicalLanguage(r.name) === wanted);
+        || textLanguage(r.name) === wanted);
 }
 
 // The rendition hls.js should start on: `language` (the viewer's explicit pick
