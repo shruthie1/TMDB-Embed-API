@@ -1168,8 +1168,15 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         shared = fetchProviderShared(prov, ck,
           { tmdbId, type, season, episode, imdbId, filters:{ }, resolveService: async child => {
             const rows=await runProvider(child);
-            if(providerErrorWhy[child])throw new Error(`MultiMovies child ${child} failed`);
-            return rows;
+            if(!providerErrorWhy[child])return rows;
+            // A child with no rows (error, timeout, throttle, empty partial)
+            // fails the parent as before.
+            if(!rows.length)throw new Error(`MultiMovies child ${child} failed`);
+            // A child partial (fresh or cached) with rows: the parent keeps
+            // them, and the mark makes its answer partial. A copy, so the
+            // child's own cached or shared array is never marked. Prod
+            // 2026-12-27: GD Mirror gave 0 rows while its child served 31.
+            return Object.assign([...rows],{upstreamError:providerErrorWhy[child]});
           } }, { titleIsResolvable, titleKey });
         requestRuns.set(ck, shared);
       } else {
