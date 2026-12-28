@@ -226,7 +226,10 @@ function withoutAddress(e, url) {
  * then remote, then built-in, then the record's own config block; d.healValue), element
  * `index` of a list (a string is index 0 only); not a string of at least SECRET_MIN
  * characters there: env `env`. Neither: null (the caller's missing-secret error).
+ * Wave 3 `bytes`: a value of another UTF-8 length fails the shape check and is ignored: a
+ * healed or remote value falls back to the record's own config value, then env.
  */
+const shapeOk = (entry, v) => !Number.isInteger(entry.bytes) || Buffer.byteLength(v, 'utf8') === entry.bytes;
 function secretValue(rec, entry, d) {
     if (typeof entry === 'string') return d && d.secret ? d.secret(entry) : null;
     if (!isObj(entry)) return null;
@@ -234,8 +237,9 @@ function secretValue(rec, entry, d) {
     const fallback = rec && isObj(rec.config) ? rec.config[entry.field] : undefined;
     let v = null;
     try { v = d && d.healValue ? d.healValue(rec.id, entry.field, fallback) : fallback; } catch { v = null; }
-    const one = Array.isArray(v) ? v[idx] : (idx === 0 ? v : undefined);
-    if (typeof one === 'string' && one.trim() && one.length >= SECRET_MIN) return one;
+    const pick = (x) => { const o = Array.isArray(x) ? x[idx] : (idx === 0 ? x : undefined); return typeof o === 'string' && o.trim() && o.length >= SECRET_MIN && shapeOk(entry, o) ? o : null; };
+    const one = pick(v) || (Number.isInteger(entry.bytes) && v !== fallback ? pick(fallback) : null);
+    if (one) return one;
     return typeof entry.env === 'string' && d && d.secret ? d.secret(entry.env) : null;
 }
 
@@ -305,8 +309,14 @@ const defaultDeps = () => ({
     },
     imdbOf: (type, tmdbId) => require('../../utils/tmdb').resolveImdbId(type, tmdbId),
     // Engine 2: {title} {year}. TMDB title (film) or name (series), first 4 of the date.
+    // Wave 3: null only for TMDB's own answer that it has no such title (HTTP 404 or no title in a
+    // 200); a failed lookup (timeout, reset, 429, 5xx, a body that is not JSON) throws its own error.
     titleInfo: async (type, tmdbId) => {
-        const d = await require('../../utils/tmdb').getDetails(type === 'movie' ? 'movie' : 'tv', tmdbId);
+        let d;
+        try { d = await require('../../utils/tmdb').getDetails(type === 'movie' ? 'movie' : 'tv', tmdbId); } catch (e) {
+            if (e && e.tmdbStatus === 404) return null;
+            throw e;
+        }
         if (!d) return null;
         return { title: (type === 'movie' ? d.title : d.name) || null, year: String((type === 'movie' ? d.release_date : d.first_air_date) || '').slice(0, 4) || null };
     },

@@ -271,6 +271,16 @@ Wave 1 (review fault 4): `requests[i].extract.unreadable: "notListed"`, only wit
 | Behaviour | Sent on master, variant and length reads, direct and relay: `playbackHeaders`, then `readHeaders` over them (names compared without case). Rows keep `playbackHeaders` only. The cross-origin drop rule of spec 3.4 applies. |
 | Node step | `readHeadersOf`. From HC: the page `Accept` header (lead decision L7). |
 
+### 2.16 `delegate`, `find.catalogueLink`, `pageProof.listedMarker` (wave 3)
+
+| Field | Value |
+|---|---|
+| Keys | `delegate: { url: { movie, tv }, on }`, `find.catalogueLink: { page, server, keyParam }`, `pageProof.listedMarker: { pattern }`. |
+| Types | `delegate.on` only `server`. `url.movie` required, `url.tv` required when `accepts.tv`; each a template up to 300 characters that starts `{base}` or `https://`. `catalogueLink.page` a catalogue page name; `server` a regex of 1..200 characters; `keyParam` `^[A-Za-z0-9_]{1,20}$`, required when a url uses `{key}`. `listedMarker.pattern` a regex of 1..300 characters, placeholders allowed. |
+| Errors | `source.delegate: needs find.catalogueLink`; `source.find.catalogueLink: only with delegate`; `source.pageProof.listedMarker: only with delegate`; the usual `required`, `unknown field` and bad regex errors. |
+| Behaviour | The record's page walk runs as one step: the catalogue page names the server's link, the link opens the server page, each child server on it resolves with its own code. `listedMarker` turns a page with no match for the title into `notListed`. A failing child is named in `failedProvider`. Learned keys live per resolver, as before. |
+| App | Server only. The app keeps `delegate` unknown and refuses such a record; it knows `catalogueLink` and `listedMarker` as keys. |
+
 ## 3. Run order of one title (engine 3)
 
 1. gate: `accepts`, series season and episode (engine 2); `gate.coolDown`.
@@ -295,14 +305,14 @@ These names come from the design. No code runs them. Each is refused as `unknown
 - `source.ids.titleYear`, `.otherNames`, `.absoluteEpisode`
 - `source.hosts.list`, `.pairs`, `.walk`, `.rediscover`; `.followMove.sameNamePattern` (`source.hosts.followMove: an empty object`)
 - `source.session` (whole block)
-- `source.find.mode`, `.steps`, `.catalogueLink`, `.catalogueFile`, `.perItem`, `.seasonAsItem`, `.titleSearch.otherNames`, `.titleSearch.seasonWord`
+- `source.find.mode`, `.steps`, `.catalogueFile`, `.perItem`, `.seasonAsItem`, `.titleSearch.otherNames`, `.titleSearch.seasonWord`
 - `source.decode.secretRef`, `.field`
 - `source.pick.notHereWhen`, `.retryWhen`, `.dropWhen`, `.dropCodecs`, `.sourceKey`
-- `source.pageProof.idCrossCheck`, `.tieBreak`, `.listedMarker`, `.seasonName`, `.sameTitle.minScore`
+- `source.pageProof.idCrossCheck`, `.tieBreak`, `.seasonName`, `.sameTitle.minScore`
 - `source.sources.mode` values `race`, `phased`; `.askEach.listPath`, `.askEach.plain`, `.learnOrder`, `.sourceCoolDown`
 - `source.media` keys other than `readHeaders` (`retry`, `initCodecProbe`, `fingerprintDedupe`, `route`, `routeHosts`, `headerProfiles`, `requestProfile`)
 - `source.lengthProof.runtime` (record `checks.runtime` is the switch)
-- `source.languages`, `source.verify`, `source.finish`, `source.late`, `source.delegate`, `source.throttle`, `source.playback` (whole blocks)
+- `source.languages`, `source.verify`, `source.finish`, `source.late`, `source.throttle`, `source.playback` (whole blocks)
 - `source.heal.host`, `.key`, `.path`, `.headerProfile`, `.catalogue`, `.device`
 - `source.pick.on` (lead decision L1)
 - Engine rule `obsolete` for a call that began under older settings: not in the engine. The registry and the MultiMovies code server have their own `obsolete` mark.

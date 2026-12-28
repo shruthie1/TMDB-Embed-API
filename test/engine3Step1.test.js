@@ -163,8 +163,8 @@ const errorOf = (record) => { try { jsonSource.assertRunnable(record); return nu
 
 // Blocks not built in round 1 (N/SPEC.md section 4; media built by lead decision L7); the others are built and empty = off.
 // Wave 0 fault 8: an unbuilt block is an unknown field (no hand-kept list in the engine).
-// Wave 2 built languages, verify and finish (vidrock, vidrift: moves/wave2/keys.md).
-const NOT_BUILT = ['session', 'late', 'delegate', 'throttle', 'playback'];
+// Wave 2 built languages, verify and finish (vidrock, vidrift: moves/wave2/keys.md). Wave 3 built delegate and late.
+const NOT_BUILT = ['session', 'throttle', 'playback'];
 test('engine 3: an unbuilt capability block inside source is an unknown field; an empty built block is off; pick keeps its engine 2 meaning', () => {
     assert.equal(errorOf(base3()), null);
     const blocks = CAPABILITY_BLOCKS.filter((k) => k !== 'pick');

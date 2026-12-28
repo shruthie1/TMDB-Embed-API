@@ -22,22 +22,26 @@ object Capabilities {
      * Blocks built this round (SPEC 2). `pick` is an engine 2 key that gains `answerOk`.
      * Fault 8: no hand-kept "not built" lists. A key or block that is not built is an unknown field.
      */
-    val BUILT = setOf("gate", "ids", "hosts", "find", "decode", "pageProof", "sources", "lengthProof", "heal", "media", "languages")
+    val BUILT = setOf("gate", "ids", "hosts", "find", "decode", "pageProof", "sources", "lengthProof", "heal", "media", "languages", "late")
     /** The one unbuilt key whose "not built yet" text a saved case checks (records3 e3-unknown-block-key). */
     private val SAVED_NOT_BUILT = mapOf("find" to setOf("mode"))
     private val KEYS: Map<String, Set<String>> = mapOf(
         "gate" to setOf("coolDown", "throttle", "episodeRequired", "on"),
-        "ids" to setOf("imdb", "on"),
+        "ids" to setOf("imdb", "absoluteEpisode", "on"),
         "hosts" to setOf("followMove", "relays", "badHostMs", "timeoutMarksBad", "walk", "on"),
-        "find" to setOf("retry", "titleSearch", "on"),
-        "decode" to setOf("hook", "into", "secrets", "maxIterations", "on"),
-        "pageProof" to setOf("idOnPage", "episodeOnPage", "sameTitle", "idInAddress", "mismatch", "otherEpisodeInPath", "on"),
+        // Wave 3: catalogueLink and listedMarker are known keys. They come only with the server-only `delegate` block,
+        // which stays unknown here, so the app refuses such a record (it cannot run a page's listed services).
+        "find" to setOf("retry", "titleSearch", "catalogueLink", "cacheMs", "on"),
+        "decode" to setOf("hook", "into", "secrets", "maxIterations", "body", "on"),
+        "pageProof" to setOf("idOnPage", "episodeOnPage", "sameTitle", "idInAddress", "mismatch", "otherEpisodeInPath", "listedMarker", "idCrossCheck", "seasonName", "on"),
         "sources" to setOf("mode", "afterMs", "askEach", "firstErrorStops", "failedError", "on"),
         "lengthProof" to setOf("pageRuntime", "perSource", "rule", "onDevice", "waitInBudget", "seriesRuntime", "wrongFilm", "on"),
-        "heal" to setOf("redirectMove", "on"),
-        "media" to setOf("readHeaders", "on"),
+        "heal" to setOf("redirectMove", "fields", "on"),
+        "media" to setOf("readHeaders", "noRead", "on"),
         // Wave 2 W4, W14, W15, W22.
         "languages" to setOf("stated", "trackName", "statedText", "aliases", "oneClaimWins", "on"),
+        // Wave 3 (Node jsonSourceSearchCheck): validator keys only; the app does not run them (server-only records).
+        "late" to setOf("lastGood", "on"),
     )
     /** Engine 3 keys inside `pick` (the engine 2 keys stay item, titleId, episodes). */
     val PICK_KEYS_V3 = setOf("answerOk", "dropWhen", "notHereWhen", "answerHasOne")
@@ -277,8 +281,9 @@ object Capabilities {
             val r = fd["retry"] as? JsonObject
             if (r == null) err(f, "an object { on, times, delayMs }")
             else {
-                for (key in r.keys) if (key !in setOf("on", "times", "delayMs", "per")) err("$f.$key", "unknown field")
-                if (str(r["on"]) != "reset") err("$f.on", "only 'reset'")
+                for (key in r.keys) if (key !in setOf("on", "times", "delayMs", "per", "growth")) err("$f.$key", "unknown field")
+                // Wave 3: a list in on ('reset', 'network', '5xx') is a server key (Node jsonSourceSearchCheck).
+                if (str(r["on"]) != "reset" && r["on"] !is JsonArray) err("$f.on", "only 'reset'")
                 if (whole(r["times"])?.let { it in 1..3 } != true) err("$f.times", "1 to 3")
                 if (r.containsKey("delayMs") && whole(r["delayMs"])?.let { it in 0..1000 } != true) err("$f.delayMs", "whole milliseconds 0 to 1000")
                 // Wave 1 gate 2 K24: 'hop' retries only the redirect hop that reset; only hosts.followMove reads hop by hop.
@@ -295,7 +300,7 @@ object Capabilities {
             val t = fd["titleSearch"] as? JsonObject
             if (t == null) { err(f, "an object { step, list, title, year, spellings }"); return }
             for (key in t.keys) when (key) {
-                "step", "list", "title", "year", "spellings" -> {}
+                "step", "list", "title", "year", "spellings", "match", "seasonWord" -> {}
                 else -> err("$f.$key", "unknown field")
             }
             val step = str(t["step"])

@@ -1,0 +1,13 @@
+{
+  "type": "linked",
+  "source": {
+    "base": "https://streams.theneozen.com",
+    "directUrls": {
+      "movie": "{base}/embed/movie/{imdb}?key={key}",
+      "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
+    },
+    "linkFinderServer": "^gd mirror$",
+    "keyParam": "key",
+    "cataloguePage": "multimovies"
+  }
+}

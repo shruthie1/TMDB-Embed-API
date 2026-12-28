@@ -66,7 +66,7 @@ const V2_NAME = /^[a-z][a-zA-Z0-9]{0,19}$/;
  * opts: { builtins (allowed built-in names), values (allowed v.* names),
  * secrets (allowed secret.* names) }. Throws on an unknown or malformed one.
  */
-function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [] } = {}) {
+function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [], healed = [] } = {}) {
     if (typeof t !== 'string' || !t) throw new Error('template must be a non-empty string');
     if (/[{}]/.test(t.replace(TOKEN, ''))) throw new Error(`a lone { or } in template ${t}`);
     const out = [];
@@ -75,9 +75,11 @@ function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [] } = {}) {
         const dot = name.indexOf('.');
         const ok = dot < 0 ? builtins.includes(name)
             : name.startsWith('v.') ? V2_NAME.test(name.slice(2)) && values.includes(name.slice(2))
-                : name.startsWith('secret.') ? V2_NAME.test(name.slice(7)) && secrets.includes(name.slice(7)) : false;
+                : name.startsWith('secret.') ? V2_NAME.test(name.slice(7)) && secrets.includes(name.slice(7))
+                    : name.startsWith('heal.') ? V2_NAME.test(name.slice(5)) && healed.includes(name.slice(5)) : false;
         if (!ok) {
-            const why = name.startsWith('v.') ? 'no earlier step takes this value' : name.startsWith('secret.') ? 'not named in source.secrets' : 'unknown placeholder';
+            const why = name.startsWith('v.') ? 'no earlier step takes this value' : name.startsWith('secret.') ? 'not named in source.secrets'
+                : name.startsWith('heal.') ? 'not named in source.heal.fields (request headers only)' : 'unknown placeholder';
             throw new Error(`${why}: {${name}} in template ${t}`);
         }
         if (!out.includes(name)) out.push(name);

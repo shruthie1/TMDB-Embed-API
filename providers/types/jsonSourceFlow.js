@@ -25,6 +25,9 @@ const B = require('./jsonSource3');
 const tagged = require('../../lib/media/masterRow');
 const { knownLanguage } = require('../../utils/streamSchema');
 const K = require('./jsonSourceKeys');
+const D = require('./jsonSourceDelegate');
+// Wave 3 steps (catalogue search API, sealed bodies, last good rows).
+const W3 = () => require('./jsonSourceSearch');
 const hls = require('../../lib/media/hlsManifest');
 const { fromLegacy } = require('../../lib/providers/contract');
 const { scrubError } = require('../../lib/providers/secretScrub');
@@ -189,7 +192,8 @@ function create(record, opts, env) {
             if (!ids.imdb) { console.log(`${s.tag} no IMDb id for ${s.desc}`); return { rows: rowsNotListed() }; }
         }
         if (used.has('title') || used.has('year') || b.titleSearch) {
-            const info = s.d.titleInfo ? await s.d.titleInfo(type, tmdbId).catch(() => null) : null;
+            // Wave 3: a failed lookup throws (deps.titleInfo); null is TMDB's answer that it has no such title.
+            const info = s.d.titleInfo ? await s.d.titleInfo(type, tmdbId) : null;
             ids.title = info && !blank(info.title) ? String(info.title) : null;
             ids.year = info && /^\d{4}$/.test(String(info.year || '')) ? String(info.year) : null;
             if ((used.has('title') || b.titleSearch) && !ids.title) return { rows: quietNotListed(s, 'no title') };
@@ -214,6 +218,15 @@ function create(record, opts, env) {
 
     /** The one title start. Every error of a profile with secrets is scrubbed of the record's secret values (review B1). */
     async function resolveTitle(tmdbId, mediaType = 'movie', season = null, episode = null) {
+        // delegate (wave 3): the embed page's listed services find the rows (jsonSourceDelegate.js).
+        if (D.on(current().source)) return delegateRunner().resolveTitle(tmdbId, mediaType, season, episode);
+        // late.lastGood (wave 3): around the whole title; off = one plain run.
+        const rec = current();
+        const lg = profileOf(rec.source.engine).blocks ? require('./jsonSourceSearchCheck').lastGoodSetting(rec) : null;
+        if (!lg) return resolveTitleOnce(tmdbId, mediaType, season, episode);
+        return W3().withLastGood(rec, deps(), lg, [tmdbId, mediaType, season, episode], () => resolveTitleOnce(tmdbId, mediaType, season, episode));
+    }
+    async function resolveTitleOnce(tmdbId, mediaType, season, episode) {
         if (!profileOf(current().source.engine).secrets) return titleRun(tmdbId, mediaType, season, episode);
         try {
             return await titleRun(tmdbId, mediaType, season, episode);
@@ -395,6 +408,7 @@ function create(record, opts, env) {
         const lookup = (name) => {
             if (name.startsWith('v.')) return values[name.slice(2)];
             if (name.startsWith('secret.')) return secretOf(name.slice(7));
+            if (name.startsWith('heal.')) return W3().healedField(s, name.slice(5));
             switch (name) {
                 case 'base': return s.run.base;
                 case 'tmdb': return ids.tmdb;
@@ -446,7 +460,9 @@ function create(record, opts, env) {
         // the record lists; a host taken from an answer ({v.*}) never gets one.
         if (st.secretUses() > usesBefore || P.carriesSecret(s, req)) P.secretHostOk(s, step, req.url);
         // find.retry and hosts.followMove (blocks); off, one plain read.
-        const res = await B.stepRead(s, st, step, req, { retry });
+        const res = s.run.blocks.w3 && retry
+            ? await W3().stepAnswer(s, st, step, req, () => B.stepRead(s, st, step, req, { retry }))
+            : await B.stepRead(s, st, step, req, { retry });
         // A throttle answer first (old quotaError ran before any status rule).
         { const t = B.throttleError(s, step.name, res); if (t) throw t; }
         if (s.statuses.notListed.includes(res.status)) return notListed(step.name === 'request' ? null : `${step.name} HTTP ${res.status}`);
@@ -480,6 +496,11 @@ function create(record, opts, env) {
             const c = choose(root);
             if (c.empty || c.notListed) return c;
             from = c.item;
+        } else if (W3().picksEpisode(s, step)) {
+            // ids.absoluteEpisode (wave 3): the episode item of this step's list.
+            const c = await W3().pickEpisode(s, ids, st, root);
+            if (c.notListed) return c;
+            from = c.item;
         } else if (step.choose) {
             const list = at(root, step.choose.list);
             if (!Array.isArray(list)) throw shapeError(s.label);
@@ -509,6 +530,8 @@ function create(record, opts, env) {
             root = r.root; answerUrl = r.url;
         }
         root = await B.decodeRoot(s, ids, st, root);
+        // media.noRead (wave 3): the listed links are the rows; no pick, no read.
+        if (s.run.blocks.w3 && s.run.blocks.w3.noRead) return W3().listedFound(s, st, root, answerUrl);
         const found = await pick(s, ids, st, root, answerUrl);
         // pick.notHereWhen (wave 2 W13): the not-here mark goes up to hosts.walk.
         if (!found || found.notListed) return found && found.notHere ? { ...notListed(found.why), notHere: true } : notListed(found && found.why);
@@ -1203,6 +1226,7 @@ function create(record, opts, env) {
             const early = w2 && w2.finishSubtitles && s.source.subtitles && s.source.subtitles.request ? subtitlesEarly(s, ids, stx) : null;
             const found = await findOnce();
             if (found.notListed) return quietNotListed(s, found.why || 'not in its answer');
+            if (found.plainEmpty) { console.log(`${s.tag} no links in the answer for ${s.desc}`); return []; }
             // pick.dropWhen dropped every link: no rows, no error (wave 1 K11 joins these).
             if (found.dropped) {
                 const stage = ask ? stx.values[ask.as] : null;
@@ -1242,7 +1266,7 @@ function create(record, opts, env) {
                 };
                 rows = await readMasters(s, found, headers, Boolean(b.sources && !ask), refind);
             } else {
-                rows = await readFiles(s, found, headers);
+                rows = found.listed ? W3().listedRows(s, found, headers) : await readFiles(s, found, headers);
                 if (s.run.on && Array.isArray(rows) && !rows.notListed && !rows.titleMiss) rows.forEach((r) => B.rowFields(s, r, null, headers));
             }
             if (early && Array.isArray(rows) && rows.length && !rows.titleMiss && !rows.notListed) await subtitlesFinish(s, w2.finishSubtitles, early, rows);
@@ -1269,7 +1293,13 @@ function create(record, opts, env) {
         return out;
     }
 
-    const resolve = fromLegacy(resolveTitle);
+    // delegate (wave 3): one runner per resolver, built on first use; a failing child is named.
+    let delegated = null;
+    function delegateRunner() {
+        if (!delegated) delegated = D.runner(current(), { current, sandbox: Boolean(opts.sandbox), trial: Boolean(opts.trial), deps: opts.deps && opts.deps.delegate });
+        return delegated;
+    }
+    const resolve = async (ctx) => D.blameChild(current(), await fromLegacy(resolveTitle)(ctx));
     // find and readHost: the engine 1 finder and host read (find(s, ids), readHost(s, found, refind)).
     return { resolve, resolveTitle, find: findOne, readHost, setup };
 }

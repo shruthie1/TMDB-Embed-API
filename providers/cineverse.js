@@ -8,10 +8,13 @@ const {resolveLinked}=require('../lib/mmhub/linkedResolver');
 const page=require('../lib/mmhub/page');
 const linked=require('./types/linked');
 const {fetchPublic}=require('../lib/mmhub/publishedSources');
-const RECORD=require('../lib/providers/records').get('cineverse');
+// Wave 3: the live record runs on the json-source engine (lib/providers/records.json);
+// this file keeps the linked record it was built from (providers/legacy/cineverse.linked.json).
+const frozen=(r)=>(r&&r.type==='linked'?r:{...(r||{id:'cineverse'}),...require('./legacy/cineverse.linked.json')});
+const RECORD=frozen(require('../lib/providers/records').get('cineverse'));
 const _deps={read:page.read,resolveLinked,imdbOf:(type,id)=>require('../utils/tmdb').resolveImdbId(type,id),fetchPage:fetchPublic};
 // current: the live record on each call, so an admin label edit reaches the rows.
-const resolver=linked.create(RECORD,{deps:_deps,current:()=>require('../lib/providers/records').get('cineverse')});
+const resolver=linked.create(RECORD,{deps:_deps,current:()=>frozen(require('../lib/providers/records').get('cineverse'))});
 function getCineverseStreams(tmdbId,mediaType='movie',season=null,episode=null){return resolver.resolveTitle(tmdbId,mediaType,season,episode);}
 // Late-bound, so a replaced getCineverseStreams (tests, fixture capture) is the one called.
 const bridge=require('../lib/providers/contract').fromLegacy((...a)=>module.exports.getCineverseStreams(...a));

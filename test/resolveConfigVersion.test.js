@@ -7,8 +7,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 
-// Wave 2 (vidrock, vidrift records): version 12, file otherwise unchanged.
-const SHIPPED = { version: 12, digest: 'a6716aaec8881800' };
+// Wave 3 (onetouchtv, gdmirror, cineverse records): version 13, file otherwise unchanged.
+const SHIPPED = { version: 13, digest: '6aaf103a03624293' };
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
 

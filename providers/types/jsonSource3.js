@@ -82,6 +82,7 @@ function blocksOf(source) {
     if (w.lengthProof.wrongFilm === 'notListed') b.wrongFilmNotListed = true;
     if (w.heal.redirectMove && b.followMove) b.healMove = true;
     if (w.media.readHeaders) b.readHeaders = w.media.readHeaders;
+    if (w.w3) b.w3 = w.w3;
     if (w.w2) b.w2 = w.w2;
     return b;
 }
@@ -324,7 +325,8 @@ function hookCtx(s, ids, st, extra = {}) {
 async function decodeRoot(s, ids, st, root) {
     const spec = s.run.blocks.decode;
     // decode.field (wave 2 W2): the hook runs per link in pick, not on the root.
-    if (!spec || spec.field) return root;
+    // decode.body (wave 3): the hook ran on each find answer (jsonSourceSearch.stepAnswer).
+    if (!spec || spec.field || (s.run.blocks.w3 && s.run.blocks.w3.bodyDecode)) return root;
     const fn = hooks.getBlock('decode', spec.hook);
     if (!fn) throw new Error(`${s.rec.id}: decode hook "${spec.hook}" is not registered`);
     if (!isObj(root) || has(root, spec.into)) throw P.shapeError(s.label);
@@ -484,6 +486,8 @@ function pageRuntimeOf(s, item) {
 /** find.titleSearch: the step once per spelling; the same-title match picks the item. runStep is the flow's step reader. */
 async function titleSearchStep(s, ids, st, step, last, runStep) {
     const ts = s.run.blocks.titleSearch;
+    // find.titleSearch.match 'closest' (wave 3).
+    if (s.run.blocks.w3 && s.run.blocks.w3.match) return require('./jsonSourceSearch').titleSearch(s, ids, st, step, last, runStep);
     const C = P;
     const tm = require('../../utils/titleMatch');
     const spellings = isObj(ts.spellings)

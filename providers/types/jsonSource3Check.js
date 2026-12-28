@@ -19,20 +19,24 @@ const relayHostOk = (origin) => require('../../lib/media/relayHosts').publicHost
 
 const BUILT = Object.freeze({
     gate: { keys: ['coolDown', 'throttle', 'episodeRequired'] },
-    ids: { keys: ['imdb'] },
+    ids: { keys: ['imdb', 'absoluteEpisode'] },
     hosts: { keys: ['followMove', 'relays', 'badHostMs', 'timeoutMarksBad', 'walk'] },
-    find: { keys: ['retry', 'titleSearch'] },
-    decode: { keys: ['hook', 'into', 'secrets', 'maxIterations', 'field'] },
-    pageProof: { keys: ['idOnPage', 'episodeOnPage', 'sameTitle', 'idInAddress', 'mismatch', 'otherEpisodeInPath'] },
+    find: { keys: ['retry', 'titleSearch', 'catalogueLink', 'cacheMs'] },
+    decode: { keys: ['hook', 'into', 'secrets', 'maxIterations', 'field', 'body'] },
+    pageProof: { keys: ['idOnPage', 'episodeOnPage', 'sameTitle', 'idInAddress', 'mismatch', 'otherEpisodeInPath', 'listedMarker', 'idCrossCheck', 'seasonName'] },
     sources: { keys: ['mode', 'afterMs', 'askEach', 'firstErrorStops', 'failedError', 'partialOn'] },
     lengthProof: { keys: ['pageRuntime', 'perSource', 'rule', 'onDevice', 'waitInBudget', 'seriesRuntime', 'wrongFilm', 'fromAnswerOnly'] },
-    heal: { keys: ['redirectMove'] },
+    heal: { keys: ['redirectMove', 'fields'] },
     // Lead decision L7: readHeaders only; the other media keys DESIGN.md names wait.
-    media: { keys: ['readHeaders', 'retry', 'mediaPlaylistRow', 'timeoutMs'] },
+    media: { keys: ['readHeaders', 'retry', 'mediaPlaylistRow', 'timeoutMs', 'noRead'] },
     // Wave 2 (moves/wave2/keys.md): checked in jsonSourceKeysCheck.js.
     languages: { keys: ['stated', 'trackName', 'statedText', 'aliases', 'oneClaimWins'] },
     verify: { keys: ['firstSegment'] },
     finish: { keys: ['fileLanguages', 'subtitles'] },
+    // Wave 3: delegate, find.catalogueLink, pageProof.listedMarker; checked in jsonSourceDelegate.js.
+    delegate: { keys: ['url'] },
+    // Wave 3 (jsonSourceSearchCheck.js).
+    late: { keys: ['lastGood'] },
 });
 // A capability block or key that is not built is an "unknown field" (no hand-kept
 // lists). Two texts stay "not built yet" because saved cases check them:
@@ -199,8 +203,9 @@ function checkBlocks(source, c, ctx = {}) {
         const rf = f('find.retry');
         if (!isObj(r)) c.err(rf, 'an object { on, times, delayMs }');
         else {
-            inner(rf, r, ['on', 'times', 'delayMs', 'per']);
-            if (r.on !== 'reset') c.err(`${rf}.on`, "only 'reset'");
+            inner(rf, r, ['on', 'times', 'delayMs', 'per', 'growth']);
+            // A list in on (wave 3) is checked in jsonSourceSearchCheck.js.
+            if (r.on !== 'reset' && !Array.isArray(r.on)) c.err(`${rf}.on`, "only 'reset'");
             if (!intIn(r.times, 1, 3)) c.err(`${rf}.times`, '1 to 3');
             if (r.delayMs !== undefined && !intIn(r.delayMs, 0, 1000)) c.err(`${rf}.delayMs`, 'whole milliseconds 0 to 1000');
             // Wave 1 gate 2: 'hop' retries only the redirect hop that reset; only hosts.followMove reads hop by hop.
@@ -215,7 +220,7 @@ function checkBlocks(source, c, ctx = {}) {
         const tf = f('find.titleSearch');
         if (!isObj(ts)) c.err(tf, 'an object { step, list, title, year, spellings }');
         else {
-            inner(tf, ts, ['step', 'list', 'title', 'year', 'spellings']);
+            inner(tf, ts, ['step', 'list', 'title', 'year', 'spellings', 'match', 'seasonWord']);
             searchAt = stepIndex(source, ts.step);
             if (searchAt < 0) c.err(`${tf}.step`, 'names a step in requests');
             else {
@@ -493,6 +498,10 @@ function checkBlocks(source, c, ctx = {}) {
     }
     // Wave 2 keys (W1-W27).
     require('./jsonSourceKeysCheck').checkKeys(source, c, { partial });
+    // Wave 3 keys (delegate).
+    require('./jsonSourceDelegate').checkKeys(source, c, { partial });
+    // Wave 3 keys.
+    require('./jsonSourceSearchCheck').checkKeys(source, c, { partial });
 }
 
 /**
@@ -629,7 +638,8 @@ function idOnPageProves(source) {
 /** Wave 1 K1: pageProof.idInAddress counts as proof like idOnPage (film and series); never with hooks.pick. */
 function addressProves(source) {
     if (isObj(source) && isObj(source.hooks) && source.hooks.pick) return false;
-    return isObj(source) && isObj(source.pageProof) && isObj(source.pageProof.idInAddress);
+    // pageProof.idCrossCheck (wave 3) proves the title by id too.
+    return isObj(source) && isObj(source.pageProof) && (isObj(source.pageProof.idInAddress) || require('./jsonSourceSearchCheck').idProves(source));
 }
 
 /** Wave 1 K4: true when a fields path holds {season} or {episode} (engine 3 only). */
@@ -708,7 +718,8 @@ function builtBlocks(source, { side = 'server' } = {}) {
             waitMs: Number.isInteger(im.waitMs) ? im.waitMs : null } : null };
 
     const fd = live('find');
-    const rt = fd && isObj(fd.b.retry) ? fd.b.retry : null;
+    // A list in retry.on (wave 3) is run by jsonSourceSearch.js, not by the reset retry.
+    const rt = fd && isObj(fd.b.retry) && !Array.isArray(fd.b.retry.on) ? fd.b.retry : null;
     const ts = fd && isObj(fd.b.titleSearch) ? fd.b.titleSearch : null;
     out.find = { on: fd ? fd.on : DEFAULTS.on,
         retry: rt ? { times: rt.times, delayMs: Number.isInteger(rt.delayMs) ? rt.delayMs : DEFAULTS.retryDelayMs, ...(rt.per === 'hop' ? { per: 'hop' } : {}) } : null,
@@ -788,6 +799,7 @@ function builtBlocks(source, { side = 'server' } = {}) {
     });
     out.fieldsTokens = fieldsTokens(s);
     out.w2 = require('./jsonSourceKeysCheck').settingsOf(s);
+    out.w3 = require('./jsonSourceSearchCheck').settingsOf(s, { side });
     return deepFreeze(out);
 }
 
@@ -804,10 +816,11 @@ function anyBuilt(source, { side = 'server' } = {}) {
         || w.sources || w.lengthProof.pageRuntime || w.lengthProof.perSource || w.lengthProof.waitInBudget
         || w.lengthProof.seriesRuntime || w.lengthProof.wrongFilm || w.pageProof.otherEpisodeInPath || w.pick.dropWhen
         || w.heal.redirectMove || w.fields.thumbs || w.media.readHeaders || Object.keys(w.scripts).length
-        || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens || w.w2);
+        || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens || w.w2 || w.w3);
 }
 
 module.exports = {
     checkBlocks, builtBlocks, anyBuilt, engine2View, askEachAt, idOnPageProves, addressProves, fieldsTokens, secretsUsed,
+    healedNames: (source) => require('./jsonSourceSearchCheck').healedNames(source),
     BUILT, DEFAULTS, SIDES, SECRETS_MAX, LENGTH_RULES,
 };

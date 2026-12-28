@@ -15,7 +15,7 @@ async function tmdbFetchJson(url) {
   const sep = url.includes('?') ? '&' : '?';
   const full = `${url}${sep}api_key=${apiKey}`;
   const res = await fetch(full, { timeout: 15000 });
-  if (!res.ok) throw new Error(`TMDB request failed ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`TMDB request failed ${res.status}`), { tmdbStatus: res.status });
   return res.json();
 }
 async function getExternalIds(type, tmdbId) {

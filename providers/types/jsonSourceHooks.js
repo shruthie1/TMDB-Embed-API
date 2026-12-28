@@ -51,6 +51,9 @@ function loadBlocks() {
     // Wave 2 W2: a value hook (decode.field): one link value in, its plain text out.
     BLOCK_HOOKS.decode['decrypt.aesGcm'] = { fn: require('./hooks/aesGcm').aesGcm, takes: 'value',
         about: 'one base64url AES-256-GCM value (12 byte IV, body, 16 byte tag), key from decode.secrets[0]' };
+    // Wave 3: a body hook (decode.body): the whole answer body in, its JSON value out.
+    BLOCK_HOOKS.decode['decrypt.aesCbc'] = { fn: require('./hooks/aesCbc').aesCbc, takes: 'body',
+        about: 'whole answer body as one base64 AES-256-CBC value holding JSON, key and iv from decode.secrets[0] and [1]' };
 }
 function getBlock(kind, name) {
     if (!BLOCK_KINDS.includes(kind)) return null;

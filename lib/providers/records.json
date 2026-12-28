@@ -1,5 +1,5 @@
 {
-  "configVersion": 12,
+  "configVersion": 13,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",
@@ -1274,7 +1274,7 @@
       "id": "gdmirror",
       "label": "GD mirror",
       "group": "GD mirror",
-      "type": "linked",
+      "type": "json-source",
       "entry": "getGdMirrorStreams",
       "state": "on",
       "order": null,
@@ -1345,21 +1345,33 @@
         "enabled": true
       },
       "source": {
-        "base": "https://streams.theneozen.com",
-        "directUrls": {
-          "movie": "{base}/embed/movie/{imdb}?key={key}",
-          "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
         },
-        "linkFinderServer": "^gd mirror$",
-        "keyParam": "key",
-        "cataloguePage": "multimovies"
+        "base": "https://streams.theneozen.com",
+        "find": {
+          "catalogueLink": {
+            "page": "multimovies",
+            "server": "^gd mirror$",
+            "keyParam": "key"
+          }
+        },
+        "delegate": {
+          "url": {
+            "movie": "{base}/embed/movie/{imdb}?key={key}",
+            "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
+          }
+        }
       }
     },
     {
       "id": "cineverse",
       "label": "Cineverse",
       "group": "Cineverse",
-      "type": "linked",
+      "type": "json-source",
       "entry": "getCineverseStreams",
       "state": "on",
       "order": null,
@@ -1423,21 +1435,37 @@
         "enabled": true
       },
       "source": {
-        "base": "https://rozgarlelo.modiplay.xyz",
-        "directUrls": {
-          "movie": "{base}/embed/tmdb/movie?id={tmdb}",
-          "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
         },
-        "linkFinderServer": "^cineverse$",
-        "listedPattern": "data-code=\"(?!{tmdb}:)[^\"]+\"",
-        "cataloguePage": "multimovies"
+        "base": "https://rozgarlelo.modiplay.xyz",
+        "find": {
+          "catalogueLink": {
+            "page": "multimovies",
+            "server": "^cineverse$"
+          }
+        },
+        "pageProof": {
+          "listedMarker": {
+            "pattern": "data-code=\"(?!{tmdb}:)[^\"]+\""
+          }
+        },
+        "delegate": {
+          "url": {
+            "movie": "{base}/embed/tmdb/movie?id={tmdb}",
+            "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
+          }
+        }
       }
     },
     {
       "id": "onetouchtv",
       "label": "OneTouchTV",
       "group": null,
-      "type": "code",
+      "type": "json-source",
       "entry": "getOnetouchtvStreams",
       "state": "on",
       "order": null,
@@ -1457,6 +1485,8 @@
       },
       "routeCheckedAt": "2026-12-19",
       "limits": {
+        "budgetMs": 20000,
+        "stepTimeoutMs": 15000,
         "segmentTimeoutMs": 35000,
         "why": "segmentTimeoutMs (selfheal E, 2026-12-19): an uncached OneTouchTV segment takes about 30 s on first read, then plays. A 20 s cut-off called a working provider dead. The APK reads this per provider."
       },
@@ -1493,6 +1523,169 @@
         "key": "im72charPasswordofdInitVectorStm",
         "iv": "im72charPassword",
         "prewarm": false
+      },
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://api3.devcorp.me",
+        "secrets": {
+          "key": {
+            "from": "healField",
+            "field": "key",
+            "bytes": 32
+          },
+          "iv": {
+            "from": "healField",
+            "field": "iv",
+            "bytes": 16
+          }
+        },
+        "hosts": {
+          "followMove": {}
+        },
+        "heal": {
+          "redirectMove": {},
+          "fields": {
+            "front": {
+              "shape": "origin"
+            }
+          }
+        },
+        "find": {
+          "retry": {
+            "on": [
+              "network",
+              "5xx"
+            ],
+            "times": 2,
+            "delayMs": 400,
+            "growth": "linear"
+          },
+          "cacheMs": {
+            "ms": 300000,
+            "steps": [
+              "search",
+              "detail"
+            ]
+          },
+          "titleSearch": {
+            "step": "search",
+            "list": "result",
+            "title": "title",
+            "year": "year",
+            "spellings": {},
+            "match": {
+              "rule": "closest",
+              "kind": "type",
+              "kinds": {
+                "movie": [
+                  "movie"
+                ],
+                "tv": [
+                  "drama",
+                  "variety",
+                  "anime"
+                ]
+              },
+              "emptyOn": [
+                404
+              ]
+            },
+            "seasonWord": "Season"
+          }
+        },
+        "pageProof": {
+          "sameTitle": {
+            "yearSlack": 1
+          },
+          "idCrossCheck": {},
+          "seasonName": {}
+        },
+        "ids": {
+          "absoluteEpisode": {
+            "step": "detail",
+            "list": "result.episodes",
+            "number": "episode"
+          }
+        },
+        "late": {
+          "lastGood": {
+            "ms": 1800000,
+            "max": 500,
+            "retryMs": 1000,
+            "on": [
+              404
+            ]
+          }
+        },
+        "requests": [
+          {
+            "name": "search",
+            "url": "{base}/vod/search?keyword={title}",
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              "Referer": "{heal.front}/"
+            },
+            "take": {
+              "id": "id"
+            }
+          },
+          {
+            "name": "detail",
+            "url": "{base}/vod/{v.id}/detail",
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              "Referer": "{heal.front}/"
+            },
+            "take": {
+              "playId": "playId"
+            }
+          },
+          {
+            "name": "episode",
+            "url": "{base}/vod/{v.id}/episode/{v.playId}",
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              "Referer": "{heal.front}/"
+            }
+          }
+        ],
+        "decode": {
+          "hook": "decrypt.aesCbc",
+          "secrets": [
+            "key",
+            "iv"
+          ],
+          "body": true
+        },
+        "statuses": {
+          "notListed": [],
+          "throttled": []
+        },
+        "output": "files",
+        "fields": {
+          "list": "result.sources",
+          "url": "url",
+          "quality": "quality"
+        },
+        "media": {
+          "noRead": {
+            "label": "name",
+            "kind": "type",
+            "subtitles": {
+              "list": "result.track",
+              "url": "file",
+              "label": "name"
+            }
+          }
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0"
+        }
       }
     },
     {

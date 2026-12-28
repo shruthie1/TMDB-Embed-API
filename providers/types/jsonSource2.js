@@ -163,10 +163,12 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
     };
     const secretNames = isObj(source.secrets) ? Object.keys(source.secrets) : [];
     const usedSecrets = new Set(v3 ? v3.secretsUsed(orig) : []);
-    const tpl = (field, v, { builtins = URL_BUILTINS, values = [], secrets = secretNames, kind = 'raw' } = {}) => {
+    // Wave 3 heal.fields: {heal.<field>} in a find request header only.
+    const healedNames = v3 ? v3.healedNames(orig) : [];
+    const tpl = (field, v, { builtins = URL_BUILTINS, values = [], secrets = secretNames, healed = [], kind = 'raw' } = {}) => {
         if (typeof v !== 'string' || !v || v.length > 300 || /[\u0000-\u001f\u007f]/.test(v)) return c.err(field, 'must be text up to 300 characters');
         let used;
-        try { used = template.scanV2(v, { builtins, values, secrets }); } catch (e) { return c.err(field, e.message); }
+        try { used = template.scanV2(v, { builtins, values, secrets, healed: kind === 'url' ? [] : healed }); } catch (e) { return c.err(field, e.message); }
         for (const n of used) if (n.startsWith('secret.')) usedSecrets.add(n.slice(7));
         if (kind === 'url') {
             // Fix brief C1: a {v.<name>} that starts the address is filled raw (template.fillV2),
@@ -275,7 +277,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
                     if (ask && ask.at === i) taken.push(ask.as);
                     const opts = { values: [...taken] };
                     if (s.url === undefined) c.err(`${sf}.url`, 'required'); else urlSpec(`${sf}.url`, s.url, opts);
-                    if (s.headers !== undefined) headerSet(`${sf}.headers`, s.headers, opts);
+                    if (s.headers !== undefined) headerSet(`${sf}.headers`, s.headers, { ...opts, healed: healedNames });
                     if (method === 'POST' && s.body === undefined) c.err(`${sf}.body`, 'required for POST');
                     if (method !== 'POST' && s.body !== undefined) c.err(`${sf}.body`, 'only with POST');
                     if (s.body !== undefined) bodySpec(`${sf}.body`, s.body, opts);
@@ -431,6 +433,8 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
         }
     }
     if (partial) return;
+    // Wave 3 delegate: the embed page's listed services find the rows; no request keys (jsonSourceDelegate.js).
+    if (v3 && require('./jsonSourceDelegate').on(orig)) { for (const k of ['engine', 'accepts', 'base']) if (source[k] === undefined) c.err(f(k), 'required'); return; }
     const findHook = isObj(source.hooks) && source.hooks.find;
     for (const k of ['engine', 'accepts', 'base', 'output', 'fields']) if (source[k] === undefined) c.err(f(k), 'required');
     if (!findHook && source.requests === undefined && source.requestUrls === undefined) c.err(f('requests'), 'required: requests or requestUrls');
@@ -463,11 +467,13 @@ const fieldTokens = (fv) => (typeof fv === 'string' ? fv.includes('{') : isObj(f
 const CONFIG_FIELD = /^[a-zA-Z][a-zA-Z0-9]{0,39}$/;
 /** Wave 1 K8: the object form of a secret, { from: 'healField', field, index, env }. */
 function secretFromCheck(field, ref, c) {
-    for (const k of Object.keys(ref)) if (!['from', 'field', 'index', 'env'].includes(k)) c.err(`${field}.${k}`, 'unknown field');
+    for (const k of Object.keys(ref)) if (!['from', 'field', 'index', 'env', 'bytes'].includes(k)) c.err(`${field}.${k}`, 'unknown field');
     if (ref.from !== 'healField') c.err(`${field}.from`, "only 'healField'");
     if (typeof ref.field !== 'string' || !CONFIG_FIELD.test(ref.field)) c.err(`${field}.field`, 'a config field name');
     if (ref.index !== undefined && !(Number.isInteger(ref.index) && ref.index >= 0 && ref.index <= 7)) c.err(`${field}.index`, '0 to 7');
     if (ref.env !== undefined && (typeof ref.env !== 'string' || !SECRET_REF.test(ref.env))) c.err(`${field}.env`, 'a reference like <ID>_KEY (A-Z 0-9 _, 3 to 40)');
+    // Wave 3: a value of another UTF-8 length is ignored (jsonSourceParts.secretValue).
+    if (ref.bytes !== undefined && !(Number.isInteger(ref.bytes) && ref.bytes >= 8 && ref.bytes <= 64)) c.err(`${field}.bytes`, '8 to 64');
 }
 
 /** The env REF of a secret entry: the string itself, or the object form's env (may be absent). */
@@ -502,7 +508,8 @@ function checkRecordV2(c, record) {
     }
     const runtimeOff = record.checks && record.checks.runtime === false;
     const idOnPage = Number.isInteger(source.engine) && source.engine >= 3
-        && (require('./jsonSource3Check').idOnPageProves(source) || require('./jsonSource3Check').addressProves(source));
+        && (require('./jsonSource3Check').idOnPageProves(source) || require('./jsonSource3Check').addressProves(source)
+            || require('./jsonSourceDelegate').on(source));
     if (isObj(source.accepts) && source.accepts.movie && runtimeOff && !titleIdFor(source, 'movie') && !chooseProves(source) && !idOnPage) {
         c.err('source.pick.titleId', 'a film needs proof: pick.titleId, a choose.where comparing with {tmdb} or {imdb}, or checks.runtime on');
     }

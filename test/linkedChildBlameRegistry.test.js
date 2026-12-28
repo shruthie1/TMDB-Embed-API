@@ -17,6 +17,12 @@ require.cache[file] = { id: file, filename: file, loaded: true, exports: {
     getGdMirrorStreams, resolve: async (ctx) => linked.withFailedProvider(await bridge(ctx), 'gdmirror'),
 } };
 const registry = require('../providers/registry');
+// Wave 3: gdmirror runs on the json-source engine; the stubbed file above runs under
+// the legacy switch. The engine path keeps failedProvider in test/engine3Wave3Delegate.test.js.
+const { after } = require('node:test');
+const envBefore = process.env.PROVIDER_ENGINE_LEGACY;
+process.env.PROVIDER_ENGINE_LEGACY = 'gdmirror';
+after(() => { if (envBefore === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = envBefore; });
 const ctx = { tmdbId: '9600', type: 'movie' };
 
 test('a partial with rows keeps failedProvider through the runner', async () => {

@@ -1,19 +1,14 @@
-// Frozen copy of providers/cineverse.js at 8bff891, before the shared types. Runs only when the provider's engine is
-// `legacy` (providers/registry.js engineOf). Delete once the new path has proven itself in production.
 'use strict';
-const {resolveLinked}=require('../../lib/mmhub/linkedResolver');
-const page=require('../../lib/mmhub/page');
-const _deps={read:page.read,resolveLinked};
-async function getCineverseStreams(tmdbId,mediaType='movie',season=null,episode=null){
- if(mediaType!=='movie'&&!(season&&episode))return Object.assign([],{notListed:true});
- const signal=AbortSignal.timeout(16000);
- const ctx={tmdbId:String(tmdbId),type:mediaType==='movie'?'movie':'tv',season,episode};
- let siteError=null;
- const catalog=await _deps.read(ctx,{signal,onSiteFailure:e=>{siteError=e;}});
- // The site's reason (e.g. "HTTP 301 moved to <host>") reaches the admin page.
- if(!catalog)throw new Error(`Cineverse: catalog lookup unavailable${siteError?`: ${siteError.message}`:''}`);
- const server=catalog.servers.find(s=>/^cineverse$/i.test(s.name));
- if(!server)return Object.assign([],{notListed:true});
- return _deps.resolveLinked(server.url,ctx,{provider:'cineverse',display:'Cineverse',signal});
+// Switch back for Cineverse (wave 3): the record runs on the json-source engine (delegate);
+// PROVIDER_ENGINE_LEGACY=cineverse or record engine `legacy` runs the code live at abf8f2d,
+// providers/cineverse.js (linked type on providers/legacy/cineverse.linked.json), unchanged.
+// The registry's legacy branch calls getCineverseStreams directly. It goes through the file's own
+// resolve, as the live contract path did, so the failing child it names (failedProvider) stays.
+const code = require('../cineverse');
+const contract = require('../../lib/providers/contract');
+
+async function getCineverseStreams(tmdbId, type, season, episode) {
+    return contract.toLegacy(await code.resolve({ title: { tmdbId, type, season: season || null, episode: episode || null } }));
 }
-module.exports={getCineverseStreams,_deps,CANARY_TITLE:{tmdbId:'579974',mediaType:'movie'}};
+
+module.exports = { ...code, getCineverseStreams };

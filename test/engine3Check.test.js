@@ -44,26 +44,30 @@ test('the base record is valid, and an empty built block is off', () => {
 // source.find.mode and sources.mode race/phased keep "not built yet" (saved cases check them).
 test('section 4: whole blocks and keys not built give "<path>: unknown field"', () => {
     // Wave 2 built languages, verify, finish, gate.episodeRequired, hosts.walk, pick.notHereWhen, decode.field (moves/wave2/keys.md).
-    for (const k of ['session', 'late', 'delegate', 'throttle', 'playback']) assert.deepEqual(only({ [k]: {} }), [`source.${k}: unknown field`], k);
+    // Wave 3 built late, delegate, find.catalogueLink, pageProof.listedMarker (test/engine3Wave3Delegate.test.js).
+    for (const k of ['session', 'throttle', 'playback']) assert.deepEqual(only({ [k]: {} }), [`source.${k}: unknown field`], k);
     const cases = [
         [{ gate: { accepts: {} } }, 'source.gate.accepts'],
-        [{ ids: { titleYear: 1 } }, 'source.ids.titleYear'], [{ ids: { otherNames: 1 } }, 'source.ids.otherNames'], [{ ids: { absoluteEpisode: 1 } }, 'source.ids.absoluteEpisode'],
+        [{ ids: { titleYear: 1 } }, 'source.ids.titleYear'], [{ ids: { otherNames: 1 } }, 'source.ids.otherNames'],
         [{ hosts: { list: [] } }, 'source.hosts.list'], [{ hosts: { pairs: 1 } }, 'source.hosts.pairs'],
         [{ hosts: { rediscover: 1 } }, 'source.hosts.rediscover'],
-        [{ find: { steps: [] } }, 'source.find.steps'], [{ find: { catalogueLink: 1 } }, 'source.find.catalogueLink'],
+        [{ find: { steps: [] } }, 'source.find.steps'],
         [{ find: { catalogueFile: 1 } }, 'source.find.catalogueFile'], [{ find: { perItem: 1 } }, 'source.find.perItem'], [{ find: { seasonAsItem: 1 } }, 'source.find.seasonAsItem'],
         [{ decode: { hook: 'sealedPage', secretRef: 'x' } }, 'source.decode.secretRef'],
         [{ pick: { item: '', titleId: 'id', retryWhen: 1 } }, 'source.pick.retryWhen'],
         // pick.dropWhen left this list in wave 1 (K5, built).
         [{ pick: { item: '', titleId: 'id', dropCodecs: 1 } }, 'source.pick.dropCodecs'],
         [{ pick: { item: '', titleId: 'id', sourceKey: 1 } }, 'source.pick.sourceKey'],
-        [{ pageProof: { idCrossCheck: 1 } }, 'source.pageProof.idCrossCheck'], [{ pageProof: { tieBreak: 1 } }, 'source.pageProof.tieBreak'],
-        [{ pageProof: { listedMarker: 1 } }, 'source.pageProof.listedMarker'], [{ pageProof: { seasonName: 1 } }, 'source.pageProof.seasonName'],
+        // Wave 3 built ids.absoluteEpisode, pageProof.idCrossCheck, seasonName and listedMarker.
+        [{ pageProof: { tieBreak: 1 } }, 'source.pageProof.tieBreak'],
         [{ sources: { mode: 'all', learnOrder: true } }, 'source.sources.learnOrder'], [{ sources: { mode: 'all', sourceCoolDown: 1 } }, 'source.sources.sourceCoolDown'],
         [{ lengthProof: { runtime: 1 } }, 'source.lengthProof.runtime'],
         ...['host', 'key', 'path', 'headerProfile', 'catalogue', 'device'].map((k) => [{ heal: { [k]: 1 } }, `source.heal.${k}`]),
     ];
     for (const [src, p] of cases) assert.ok(only(src).includes(`${p}: unknown field`), `${p}: ${only(src)}`);
+    for (const [src, p] of [[{ ids: { absoluteEpisode: 1 } }, 'source.ids.absoluteEpisode'], [{ pageProof: { idCrossCheck: 1 } }, 'source.pageProof.idCrossCheck'], [{ pageProof: { seasonName: 1 } }, 'source.pageProof.seasonName']]) {
+        assert.ok(only(src).some((m) => m.startsWith(`${p}:`) && !m.includes('unknown field')), `${p}: ${only(src)}`);
+    }
     assert.deepEqual(only({ hosts: { followMove: { sameNamePattern: 'x' } } }), ['source.hosts.followMove: an empty object']);
     for (const [src, p] of [[{ find: { mode: 'x' } }, 'source.find.mode'], [{ sources: { mode: 'race' } }, 'source.sources.mode'], [{ sources: { mode: 'phased' } }, 'source.sources.mode']]) {
         assert.ok(only(src).includes(`${p}: not built yet`), `${p}: ${only(src)}`);

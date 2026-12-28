@@ -1,0 +1,13 @@
+{
+  "type": "linked",
+  "source": {
+    "base": "https://rozgarlelo.modiplay.xyz",
+    "directUrls": {
+      "movie": "{base}/embed/tmdb/movie?id={tmdb}",
+      "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
+    },
+    "linkFinderServer": "^cineverse$",
+    "listedPattern": "data-code=\"(?!{tmdb}:)[^\"]+\"",
+    "cataloguePage": "multimovies"
+  }
+}
