@@ -26,7 +26,7 @@ const BUILT = Object.freeze({
     pageProof: { keys: ['idOnPage', 'episodeOnPage', 'sameTitle', 'idInAddress', 'mismatch', 'otherEpisodeInPath', 'listedMarker', 'idCrossCheck', 'seasonName'] },
     sources: { keys: ['mode', 'afterMs', 'askEach', 'firstErrorStops', 'failedError', 'partialOn'] },
     lengthProof: { keys: ['pageRuntime', 'perSource', 'rule', 'onDevice', 'waitInBudget', 'seriesRuntime', 'wrongFilm', 'fromAnswerOnly'] },
-    heal: { keys: ['redirectMove', 'fields'] },
+    heal: { keys: ['redirectMove', 'fields', 'startHost'] },
     // Lead decision L7: readHeaders only; the other media keys DESIGN.md names wait.
     media: { keys: ['readHeaders', 'retry', 'mediaPlaylistRow', 'timeoutMs', 'noRead'] },
     // Wave 2 (moves/wave2/keys.md): checked in jsonSourceKeysCheck.js.
@@ -489,6 +489,7 @@ function checkBlocks(source, c, ctx = {}) {
         if (!isObj(heal.redirectMove) || Object.keys(heal.redirectMove).length) c.err(hf, 'an empty object');
         if (!partial && !(hosts && has(hosts, 'followMove') && sideOf(hosts) !== 'device')) c.err(hf, 'needs hosts.followMove on a side that includes the server');
     }
+    if (heal && has(heal, 'startHost')) startHostCheck(heal.startHost, f('heal.startHost'), c);
 
     // L7 media.readHeaders
     if (media && has(media, 'readHeaders')) {
@@ -523,6 +524,21 @@ function readHeadersCheck(field, v, c) {
         if (names.some((n) => !READ_TOKENS.includes(n)) || /[{}]/.test(x.replace(/\{[^{}]*\}/g, ''))) c.err(hf, 'only {base} {tmdb} {season} {episode}');
     }
 }
+
+/**
+ * heal.startHost { seedField?, hostStore?, envFirst? }: a title starts on the host the heal store serves (utils/upstreamBase
+ * getBase, a verify pin included). The seed it heals over is the first entry of config field seedField (heal, admin,
+ * remote, built-in; deps.healValue) when that is an https address, else source.base. hostStore false: the seed alone
+ * (no heal store, no verify pin). envFirst: an env variable ending in _BASE whose address, when set, is tried first.
+ */
+function startHostCheck(v, field, c) {
+    if (!isObj(v)) return c.err(field, 'an object { seedField?, hostStore?, envFirst? }');
+    for (const k of Object.keys(v)) if (!['seedField', 'hostStore', 'envFirst'].includes(k)) c.err(`${field}.${k}`, 'unknown field');
+    if (has(v, 'seedField') && !(typeof v.seedField === 'string' && VALUE_NAME.test(v.seedField))) c.err(`${field}.seedField`, 'a config field name');
+    if (has(v, 'hostStore') && v.hostStore !== false) c.err(`${field}.hostStore`, 'false or absent');
+    if (has(v, 'envFirst') && !(typeof v.envFirst === 'string' && ENV_HOST.test(v.envFirst))) c.err(`${field}.envFirst`, 'an env variable name ending in _BASE');
+}
+const ENV_HOST = /^[A-Z][A-Z0-9_]{0,40}_BASE$/;
 
 /** The last find step's address: requests[last].url, else requestUrls. */
 function lastStepUrl(source) {
@@ -682,7 +698,7 @@ const deepFreeze = (o) => {
  *   lengthProof: { on, pageRuntime: [] | null, perSource: bool, rule: 'oneLevel' | 'twoLevel' | null,
  *                  onDevice: bool (K14, default true; read whatever `on` says; the server ignores it),
  *                  waitInBudget: bool (K17), seriesRuntime: 'page' | null (K18), wrongFilm: 'notListed' | null (review 2 F4) }
- *   heal:        { on, redirectMove: bool }
+ *   heal:        { on, redirectMove: bool, startHost: { seedField | null, hostStore: bool, envFirst | null } | null }
  *   media:       { on, readHeaders: { <Header>: template } | null }
  *   fields:      { thumbs: { vtt, sprite | null } | null }
  *   scripts:     { <step index>: { <valueName>: NAME } }   (requests[i].extract from 'script')
@@ -775,7 +791,9 @@ function builtBlocks(source, { side = 'server' } = {}) {
         wrongFilm: lp && lp.b.wrongFilm === 'notListed' ? 'notListed' : null };
 
     const hl = live('heal');
-    out.heal = { on: hl ? hl.on : DEFAULTS.on, redirectMove: Boolean(hl && isObj(hl.b.redirectMove)) };
+    out.heal = { on: hl ? hl.on : DEFAULTS.on, redirectMove: Boolean(hl && isObj(hl.b.redirectMove)),
+        startHost: hl && isObj(hl.b.startHost) ? { seedField: typeof hl.b.startHost.seedField === 'string' ? hl.b.startHost.seedField : null,
+            hostStore: hl.b.startHost.hostStore !== false, envFirst: typeof hl.b.startHost.envFirst === 'string' ? hl.b.startHost.envFirst : null } : null };
 
     const md = live('media');
     out.media = { on: md ? md.on : DEFAULTS.on, readHeaders: md && isObj(md.b.readHeaders) ? { ...md.b.readHeaders } : null };
@@ -815,7 +833,7 @@ function anyBuilt(source, { side = 'server' } = {}) {
         || w.pageProof.idOnPage || w.pageProof.episodeOnPage || w.pageProof.sameTitle || w.pageProof.idInAddress
         || w.sources || w.lengthProof.pageRuntime || w.lengthProof.perSource || w.lengthProof.waitInBudget
         || w.lengthProof.seriesRuntime || w.lengthProof.wrongFilm || w.pageProof.otherEpisodeInPath || w.pick.dropWhen
-        || w.heal.redirectMove || w.fields.thumbs || w.media.readHeaders || Object.keys(w.scripts).length
+        || w.heal.redirectMove || w.heal.startHost || w.fields.thumbs || w.media.readHeaders || Object.keys(w.scripts).length
         || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens || w.w2 || w.w3);
 }
 

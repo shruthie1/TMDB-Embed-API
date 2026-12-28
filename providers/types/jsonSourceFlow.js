@@ -795,10 +795,13 @@ function create(record, opts, env) {
      * listed; a not-here mixed with a failure = the joined error marked titleEmpty.
      */
     async function walkHosts(s, ids, st, steps, list) {
-        const baseOf = s.d.baseOf || ((id, seed) => require('../../utils/upstreamBase').getBase(id, seed));
-        let start = s.source.base;
-        try { start = baseOf(s.rec.id, s.source.base) || start; } catch { /* the record's own base */ }
-        const order = K.walkOrder(s.d.pinnedBase ? s.d.pinnedBase(s.rec.id) : null, start, list);
+        // heal.startHost (B.startOf): the start host over the config field's seed, then the field's other hosts
+        // before the list, and an envFirst address before all. A verify pin alone, as before.
+        const startHost = s.run.blocks.startHost;
+        const start = B.startOf(s.rec, s.run.blocks, s.d);
+        const pin = s.d.pinnedBase ? s.d.pinnedBase(s.rec.id) : null;
+        const env = pin ? null : B.envHost(startHost);
+        const order = K.walkOrder(pin, env || start, [start, ...B.fieldHosts(s.rec, s.d, startHost), ...list]);
         const fails = []; let notHere = 0;
         for (const host of order) {
             if (s.signal && s.signal.aborted) break;

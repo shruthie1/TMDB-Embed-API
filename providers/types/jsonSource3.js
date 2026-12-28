@@ -81,6 +81,7 @@ function blocksOf(source) {
     if (w.lengthProof.seriesRuntime) b.seriesRuntime = w.lengthProof.seriesRuntime;
     if (w.lengthProof.wrongFilm === 'notListed') b.wrongFilmNotListed = true;
     if (w.heal.redirectMove && b.followMove) b.healMove = true;
+    if (w.heal.startHost) b.startHost = w.heal.startHost;
     if (w.media.readHeaders) b.readHeaders = w.media.readHeaders;
     if (w.w3) b.w3 = w.w3;
     if (w.w2) b.w2 = w.w2;
@@ -92,6 +93,63 @@ function blocksOf(source) {
 const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
 
 /**
+ * heal.startHost seedField: the first entry of that config field (deps.healValue: heal, admin, remote,
+ * built-in) when it is an https address, else source.base. Without seedField: source.base.
+ * A field that holds one address (not a list) is its own first entry.
+ */
+function seedOf(rec, d, startHost) {
+    const own = rec.source.base;
+    const field = startHost && startHost.seedField;
+    if (!field || !d || typeof d.healValue !== 'function') return own;
+    let list = null;
+    try { list = d.healValue(rec.id, field, fieldFallback(rec, field)); } catch { /* the record's own base */ }
+    const first = Array.isArray(list) ? list[0] : list;
+    return plainHttps(first) ? first : own;
+}
+
+/** The fallback a config field read takes: source.base, as a one-entry list unless the record's field holds one string. */
+function fieldFallback(rec, field) {
+    const own = rec.source.base;
+    return rec.config && typeof rec.config[field] === 'string' ? own : [own];
+}
+
+/** True for an https address with no credentials, query or fragment. */
+function plainHttps(v) {
+    let u = null;
+    try { u = typeof v === 'string' ? new URL(v) : null; } catch { /* not an address */ }
+    return Boolean(u && u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash);
+}
+
+/** heal.startHost seedField: every https address of that config field, in order (none without seedField). */
+function fieldHosts(rec, d, startHost) {
+    const field = startHost && startHost.seedField;
+    if (!field || !d || typeof d.healValue !== 'function') return [];
+    let list = null;
+    try { list = d.healValue(rec.id, field, fieldFallback(rec, field)); } catch { return []; }
+    return (Array.isArray(list) ? list : [list]).filter(plainHttps);
+}
+
+/** heal.startHost envFirst: that env variable's address (http or https, no credentials), else null. */
+function envHost(startHost) {
+    const name = startHost && startHost.envFirst;
+    const v = name ? process.env[name] : null;
+    let u = null;
+    try { u = v ? new URL(v) : null; } catch { /* not an address */ }
+    return u && /^https?:$/.test(u.protocol) && !u.username && !u.password ? String(v).replace(/\/+$/, '') : null;
+}
+
+/**
+ * Where a title starts, over the seed: the heal store (getBase, a verify pin included), unless
+ * heal.startHost.hostStore is false (the seed alone, as code that never read the store).
+ */
+function startOf(rec, blocks, d) {
+    const seed = blocks.startHost ? seedOf(rec, d, blocks.startHost) : rec.source.base;
+    if (blocks.startHost && blocks.startHost.hostStore === false) return seed;
+    const baseOf = d.baseOf || ((id, s) => require('../../utils/upstreamBase').getBase(id, s));
+    try { return baseOf(rec.id, seed) || seed; } catch { return seed; }
+}
+
+/**
  * The block state for one title (s.run), from the record's blocks (null: no
  * block is on; the base is the record's own, as written). Reads nothing.
  */
@@ -99,10 +157,7 @@ function runState(rec, blocks, d) {
     let base = rec.source.base;
     if (!blocks) return { blocks: {}, state: null, base, startBase: base, moved: null, partial: false, incomplete: false, lengthOk: false };
     const state = stateOf(rec);
-    if (blocks.healMove) {
-        const baseOf = d.baseOf || ((id, seed) => require('../../utils/upstreamBase').getBase(id, seed));
-        try { base = baseOf(rec.id, rec.source.base) || base; } catch { /* the record's own base */ }
-    }
+    if (blocks.healMove || blocks.startHost) base = startOf(rec, blocks, d);
     // SPEC 10 R5: with heal on, getBase alone says where a title starts (an admin undo
     // takes effect on the next title); the in-memory move is used only with heal off.
     if (blocks.followMove && !blocks.healMove && state.moved && state.moved.from === originOf(base)) base = state.moved.to;
@@ -746,7 +801,7 @@ function keepMove(s, rows) {
 }
 
 module.exports = {
-    runState, watchThrottle, throttleError, isThrottleAnswer, blocksOf, coolDownCheck, coolDownSet, throttleWait, imdbFor, withRetry, stepRead, scriptRoot, decodeRoot, decodeLinks, answerOk,
+    runState, seedOf, fieldHosts, envHost, startOf, watchThrottle, throttleError, isThrottleAnswer, blocksOf, coolDownCheck, coolDownSet, throttleWait, imdbFor, withRetry, stepRead, scriptRoot, decodeRoot, decodeLinks, answerOk,
     pageProof, listRoot, withThumbs, pageRuntimeOf, titleSearchStep, relaysOf, relayRead, rowFields, readHeadersOf, wantedRuntime, inBudget,
     lengthOf, markShorter, isThrottle, isBudget, runSources, forSource, keepMove, ownOrigins,
     _reset, _state: STATE,

@@ -495,7 +495,11 @@
         },
         "heal": {
           "redirectMove": {},
-          "on": "server"
+          "on": "server",
+          "startHost": {
+            "seedField": "base",
+            "hostStore": false
+          }
         }
       }
     },
@@ -790,6 +794,12 @@
         },
         "statuses": {
           "throttled": []
+        },
+        "heal": {
+          "startHost": {
+            "seedField": "bases",
+            "envFirst": "VIDRIFT_BASE"
+          }
         }
       }
     },
@@ -901,7 +911,10 @@
           "followMove": {}
         },
         "heal": {
-          "redirectMove": {}
+          "redirectMove": {},
+          "startHost": {
+            "seedField": "bases"
+          }
         },
         "requests": [
           {
@@ -1553,6 +1566,9 @@
             "front": {
               "shape": "origin"
             }
+          },
+          "startHost": {
+            "seedField": "bases"
           }
         },
         "find": {

@@ -162,7 +162,7 @@ function checkLegacy(providerInfo, module) {
   const run = typeof u.healRun === 'function' ? u.healRun() : null;
   const budget = (run && run.budget) || proof.createBudget();
   console.warn(`[heal] ${u.name} legacy-verify start`);
-  upstream.verifyLegacy(u.name, makeVerify(u, module[providerInfo.functionName], run, budget))
+  upstream.verifyLegacy(u.name, makeVerify(u, servingFunction(providerInfo, module), run, budget))
     .catch((e) => console.warn(`[heal] ${u.name} legacy-verify failed: ${e.message}`));
 }
 
@@ -176,7 +176,7 @@ function keyHealFactory(providerInfo, module) {
     const run = typeof u.healRun === 'function' ? u.healRun() : null;
     const budget = (run && run.budget) || proof.createBudget();
     const kh = module.keyHeal(budget.wrap(proof.proofFetch()));
-    const verify = makeVerify(u, module[providerInfo.functionName], run, budget);
+    const verify = makeVerify(u, servingFunction(providerInfo, module), run, budget);
     // Review I1: no new key -> one host rediscover (null inside its cooldown).
     return { ...kh, verify: () => verify(upstream.getBase(u.name, u.seed), {}), fallback: () => startRediscover(providerInfo, module) };
   };
@@ -262,7 +262,7 @@ function noteUpstream(providerInfo, module, outcome, ctx, err = null, { notListe
 // promise, or null inside the heal-ledger back-off (upstreamBase).
 function startRediscover(providerInfo, module) {
   const u = module.UPSTREAM;
-  const fn = module[providerInfo.functionName];
+  const fn = servingFunction(providerInfo, module);
   const current = upstream.getBase(u.name, u.seed);
   // A provider-specific heal run (extra config hosts, lazy trails, a cheap
   // validator that runs before the full resolve). See lib/selfheal/vidbolt.js.
@@ -395,22 +395,31 @@ function runEngine(info, module, title) {
   return require('../lib/net/addressGuard').asProvider(() => runEngineIn(info, module, title));
 }
 const legacyMissing = new Set();
+// The older function a switched-back provider runs: a record with no code file (json-source) has it in
+// providers/legacy/<id>.js, function record.entry or resolveTitle (null when none is kept); a code file
+// provider in providers/legacy/<file>, else its own function.
+function keptFunction(info, module) {
+  if (info.custom) {
+    const rec = records.get(info.name) || {};
+    const keptFile = path.join(__dirname, 'legacy', `${info.name}.js`);
+    const fn = records.isShipped(info.name) && require('fs').existsSync(keptFile) ? require(keptFile)[rec.entry || 'resolveTitle'] : null;
+    return typeof fn === 'function' ? fn : null;
+  }
+  const kept = path.join(__dirname, 'legacy', info.file);
+  return require('fs').existsSync(kept) ? require(kept)[info.functionName] : module[info.functionName];
+}
+// The function that answers for a provider now: a heal verify must run the code that serves.
+function servingFunction(info, module) {
+  const kept = engineOf(info.name) === 'legacy' ? keptFunction(info, module) : null;
+  return kept || module[info.functionName];
+}
 async function runEngineIn(info, module, title) {
   const old = module[info.functionName];
   if (engineOf(info.name) === 'legacy') {
-    // A record with no code file (json-source): its kept file is providers/legacy/<id>.js,
-    // function record.entry or resolveTitle. None kept: one log line, the engine runs.
-    if (info.custom) {
-      const rec = records.get(info.name) || {};
-      const keptFile = path.join(__dirname, 'legacy', `${info.name}.js`);
-      const fn = records.isShipped(info.name) && require('fs').existsSync(keptFile) ? require(keptFile)[rec.entry || 'resolveTitle'] : null;
-      if (typeof fn === 'function') return fn(title.tmdbId, title.type, title.season, title.episode);
-      if (!legacyMissing.has(info.name)) { legacyMissing.add(info.name); console.warn(`legacy ${info.name}: no kept file`); }
-    } else {
-      const kept = path.join(__dirname, 'legacy', info.file);
-      const fn = require('fs').existsSync(kept) ? require(kept)[info.functionName] : old;
-      return fn(title.tmdbId, title.type, title.season, title.episode);
-    }
+    // None kept for a record with no code file: one log line, the engine runs.
+    const fn = keptFunction(info, module);
+    if (fn) return fn(title.tmdbId, title.type, title.season, title.episode);
+    if (!legacyMissing.has(info.name)) { legacyMissing.add(info.name); console.warn(`legacy ${info.name}: no kept file`); }
   }
   const resolve = typeof module.resolve === 'function' ? module.resolve : contract.fromLegacy(old);
   const ctx = contract.createContext({ title, record: records.get(info.name), lookups: TMDB_LOOKUPS });
@@ -587,4 +596,4 @@ function isQuarantined(name) {
 }
 
 
-module.exports = { engineOf, runEngine, listProviders, getProvider, customResolver, providerInfo: (name) => providerInfos().find((p) => p.name === String(name).toLowerCase()) || null, loadProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify };
+module.exports = { engineOf, runEngine, listProviders, getProvider, customResolver, providerInfo: (name) => providerInfos().find((p) => p.name === String(name).toLowerCase()) || null, loadProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify, _servingFunction: servingFunction };

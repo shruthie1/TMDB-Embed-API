@@ -165,7 +165,10 @@ test('the server-only `source` never reaches the client documents', () => {
             if (k in (r.config || {})) continue;
             assert.ok(!(k in section), `${r.id}.source.${k} is in /api/resolve-config`);
         }
-        if (appRuns(r)) assert.deepEqual(list.find((x) => x.id === r.id).source, r.source);
+        // heal.startHost is where the server starts a title: never sent (installed apps refuse an unknown key).
+        const sent = JSON.parse(JSON.stringify(r.source || {}));
+        if (sent.heal) { delete sent.heal.startHost; if (!Object.keys(sent.heal).length) delete sent.heal; }
+        if (appRuns(r)) assert.deepEqual(list.find((x) => x.id === r.id).source, sent);
         else assert.equal(list.find((x) => x.id === r.id).source, undefined);
     }
     const seen = JSON.stringify([list.filter((x) => !appRuns(records.get(x.id))), doc]);
