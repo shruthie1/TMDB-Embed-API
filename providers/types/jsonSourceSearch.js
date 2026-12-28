@@ -37,15 +37,35 @@ const hash = (v) => crypto.createHash('sha256').update(JSON.stringify(v)).digest
 const ANSWERS = new Map();
 const ANSWERS_MAX = 500;
 
+// decode.keyPart (wave 4, P0b D2): the config field value, read once per title (heal > remote > built-in > record).
+const KEY_PARTS = new WeakMap();
+function keyPartValue(s, field) {
+    if (!KEY_PARTS.has(s.run)) {
+        const fallback = isObj(s.rec.config) ? s.rec.config[field] : undefined;
+        const v = s.d.healValue ? s.d.healValue(s.rec.id, field, fallback) : fallback;
+        KEY_PARTS.set(s.run, typeof v === 'string' ? v : '');
+    }
+    return KEY_PARTS.get(s.run);
+}
+
 function bodyCtx(s, st) {
     const spec = s.run.blocks.decode;
-    return {
+    const ctx = {
         source: s.source, title: s.title, label: s.label, now: s.now, secretNames: spec.secrets.slice(),
         secret: (name) => {
             if (!spec.secrets.includes(name)) throw new Error(`${s.label} secret ${name} is not listed in decode.secrets`);
             return st.secretOf(name);
         },
     };
+    // decode.keyPart (P0b D2): the title's values (read only) and the one config field the record names.
+    if (spec.keyPart) {
+        ctx.values = Object.freeze({ ...st.values });
+        ctx.config = (field) => {
+            if (field !== spec.keyPart.field) throw new Error(`${s.label} config ${String(field).slice(0, 40)} is not decode.keyPart.field`);
+            return keyPartValue(s, field);
+        };
+    }
+    return ctx;
 }
 
 /** decode.body: the hook turns the whole body into a JSON value; the answer then reads as that JSON. */
@@ -381,4 +401,29 @@ function healedField(s, name) {
     return shaped(v) || shaped(own);
 }
 
-module.exports = { healedField, stepAnswer, titleSearch, picksEpisode, pickEpisode, listedFound, listedRows, withLastGood, splitTitleYear, qualityWord, _reset };
+/**
+ * P0b D7 {config.<field>.<key>} (source.configFields): key `key` of the record's config field, read per
+ * request (deps.healValue: heal, then remote, then built-in, then the record's own config block). Text that
+ * matches the key's rule is used; anything else (no such key, not text, too long, no match, a read that
+ * throws) gives the key's fallback. Never logged: it goes into a find request address only, and an engine
+ * error never holds a request address.
+ */
+const RULES = new Map();
+function configValue(s, name) {
+    const [field, key] = name.split('.');
+    const keys = s.source.configFields && s.source.configFields[field];
+    const spec = keys && Object.prototype.hasOwnProperty.call(keys, key) ? keys[key] : null;
+    if (!spec) return null;
+    if (!RULES.has(spec.rule)) RULES.set(spec.rule, new RegExp(spec.rule));
+    const own = s.rec && s.rec.config ? s.rec.config[field] : undefined;
+    let v = null;
+    try { v = s.d.healValue ? s.d.healValue(s.rec.id, field, own) : own; } catch { v = null; }
+    const x = v && typeof v === 'object' && !Array.isArray(v) && Object.prototype.hasOwnProperty.call(v, key) ? v[key] : undefined;
+    const { CONFIG_VALUE_MAX } = require('./jsonSource3Check');
+    return typeof x === 'string' && x.length <= CONFIG_VALUE_MAX && RULES.get(spec.rule).test(x) ? x : spec.fallback;
+}
+
+/** Tests: the find cache as kept ({ key, res } per entry). */
+const _kept = () => [...ANSWERS.entries()].map(([key, v]) => ({ key, res: v.res }));
+
+module.exports = { configValue, _kept, healedField, stepAnswer, titleSearch, picksEpisode, pickEpisode, listedFound, listedRows, withLastGood, splitTitleYear, qualityWord, _reset };

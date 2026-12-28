@@ -12,14 +12,15 @@
 // Static: relative require('...') string literals. providers/registry.js loads
 // provider code by path from the records (`<id>.js`, `./types/<type>`,
 // `legacy/<file>`), so reaching it adds every .js file in providers/,
-// providers/types/ and providers/legacy/, and then follows their requires.
+// providers/types/, providers/types/steps/ (engine step parts, read from the folder)
+// and providers/legacy/, and then follows their requires.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const REQUIRE_RE = /require\(\s*(['"`])(\.{1,2}\/[^'"`$]+)\1\s*\)/g;
-const PROVIDER_DIRS = ['.', 'types', 'legacy'];
+const PROVIDER_DIRS = ['.', 'types', 'types/steps', 'legacy'];
 
 function resolveFile(abs) {
     for (const c of [abs, `${abs}.js`, `${abs}.json`, path.join(abs, 'index.js')]) {

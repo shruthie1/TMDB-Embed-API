@@ -36,3 +36,6 @@ __pycache__/
 
 # Supabase CLI local state (schema history lives in migrations/)
 /supabase/
+
+# Private config values (lib/providers/privateConfig.js): server only, never committed.
+lib/providers/private-config.json

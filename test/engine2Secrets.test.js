@@ -127,24 +127,25 @@ test('B1/I2: a failed subtitle request logs no secret; a file that cannot be rea
 
 // ---- B1 on the paths that return or log a provider error --------------------------
 
-/** Runs fn while castletv names its own secret CASTLETV_KEY = ENV_SECRET (fix brief R3: a server's own secrets are scrubbed). */
-async function castletvOwnsSecret(fn) {
+/** Runs fn while `own` (castletv) names its own secret CASTLETV_KEY = ENV_SECRET (fix brief R3: a server's own secrets are scrubbed). */
+async function castletvOwnsSecret(fn, own = 'castletv') {
     const records = require('../lib/providers/records');
     const get = records.get;
-    records.get = (id) => { const r = get(id); return r && r.id === 'castletv' ? { ...r, source: { ...(r.source || {}), secrets: { k: 'CASTLETV_KEY' } } } : r; };
+    records.get = (id) => { const r = get(id); return r && r.id === own ? { ...r, source: { ...(r.source || {}), secrets: { k: 'CASTLETV_KEY' } } } : r; };
     process.env.PROVIDER_SECRET_CASTLETV_KEY = ENV_SECRET;
     try { return await fn(); } finally { records.get = get; delete process.env.PROVIDER_SECRET_CASTLETV_KEY; }
 }
 
+// Wave 4: castletv runs on the engine; a server that still runs its own code file (netmirror) is used here.
 test('B1: registry logs and rethrows a provider error with env secrets scrubbed', () => castletvOwnsSecret(async () => {
     const records = require('../lib/providers/records');
-    const entry = records.get('castletv').entry;
-    const id = require.resolve('../providers/castletv.js');
+    const entry = records.get('netmirror').entry;
+    const id = require.resolve('../providers/netmirror.js');
     const real = require.cache[id];
     require.cache[id] = { id, filename: id, loaded: true, exports: { [entry]: async () => { throw new Error(`request to https://x.example/?k=${ENV_SECRET} failed`); } } };
     try {
         const registry = require('../providers/registry');
-        const r = await captured(() => registry.getProvider('castletv').fetch({ tmdbId: '1', type: 'movie', season: null, episode: null, imdbId: null, filters: {} }));
+        const r = await captured(() => registry.getProvider('netmirror').fetch({ tmdbId: '1', type: 'movie', season: null, episode: null, imdbId: null, filters: {} }));
         assert.ok(r.error, 'the provider error is rethrown');
         assert.ok(r.lines.some((l) => /fetch error/.test(l)), 'the error is logged');
         noSecret(r.error.message, 'rethrown error');
@@ -152,7 +153,7 @@ test('B1: registry logs and rethrows a provider error with env secrets scrubbed'
     } finally {
         if (real) require.cache[id] = real; else delete require.cache[id];
     }
-}));
+}, 'netmirror'));
 
 test('B1: admin test text and the stored test row hold no secret value, raw or encoded', async () => {
     const tests = require('../lib/providers/adminTest');

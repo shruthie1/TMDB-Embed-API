@@ -11,7 +11,8 @@
 // json-source engine 2 (docs/provider-engine-spec.md section 3.3) adds {title} {year}
 // {v.<name>} (a value taken from an earlier answer) and {secret.<name>} (a
 // server-only key). scanV2 and fillV2 below handle them; the older functions
-// keep their behaviour for every other type.
+// keep their behaviour for every other type. P0b D7: {config.<field>.<key>} (a key of a
+// config field the record declares in source.configFields, request addresses only).
 
 const PLACEHOLDERS = Object.freeze(['base', 'tmdb', 'imdb', 'season', 'episode', 'key']);
 const JSON_SOURCE_PLACEHOLDERS = Object.freeze([...PLACEHOLDERS, 'timestamp']);
@@ -60,13 +61,14 @@ function fillPattern(pattern, values = {}) {
 
 const V2_BUILTINS = Object.freeze([...JSON_SOURCE_PLACEHOLDERS.filter((n) => n !== 'key'), 'title', 'year']);
 const V2_NAME = /^[a-z][a-zA-Z0-9]{0,19}$/;
+const CONFIG_NAME = /^[a-z][a-zA-Z0-9]{0,19}\.[a-z][a-zA-Z0-9]{0,19}$/;
 
 /**
  * The placeholder names an engine 2 template uses, e.g. ['base', 'v.dir'].
  * opts: { builtins (allowed built-in names), values (allowed v.* names),
- * secrets (allowed secret.* names) }. Throws on an unknown or malformed one.
+ * secrets (allowed secret.* names), healed (heal.*), configs (config.* as '<field>.<key>') }. Throws on an unknown or malformed one.
  */
-function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [], healed = [] } = {}) {
+function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [], healed = [], configs = [], privates = [] } = {}) {
     if (typeof t !== 'string' || !t) throw new Error('template must be a non-empty string');
     if (/[{}]/.test(t.replace(TOKEN, ''))) throw new Error(`a lone { or } in template ${t}`);
     const out = [];
@@ -76,10 +78,14 @@ function scanV2(t, { builtins = V2_BUILTINS, values = [], secrets = [], healed =
         const ok = dot < 0 ? builtins.includes(name)
             : name.startsWith('v.') ? V2_NAME.test(name.slice(2)) && values.includes(name.slice(2))
                 : name.startsWith('secret.') ? V2_NAME.test(name.slice(7)) && secrets.includes(name.slice(7))
-                    : name.startsWith('heal.') ? V2_NAME.test(name.slice(5)) && healed.includes(name.slice(5)) : false;
+                    : name.startsWith('heal.') ? V2_NAME.test(name.slice(5)) && healed.includes(name.slice(5))
+                        : name.startsWith('config.') ? CONFIG_NAME.test(name.slice(7)) && configs.includes(name.slice(7))
+                            : name.startsWith('private.') ? V2_NAME.test(name.slice(8)) && privates.includes(name.slice(8)) : false;
         if (!ok) {
             const why = name.startsWith('v.') ? 'no earlier step takes this value' : name.startsWith('secret.') ? 'not named in source.secrets'
-                : name.startsWith('heal.') ? 'not named in source.heal.fields (request headers only)' : 'unknown placeholder';
+                : name.startsWith('heal.') ? 'not named in source.heal.fields (request headers only)'
+                    : name.startsWith('config.') ? 'not declared in source.configFields (request addresses only)'
+                        : name.startsWith('private.') ? 'not named in source.privateFields (request body fields and headers only)' : 'unknown placeholder';
             throw new Error(`${why}: {${name}} in template ${t}`);
         }
         if (!out.includes(name)) out.push(name);

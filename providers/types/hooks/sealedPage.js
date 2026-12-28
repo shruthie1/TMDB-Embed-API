@@ -1,7 +1,7 @@
 'use strict';
 // Engine 3 decode block hook "sealedPage" (engine3 SPEC 2.7). Reads a player
 // page whose stream list is published plain (v1) or sealed in payload.k (v2,
-// lib/mmhub/hubcloudV2.js), and whose URLs may be XOR-sealed with a page key.
+// the older page decoder), and whose URLs may be XOR-sealed with a page key.
 // The work is the general sealed-page reader, lib/media/sealedPage.js.
 //
 // root: { play, sealKey } (script extract names). ctx: { secret(ref),

@@ -42,7 +42,7 @@ function stateOf(rec) {
     return st;
 }
 
-function _reset() { STATE.clear(); }
+function _reset() { STATE.clear(); require('./jsonSourceBooks')._reset(); }
 
 // ---- blocks --------------------------------------------------------------------
 
@@ -85,6 +85,8 @@ function blocksOf(source) {
     if (w.media.readHeaders) b.readHeaders = w.media.readHeaders;
     if (w.w3) b.w3 = w.w3;
     if (w.w2) b.w2 = w.w2;
+    // Wave 4: the settings of each step part this record uses (jsonSourceSteps.js).
+    if (w.parts) b.parts = w.parts;
     return b;
 }
 
@@ -202,9 +204,15 @@ function throttleError(s, what, res) {
 
 // ---- 2.1 gate.coolDown ------------------------------------------------------------
 
+/**
+ * The host this source asks now. hosts.walk sets s.hostBase on the source's own state, so two
+ * sources that walk at once never read each other's host; without a walk it is the title's base.
+ */
+function hostOf(s) { return s.hostBase !== undefined ? s.hostBase : s.run.base; }
+
 /** The provider's own origins: the base the title started on and a proven move. */
 function ownOrigins(s) {
-    const out = new Set([originOf(s.run.startBase), originOf(s.run.base)]);
+    const out = new Set([originOf(s.run.startBase), originOf(hostOf(s))]);
     if (s.run.moved) out.add(originOf(s.run.moved.to));
     out.delete(null);
     return out;
@@ -214,7 +222,7 @@ function ownOrigins(s) {
  * Seconds a throttle answer asks us to wait: its Retry-After (with gate.coolDown also an HTTP date);
  * else, with gate.coolDown.dailyLimit, 00:00 UTC for a daily plan limit (Cloudflare 1027,
  * lib/selfheal/classify isDailyQuota); else gate.coolDown.quotaSec for another quota answer; else
- * gate.coolDown.defaultSec; else 60 (old HubCloud: 900 s, 3600 s on quota, midnight on 1027).
+ * gate.coolDown.defaultSec; else 60 (the old server code: 900 s, 3600 s on quota, midnight on 1027).
  */
 function throttleWait(s, res) {
     const cd = s.run && s.run.blocks && s.run.blocks.coolDown;
@@ -243,7 +251,7 @@ function coolDownSet(s, url, res) {
 
 function coolDownCheck(s) {
     if (!s.run.blocks.coolDown) return;
-    const o = originOf(s.run.base);
+    const o = originOf(hostOf(s));
     const until = s.run.state.cool.get(o) || 0;
     if (s.now < until) {
         throw Object.assign(new Error(`${s.label} upstream cooldown`), { status: 429, retryAfter: Math.ceil((until - s.now) / 1000), throttleScope: 'provider' });
@@ -312,7 +320,7 @@ const CREDENTIAL = /^(cookie|authorization|proxy-authorization)$/i;
  */
 async function stepRead(s, st, step, req, { retry = true } = {}) {
     const tried = (readOnce) => (retry ? withRetry(s, readOnce) : readOnce());
-    if (!s.run.blocks.followMove || originOf(req.url) !== originOf(s.run.base)) {
+    if (!s.run.blocks.followMove || originOf(req.url) !== originOf(hostOf(s))) {
         return tried(() => s.read(req.url, { method: req.method, headers: req.headers, body: req.body }));
     }
     if (retry && s.run.blocks.retry && s.run.blocks.retry.per === 'hop') return followChain(s, st, step, req, tried);
@@ -330,7 +338,7 @@ async function followChain(s, st, step, req, hopTried = (readOnce) => readOnce()
             if (candidate && s.statuses.notListed.includes(res.status)) {
                 throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status}`), { status: res.status });
             }
-            if (candidate) st.move = { from: originOf(s.run.base), to: candidate };
+            if (candidate) st.move = { from: originOf(hostOf(s)), to: candidate };
             return res;
         }
         if (++hops > REDIRECTS_MAX) throw new Error(`${s.label} ${step.name}: redirect limit`);
@@ -459,7 +467,7 @@ function pageProof(s, ids, st, item, answerUrl) {
     const { str } = P;
     st.pageItem = item;
     const b = s.run.blocks;
-    // pageProof.mismatch 'error' (K19, old HubCloud): a page for another title is an error with the
+    // pageProof.mismatch 'error' (K19, the old server code): a page for another title is an error with the
     // old text (not cached, asked again), never "not listed".
     const miss = (why, text) => {
         if (!b.mismatchError) return notListed(why);
@@ -486,7 +494,7 @@ function pageProof(s, ids, st, item, answerUrl) {
         if (s.title.type === 'tv') {
             if (!sameNumber(season, s.title.season) || !sameNumber(episode, s.title.episode)) {
                 // K19: the site sent us to another real episode (the final address ends in its
-                // numbers, no host move): this episode is not listed, as old HubCloud sentElsewhere.
+                // numbers, no host move): this episode is not listed, as the old server code sentElsewhere.
                 // Own key (review 2): pageProof.otherEpisodeInPath, only with mismatch 'error'.
                 if (b.otherEpisodeInPath && b.mismatchError && counted(season) && counted(episode) && !st.move && !s.run.moved && sentElsewhere(answerUrl, s.title)) return notListed('page is for another episode');
                 return miss('page is for another episode', 'episode identity mismatch');
@@ -662,7 +670,7 @@ async function wantedRuntime(s, found) {
 
 /**
  * lengthProof.waitInBudget (K17): `promise`, or the title signal's reason once the budget is spent
- * (old HubCloud bounded(): the runtime wait never outlives the budget).
+ * (the old server code bounded(): the runtime wait never outlives the budget).
  */
 async function inBudget(s, promise) {
     if (!s.signal) return promise;
@@ -703,15 +711,22 @@ const isBudget = (s, e) => Boolean((s.signal && s.signal.aborted) || (e && (e.na
 // no other source is asked and the title fails with that error.
 // Review fault 7: a wrong film from the first source stops too (the title answers wrongFilm), and so
 // does its own step timeout; only the title's own deadline or abort does not.
+// P0b A9: firstErrorStops 'find' stops on the first source's find error only; a failed read of its
+// links (master or file read, markRead) lets the next source run. true keeps its meaning.
 async function runSources(s, mode, afterMs, runs, { firstErrorStops = false } = {}) {
-    const firstStops = firstErrorStops === true;
+    const firstStops = firstErrorStops === true || firstErrorStops === 'find';
     const titleStopped = () => Boolean(s.signal && s.signal.aborted);
-    const firstStop = (x) => Boolean((x.e && !(isOwnStop(x.e) && titleStopped())) || (x.rows && x.rows.titleMiss));
+    const readOnly = (e) => firstErrorStops === 'find' && readErrors.has(e);
+    const firstStop = (x) => Boolean((x.e && !(isOwnStop(x.e) && titleStopped()) && !readOnly(x.e)) || (x.rows && x.rows.titleMiss));
     const results = await require('../../lib/media/sourcesHedge').runSources(mode, afterMs, runs,
         { isWinner: hasRows,
             isStop: (x, i) => Boolean(x && ((x.e && isThrottle(x.e)) || (firstStops && i === 0 && firstStop(x)))) });
     return join(s, results);
 }
+
+// P0b A9: errors thrown while a source read its links (not while it found them).
+const readErrors = new WeakSet();
+const markRead = (e) => { if (e && typeof e === 'object') readErrors.add(e); return e; };
 
 const hasRows = (x) => Boolean(x && x.rows && !x.rows.notListed && !x.rows.titleMiss && x.rows.length);
 // A wrong film may also carry notListed (lengthProof.wrongFilm, review 2 F4); inside the join it is still a wrong film.
@@ -742,6 +757,9 @@ function join(s, results) {
     if (!errors.length && done.some(dropped) && done.every((x) => dropped(x) || listedNot(x))) {
         return Object.assign([], { droppedBy: done.filter(dropped).flatMap((x) => x.rows.droppedBy) });
     }
+    // A source whose answer held no link (a part's plain no rows), the rest not listed: [] (counted, cached empty).
+    const plain = (x) => Boolean(x.rows && !x.rows.length && !x.rows.notListed && !x.rows.titleMiss && !x.rows.droppedBy);
+    if (!errors.length && done.some(plain) && done.every((x) => plain(x) || listedNot(x))) return [];
     if (!errors.length && done.every(listedNot)) {
         const why = (done.find((x) => x.rows && x.rows.why) || {}).rows;
         return Object.assign([], { notListed: true, ...(why && why.why ? { why: why.why } : {}) });
@@ -749,6 +767,24 @@ function join(s, results) {
     if (!errors.length) {
         const miss = done.find((x) => x.rows && x.rows.titleMiss);
         if (miss) return miss.rows;
+    }
+    const noRows = s.run && s.run.blocks && s.run.blocks.sources ? s.run.blocks.sources.noRowsError : undefined;
+    // P0b A11: sources.noRowsError 'countLast': one error that counts the failed sources and gives the last one's
+    // text and status (the class a reader of the text gets), in place of the first source's error.
+    if (noRows === 'countLast') {
+        const last = errors[errors.length - 1];
+        throw Object.assign(new Error(`${errors.length} call(s) failed, none returned a stream: ${last && last.message ? last.message : String(last)}`),
+            last && last.status ? { status: last.status } : {});
+    }
+    // P0b A8: sources.noRowsError 'firstSource': only the first source's error (or a provider throttle) fails
+    // the title; a later source's error is logged. Then [], not listed only when every other source said so.
+    if (noRows === 'firstSource' && !(results[0] && results[0].e) && !errors.some(isThrottle)) {
+        for (const e of errors) console.log(`${s.tag} ${s.desc} a source failed, no source gave a row: ${P.clean(s.rec, String(e && e.message), s.d).slice(0, 120)}`);
+        const rest = done.filter((x) => !x.e);
+        if (rest.some(dropped) && rest.every((x) => dropped(x) || listedNot(x))) return Object.assign([], { droppedBy: rest.filter(dropped).flatMap((x) => x.rows.droppedBy) });
+        const miss = rest.find((x) => x.rows && x.rows.titleMiss);
+        if (miss) return miss.rows;
+        return [];
     }
     throw errors[0];
 }
@@ -803,6 +839,8 @@ function keepMove(s, rows) {
 module.exports = {
     runState, seedOf, fieldHosts, envHost, startOf, watchThrottle, throttleError, isThrottleAnswer, blocksOf, coolDownCheck, coolDownSet, throttleWait, imdbFor, withRetry, stepRead, scriptRoot, decodeRoot, decodeLinks, answerOk,
     pageProof, listRoot, withThumbs, pageRuntimeOf, titleSearchStep, relaysOf, relayRead, rowFields, readHeadersOf, wantedRuntime, inBudget,
-    lengthOf, markShorter, isThrottle, isBudget, runSources, forSource, keepMove, ownOrigins,
+    lengthOf, markShorter, isThrottle, isBudget, runSources, forSource, keepMove, ownOrigins, hostOf,
+    // P0b: a step part mode joins its sources as the engine modes do (rows once per url, partial on a failure).
+    joinSources: join, markRead,
     _reset, _state: STATE,
 };

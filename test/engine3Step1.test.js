@@ -16,6 +16,7 @@ const records = require('../lib/providers/records');
 const schema = require('../lib/providers/schema');
 const guard = require('../lib/net/addressGuard');
 const { nextHop } = require('../lib/providers/safeFetch');
+const STEPS = require('../providers/types/jsonSourceSteps');
 
 const DIR = path.join(__dirname, 'fixtures/engine-shared');
 const records2 = JSON.parse(fs.readFileSync(path.join(DIR, 'records2.json'), 'utf8'));
@@ -164,7 +165,8 @@ const errorOf = (record) => { try { jsonSource.assertRunnable(record); return nu
 // Blocks not built in round 1 (N/SPEC.md section 4; media built by lead decision L7); the others are built and empty = off.
 // Wave 0 fault 8: an unbuilt block is an unknown field (no hand-kept list in the engine).
 // Wave 2 built languages, verify and finish (vidrock, vidrift: moves/wave2/keys.md). Wave 3 built delegate and late.
-const NOT_BUILT = ['session', 'throttle', 'playback'];
+// Wave 4: a block a step part owns (providers/types/steps) is built by that part.
+const NOT_BUILT = ['session', 'throttle', 'playback'].filter((k) => require('../providers/types/jsonSourceSteps').ownerOf(k) === null);
 test('engine 3: an unbuilt capability block inside source is an unknown field; an empty built block is off; pick keeps its engine 2 meaning', () => {
     assert.equal(errorOf(base3()), null);
     const blocks = CAPABILITY_BLOCKS.filter((k) => k !== 'pick');
@@ -193,13 +195,17 @@ test.describe('admin validation', () => {
         : cb(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' })))));
     test.after(() => guard._setLookupForTests(null));
     test('admin create takes an engine 3 record and refuses an unbuilt block as an unknown field', async () => {
-        const { id, label, type, source } = base3();
-        const ok = await schema.validateCreate({ id, label, type, source });
-        assert.equal(ok.ok, true, JSON.stringify(ok.errors));
-        const bad = await schema.validateCreate({ id, label, type, source: { ...source, session: {} } });
-        assert.equal(bad.ok, false);
-        assert.deepEqual(bad.errors, [{ field: 'source.session', error: 'unknown field' }]);
-        assert.doesNotThrow(() => schema.checkStoredRecord(base3()));
+        // Without a step part, as today (a loaded part may own some of these keys).
+        const undo = STEPS._use([]);
+        try {
+            const { id, label, type, source } = base3();
+            const ok = await schema.validateCreate({ id, label, type, source });
+            assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+            const bad = await schema.validateCreate({ id, label, type, source: { ...source, session: {} } });
+            assert.equal(bad.ok, false);
+            assert.deepEqual(bad.errors, [{ field: 'source.session', error: 'unknown field' }]);
+            assert.doesNotThrow(() => schema.checkStoredRecord(base3()));
+        } finally { undo(); }
     });
 });
 

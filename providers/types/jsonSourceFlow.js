@@ -26,6 +26,8 @@ const tagged = require('../../lib/media/masterRow');
 const { knownLanguage } = require('../../utils/streamSchema');
 const K = require('./jsonSourceKeys');
 const D = require('./jsonSourceDelegate');
+// Wave 4: step parts and their call points (moves/w4-design/INTERFACE.md).
+const STEPS = require('./jsonSourceSteps');
 // Wave 3 steps (catalogue search API, sealed bodies, last good rows).
 const W3 = () => require('./jsonSourceSearch');
 const hls = require('../../lib/media/hlsManifest');
@@ -35,6 +37,37 @@ const { createDropAccount, attach, record: recordDrops } = require('../../lib/se
 
 const { isObj, blank, notListed, at, pathFor, httpsUrl, httpsLink, str, sameText, shapeError } = P;
 const HOOK_CALLS_MAX = 6;
+// P0b B2: link.entry, the raw object a master or file link came from, for step parts only (STEPS.on).
+// Inside the pick it rides on this symbol key, which the engine's link copies keep and JSON never shows.
+// The link a part sees gets a frozen copy as `entry`, not enumerable: a spread, JSON (rows, logs, the
+// find cache) and Object.keys leave it out.
+const ENTRY = Symbol('link entry');
+function frozenCopy(v) {
+    let c;
+    try { c = structuredClone(v); } catch { c = JSON.parse(JSON.stringify(v)); }
+    const freeze = (x) => { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); for (const k of Object.keys(x)) freeze(x[k]); } };
+    freeze(c);
+    return c;
+}
+// P0b C3: the answer item (the object pick read the links from, after decode.body) for onAnswer, the same way:
+// a symbol key inside the find, then `found.item`, a frozen copy made on first read, not enumerable.
+const ITEM = Symbol('answer item');
+function giveItem(found, from) {
+    const raw = from && from[ITEM];
+    if (!raw || typeof raw !== 'object') return found;
+    let copy = null;
+    Object.defineProperty(found, 'item', { get: () => (copy || (copy = frozenCopy(raw))), enumerable: false });
+    return found;
+}
+function giveEntry(link, from) {
+    if (from && from[ENTRY] && typeof from[ENTRY] === 'object') Object.defineProperty(link, 'entry', { value: frozenCopy(from[ENTRY]), enumerable: false });
+    return link;
+}
+// P0b D9: the masters a source dropped on a failed read ([{ status, transient }]), keyed by the rows it gave
+// or the error it threw; askRound passes them to the step parts (ctx.masterDrops, the late sourceDone).
+const MASTER_DROPS = new WeakMap();
+// P0b A6: the longest a part mode's source may read past the title budget.
+const OUTLIVE_MAX_MS = 60000;
 
 const PROFILES = Object.freeze({
     1: Object.freeze({ version: 1, lengthRule: 'oneLevel', find: 'oneRequest', limits: 'source', secrets: false, blocks: false }),
@@ -86,6 +119,28 @@ function create(record, opts, env) {
         return Object.assign(lim, opts.limits || {});
     }
 
+    /**
+     * P0b A6: the title state of a source that may read on its own time limit. Until the phase cuts it, the
+     * title budget still ends its reads (A12: a source done before the phase end must not hold the call past
+     * the budget); once cut, only its own limit (ms from its start) does.
+     */
+    function outlived(s, ms, wasCut) {
+        const ctl = new AbortController();
+        const own = AbortSignal.timeout(ms);
+        own.addEventListener('abort', () => ctl.abort(own.reason), { once: true });
+        if (s.signal) {
+            const onTitle = () => { if (!ctl.signal.aborted && !wasCut()) ctl.abort(s.signal.reason); };
+            if (s.signal.aborted) onTitle(); else s.signal.addEventListener('abort', onTitle, { once: true });
+        }
+        return { ...s, signal: ctl.signal, read: (url, o = {}) => s.read(url, { ...o, ownSignal: ctl.signal }) };
+    }
+
+    /**
+     * A part's endsAtDeadline: the title budget runs one step time past the server's provider deadline (registry
+     * PROVIDER_DEADLINE_MS), so a slow title ends as that deadline's timeout and each read keeps its own step time.
+     */
+    const pastDeadline = (ms, stepMs) => Math.max(ms, Number(process.env.PROVIDER_DEADLINE_MS) || 20000) + stepMs;
+
     /** The title state: record, profile, reader, block state (s.run). */
     function setup(type, season, episode, tmdbId) {
         const rec = current();
@@ -93,6 +148,7 @@ function create(record, opts, env) {
         const source = rec.source;
         const profile = profileOf(source.engine);
         const lim = limitsOf(profile, rec);
+        if (profile.blocks && STEPS.endsAtDeadline(source)) lim.budgetMs = pastDeadline(lim.budgetMs, lim.stepTimeoutMs);
         const d = deps();
         const signal = AbortSignal.timeout(lim.budgetMs);
         const label = rec.label || rec.id;
@@ -126,10 +182,12 @@ function create(record, opts, env) {
         // followRedirects false: hosts.followMove only. cancel: the sources hedge only,
         // a loser's own abort signal joined to the title's (engine3 SPEC 10 R9).
         // timeoutMs: one read's own limit (media.timeoutMs for a master read); else limits.stepTimeoutMs.
-        const readOnce = async (url, { method = 'GET', headers = {}, body, bytes = false, maxBytes, followRedirects, cancel, timeoutMs } = {}) => {
+        // ownSignal: a part mode's source that may outlive the title budget (P0b A6) reads on its own limit.
+        const readOnce = async (url, { method = 'GET', headers = {}, body, bytes = false, maxBytes, followRedirects, cancel, timeoutMs, ownSignal } = {}) => {
             if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
+            const limit = ownSignal || signal;
             try {
-                return await d.read(url, { signal: cancel ? AbortSignal.any([signal, cancel]) : signal, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
+                return await d.read(url, { signal: cancel ? AbortSignal.any([limit, cancel]) : limit, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
                     ...(bytes ? { bytes: true, maxBytes } : { maxBytes: P.TEXT_MAX }), ...(secretValues.size ? { secretValues: [...secretValues] } : {}),
                     ...(followRedirects === false ? { followRedirects: false } : {}) });
             } catch (e) {
@@ -146,7 +204,7 @@ function create(record, opts, env) {
     // as catalogue-hls counts one. The contract then says not_listed with
     // "our filter kept none of N", and the drop account says dropped-all
     // (no breaker miss). The titleMiss mark stays for older readers.
-    // lengthProof.wrongFilm 'notListed' (review 2 F4, old HubCloud and the old catalogue-hls first
+    // lengthProof.wrongFilm 'notListed' (review 2 F4, the old server code and the old catalogue-hls first
     // folder): the answer is also notListed, with no drop account, so the route, the breaker and the
     // late-miss cache read it as "not in its catalogue". A later askEach source (index > 0) and a
     // title where another master failed (`failed`) keep the drop account, as the old code did not
@@ -178,7 +236,7 @@ function create(record, opts, env) {
         const b = s.run.blocks;
         const used = s.profile.find === 'requests' ? require('./jsonSource2').namesUsed(s.source) : new Set();
         const ids = { tmdb: String(tmdbId), imdb: null, ...(s.profile.find === 'requests' ? { title: null, year: null } : {}) };
-        // An optional IMDb id is asked only when this title's type uses {imdb} (review 2: old HubCloud
+        // An optional IMDb id is asked only when this title's type uses {imdb} (review 2: the old server code
         // never asked it for a series; a second TMDB ask cost 1.5 s when the first hung).
         if (b.imdb) {
             if (b.imdb.required === true || accepts.id === 'imdb' || namesFor(s.source, type).has('imdb')) {
@@ -258,7 +316,8 @@ function create(record, opts, env) {
             }
             return readHost(s, found, () => findOne(s, ids));
         }
-        return titleSteps(s, ids);
+        // P0b D5: with step parts on, the urls the title returns reach ctx.returnedUrls().
+        return STEPS.on(s) ? STEPS.returning(s, titleSteps(s, ids)) : titleSteps(s, ids);
     }
 
     // ---- engine 1 find and read (profile find 'oneRequest') ----
@@ -405,12 +464,23 @@ function create(record, opts, env) {
             secretUses++;
             return String(v);
         };
+        // A private config field (source.privateFields): the server's own value, guarded and scrubbed as a secret.
+        const privateOf = (name) => {
+            const PC = require('../../lib/providers/privateConfig');
+            const v = PC.namesOf(s.rec).includes(name) ? PC.valueOf(s.rec.id, name) : null;
+            if (blank(v)) throw Object.assign(new Error(`${s.label} private field ${name} has no value on this server`), { code: 'MISSING_PRIVATE' });
+            s.secretValues.add(String(v));
+            secretUses++;
+            return String(v);
+        };
         const lookup = (name) => {
             if (name.startsWith('v.')) return values[name.slice(2)];
             if (name.startsWith('secret.')) return secretOf(name.slice(7));
             if (name.startsWith('heal.')) return W3().healedField(s, name.slice(5));
+            if (name.startsWith('config.')) return W3().configValue(s, name.slice(7));
+            if (name.startsWith('private.')) return privateOf(name.slice(8));
             switch (name) {
-                case 'base': return s.run.base;
+                case 'base': return B.hostOf(s);
                 case 'tmdb': return ids.tmdb;
                 case 'imdb': return ids.imdb;
                 case 'season': return s.title.season == null ? null : String(s.title.season);
@@ -441,8 +511,23 @@ function create(record, opts, env) {
         return { values, lookup, secretOf, ctxRequest, lastUrl: () => lastUrl, secretUses: () => secretUses };
     }
 
+    // P0b: {v.<name>?} in a request address is query text a step part gave (queryValues): blank = nothing,
+    // else put in as it is, and only when it is query text (no host, path or fragment can come from it).
+    const QUERY_TEXT = /^(?:[?&][A-Za-z0-9._~%-]+(?:=[A-Za-z0-9._~%+-]*)?)*$/;
+    function queryText(s, urlT, st) {
+        if (!urlT.includes('?}')) return urlT;
+        return urlT.replace(/\{v\.([^{}?]*)\?\}/g, (_m, name) => {
+            const v = st.values[name];
+            if (v === undefined || v === null || v === '') return '';
+            if (!STEPS.queryValues(s.source).includes(name) || typeof v !== 'string' || v.length > 200 || !QUERY_TEXT.test(v)) {
+                throw Object.assign(new Error(`${s.label} {v.${name}?} is not query text`), { code: 'TEMPLATE_VALUE', placeholder: `v.${name}` });
+            }
+            return v;
+        });
+    }
+
     /** One request step (or the subtitle request): { root, url } or { notListed, why }. Throws on a broken answer. */
-    async function runStep(s, ids, st, step, { last = false, choose = null, retry = true } = {}) {
+    async function runStep(s, ids, st, step, { last = false, choose = null, retry = true, rootOnly = false } = {}) {
         const type = s.title.type;
         const urlT = pathFor(step.url, type);
         if (!urlT) return notListed(`${step.name} has no ${type} address`);
@@ -451,20 +536,29 @@ function create(record, opts, env) {
         const headers = P.fillHeaders(s, st, step.headers);
         let body;
         if (step.body) {
-            const entries = Object.entries(step.body.fields).map(([k, v]) => [k, typeof v === 'string' ? template.fillV2(v, st.lookup, 'raw') : v]);
+            // With a part on, a field written as one {v.<name>} whose value a part set to null is left out.
+            const entries = Object.entries(step.body.fields).filter(([, v]) => !(STEPS.on(s) && leftOut(v, st)))
+                .map(([k, v]) => [k, typeof v === 'string' ? template.fillV2(v, st.lookup, 'raw') : v]);
             if (step.body.type === 'json') { body = JSON.stringify(Object.fromEntries(entries)); headers['Content-Type'] = 'application/json'; }
             else { body = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString(); headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
         }
-        const req = { method, url: template.fillV2(urlT, st.lookup, 'url'), headers, body };
+        const req = { method, url: template.fillV2(STEPS.on(s) ? queryText(s, urlT, st) : urlT, st.lookup, 'url'), headers, body };
         // Fix brief C2: a step that filled a secret (url, header or body) goes only to a host
         // the record lists; a host taken from an answer ({v.*}) never gets one.
         if (st.secretUses() > usesBefore || P.carriesSecret(s, req)) P.secretHostOk(s, step, req.url);
+        // A reply a step part's findTitle already read for this very request in this title (handed once).
+        const handed = !rootOnly ? takeHanded(st, step, req) : null;
         // find.retry and hosts.followMove (blocks); off, one plain read.
-        const res = s.run.blocks.w3 && retry
+        const res = handed || (s.run.blocks.w3 && retry
             ? await W3().stepAnswer(s, st, step, req, () => B.stepRead(s, st, step, req, { retry }))
-            : await B.stepRead(s, st, step, req, { retry });
+            : await B.stepRead(s, st, step, req, { retry }));
         // A throttle answer first (old quotaError ran before any status rule).
         { const t = B.throttleError(s, step.name, res); if (t) throw t; }
+        // P0b: onReply sees the raw reply first; a part may label it blocked (never answered or passed).
+        if (STEPS.on(s) && !handed) {
+            const r = await STEPS.onReply(s, s.stepCtx, { step: step.name, status: res.status, text: String(res.text == null ? '' : res.text), url: res.url || req.url });
+            if (r) throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status} challenge page (${r.blocked})`), { status: res.status, blocked: true });
+        }
         if (s.statuses.notListed.includes(res.status)) return notListed(step.name === 'request' ? null : `${step.name} HTTP ${res.status}`);
         if (res.status !== 200) throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status}`), { status: res.status });
         const text = String(res.text == null ? '' : res.text);
@@ -490,6 +584,8 @@ function create(record, opts, env) {
         }
         if (root == null) return notListed(last ? null : `${step.name} has no data`);
         if (typeof root !== 'object') throw shapeError(s.label);
+        // P0b D4: a step part's ask (findTitle api.ask) takes the answer as it is: no choose, no take.
+        if (rootOnly) { keepHanded(st, step, req, res); return { root, url: res.url || req.url }; }
         let from = root;
         if (choose) {
             // find.titleSearch: the same-title match picks the item in place of choose.
@@ -516,6 +612,20 @@ function create(record, opts, env) {
         return { root, url: res.url || req.url };
     }
 
+    const ONE_VALUE = /^\{v\.([a-z][a-zA-Z0-9]{0,19})\}$/;
+    const leftOut = (v, st) => { const m = typeof v === 'string' && ONE_VALUE.exec(v); return Boolean(m) && st.values[m[1]] === null; };
+
+    // The handed replies of one title: keyed by step and request, kept in the title state only (never across calls).
+    const handedKey = (step, req) => JSON.stringify([step.name, req.method, req.url, req.body || null]);
+    function keepHanded(st, step, req, res) { if (st.handed) st.handed.set(handedKey(step, req), res); }
+    function takeHanded(st, step, req) {
+        if (!st.handed) return null;
+        const k = handedKey(step, req);
+        const res = st.handed.get(k) || null;
+        st.handed.delete(k);
+        return res;
+    }
+
     const stepsOf = (source) => (Array.isArray(source.requests) ? source.requests
         : [{ name: 'request', method: 'GET', url: source.requestUrls, headers: source.requestHeaders, extract: source.extract }]);
     const chooseProves = (source) => require('./jsonSource2').chooseProves(source);
@@ -539,20 +649,62 @@ function create(record, opts, env) {
         if (!['files', 'master'].includes(found.kind) || !Array.isArray(found.links)) throw shapeError(s.label);
         // Spec 2.6: links present but none usable is a changed answer, not "not listed".
         const usable = found.links.filter((l) => l && httpsLink(l.url));
-        if (!found.links.length) return notListed();
-        if (!usable.length) throw shapeError(s.label);
+        if (!found.links.length && !(found[ITEM] && STEPS.on(s) && STEPS.seesEmptyAnswer(s.source))) return notListed();
+        if (found.links.length && !usable.length) throw shapeError(s.label);
         let proof = found.proof || null;
         if (!proof && chooseProves(s.source)) proof = 'id';
+        // A step part's own title match that proves the title (STEPS.provesTitle) counts as the proof.
+        if (!proof && st.titleProof) proof = st.titleProof;
         // hosts.followMove: the move is adopted once pick passed on the candidate's page.
-        if (st.move && !s.run.moved) { s.run.moved = st.move; s.run.base = st.move.to; }
+        if (st.move && !s.run.moved) { s.run.moved = st.move; s.run.base = st.move.to; if (s.hostBase !== undefined) s.hostBase = st.move.to; }
         // R6-a: the move this source's own rows came through.
         if (st.move && s.ev) s.ev.moved = st.move.to;
-        return { kind: found.kind, links: usable, subtitles: Array.isArray(found.subtitles) ? found.subtitles : [], proof, answerUrl,
-            relays: B.relaysOf(s, root), pageRuntime: st.pageItem !== undefined ? B.pageRuntimeOf(s, st.pageItem) : null };
+        return giveItem({ kind: found.kind, links: usable, subtitles: Array.isArray(found.subtitles) ? found.subtitles : [], proof, answerUrl,
+            relays: B.relaysOf(s, root), pageRuntime: st.pageItem !== undefined ? B.pageRuntimeOf(s, st.pageItem) : null }, found);
     }
     const stepAt = (s, ids, st, step, last) => (s.run.blocks.titleSearch && step.name === s.run.blocks.titleSearch.step
-        ? B.titleSearchStep(s, ids, st, step, last, runStep)
+        ? (STEPS.on(s) && STEPS.runs(s, 'findTitle') ? partTitleSearch(s, ids, st, step, last) : B.titleSearchStep(s, ids, st, step, last, runStep))
         : runStep(s, ids, st, step, { last }));
+
+    /**
+     * P0b D4: findTitle at the titleSearch step. api.ask(step, values) runs one record step with these
+     * extra values through the engine's own read (template, headers, find.retry, decode.body, find.cacheMs,
+     * onReply) and gives its root, or null when the answer is "not listed"; HTTP errors throw as the
+     * engine's own. api.titleDetails() is TMDB's whole details answer. The chosen item feeds the step's
+     * take as a search row does; null from every part runs the engine's own titleSearch.
+     */
+    async function partTitleSearch(s, ids, st, step, last) {
+        const steps = stepsOf(s.source);
+        let answerUrl = null;
+        const api = Object.freeze({
+            ask: async (name, values = {}) => {
+                // Each answer is handed to the same request of this title's later step (once, never across calls).
+                if (!st.handed) st.handed = new Map();
+                const named = steps.find((x) => x.name === name);
+                if (!named) throw new Error(`${s.label} findTitle: no step ${String(name).slice(0, 40)}`);
+                if (!isObj(values) || !Object.keys(values).every((k) => /^[a-z][a-zA-Z0-9]{0,19}$/.test(k))) throw new Error(`${s.label} findTitle: values are { <value name>: value }`);
+                const merged = { ...st.values, ...values };
+                const sx = { ...st, values: merged, lookup: (n) => (n.startsWith('v.') ? merged[n.slice(2)] : st.lookup(n)) };
+                const r = await runStep(s, ids, sx, named, { rootOnly: true });
+                if (r.notListed || r.dropped) return null;
+                answerUrl = r.url;
+                return r.root;
+            },
+            titleDetails: () => s.d.titleDetails(s.title.type, s.title.tmdbId),
+        });
+        const r = await STEPS.findTitle(s, s.stepCtx, api);
+        if (!r) return B.titleSearchStep(s, ids, st, step, last, runStep);
+        if (r.notListed) return notListed(r.notListed);
+        Object.assign(st.values, r.values);
+        st.searchItem = r.item;
+        if (r.proof) st.titleProof = r.proof;
+        for (const [n, p] of Object.entries(step.take || {})) {
+            const v = str(at(r.item, p));
+            if (v == null) return notListed(`${step.name} has no ${n}`);
+            st.values[n] = v;
+        }
+        return { root: r.item, url: answerUrl };
+    }
 
     function fillPath(p, ids, s) {
         if (!p || !p.includes('{')) return p;
@@ -622,6 +774,7 @@ function create(record, opts, env) {
         const base = urlBaseOf(fields.urlBase, st, answerUrl);
         const subSpec = source.subtitles || {};
         const subtitles = P.subtitlesOf2(at(item, pathFor(subSpec.list, type)), subSpec, urlBaseOf(subSpec.urlBase, st, answerUrl));
+        const entryOn = STEPS.on(s);
         const linkOf = (o, parent) => {
             const own = (k) => {
                 // fields.url as a list (wave 2 W25): the first non-blank value wins.
@@ -630,8 +783,11 @@ function create(record, opts, env) {
             };
             const up = (k) => (parent && fields.parent && pathFor(fields.parent[k], type) ? at(parent, pathFor(fields.parent[k], type)) : undefined);
             const pickV = (k) => { const v = own(k); return blank(v) && parent ? up(k) : v; };
-            return { raw: own('url'), url: P.resolveLink(own('url'), base), quality: pickV('quality'), language: pickV('language'), codec: pickV('codec'), mode: pickV('mode'),
+            const l = { raw: own('url'), url: P.resolveLink(own('url'), base), quality: pickV('quality'), language: pickV('language'), codec: pickV('codec'), mode: pickV('mode'),
                 kind: fields.kind ? own('kind') : null, label: F('label') ? own('label') : undefined };
+            // P0b B2: the entry rides on a symbol key through the engine's copies of the link (parts only).
+            if (entryOn) l[ENTRY] = o;
+            return l;
         };
         if (source.output === 'master') {
             let links;
@@ -656,7 +812,10 @@ function create(record, opts, env) {
             const drops = await dropWhen(s, st, links);
             links = drops.links;
             // fields.kind for masters (wave 2 W25): a blank kind counts as wanted.
-            if (w2 && w2.kind) links = links.filter((l) => blank(l.kind) || String(l.kind).toLowerCase() === w2.kind.want);
+            // P0b B7: a kind a step part makes rows of itself (keepsKinds) also passes, and its link keeps the kind.
+            const partKinds = w2 && w2.kind && STEPS.on(s) ? STEPS.keptKinds(s.source) : [];
+            const partKind = (l) => !blank(l.kind) && partKinds.includes(String(l.kind).toLowerCase());
+            if (w2 && w2.kind) links = links.filter((l) => blank(l.kind) || String(l.kind).toLowerCase() === w2.kind.want || partKind(l));
             // languages.statedText, aliases, oneClaimWins (wave 2 W15, W14).
             if (w2 && w2.statedText) links = links.map((l) => ({ ...l, language: K.statedName(l.language, w2) }));
             if (w2 && w2.oneClaimWins) links = K.oneClaimWins(links, w2.oneClaimWins, (m) => console.log(`${s.tag} ${m}`));
@@ -675,12 +834,13 @@ function create(record, opts, env) {
             // Spec 4: at most MASTERS_MAX (fields.mastersMax, wave 2 W20); Telugu first, then one per language, as for files.
             const ok = P.keepFiles(present.filter((l) => l.url).filter((l, i, a) => a.findIndex((x) => x.url === l.url) === i),
                 (w2 && w2.mastersMax) || P.MASTERS_MAX, (m) => console.log(`${s.tag} ${m}`), 'masters');
-            if (!present.length && !also) return notListed();
+            // A part that sees empty answers (seesEmptyAnswer) decides what an answer with no link means.
+            if (!present.length && !also) return entryOn && STEPS.seesEmptyAnswer(source) ? { kind: 'master', links: [], subtitles, proof, [ITEM]: item } : notListed();
             if (!ok.length && !also) throw shapeError(s.label);
-            const out = ok.map((l) => ({ url: l.url, language: str(l.language), label: str(l.label), ...(l.thumbs ? { thumbs: l.thumbs } : {}),
-                ...(w2 && l.codec != null ? { codec: str(l.codec) } : {}) }));
+            const out = ok.map((l) => giveEntry({ url: l.url, language: str(l.language), label: str(l.label), ...(l.thumbs ? { thumbs: l.thumbs } : {}),
+                ...(w2 && l.codec != null ? { codec: str(l.codec) } : {}), ...(partKinds.length && partKind(l) ? { kind: String(l.kind).toLowerCase() } : {}) }, l));
             if (also && !out.some((l) => l.url === also.url)) out.push(also);
-            return { kind: 'master', links: out, subtitles, proof };
+            return { kind: 'master', links: out, subtitles, proof, ...(entryOn ? { [ITEM]: item } : {}) };
         }
         const list = at(item, F('list'));
         if (list != null && !Array.isArray(list)) throw shapeError(s.label);
@@ -702,10 +862,10 @@ function create(record, opts, env) {
         const anyItem = fd.links.length > 0;
         const links = fd.links.filter((t) => t.url && String(t.kind || kindWanted).toLowerCase() === kindWanted)
             .filter((t, i, a) => a.findIndex((x) => x.url === t.url) === i)
-            .map((t) => ({ url: t.url, quality: P.QUALITY_WORD.test(String(str(t.quality) || '')) ? `${String(t.quality)}p` : t.quality,
-                language: t.language, codec: t.codec, mode: t.mode, kind: t.kind }));
+            .map((t) => giveEntry({ url: t.url, quality: P.QUALITY_WORD.test(String(str(t.quality) || '')) ? `${String(t.quality)}p` : t.quality,
+                language: t.language, codec: t.codec, mode: t.mode, kind: t.kind }, t));
         if (!links.length) { if (anyItem) throw shapeError(s.label); return notListed(); }
-        return { kind: 'files', links: P.keepFiles(links, P.FILES_MAX, (m) => console.log(`${s.tag} ${m}`)), subtitles, proof };
+        return { kind: 'files', links: P.keepFiles(links, P.FILES_MAX, (m) => console.log(`${s.tag} ${m}`)), subtitles, proof, ...(entryOn ? { [ITEM]: item } : {}) };
     }
 
     /** True when `id` is one whole path segment (percent-decoded) or one whole query value of `url`. */
@@ -801,40 +961,88 @@ function create(record, opts, env) {
         const start = B.startOf(s.rec, s.run.blocks, s.d);
         const pin = s.d.pinnedBase ? s.d.pinnedBase(s.rec.id) : null;
         const env = pin ? null : B.envHost(startHost);
-        const order = K.walkOrder(pin, env || start, [start, ...B.fieldHosts(s.rec, s.d, startHost), ...list]);
-        const fails = []; let notHere = 0;
+        let order = K.walkOrder(pin, env || start, [start, ...B.fieldHosts(s.rec, s.d, startHost), ...list]);
+        // Wave 4: hostOrder may reorder the hosts, onHost gives values for one host, hostsFailed picks the error.
+        const stepsOn = STEPS.on(s);
+        if (stepsOn) order = await STEPS.hostOrder(s, s.stepCtx, order);
+        const fails = []; const errors = []; let notHere = 0; let skipped = null;
         for (const host of order) {
             if (s.signal && s.signal.aborted) break;
-            s.run.base = host;
+            if (stepsOn) {
+                // P0b A1: a part may skip a host; it is not asked and counts as neither a failure nor not here.
+                const v = await STEPS.onHost(s, s.stepCtx, host);
+                if (v.skip) { skipped = v.skip; continue; }
+                Object.assign(st.values, v.values);
+            }
+            // P0b A3: the source's own host, so walks that run at once never share one.
+            s.run.base = host; s.hostBase = host;
             let f;
             try { f = await findSteps(s, ids, st, steps, {}); } catch (e) {
                 if (B.isThrottle(e) || (e && e.code === 'TEMPLATE_VALUE')) throw e;
                 fails.push(`${host}: ${clean(s, String(e && e.message)).slice(0, 80)}`);
+                errors.push({ host, error: e });
                 continue;
             }
             if (f.notListed && f.notHere) { notHere++; continue; }
             if (f.notListed) { fails.push(`${host}: ${f.why || 'not listed'}`); continue; }
             return f;
         }
-        if (!fails.length) return notListed('the answer says not here');
+        if (!fails.length) return notListed(notHere || !skipped ? 'the answer says not here' : `every host skipped: ${skipped}`);
         const e = new Error(`${s.label}: every host failed for ${s.title.tmdbId}: ${fails.join('; ')}`.slice(0, 300));
         if (notHere) e.titleEmpty = true;
-        throw e;
+        if (!stepsOn) throw e;
+        // P0b A2: with a host that said not here, a part may end the walk as not listed.
+        const out = await STEPS.hostsFailed(s, s.stepCtx, { error: e, errors, notHere });
+        if (out instanceof Error) throw out;
+        return { ...notListed(out.notListed), notHere: true };
+    }
+
+    /**
+     * P0b B3: the value table the subtitle request of this answer fills from (a part's askSubtitles: {base}
+     * is the host it names), or null when a part says not to ask it. Without the point: st, as before.
+     */
+    async function subtitleState(s, st, found) {
+        if (!STEPS.on(s) || !STEPS.runs(s, 'askSubtitles')) return st;
+        const r = await STEPS.askSubtitles(s, s.stepCtx, found);
+        if (r === false) { console.log(`${s.tag} ${s.desc} subtitles: not asked (step part)`); return null; }
+        return r ? { ...st, lookup: (name) => (name === 'base' ? r.base : st.lookup(name)) } : st;
     }
 
     /** Spec 2.5: the subtitle request. Never fails the title. */
     async function subtitleRequest(s, ids, st, found) {
         const spec = s.source.subtitles;
         if (!spec || !spec.request) return found.subtitles;
+        const sx = await subtitleState(s, st, found);
+        if (!sx) return found.subtitles;
         try {
             // find.retry never repeats the subtitle request (engine3 SPEC 10 R10).
-            const r = await runStep(s, ids, st, { name: 'subtitles', ...spec.request }, { last: true, retry: false });
+            const r = await runStep(s, ids, sx, { name: 'subtitles', ...spec.request }, { last: true, retry: false });
             if (r.notListed) throw new Error(r.why || 'not listed');
             const list = at(r.root, pathFor(spec.list, s.title.type));
-            return P.subtitlesOf2(list, spec, urlBaseOf(spec.urlBase, st, r.url), found.subtitles);
+            return P.subtitlesOf2(list, spec, urlBaseOf(spec.urlBase, sx, r.url), found.subtitles);
         } catch (e) {
             console.log(`${s.tag} subtitles failed: ${clean(s, String(e && e.message)).slice(0, 80)}`);
             return found.subtitles;
+        }
+    }
+
+    /** P0b B1: link.rowWait (a promise of a row or null), taken once. A rejection fails that master as a failed read. */
+    async function rowWaitOf(link) {
+        const r = await link.rowWait;
+        delete link.rowWait;
+        if (r === null || r === undefined) return null;
+        if (!isObj(r) || typeof r.url !== 'string') throw new Error('step part: link.rowWait must give a row or null');
+        return r;
+    }
+
+    /** P0b: link.planWait (a promise of { language, drop, reason } or null) becomes link.plan. */
+    async function planOf(link) {
+        if (!link || !link.planWait) return;
+        const p = await link.planWait;
+        delete link.planWait;
+        if (p !== null && p !== undefined) {
+            if (!isObj(p)) throw new Error('step part: link.planWait must give a plan or null');
+            link.plan = p;
         }
     }
 
@@ -844,6 +1052,11 @@ function create(record, opts, env) {
         const isOriginal = (l) => originals.length > 0 && [l.mode, l.language].some((v) => originals.includes(String(v || '').trim().toLowerCase()));
         const fixed = s.source.fields && s.source.fields.languageValue ? knownLanguage(s.source.fields.languageValue) : null;
         return links.map((l) => {
+            // Wave 4: a step part's language plan (link.plan) decides the label.
+            if (l.plan) {
+                const planned = l.plan.drop ? null : knownLanguage(l.plan.language);
+                return { original: false, audioName: String(planned || l.language || 'Unknown').trim().slice(0, 40) || 'Unknown', language: planned };
+            }
             const stated = String(l.language || '').trim();
             const name = stated || fixed || 'Unknown';
             const original = isOriginal(l);
@@ -895,7 +1108,7 @@ function create(record, opts, env) {
         let rowHeaders = headers;
         // media.timeoutMs (wave 2 C7): the master read's own time limit.
         const mt = w2 && w2.mediaTimeoutMs ? { timeoutMs: w2.mediaTimeoutMs } : {};
-        const baseOrigin = (() => { try { return new URL(s.run.base).origin; } catch { return null; } })();
+        const baseOrigin = (() => { try { return new URL(B.hostOf(s)).origin; } catch { return null; } })();
         // hosts.relays.onlyListedOrigins (wave 2 W26): a master off the page host and the relays is read directly.
         const listed = () => { try { const o = new URL(link.url).origin; return o === baseOrigin || (found.relays || []).includes(o); } catch { return false; } };
         if (found.relays && !link.also && !(w2 && w2.onlyListedOrigins && !listed())) {
@@ -936,7 +1149,11 @@ function create(record, opts, env) {
                 masterSubtitles: w2.fromMaster ? { idPrefix: subSpec.idPrefix } : null } : {}) });
         if (!row) throw Object.assign(new Error(`${s.label} master has no variants`), { notPlayable: true });
         const fixed = s.source.fields && s.source.fields.languageValue ? knownLanguage(s.source.fields.languageValue) : null;
-        const lang = (link.language && (w2 && w2.statedText ? link.language : knownLanguage(link.language))) || fixed;
+        // P0b: a plan still being made (link.planWait) is waited for after the read, never before it.
+        if (link.planWait) await planOf(link);
+        // Wave 4: a step part's language plan (link.plan) replaces the stated language.
+        const lang = link.plan ? (link.plan.drop ? null : knownLanguage(link.plan.language))
+            : (link.language && (w2 && w2.statedText ? link.language : knownLanguage(link.language))) || fixed;
         // languages.stated (wave 2 W4): 'hint' needs a rendition to name it; 'oneRendition' only for one untagged rendition.
         if (w2 && w2.stated === 'hint') row = K.statedHint(row, link.language);
         else if (w2 && w2.stated === 'oneRendition') row = K.statedOneRendition(row, lang, (m) => console.log(`${s.tag} ${m}`));
@@ -965,7 +1182,7 @@ function create(record, opts, env) {
         const w2 = b.w2 || null;
         // Wave 1 review fault 3: the TMDB runtime is asked now but never waited for before the
         // masters (old engine 1 and catalogue-hls read the master first). A slow runtime costs no row.
-        // With waitInBudget it is waited for first, never past the budget (old HubCloud).
+        // With waitInBudget it is waited for first, never past the budget (the old server code).
         // lengthProof.fromAnswerOnly (wave 2 W19): the runtime is read only when a finished media playlist needs it.
         if (runtime && s.run.on && !(w2 && w2.fromAnswerOnly)) {
             if (waitIn) await B.inBudget(s, want());
@@ -1007,8 +1224,16 @@ function create(record, opts, env) {
         const hosts = s.run.on ? [] : (s.rec.hostRoutes || []).map((h) => h.host).filter(Boolean);
         const one = async (link) => {
             if (hosts.length && !hosts.includes(new URL(link.url).hostname)) console.log(`${s.tag} master on a new host ${new URL(link.url).hostname} for ${s.desc}`);
+            // P0b B1: a row a step part built from evidence it already holds (link.rowWait): no master read,
+            // byte check, masterRead or length read for it. Null: the normal read.
+            if (link.rowWait && STEPS.on(s)) {
+                const own = await rowWaitOf(link);
+                if (own) return { row: own, text: null, url: link.url, link, own: true };
+            }
             const started = fs && !found.relays && !link.also ? verifyOf(link.url) : null;
             const m = await masterRow(s, found, link, headers);
+            // Wave 4: masterRead, with the master text in hand (a throw fails this master).
+            if (STEPS.on(s)) m.row = await STEPS.masterRead(s, s.stepCtx, m);
             if (per && asSources) { m.verdict = w2 && w2.fromAnswerOnly ? await answerLength(m) : await B.lengthOf(s, m, await want(), found.readHeaders || headers); cut(); }
             if (fs && m.verdict !== 'mismatch') await verify(m, started);
             return m;
@@ -1036,12 +1261,15 @@ function create(record, opts, env) {
         }
         if (per && !asSources) {
             for (const x of results) {
-                if (!x.m) continue;
+                if (!x.m || x.m.own) continue;
                 x.m.verdict = await B.lengthOf(s, x.m, await want(), found.readHeaders || headers);
                 if (waitIn && s.signal && s.signal.aborted) { x.e = s.signal.reason; delete x.m; }
             }
         }
         const failures = results.filter((x) => x.e).map((x) => x.e);
+        // P0b D9: each master this source dropped on a failed read, with its status, for the step parts.
+        const drops = STEPS.on(s) ? failures.map((e) => ({ status: e && Number.isInteger(e.status) ? e.status : null, transient: K.isTransient(e) })) : null;
+        const withDrops = (x) => { if (drops && x && typeof x === 'object') MASTER_DROPS.set(x, drops); return x; };
         // The log names a failed master by its link index (engine 2) or its failure index (blocks on).
         if (found.links.length > 1) {
             const named = s.run.on ? failures.map((e, i) => [i, e]) : results.map((x, i) => [i, x.e]).filter(([, e]) => e);
@@ -1055,22 +1283,22 @@ function create(record, opts, env) {
             return Object.assign([], { droppedBy: [{ stage: null, reasons: { placeholder: read.length } }] });
         }
         // Wave 1 K7: no row and a master ended on a host 429: the last host 429 wins.
-        // sources.failedError 'generic' (wave 1 gate 2, old HubCloud): else a provider throttle,
+        // sources.failedError 'generic' (wave 1 gate 2, the old server code): else a provider throttle,
         // else the title's own stop, else "<label> has no verified playable source" with no status.
         if (!good.length && s.run.on && b.failedGeneric) {
             const stop = failures.filter((e) => e && e.hostThrottle).pop() || failures.find((e) => B.isThrottle(e));
-            if (stop) throw stop;
+            if (stop) throw withDrops(stop);
             if (s.signal && s.signal.aborted) throw s.signal.reason;
-            throw new Error(`${s.label} has no verified playable source`);
+            throw withDrops(new Error(`${s.label} has no verified playable source`));
         }
-        if (!good.length) throw failures.filter((e) => e && e.hostThrottle).pop() || failures.find((e) => !(e && e.hostSkip)) || failures[0];
+        if (!good.length) throw withDrops(failures.filter((e) => e && e.hostThrottle).pop() || failures.find((e) => !(e && e.hostSkip)) || failures[0]);
         let kept = good;
         if (per) {
             kept = good.filter((m) => m.verdict !== 'mismatch');
             // fromAnswerOnly: every link a length mismatch is not listed (the old rule for this check).
             if (!kept.length && w2 && w2.fromAnswerOnly && !failures.length && good.length === found.links.length) return rowsNotListed('every master is another length');
             if (!kept.length) {
-                // lengthProof.wrongFilm 'notListed' (review 2 F4, old HubCloud): no row, a wrong film and a
+                // lengthProof.wrongFilm 'notListed' (review 2 F4, the old server code): no row, a wrong film and a
                 // failed master is an error, never "not listed": the host 429 when a master ended on one,
                 // the title's own stop when it fired, else "no verified playable source".
                 if (failures.length && s.run.on && b.wrongFilmNotListed) {
@@ -1081,16 +1309,18 @@ function create(record, opts, env) {
                 }
                 return wrongFilm(s, good.length, { failed: failures.length > 0 });
             }
-        } else if (runtime) {
-            const rows = good.map((m) => m.row);
+        } else if (runtime && good.some((m) => !m.own)) {
+            // P0b B1: a step part's own row has no master text to measure.
+            const read2 = good.filter((m) => !m.own);
+            const rows = read2.map((m) => m.row);
             const iTel = rows.findIndex((r) => r.languages.includes('Telugu'));
-            const t = good[iTel >= 0 ? iTel : 0];
+            const t = read2[iTel >= 0 ? iTel : 0];
             const wanted = await want();
             const rc = await masterLength(s, t.text, t.url, wanted, found.readHeaders || headers);
             cut();
             if (rc.verdict === 'mismatch') {
                 console.log(`${s.tag} wrong film ${s.title.tmdbId}: ${Math.round(rc.seconds / 60)}m vs TMDB ${wanted}m; rows dropped`);
-                return wrongFilm(s, rows.length);
+                return wrongFilm(s, good.length);
             }
             if (rc.verdict === 'ok') { s.run.lengthOk = true; if (s.ev) s.ev.lengthOk = true; }
             if (rc.verdict === 'shorter') B.markShorter(s, t.row, rc.seconds, wanted);
@@ -1098,7 +1328,7 @@ function create(record, opts, env) {
         }
         const rows = kept.map((m) => m.row);
         // finish.fileLanguages (wave 2 W7): a row with no levels and no languages reads its file's own tags.
-        if (w2 && w2.fileLanguages) await fileLanguages(s, w2.fileLanguages, kept);
+        if (w2 && w2.fileLanguages) await fileLanguages(s, w2.fileLanguages, kept.some((m) => m.own) ? kept.filter((m) => !m.own) : kept);
         // sources.partialOn 'transient' (wave 2 W21): only a 5xx, timeout or network error makes the answer partial.
         const counted = w2 && w2.partialOn === 'transient' ? failures.filter(K.isTransient) : failures;
         if (asSources && counted.length) {
@@ -1106,7 +1336,7 @@ function create(record, opts, env) {
             if (counted.some((e) => B.isBudget(s, e)) && !counted.some((e) => !B.isBudget(s, e))) s.run.incomplete = true;
         }
         console.log(`${s.tag} ${s.desc}: ${rows.length} master(s) ` + rows.map((r) => `${r.quality}:${r.languages.join('/') || 'und'}`).join(','));
-        return rows;
+        return withDrops(rows);
     }
 
     async function fileLanguages(s, spec, kept) {
@@ -1177,6 +1407,15 @@ function create(record, opts, env) {
     async function titleSteps(s0, ids) {
         const b = s0.run.blocks;
         const st = titleState(s0, ids);
+        // Wave 4: step parts run only when this record uses one (STEPS.on); else nothing below changes.
+        const stepsOn = STEPS.on(s0);
+        if (stepsOn) {
+            s0.stepCtx = Object.freeze({ ids, trial: Boolean(opts.trial), value: null, as: null, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true) });
+            const sess = await STEPS.session(s0, s0.stepCtx);
+            if (sess && sess.notListed) return quietNotListed(s0, sess.notListed);
+            if (sess && sess.values) Object.assign(st.values, sess.values);
+        }
+        let askList = null;
         const steps = stepsOf(s0.source);
         const ask = b.sources && isObj(b.sources.askEach) ? b.sources.askEach : null;
         const split = ask ? Math.max(0, steps.findIndex((x) => x.name === ask.fromStep)) : steps.length;
@@ -1205,28 +1444,48 @@ function create(record, opts, env) {
             return { links: before.links - f.links.length, subs: before.subs - f.subtitles.length };
         };
 
-        const tail = async (value, cancel) => {
-            const sv = B.forSource(s0, cancel);
+        // sources.askEach.playbackHeaders (wave 1 K6): a source's own set replaces source.playbackHeaders.
+        const pageSetOf = (value) => (ask && ask.playbackHeaders && isObj(ask.playbackHeaders[value]) ? ask.playbackHeaders[value] : s0.source.playbackHeaders);
+        // more (part modes only): { at } the place of a source a part added (A5); { outliveMs } its own time limit (A6).
+        const tail = async (value, cancel, done = null, more = null) => {
+            const base = more && more.outliveMs ? outlived(s0, more.outliveMs, more.wasCut || (() => false)) : s0;
+            const sv = B.forSource(base, cancel);
             const s = sv === s0 ? { ...s0 } : sv;
             s.ev = { moved: null, id: false, lengthOk: false };   // R6-a: this source's proof
             // Its place in the askEach list (lengthProof.wrongFilm reads it).
-            s.sourceIndex = ask ? ask.list.indexOf(value) : 0;
+            s.sourceIndex = more && more.at != null ? more.at : ask ? (askList || ask.list).indexOf(value) : 0;
             let stx = st;
             if (ask) {
                 stx = titleState(s, ids);
                 Object.assign(stx.values, st.values, { [ask.as]: value });
                 // A move reached by the steps before askEach is adopted by each source at its pick (as the app).
                 if (st.move) stx.move = st.move;
+                if (st.titleProof) stx.titleProof = st.titleProof;
             }
             const w2 = b.w2 || null;
-            const findOnce = async () => {
+            // C5: pageHeaders() is the filled page set this source's reads start from (askEach.playbackHeaders, else playbackHeaders).
+            if (stepsOn) s.stepCtx = Object.freeze({ ids, trial: Boolean(opts.trial), value: ask ? value : null, as: ask ? ask.as : null, values: stx.values,
+                fillHeaders: (h) => P.fillHeaders(s, stx, h, true), pageHeaders: () => ({ ...P.fillHeaders(s, stx, pageSetOf(value), true) }) });
+            // P0b: askValues gives this ask's own values before its first request.
+            if (stepsOn && ask) Object.assign(stx.values, await STEPS.askValues(s, s.stepCtx, value));
+            const findPlain = async () => {
                 try {
                     if (w2 && w2.walk) return await walkHosts(s, ids, stx, steps, w2.walk);
                     return await findSteps(s, ids, stx, steps, ask ? { from: split, ...common } : {});
                 } catch (e) { return tagValue(e); }
             };
+            // Wave 4: onAnswer sees each answer that holds links, before the engine's checks of it.
+            const findOnce = async () => {
+                const f = await findPlain();
+                // P0b: sourceDone once per source, when its find ends and before its onAnswer and reads.
+                if (done) await done(f);
+                return stepsOn && f && Array.isArray(f.links) && !f.notListed && !f.plainEmpty && !f.dropped ? STEPS.onAnswer(s, s.stepCtx, f) : f;
+            };
             // finish.subtitles (wave 2 W8): the subtitle request starts beside the find steps.
-            const early = w2 && w2.finishSubtitles && s.source.subtitles && s.source.subtitles.request ? subtitlesEarly(s, ids, stx) : null;
+            const earlyOn = Boolean(w2 && w2.finishSubtitles && s.source.subtitles && s.source.subtitles.request);
+            // P0b B3: with a part's askSubtitles it starts after the find, so the part may skip it or name its host.
+            const subsAsked = earlyOn && stepsOn && STEPS.runs(s, 'askSubtitles');
+            let early = earlyOn && !subsAsked ? subtitlesEarly(s, ids, stx) : null;
             const found = await findOnce();
             if (found.notListed) return quietNotListed(s, found.why || 'not in its answer');
             if (found.plainEmpty) { console.log(`${s.tag} no links in the answer for ${s.desc}`); return []; }
@@ -1243,14 +1502,19 @@ function create(record, opts, env) {
                 if (runtimeOn(s)) found.proof = 'runtime';
                 else return quietNotListed(s, 'no id to prove the title');
             }
-            if (!early) found.subtitles = await subtitleRequest(s, ids, stx, found);
+            if (subsAsked) { const sx = await subtitleState(s, stx, found); if (sx) early = subtitlesEarly(s, ids, sx); }
+            if (!earlyOn) found.subtitles = await subtitleRequest(s, ids, stx, found);
+            // P0b: file and listed rows are labelled at once, so a plan still being made is waited for here.
+            if (stepsOn && found.kind !== 'master') for (const l of found.links) await planOf(l);
             // Fix brief R1: a link or subtitle that holds a secret is dropped before any read.
             const first = screen(s, found);
             dropped.rows += first.links; dropped.subs += first.subs;
             if (!found.links.length) throw secretDropError(s, dropped);
             // sources.askEach.playbackHeaders (wave 1 K6): this source's own set replaces source.playbackHeaders.
-            const own = ask && ask.playbackHeaders && isObj(ask.playbackHeaders[value]) ? ask.playbackHeaders[value] : null;
-            const headers = P.fillHeaders(s, stx, own || s.source.playbackHeaders, true);
+            let headers = P.fillHeaders(s, stx, pageSetOf(value), true);
+            // P0b C1: onAnswer may give this source's own header set (found.headers): it replaces the page playback
+            // headers for every read of its links (head read, master read, length read, byte check) and its rows.
+            if (stepsOn && found.headers !== undefined) headers = STEPS.partHeaders(found.headers);
             const readHeaders = B.readHeadersOf(s, stx, headers);
             let rows;
             if (found.kind === 'master') {
@@ -1267,11 +1531,14 @@ function create(record, opts, env) {
                     if (!f2.links.length) throw secretDropError(s, dropped);
                     return f2;
                 };
-                rows = await readMasters(s, found, headers, Boolean(b.sources && !ask), refind);
+                // P0b A9: an error while reading the links is a read error (firstErrorStops 'find' moves on).
+                rows = await readMasters(s, found, headers, Boolean(b.sources && !ask), refind).catch((e) => { throw B.markRead(e); });
             } else {
-                rows = found.listed ? W3().listedRows(s, found, headers) : await readFiles(s, found, headers);
+                rows = found.listed ? W3().listedRows(s, found, headers) : await readFiles(s, found, headers).catch((e) => { throw B.markRead(e); });
                 if (s.run.on && Array.isArray(rows) && !rows.notListed && !rows.titleMiss) rows.forEach((r) => B.rowFields(s, r, null, headers));
             }
+            // Wave 4: rowOf then checkRow on this source's rows (same list back).
+            if (stepsOn && Array.isArray(rows) && rows.length && !rows.titleMiss && !rows.notListed) await STEPS.sourceRows(s, s.stepCtx, rows);
             if (early && Array.isArray(rows) && rows.length && !rows.titleMiss && !rows.notListed) await subtitlesFinish(s, w2.finishSubtitles, early, rows);
             if (!rows.titleMiss && !rows.notListed) {
                 rows.proof = found.proof;
@@ -1281,9 +1548,136 @@ function create(record, opts, env) {
             return rows;
         };
 
-        const rows = ask
-            ? await B.runSources(s0, b.sources.mode, b.sources.afterMs, ask.list.map((v) => (cancel) => tail(v, cancel)), { firstErrorStops: b.sources.firstErrorStops })
-            : await tail(null);
+        const runAsks = async () => {
+            let plan = { mode: b.sources.mode, afterMs: b.sources.afterMs, as: ask.as, list: [...ask.list], firstErrorStops: b.sources.firstErrorStops === 'find' ? 'find' : Boolean(b.sources.firstErrorStops) };
+            // P0b: askPlan also sees the answer of the steps before askEach.fromStep (null when none).
+            if (stepsOn) plan.answer = common.root;
+            // Wave 4: askPlan may change the plan; a part's own mode runs the sources itself.
+            if (stepsOn) plan = await STEPS.askPlan(s0, s0.stepCtx, plan);
+            askList = plan.list;
+            if (!stepsOn) {
+                const runs = plan.list.map((v) => (cancel) => tail(v, cancel));
+                return B.runSources(s0, plan.mode, plan.afterMs, runs, { firstErrorStops: plan.firstErrorStops });
+            }
+            // P0b: a list given at run time may be empty: nothing to ask.
+            if (!plan.list.length) return Object.assign([], { notListed: true, why: 'no source to ask' });
+            // plan.whenEmpty: values asked (all at once) only when the first round gives no row.
+            const later = Array.isArray(plan.whenEmpty) ? plan.whenEmpty.filter((v) => !plan.list.includes(v)) : [];
+            askList = [...plan.list, ...later];
+            const first = await askRound(plan, plan.list, plan.mode).then((rows) => ({ rows }), (e) => ({ e }));
+            if (!later.length || (first.rows && first.rows.length) || (first.e && B.isThrottle(first.e))) {
+                if (first.e) throw first.e;
+                return first.rows;
+            }
+            const partialBefore = s0.run.partial;
+            const second = await askRound(plan, later, 'all').then((rows) => ({ rows }), (e) => ({ e }));
+            if (second.rows && second.rows.length) {
+                // The first round failed somewhere: the answer is partial (as a failed source in one round).
+                if (first.e || partialBefore) s0.run.partial = true;
+                return second.rows;
+            }
+            if (first.e) throw first.e;
+            if (second.e) throw second.e;
+            return first.rows;
+        };
+
+        // A6: { outlive: ms } of a part mode's run, checked; `at`: the place of a source a part added (A5).
+        const runMore = (o, own, at, wasCut) => {
+            if (o === undefined || o === null) return at == null ? null : { at };
+            const ms = o && o.outlive;
+            if (!own || !isObj(o) || Object.keys(o).some((k) => k !== 'outlive') || !Number.isInteger(ms) || ms < 1 || ms > OUTLIVE_MAX_MS) {
+                throw new Error(`${s0.label}: step part: a run takes null or { outlive: whole ms 1 to ${OUTLIVE_MAX_MS} } (part modes only)`);
+            }
+            return { at, outliveMs: ms, wasCut };
+        };
+
+        // P0b: one round of asks with step parts on: the ask phase, sourceDone per source, the mode.
+        const askRound = async (plan, list, mode) => {
+            const own = STEPS.modeRunner(s0, s0.stepCtx, mode);
+            const parallel = own ? plan.parallel !== false : !['inTurn', 'hedge'].includes(mode);
+            const ph = STEPS.startPhase(s0, list, parallel);
+            const ctxOf = (v) => Object.freeze({ ids, trial: Boolean(opts.trial), value: v, as: ask.as, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true) });
+            const infoOf = (i, f) => {
+                const ok = Boolean(f && !f.error && Array.isArray(f.links) && f.links.length && !f.notListed && !f.plainEmpty && !f.dropped);
+                return { value: list[i], ok, links: ok ? f.links : [], error: f && f.error ? f.error : null };
+            };
+            // The find of source i ended (or the phase cut it).
+            const lateFind = new Map();
+            const doneOf = (i) => async (f) => {
+                if (ph.done.has(i)) {
+                    // R7: a cut source's own find end is kept for its one late call (endOf).
+                    if (ph.done.get(i).cut && !(f && f.cut) && !lateFind.has(i)) lateFind.set(i, infoOf(i, f));
+                    return;
+                }
+                const info = { ...infoOf(i, f), ...(f && f.cut ? { cut: true } : {}) };
+                ph.done.set(i, info);
+                await STEPS.sourceDone(s0, ctxOf(list[i]), info);
+                if (ph.done.size === list.length) ph.phase.end('all done');
+            };
+            // Source i ended (rows or a throw). R7 + D5: a source the phase cut gets one more sourceDone, marked
+            // late, with what its find gave and the rows it built (onAnswer, reads, rowOf, checkRow ran with the
+            // same ctx.title), whether the title has returned or not.
+            const lateSeen = new Set();
+            const endOf = async (i, rows, e) => {
+                if (!ph.done.has(i)) return doneOf(i)(e ? { error: e } : { links: [] });
+                if (!ph.done.get(i).cut || lateSeen.has(i)) return undefined;
+                lateSeen.add(i);
+                const found = lateFind.get(i) || infoOf(i, { error: e || null });
+                // Nothing waits for a cut source any more: a part's throw here is logged, never lost silently.
+                return STEPS.sourceDone(s0, ctxOf(list[i]), { ...found, error: found.error || e || null, rows: !e && Array.isArray(rows) ? [...rows] : [], drops: [...(lateDrops.get(i) || [])], late: true })
+                    .catch((x) => console.log(`${s0.tag} late source ${list[i]}: step part sourceDone failed: ${clean(s0, String(x && x.message)).slice(0, 120)}`));
+            };
+            // A source still open when the phase ends is done as cut (it may answer later: a late answer).
+            ph.phase.ended.then(() => {
+                list.forEach((v, i) => {
+                    if (!ph.done.has(i)) doneOf(i)({ cut: true, error: Object.assign(new Error(`${s0.label} source ${v} cut by the phase end`), { name: 'AbortError' }) }).catch(() => {});
+                });
+            });
+            // throttleScope 'item' (a part asks for it): a throttle answer fails that source only; else one throttle for the provider.
+            const scoped = (e) => (plan.throttleScope === 'item' && B.isThrottle(e)
+                ? Object.assign(new Error(e.message), { status: e.status, retryAfter: e.retryAfter, itemThrottle: true }) : e);
+            // A part mode may give a run { outlive: ms } (A6): the source then reads on its own limit, not the
+            // title's; what it finds after the title returned comes back through the late sourceDone.
+            const cutAt = (i) => () => Boolean(ph.done.has(i) && ph.done.get(i).cut);
+            // P0b D9: master drops of a source read on time count for the call (ctx.masterDrops); a cut source's
+            // go on its late sourceDone.
+            const lateDrops = new Map();
+            const noteDrops = (i, x) => {
+                const d = x && typeof x === 'object' ? MASTER_DROPS.get(x) : null;
+                if (!d) return;
+                if (cutAt(i)()) lateDrops.set(i, d); else STEPS.noteDrops(s0, d);
+            };
+            const runOf = (v, i, at = null) => (cancel, o) => tail(v, cancel, doneOf(i), runMore(o, own, at, cutAt(i))).then(async (rows) => {
+                noteDrops(i, rows);
+                await endOf(i, rows, null);
+                return rows;
+            }, async (e) => {
+                noteDrops(i, e);
+                await endOf(i, null, e);
+                throw scoped(e);
+            });
+            list = [...list];
+            const runs = list.map((v, i) => runOf(v, i));
+            // A5: a part mode may add a source while the phase runs (an answer named one not in the list).
+            let open = true;
+            if (own) {
+                runs.add = (v) => {
+                    if (typeof v !== 'string' || !v || v.length > 200) throw new Error(`${s0.label}: step part: runs.add takes a value`);
+                    if (list.includes(v)) return null;
+                    if (!open) throw new Error(`${s0.label}: step part: runs.add after the mode returned`);
+                    list.push(v);
+                    ph.addName(v);
+                    const run = runOf(v, list.length - 1, (askList || ask.list).length + list.length - 1);
+                    runs.push(run);
+                    return run;
+                };
+            }
+            try {
+                return own ? await own(runs, { ...plan, list, mode }) : await B.runSources(s0, mode, plan.afterMs, runs, { firstErrorStops: plan.firstErrorStops });
+            } finally { open = false; ph.phase.end('sources done'); }
+        };
+        const rows = ask ? await runAsks() : await tail(null);
+        if (Array.isArray(rows) && rows.notListed && !rows.length && rows.why === 'no source to ask') return quietNotListed(s0, rows.why);
         if (Array.isArray(rows) && !rows.length && rows.droppedBy) return droppedAll(s0, rows.droppedBy);
         // With blocks on, a not-listed or wrong-film answer leaves as it is (engine 3); with none on,
         // it passes the secret screen as in engine 2.
@@ -1293,7 +1687,76 @@ function create(record, opts, env) {
         if (Array.isArray(out) && out.length && s0.run.partial) {
             out.upstreamError = s0.run.incomplete ? `${s0.label}: lookup incomplete` : `${s0.label}: some sources were unavailable`;
         }
-        return out;
+        // Wave 4: finishRows sees the title's rows after the engine's partial text.
+        return stepsOn && Array.isArray(out) ? STEPS.finishRows(s0, s0.stepCtx, out) : out;
+    }
+
+    /**
+     * P0b B5 reload: one ask of one title. The steps for one askEach value (or the record's one ask when it
+     * has no askEach), on the record's host walk, with the record's limits: no other source, no plan, no read,
+     * no row, no sourceDone, no cool-down check. Step parts see session, askValues, hostOrder, onHost,
+     * onReply and hostsFailed as in a title; the phase holds this one value. Gives { item, links, answerUrl }
+     * (item: the answer item, frozen, only with step parts on; else null) or { notListed, why }. Throws as
+     * a find does (a throttle, every host failed).
+     */
+    async function askOnce(tmdbId, mediaType = 'movie', season = null, episode = null, value = null) {
+        const rec = current();
+        if (D.on(rec.source) || profileOf(rec.source.engine).find !== 'requests') throw new Error(`${rec.label || rec.id}: one ask needs a record with request steps`);
+        try { return await askOnceRun(String(tmdbId), mediaType === 'movie' ? 'movie' : 'tv', season, episode, value); } catch (e) {
+            throw scrubError(e, P.secretValuesOf(current(), deps()), { record: current() });
+        }
+    }
+    async function askOnceRun(tmdbId, type, season, episode, value) {
+        const accepts = current().source.accepts || {};
+        if (!accepts[type] || (type === 'tv' && !(season && episode))) return notListed(`no ${type} ask`);
+        const s = setup(type, season, episode, tmdbId);
+        const start = await titleIds(s);
+        if (start.rows) return notListed(start.rows.why || 'no title ids');
+        const { ids } = start;
+        const st = titleState(s, ids);
+        const b = s.run.blocks || {};
+        const ask = b.sources && isObj(b.sources.askEach) ? b.sources.askEach : null;
+        if (ask ? (typeof value !== 'string' || !value) : value != null) return notListed('not an ask of this record');
+        const stepsOn = STEPS.on(s);
+        const ctxOf = (state, v) => Object.freeze({ ids, trial: Boolean(opts.trial), value: v, as: ask && v != null ? ask.as : null, values: state.values,
+            fillHeaders: (h) => P.fillHeaders(s, state, h, true) });
+        if (stepsOn) {
+            s.stepCtx = ctxOf(st, null);
+            const sess = await STEPS.session(s, s.stepCtx);
+            if (sess && sess.notListed) return notListed(sess.notListed);
+            if (sess && sess.values) Object.assign(st.values, sess.values);
+        }
+        const steps = stepsOf(s.source);
+        const split = ask ? Math.max(0, steps.findIndex((x) => x.name === ask.fromStep)) : 0;
+        let common = {};
+        let stx = st;
+        let ph = null;
+        try {
+            for (let i = 0; i < split; i++) {
+                const r = await stepAt(s, ids, st, steps[i], false);
+                if (r.notListed) return r;
+                if (r.dropped) return notListed(`${steps[i].name} dropped`);
+                common = { root: r.root, answerUrl: r.url };
+            }
+            if (ask) {
+                stx = titleState(s, ids);
+                Object.assign(stx.values, st.values, { [ask.as]: value });
+                if (st.move) stx.move = st.move;
+                if (stepsOn) {
+                    ph = STEPS.startPhase(s, [value], false);
+                    s.stepCtx = ctxOf(stx, value);
+                    Object.assign(stx.values, await STEPS.askValues(s, s.stepCtx, value));
+                }
+            }
+            const w2 = b.w2 || null;
+            const f = w2 && w2.walk ? await walkHosts(s, ids, stx, steps, w2.walk) : await findSteps(s, ids, stx, steps, ask ? { from: split, ...common } : {});
+            if (f.notListed) return notListed(f.why || 'not in its answer');
+            if (f.dropped || f.plainEmpty || !Array.isArray(f.links)) return notListed('no usable answer');
+            return { item: f.item || null, links: f.links, answerUrl: f.answerUrl || null };
+        } catch (e) {
+            if (e && e.code === 'TEMPLATE_VALUE') return notListed(`no ${String(e.placeholder || 'value').replace(/^v\./, '')}`);
+            throw e;
+        } finally { if (ph) ph.phase.end('one ask'); }
     }
 
     // delegate (wave 3): one runner per resolver, built on first use; a failing child is named.
@@ -1304,7 +1767,8 @@ function create(record, opts, env) {
     }
     const resolve = async (ctx) => D.blameChild(current(), await fromLegacy(resolveTitle)(ctx));
     // find and readHost: the engine 1 finder and host read (find(s, ids), readHost(s, found, refind)).
-    return { resolve, resolveTitle, find: findOne, readHost, setup };
+    // askOnce (P0b B5): one ask of one title, for the inline playlist reload.
+    return { resolve, resolveTitle, find: findOne, readHost, setup, askOnce };
 }
 
 module.exports = { create, profileOf, PROFILES };

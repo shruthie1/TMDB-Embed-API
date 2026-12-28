@@ -141,6 +141,10 @@ async function searchCastle(secKey, keyword) {
     return castleSafeParse(decryptCastle(cipher, secKey));
 }
 
+// The app's sign value. The engine record names it as a private field ({private.apkSignKey}); this server
+// code supplies it (lib/providers/privateConfig.js), and env PROVIDER_PRIVATE_CASTLETV_APKSIGNKEY overrides it.
+const PRIVATE_CONFIG = Object.freeze({ apkSignKey: 'ED0955EB04E67A1D9F3305B95454FED485261475' });
+
 async function getCastleDetails(secKey, movieId) {
     const url = `${castleBase()}/film-api/${apiVersion('details')}/movie?channel=${CHANNEL}&clientType=${CLIENT}&lang=${LANG}&movieId=${movieId}&packageName=${PKG}`;
     const res = await castleRequest(url);
@@ -154,7 +158,7 @@ async function getVideoByLanguage(secKey, movieId, episodeId, languageId, resolu
         appMarket: 'GuanWang',
         clientType: CLIENT,
         woolUser: 'false',
-        apkSignKey: 'ED0955EB04E67A1D9F3305B95454FED485261475',
+        apkSignKey: PRIVATE_CONFIG.apkSignKey,
         androidVersion: '13',
         movieId,
         episodeId,
@@ -179,7 +183,7 @@ async function getVideoShared(secKey, movieId, episodeId, resolution) {
         appMarket: 'GuanWang',
         clientType: CLIENT,
         woolUser: 'false',
-        apkSignKey: 'ED0955EB04E67A1D9F3305B95454FED485261475',
+        apkSignKey: PRIVATE_CONFIG.apkSignKey,
         androidVersion: '13',
         movieId,
         episodeId,
@@ -905,4 +909,4 @@ function matchCastleRow(rows, title, { year = null, series = false } = {}) {
     return hit;
 }
 
-module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, _deriveKey: deriveKey, _internal: { matchCastleRow, matchCastleRows, otherNames, matchByOtherNames, pickSameTitle, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };
+module.exports = { getCastletvStreams, UPSTREAM, CONFIG_DEFAULTS, PRIVATE_CONFIG, _deriveKey: deriveKey, _internal: { matchCastleRow, matchCastleRows, otherNames, matchByOtherNames, pickSameTitle, castleYear, castleBase, apiVersion, dropReason, withFileLanguages, fileLanguagesNow, readColdFiles, _fileVerdicts: fileVerdicts, _rememberVerdict: rememberVerdict, FILE_VERDICTS_MAX } };

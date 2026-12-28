@@ -36,6 +36,9 @@ const SUB_KEYS_V2 = Object.freeze(['list', 'url', 'language', 'languageHint', 'l
 // Header names a record may not set (review F9), and Content-Type (the engine sets it).
 const BAD_HEADER = /^(cookie|set-cookie|authorization|proxy-authorization|host|content-length|transfer-encoding|connection|range|content-type)$/i;
 const SECRET_REF = /^[A-Z][A-Z0-9_]{2,39}$/;
+// Headers per set; a record's request sets may go up to the ceiling (source.requestHeadersMax, wave 4 decision 1).
+const HEADERS_MAX = 10;
+const REQUEST_HEADERS_CEILING = 16;
 const ID_TOKENS = ['{tmdb}', '{imdb}'];
 // Built-ins per place.
 const URL_BUILTINS = template.V2_BUILTINS;
@@ -165,11 +168,29 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
     const usedSecrets = new Set(v3 ? v3.secretsUsed(orig) : []);
     // Wave 3 heal.fields: {heal.<field>} in a find request header only.
     const healedNames = v3 ? v3.healedNames(orig) : [];
+    // P0b: {v.<name>?} is query text a step part gives (queryValues), in a request address only.
+    const queryNames = v3 ? v3.queryValues(orig) : [];
+    // P0b D7: {config.<field>.<key>} in a find request address only, for keys source.configFields declares.
+    const configNames = v3 ? v3.configNames(orig) : [];
+    const usedConfigs = new Set();
+    // {private.<field>}: a private config field (source.privateFields), in a request body field or header only.
+    const privateNames = v3 ? v3.privateNames(orig) : [];
+    const usedPrivates = new Set();
+    const FIND_ADDRESS = /^source\.(requests\.\d+\.url|requestUrls)(\.(movie|tv))?$/;
     const tpl = (field, v, { builtins = URL_BUILTINS, values = [], secrets = secretNames, healed = [], kind = 'raw' } = {}) => {
         if (typeof v !== 'string' || !v || v.length > 300 || /[\u0000-\u001f\u007f]/.test(v)) return c.err(field, 'must be text up to 300 characters');
+        if (v.includes('?}')) {
+            for (const m of v.matchAll(/\{v\.([^{}?]*)\?\}/g)) {
+                if (kind !== 'url' || !queryNames.includes(m[1]) || !values.includes(m[1])) return c.err(field, `{v.${m[1]}?}: only query text a step part gives, in a request address`);
+            }
+            v = v.replace(/\{v\.[^{}?]*\?\}/g, '');
+            if (v.includes('?}')) return c.err(field, 'unknown placeholder');
+        }
         let used;
-        try { used = template.scanV2(v, { builtins, values, secrets, healed: kind === 'url' ? [] : healed }); } catch (e) { return c.err(field, e.message); }
-        for (const n of used) if (n.startsWith('secret.')) usedSecrets.add(n.slice(7));
+        const configs = kind === 'url' && FIND_ADDRESS.test(field) ? configNames : [];
+        const privates = kind === 'url' ? [] : privateNames;
+        try { used = template.scanV2(v, { builtins, values, secrets, healed: kind === 'url' ? [] : healed, configs, privates }); } catch (e) { return c.err(field, e.message); }
+        for (const n of used) if (n.startsWith('secret.')) usedSecrets.add(n.slice(7)); else if (n.startsWith('config.')) usedConfigs.add(n.slice(7)); else if (n.startsWith('private.')) usedPrivates.add(n.slice(8));
         if (kind === 'url') {
             // Fix brief C1: a {v.<name>} that starts the address is filled raw (template.fillV2),
             // so a site may hand out the next address. The run-time guard checks it (https only,
@@ -190,10 +211,12 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
             else tpl(`${field}.${k}`, x, { ...opts, kind: 'url' });
         }
     };
-    const headerSet = (field, v, opts) => {
+    // Request header sets (not playbackHeaders) take the record's own cap.
+    const requestCap = v3 ? v3.requestHeadersMax(orig) : HEADERS_MAX;
+    const headerSet = (field, v, opts, max = HEADERS_MAX) => {
         if (!isObj(v)) return c.err(field, 'must be an object of header names and values');
         const entries = Object.entries(v);
-        if (entries.length > 10) return c.err(field, 'at most 10 headers');
+        if (entries.length > max) return c.err(field, `at most ${max} headers`);
         let looksSecret = () => false;
         try { looksSecret = require('../../lib/providers/schema').looksSecret; } catch { /* schema not loadable here: names still checked */ }
         for (const [k, x] of entries) {
@@ -201,7 +224,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
             if (!/^[A-Za-z0-9-]{1,40}$/.test(k)) { c.err(hf, 'bad header name'); continue; }
             if (BAD_HEADER.test(k)) { c.err(hf, 'this header is set by the engine or refused (Cookie, Authorization, Host, Content-Length, Content-Type, Transfer-Encoding, Connection, Range)'); continue; }
             if (typeof x !== 'string' || x.length > 300 || /[\r\n\u2028\u2029\u0000-\u001f\u007f]/.test(x)) { c.err(hf, 'value must be one line up to 300 characters'); continue; }
-            const viaSecret = x.includes('{secret.');
+            const viaSecret = x.includes('{secret.') || x.includes('{private.');
             if (!viaSecret && (/key|token|secret|passw|session|signature|auth|cookie|bearer|credential/i.test(k) || looksSecret(x))) { c.err(hf, 'looks like a secret: name it in source.secrets and use {secret.<name>}'); continue; }
             if (x.includes('{') || x.includes('}')) tpl(hf, x, opts);
         }
@@ -234,7 +257,8 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
 
     // ---- the keys ----
     const engineNo = Number.isInteger(source.engine) ? source.engine : 2;
-    const taken = [];          // every value name taken, in step order
+    // every value name taken, in step order; wave 4: names a step part gives before the first step
+    const taken = v3 ? [...v3.valuesBefore(orig)] : [];
     for (const [k, v] of Object.entries(source)) {
         const field = f(k);
         if (k === 'budgetMs' || k === 'stepTimeoutMs') { c.err(field, `not with engine ${engineNo}: set limits.${k} (clamped)`); continue; }
@@ -261,7 +285,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
                 break;
             case 'requestHeaders':
                 if (source.requests !== undefined) { c.err(field, 'not together with requests: each step has headers'); break; }
-                headerSet(field, v, {});
+                headerSet(field, v, {}, requestCap);
                 break;
             case 'requests': {
                 if (!Array.isArray(v) || v.length < 1 || v.length > 3) { c.err(field, 'a list of 1 to 3 steps'); break; }
@@ -277,7 +301,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
                     if (ask && ask.at === i) taken.push(ask.as);
                     const opts = { values: [...taken] };
                     if (s.url === undefined) c.err(`${sf}.url`, 'required'); else urlSpec(`${sf}.url`, s.url, opts);
-                    if (s.headers !== undefined) headerSet(`${sf}.headers`, s.headers, { ...opts, healed: healedNames });
+                    if (s.headers !== undefined) headerSet(`${sf}.headers`, s.headers, { ...opts, healed: healedNames }, requestCap);
                     if (method === 'POST' && s.body === undefined) c.err(`${sf}.body`, 'required for POST');
                     if (method !== 'POST' && s.body !== undefined) c.err(`${sf}.body`, 'only with POST');
                     if (s.body !== undefined) bodySpec(`${sf}.body`, s.body, opts);
@@ -376,7 +400,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
                     if (!['GET', 'POST'].includes(method)) c.err(`${rf}.method`, "'GET' or 'POST'");
                     const opts = { values: taken };
                     if (r.url === undefined) c.err(`${rf}.url`, 'required'); else urlSpec(`${rf}.url`, r.url, opts);
-                    if (r.headers !== undefined) headerSet(`${rf}.headers`, r.headers, opts);
+                    if (r.headers !== undefined) headerSet(`${rf}.headers`, r.headers, opts, requestCap);
                     if (method === 'POST' && r.body === undefined) c.err(`${rf}.body`, 'required for POST');
                     if (method !== 'POST' && r.body !== undefined) c.err(`${rf}.body`, 'only with POST');
                     if (r.body !== undefined) bodySpec(`${rf}.body`, r.body, opts);
@@ -446,7 +470,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
             for (const [where, u] of urls) if (isObj(u) && !u[t]) c.err(`${where}.${t}`, `required: accepts.${t} is true`);
         }
         // Proof (spec 6). checks.runtime is record level: assertRunnable applies it.
-        const chose = chooseProves(source) || Boolean(v3 && (v3.idOnPageProves(orig) || v3.addressProves(orig)));
+        const chose = chooseProves(source) || Boolean(v3 && (v3.idOnPageProves(orig) || v3.addressProves(orig) || v3.titleMatchProves(orig)));
         if (source.accepts.tv && !titleIdFor(source, 'tv') && !chose) c.err(f('pick.titleId'), 'a series needs proof: pick.titleId, or a choose.where comparing with {tmdb} or {imdb}');
     }
     for (const n of secretNames) if (!usedSecrets.has(n) && !(isObj(source.hooks) && Object.keys(source.hooks).length)) c.err(`${f('secrets')}.${n}`, 'not used by any template or hook');
@@ -459,6 +483,17 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
     const why = "not 'answer' when the request it resolves against has a secret in its address: a link resolved there would carry the secret";
     if (isObj(source.fields) && source.fields.urlBase === 'answer' && findSecret) c.err(f('fields.urlBase'), why);
     if (isObj(source.subtitles) && source.subtitles.urlBase === 'answer' && (findSecret || subSecret)) c.err(f('subtitles.urlBase'), why);
+    // P0b D7: a config value stays out of rows: no link resolves against an address that holds one,
+    // and every declared key is used.
+    if (configNames.length) {
+        const configIn = (u) => (isObj(u) ? Object.values(u) : [u]).some((t) => typeof t === 'string' && t.includes('{config.'));
+        const findConfig = Array.isArray(source.requests) ? source.requests.some((st) => isObj(st) && configIn(st.url)) : configIn(source.requestUrls);
+        const cwhy = "not 'answer' when a find request has a {config.<field>.<key>} in its address: a link resolved there would carry the config value";
+        if (findConfig && isObj(source.fields) && source.fields.urlBase === 'answer') c.err(f('fields.urlBase'), cwhy);
+        if (findConfig && isObj(source.subtitles) && source.subtitles.urlBase === 'answer') c.err(f('subtitles.urlBase'), cwhy);
+        for (const n of configNames) if (!usedConfigs.has(n)) c.err(f(`configFields.${n}`), 'not used by any find request address');
+    }
+    for (const n of privateNames) if (!usedPrivates.has(n)) c.err(f(`privateFields.${n}`), 'not used by any request body field or header');
 }
 
 /** Wave 1 K4: a fields value (string or { movie, tv }) that holds a placeholder. */
@@ -490,6 +525,7 @@ function ownsSecretRef(id, ref) {
 /** Record-level rules for engine 2 (assertRunnable): secrets stay on the server; film proof with checks.runtime. */
 function checkRecordV2(c, record) {
     const source = record.source || {};
+    privateInline(c, record);
     // Wave 2 W10: record languages.shareBySameFile.
     if (isObj(record.languages) && record.languages.shareBySameFile !== undefined && !['give', 'take'].includes(record.languages.shareBySameFile)) c.err('languages.shareBySameFile', "one of 'give', 'take'");
     for (const k of CAPABILITY_TOP_REFUSED) if (Object.prototype.hasOwnProperty.call(record, k)) c.err(k, 'a capability block lives inside source and needs source.engine 3');
@@ -515,7 +551,23 @@ function checkRecordV2(c, record) {
     }
 }
 
+/**
+ * A private config field (source.privateFields) lives on this server only: the record may not hold it in its
+ * config, nor hold the server's value anywhere. The value itself is never named in the error.
+ */
+function privateInline(c, record) {
+    const PC = require('../../lib/providers/privateConfig');
+    const names = PC.namesOf(record);
+    if (!names.length) return;
+    const text = JSON.stringify(record);
+    for (const n of names) {
+        if (isObj(record.config) && Object.prototype.hasOwnProperty.call(record.config, n)) c.err(`config.${n}`, 'a private field (source.privateFields): its value lives on this server only, never in the record');
+        const v = PC.valueOf(record.id, n);
+        if (v && (text.includes(v) || text.includes(JSON.stringify(v).slice(1, -1)))) c.err(`source.privateFields.${n}`, 'the record holds the value of this private field: it lives on this server only');
+    }
+}
+
 // The runtime of every engine is jsonSourceFlow.js.
 const { resolveLink } = core();
 
-module.exports = { CAPABILITY_BLOCKS, CAPABILITY_TOP_REFUSED, checkSourceV2, checkRecordV2, patternSubsetError, resolveLink, str, namesUsed, chooseProves, templatesOf, ownsSecretRef, secretRefOf };
+module.exports = { CAPABILITY_BLOCKS, CAPABILITY_TOP_REFUSED, HEADERS_MAX, REQUEST_HEADERS_CEILING, FIELD_KEYS_V2, SUB_KEYS_V2, checkSourceV2, checkRecordV2, patternSubsetError, resolveLink, str, namesUsed, chooseProves, templatesOf, ownsSecretRef, secretRefOf };

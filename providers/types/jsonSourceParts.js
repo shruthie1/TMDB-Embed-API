@@ -245,9 +245,12 @@ function secretValue(rec, entry, d) {
 
 /** The secret values a record's deps give: scrubbed from every error and log line (review B1). */
 function secretValuesOf(rec, d) {
-    if (!d || (!d.secret && !d.healValue)) return [];
-    return Object.values((rec && rec.source && rec.source.secrets) || {}).map((entry) => { try { return secretValue(rec, entry, d); } catch { return null; } })
+    // Private config fields are scrubbed and guarded as the record's own secrets.
+    const privates = require('../../lib/providers/privateConfig').valuesOf(rec);
+    if (!d || (!d.secret && !d.healValue)) return privates;
+    const own = Object.values((rec && rec.source && rec.source.secrets) || {}).map((entry) => { try { return secretValue(rec, entry, d); } catch { return null; } })
         .filter((v) => typeof v === 'string' && v.trim() && v.length >= SECRET_MIN);
+    return [...own, ...privates];
 }
 // Fix brief R3: scrubbed with this record's own secrets only (its deps values and its env refs).
 const clean = (rec, text, d) => scrubText(text, secretValuesOf(rec, d), { record: rec });
@@ -287,7 +290,15 @@ function checkedHeaders(s, h) {
 function fillHeaders(s, st, h, builtinsOnly = false) {
     const out = {};
     for (const [k, v] of Object.entries(h || {})) {
-        const filled = v.includes('{') ? template.fillV2(v, builtinsOnly ? (n) => (n.includes('.') ? null : st.lookup(n)) : st.lookup, 'raw') : v;
+        let filled;
+        try {
+            filled = v.includes('{') ? template.fillV2(v, builtinsOnly ? (n) => (n.includes('.') ? null : st.lookup(n)) : st.lookup, 'raw') : v;
+        } catch (e) {
+            // P0b: with step parts on, a header whose {v.<name>} value is blank or did not come (a session
+            // token) is left out, as the server code it replaces did. Without parts the step fails as before.
+            if (e && e.code === 'TEMPLATE_VALUE' && String(e.placeholder).startsWith('v.') && require('./jsonSourceSteps').on(s)) continue;
+            throw e;
+        }
         if (/[\r\n]/.test(filled)) throw new Error(`${s.label} header ${k} has a line break`);
         // Spec 9 F4: non-ASCII text in a header is sent percent-encoded (UTF-8), the same in Node and Kotlin.
         out[k] = filled.replace(/[^\x00-\x7f]+/g, (m) => encodeURIComponent(m));
@@ -320,6 +331,14 @@ const defaultDeps = () => ({
         if (!d) return null;
         return { title: (type === 'movie' ? d.title : d.name) || null, year: String((type === 'movie' ? d.release_date : d.first_air_date) || '').slice(0, 4) || null };
     },
+    // Wave 4: TMDB's whole details answer for step parts (same request and cache as titleInfo);
+    // null only for TMDB's own 404, any other failure throws.
+    titleDetails: async (type, tmdbId) => {
+        try { return (await require('../../utils/tmdb').getDetails(type === 'movie' ? 'movie' : 'tv', tmdbId)) || null; } catch (e) {
+            if (e && e.tmdbStatus === 404) return null;
+            throw e;
+        }
+    },
     // Engine 2: source.secrets values, from env PROVIDER_SECRET_<REF>. Never logged.
     secret: (ref) => process.env[`PROVIDER_SECRET_${ref}`] || null,
     // Engine 3 (wave 1 K8): a secret's config field, heal then remote then built-in, else the record's config block.
@@ -347,8 +366,37 @@ const defaultDeps = () => ({
         }));
         return changed;
     }),
+    // P0b C2 (step parts): a raw GET or HEAD with a body stream (a web Response, as global fetch gives), https
+    // only, through the address guard on every hop; redirects are followed here, each hop checked again.
+    fetch: (url, init) => guardedFetch(url, init),
+    // P0b C2: the mp4 tag probe with headers (lib/media/mp4AudioProbe), for a public https address only.
+    probeTags: async (url, headers) => {
+        if (!httpsUrl(url)) throw Object.assign(new Error('refused address: https only'), { code: 'EBADSCHEME' });
+        if (await require('../../lib/net/addressGuard').refusesUrl(url)) throw Object.assign(new Error('refused address: not a public address'), { code: 'EPRIVATEADDR' });
+        return require('../../lib/media/mp4AudioProbe').probeAudioTracks(url, headers || {});
+    },
     now: () => Date.now(),
 });
+
+/** P0b C2: deps.fetch. GET or HEAD, at most 5 redirects; another origin drops credential headers (safeFetch.nextHop). */
+async function guardedFetch(url, { method = 'GET', headers = {}, signal } = {}) {
+    const sf = require('../../lib/providers/safeFetch');
+    const guard = require('../../lib/net/addressGuard');
+    if (method !== 'GET' && method !== 'HEAD') throw new Error('deps.fetch: GET or HEAD only');
+    let at = String(url);
+    let h = { ...headers };
+    for (let hop = 0; hop <= 5; hop++) {
+        if (!sf.schemeOk(at)) throw Object.assign(new Error('refused address: https only'), { code: 'EBADSCHEME' });
+        const res = await guard.guardedFetch(at, { method, headers: h, redirect: 'manual', ...(signal ? { signal } : {}) });
+        const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+        if (!loc) return res;
+        const next = new URL(loc, at).href;
+        try { if (res.body) await res.body.cancel(); } catch { /* drained */ }
+        ({ headers: h } = sf.nextHop({ status: res.status, method, headers: h, from: at, to: next }));
+        at = next;
+    }
+    throw Object.assign(new Error('too many redirects'), { code: 'EREDIRECTS' });
+}
 
 module.exports = {
     ENGINE_VERSION, FORM_ENGINE, ENGINE_DEFAULTS, HEAD_BYTES, TEXT_MAX, FILES_MAX, MASTERS_MAX, DEFAULT_STATUSES, LIMIT_RANGE, clampLimit,

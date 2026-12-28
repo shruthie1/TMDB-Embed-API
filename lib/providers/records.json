@@ -103,7 +103,7 @@
       "id": "castletv",
       "label": "CastleTV",
       "group": null,
-      "type": "code",
+      "type": "json-source",
       "entry": "getCastletvStreams",
       "state": "on",
       "order": null,
@@ -155,6 +155,329 @@
           "video": "v2.0.1"
         },
         "prewarm": true
+      },
+      "limits": {
+        "budgetMs": 20000,
+        "stepTimeoutMs": 12000
+      },
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://api.hlowb.com",
+        "heal": {
+          "startHost": {
+            "seedField": "bases"
+          }
+        },
+        "privateFields": [
+          "apkSignKey"
+        ],
+        "configFields": {
+          "apiVersions": {
+            "search": {
+              "rule": "^v[0-9.]+$",
+              "fallback": "v1.1.0"
+            },
+            "details": {
+              "rule": "^v[0-9.]+$",
+              "fallback": "v1.9.9"
+            },
+            "video": {
+              "rule": "^v[0-9.]+$",
+              "fallback": "v2.0.1"
+            }
+          }
+        },
+        "session": {
+          "request": {
+            "url": "{base}/v0.1/system/getSecurityKey/1?channel=IndiaA&clientType=1&lang=en-US",
+            "read": "json",
+            "headers": {
+              "User-Agent": "okhttp/4.9.3",
+              "Accept": "application/json",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "{base}"
+            },
+            "value": {
+              "session": "data"
+            },
+            "okPath": "code",
+            "okValue": 200,
+            "markerWithoutValue": {
+              "pattern": "\"code\"\\s*:\\s*200\\b",
+              "status": 502
+            },
+            "badAnswer": "noStatus"
+          }
+        },
+        "statuses": {
+          "notListed": [],
+          "throttled": []
+        },
+        "requests": [
+          {
+            "name": "search",
+            "url": "{base}/film-api/{config.apiVersions.search}/movie/searchByKeyword?channel=IndiaA&clientType=1{v.keyword?}&lang=en-US&mode=1&packageName=com.external.castle&page=1&size=30",
+            "headers": {
+              "User-Agent": "okhttp/4.9.3",
+              "Accept": "application/json",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "{base}"
+            },
+            "take": {
+              "rowTitle": "title"
+            }
+          },
+          {
+            "name": "details",
+            "url": "{base}/film-api/{config.apiVersions.details}/movie?channel=IndiaA&clientType=1&lang=en-US&movieId={v.item}&packageName=com.external.castle",
+            "headers": {
+              "User-Agent": "okhttp/4.9.3",
+              "Accept": "application/json",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "{base}"
+            },
+            "take": {
+              "answerCode": "code"
+            }
+          },
+          {
+            "name": "video",
+            "method": "POST",
+            "url": "{base}/film-api/{config.apiVersions.video}/movie/getVideo2?clientType=1&packageName=com.external.castle&channel=IndiaA&lang=en-US",
+            "headers": {
+              "User-Agent": "okhttp/4.9.3",
+              "Accept": "application/json",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "{base}"
+            },
+            "body": {
+              "type": "json",
+              "fields": {
+                "mode": "1",
+                "appMarket": "GuanWang",
+                "clientType": "1",
+                "woolUser": "false",
+                "apkSignKey": "{private.apkSignKey}",
+                "androidVersion": "13",
+                "movieId": "{v.item}",
+                "episodeId": "{v.episode}",
+                "languageId": "{v.track}",
+                "isNewUser": "true",
+                "resolution": "{v.res}",
+                "packageName": "com.external.castle"
+              }
+            }
+          }
+        ],
+        "decode": {
+          "hook": "decrypt.aesCbcSessionKey",
+          "body": {
+            "dataField": "data",
+            "bigIds": true
+          },
+          "keyPart": {
+            "field": "keySuffix",
+            "bytes": 16
+          }
+        },
+        "find": {
+          "titleSearch": {
+            "step": "search",
+            "list": "rows",
+            "title": "title",
+            "catalogue": {
+              "keyword": "keyword",
+              "details": "details",
+              "yearPath": "publishTime",
+              "yearSlack": 1,
+              "unwrap": "data",
+              "idPaths": [
+                "id",
+                "redirectId",
+                "redirectIdStr"
+              ]
+            },
+            "otherNames": {
+              "movieOnly": true
+            }
+          },
+          "seasonAsItem": {
+            "list": "seasons",
+            "number": "number",
+            "itemField": "movieId",
+            "episodes": {
+              "list": "episodes",
+              "number": "number",
+              "id": "id"
+            }
+          }
+        },
+        "pageProof": {
+          "sameTitle": {},
+          "tieBreak": {
+            "max": 4,
+            "durationPath": "episodes.0.duration",
+            "countriesPath": "countries",
+            "languagePath": "firstLanguage",
+            "movieOnly": true
+          }
+        },
+        "lengthProof": {
+          "catalogueLanguage": {
+            "path": "firstLanguage",
+            "movieOnly": true
+          }
+        },
+        "sources": {
+          "mode": "all",
+          "noRowsError": "countLast",
+          "untilDeadline": true,
+          "partialText": {
+            "itemAllFailed": "track(s) {list} failed: {why}"
+          },
+          "askEach": {
+            "as": "track",
+            "fromStep": "video",
+            "listPath": {
+              "from": "step",
+              "path": "data.episodes[id={v.episode}].tracks",
+              "idPath": [
+                "languageId",
+                "id"
+              ],
+              "label": [
+                "languageName",
+                "name",
+                "abbreviate"
+              ]
+            },
+            "times": {
+              "as": "res",
+              "list": [
+                "3",
+                "2",
+                "1"
+              ]
+            },
+            "fallbackWithout": {
+              "field": "languageId",
+              "when": "noRows",
+              "label": "shared"
+            }
+          }
+        },
+        "languages": {
+          "fromItems": {
+            "path": "data.episodes[id={v.episode}].tracks",
+            "id": [
+              "languageId",
+              "id"
+            ],
+            "label": [
+              "languageName",
+              "name",
+              "abbreviate"
+            ],
+            "defaultFlag": "isDefault",
+            "unmarked": true
+          }
+        },
+        "pick": {
+          "item": "data",
+          "gated": {
+            "flags": [
+              "permissionDenied",
+              "isPreview"
+            ],
+            "urlPattern": "/index_preview_\\d+\\.m3u8",
+            "urls": [
+              "videoUrl",
+              "videos[].url"
+            ],
+            "notListedWhenAll": true,
+            "noUrl": "empty"
+          },
+          "sameFile": {
+            "key": "pathNoQuery",
+            "suffixPattern": "(_\\d+)\\.m3u8$",
+            "join": "languages"
+          }
+        },
+        "output": "master",
+        "fields": {
+          "url": [
+            "videoUrl",
+            "videos.0.url"
+          ],
+          "files": {
+            "path": "videos",
+            "url": "url",
+            "else": "videoUrl",
+            "rank": "resolution",
+            "description": "resolutionDescription",
+            "size": "size",
+            "qualityFrom": [
+              "description",
+              "pathHeight",
+              "entryNumber",
+              "urlTokens"
+            ],
+            "qualityDefault": {
+              "value": "res"
+            },
+            "audioEntry": false
+          },
+          "rowText": {
+            "name": "{label}< [{langs/}]> | {quality}",
+            "provider": "{label}",
+            "title": "{film}\n{quality} | {size} | Castle"
+          },
+          "subtitles": {
+            "path": "subtitles",
+            "url": [
+              "url"
+            ],
+            "lang": [
+              "abbreviate",
+              "title"
+            ],
+            "langDefault": "Unknown",
+            "id": [
+              "languageId",
+              "abbreviate"
+            ],
+            "idPrefix": "castle",
+            "urlString": true,
+            "spaces": true,
+            "noneLeavesOut": true
+          }
+        },
+        "finish": {
+          "fileLanguages": {
+            "probe": "ts",
+            "when": "cachedNowElseLater",
+            "defaultTagRule": true
+          }
+        },
+        "playbackHeaders": {},
+        "playback": {
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+            "Accept": "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": "identity",
+            "Sec-Fetch-Dest": "video",
+            "Sec-Fetch-Mode": "no-cors",
+            "Sec-Fetch-Site": "cross-site",
+            "DNT": "1"
+          },
+          "keepAliveConnection": true
+        }
       }
     },
     {

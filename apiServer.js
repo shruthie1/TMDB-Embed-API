@@ -994,6 +994,11 @@ require('./lib/media/mmDash').registerMmDashRoutes(app);
 // ShowsSt playlists that arrive as text in its answer (lib/media/showsstManifest.js).
 app.use('/showsst/m', createRateLimit({ max: 60 }));
 require('./lib/media/showsstManifest').registerShowsstManifestRoutes(app);
+// The general inline playlist route (media.route.inlinePlaylist, lib/media/routes/inlineRoute.js). The old
+// route above stays for installed apps and saved links. A text gone after 30 minutes is asked again from the
+// record (providers/types/jsonSourceInline.js): enabled records with inline rows and names they ask only.
+app.use('/media/inline', createRateLimit({ max: 60 }));
+require('./lib/media/routes/inlineRoute').registerRoutes(app, { refetch: (where) => require('./providers/types/jsonSourceInline').refetch(where) });
 // The Android app's resolver override config: built-in
 // routes/resolve-config.json < remote RESOLVE_CONFIG_URL < verified heals
 // (lib/selfheal/config.js). start() fetches the remote now and every ttlSec;

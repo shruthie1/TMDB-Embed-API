@@ -15,6 +15,8 @@ const core = () => require('./jsonSourceParts');
 // Lazy: jsonSource2 loads this file.
 // pick is an engine 2 source key: engine 2 checks it, checkBlocks its engine 3 keys.
 const capabilityBlocks = () => require('./jsonSource2').CAPABILITY_BLOCKS.filter((k) => k !== 'pick');
+// Wave 4: step parts (jsonSourceSteps.js) own keys of their own; the checks below see the record without them.
+const STEPS = () => require('./jsonSourceSteps');
 const relayHostOk = (origin) => require('../../lib/media/relayHosts').publicHost(origin) != null;
 
 const BUILT = Object.freeze({
@@ -22,9 +24,9 @@ const BUILT = Object.freeze({
     ids: { keys: ['imdb', 'absoluteEpisode'] },
     hosts: { keys: ['followMove', 'relays', 'badHostMs', 'timeoutMarksBad', 'walk'] },
     find: { keys: ['retry', 'titleSearch', 'catalogueLink', 'cacheMs'] },
-    decode: { keys: ['hook', 'into', 'secrets', 'maxIterations', 'field', 'body'] },
+    decode: { keys: ['hook', 'into', 'secrets', 'maxIterations', 'field', 'body', 'keyPart'] },
     pageProof: { keys: ['idOnPage', 'episodeOnPage', 'sameTitle', 'idInAddress', 'mismatch', 'otherEpisodeInPath', 'listedMarker', 'idCrossCheck', 'seasonName'] },
-    sources: { keys: ['mode', 'afterMs', 'askEach', 'firstErrorStops', 'failedError', 'partialOn'] },
+    sources: { keys: ['mode', 'afterMs', 'askEach', 'firstErrorStops', 'failedError', 'partialOn', 'noRowsError'] },
     lengthProof: { keys: ['pageRuntime', 'perSource', 'rule', 'onDevice', 'waitInBudget', 'seriesRuntime', 'wrongFilm', 'fromAnswerOnly'] },
     heal: { keys: ['redirectMove', 'fields', 'startHost'] },
     // Lead decision L7: readHeaders only; the other media keys DESIGN.md names wait.
@@ -106,6 +108,9 @@ const titleIdOf = (source) => isObj(source.pick) && source.pick.titleId !== unde
  */
 function checkBlocks(source, c, ctx = {}) {
     if (!isObj(source)) return;
+    // Wave 4: keys a step part holds are checked by that part (end of this function).
+    const orig = source;
+    source = STEPS().baseView(orig);
     const partial = Boolean(ctx.partial);
     const f = (k) => `source.${k}`;
     const path = (field, v) => { if (!pathOk(v)) c.err(field, 'a dotted path of field names, like data.items'); };
@@ -227,7 +232,9 @@ function checkBlocks(source, c, ctx = {}) {
                 const step = source.requests[searchAt];
                 if (step.choose !== undefined) c.err(`${tf}.step`, 'that step has choose: titleSearch picks the item');
                 const urls = typeof step.url === 'string' ? [step.url] : isObj(step.url) ? Object.values(step.url) : [];
-                if (!urls.length || urls.some((u) => typeof u !== 'string' || !u.includes('{title}'))) c.err(`${tf}.step`, 'its url needs {title}');
+                // P0b D6: a part's findTitle sends the keyword itself ({v.<name>?}), so {title} is not needed then.
+                const partSends = STEPS().findsTitle(orig);
+                if (!urls.length || urls.some((u) => typeof u !== 'string' || (!partSends && !u.includes('{title}')))) c.err(`${tf}.step`, 'its url needs {title}');
             }
             for (const k of ['list', 'title']) { if (ts[k] === undefined) c.err(`${tf}.${k}`, 'required'); else path(`${tf}.${k}`, ts[k]); }
             if (ts.year !== undefined) path(`${tf}.year`, ts.year);
@@ -326,6 +333,22 @@ function checkBlocks(source, c, ctx = {}) {
             else decode.secrets.forEach((n, i) => { if (typeof n !== 'string' || !secretNames.includes(n)) c.err(`${df}.secrets.${i}`, 'not named in source.secrets'); });
         }
         if (decode.maxIterations !== undefined && !intIn(decode.maxIterations, 1, 1000000)) c.err(`${df}.maxIterations`, '1 to 1000000');
+        // Wave 4 (P0b D2, DESIGN 5.2): decode.keyPart { field, bytes, value }: a body hook reads one config field
+        // (never a secret) and one value of the title through its ctx.
+        if (decode.keyPart !== undefined) {
+            const kf = `${df}.keyPart`; const kp = decode.keyPart;
+            if (!isObj(kp)) c.err(kf, 'an object { field, bytes, value }');
+            else {
+                for (const k of Object.keys(kp)) if (!['field', 'bytes', 'value'].includes(k)) c.err(`${kf}.${k}`, 'unknown field');
+                if (typeof kp.field !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(kp.field)) c.err(`${kf}.field`, 'a config field name');
+                if (kp.bytes !== undefined && ![16, 24, 32].includes(kp.bytes)) c.err(`${kf}.bytes`, '16, 24 or 32');
+                if (kp.value !== undefined && (typeof kp.value !== 'string' || !VALUE_NAME.test(kp.value))) c.err(`${kf}.value`, 'a value name');
+                if (decode.body === undefined || hooks.blockTakes('decode', decode.hook) !== 'body') c.err(kf, 'only with decode.body and a hook that reads the whole body');
+                else if (!partial && ![...STEPS().valuesBefore(orig), ...takenNames(source)].includes(kp.value === undefined ? 'session' : kp.value)) {
+                    c.err(`${kf}.value`, 'names a value given before the find steps or taken by a step');
+                }
+            }
+        }
     }
 
     // 2.9 pick (engine 2 key) with engine 3 keys
@@ -413,15 +436,23 @@ function checkBlocks(source, c, ctx = {}) {
     if (sources) {
         const sf = f('sources');
         const ae = sources.askEach;
-        if (MODES_NOT_BUILT.includes(sources.mode)) c.err(`${sf}.mode`, 'not built yet');
-        else if (!MODES.includes(sources.mode)) c.err(`${sf}.mode`, "one of 'all', 'inTurn', 'hedge'");
+        // Wave 4: a step part may run a mode of its own (runMode).
+        const partMode = typeof sources.mode === 'string' && STEPS().modeOwner(sources.mode) !== null;
+        if (MODES_NOT_BUILT.includes(sources.mode) && !partMode) c.err(`${sf}.mode`, 'not built yet');
+        else if (!MODES.includes(sources.mode) && !partMode) c.err(`${sf}.mode`, `one of ${[...MODES, ...STEPS().parts().flatMap((p) => Object.keys(p.runMode))].map((m) => `'${m}'`).join(', ')}`);
         else if (sources.mode === 'hedge' && ae === undefined) c.err(`${sf}.mode`, 'hedge needs sources.askEach');
         else if (!partial && ae === undefined && source.output !== 'master') c.err(`${sf}.mode`, 'only with output master or sources.askEach');
         if (sources.mode === 'hedge') { if (!intIn(sources.afterMs, 100, 60000)) c.err(`${sf}.afterMs`, 'whole milliseconds 100 to 60000'); }
         else if (sources.afterMs !== undefined) c.err(`${sf}.afterMs`, 'only with mode hedge');
         if (sources.firstErrorStops !== undefined) {
-            if (sources.firstErrorStops !== true) c.err(`${sf}.firstErrorStops`, 'true or absent');
+            // P0b A9: 'find' stops on a find error of the first source only, not on a failed read of its links.
+            if (sources.firstErrorStops !== true && sources.firstErrorStops !== 'find') c.err(`${sf}.firstErrorStops`, "true or absent, or 'find'");
             else if (sources.mode !== 'inTurn' && sources.mode !== 'hedge') c.err(`${sf}.firstErrorStops`, 'only with mode inTurn or hedge');
+        }
+        // P0b A8, A11: what the title gives when no source has a row and one failed (default: the first error).
+        if (sources.noRowsError !== undefined) {
+            if (sources.noRowsError !== 'firstSource' && sources.noRowsError !== 'countLast') c.err(`${sf}.noRowsError`, "'firstSource', 'countLast' or absent");
+            else if (!partial && ae === undefined) c.err(`${sf}.noRowsError`, 'only with sources.askEach');
         }
         if (sources.failedError !== undefined) {
             if (sources.failedError !== 'generic') c.err(`${sf}.failedError`, "'generic' or absent");
@@ -433,8 +464,10 @@ function checkBlocks(source, c, ctx = {}) {
             else {
                 inner(af, ae, ['as', 'list', 'fromStep', 'playbackHeaders']);
                 if (typeof ae.as !== 'string' || !VALUE_NAME.test(ae.as) || takenNames(source).includes(ae.as)) c.err(`${af}.as`, 'a value name not taken by a step');
-                if (!Array.isArray(ae.list) || ae.list.length < 1 || ae.list.length > 16 || !ae.list.every((x) => typeof x === 'string' && LIST_WORD.test(x))
-                    || new Set(ae.list).size !== ae.list.length) c.err(`${af}.list`, '1 to 16 distinct short words');
+                // P0b: a step part may give the list at run time (givesList); a written list is still checked.
+                const listLater = ae.list === undefined && STEPS().givesList(orig);
+                if (!listLater && (!Array.isArray(ae.list) || ae.list.length < 1 || ae.list.length > 16 || !ae.list.every((x) => typeof x === 'string' && LIST_WORD.test(x))
+                    || new Set(ae.list).size !== ae.list.length)) c.err(`${af}.list`, '1 to 16 distinct short words');
                 const at = stepIndex(source, ae.fromStep);
                 if (at < 0 || (searchAt >= 0 && at <= searchAt)) c.err(`${af}.fromStep`, 'names a step in requests after the titleSearch step');
                 if (ae.playbackHeaders !== undefined) {
@@ -479,7 +512,7 @@ function checkBlocks(source, c, ctx = {}) {
         // Wave 1 follow-up K18: a series is checked against the page runtime.
         if (lengthProof.seriesRuntime !== undefined && lengthProof.seriesRuntime !== 'page') c.err(`${lf}.seriesRuntime`, "'page' or absent");
         else if (lengthProof.seriesRuntime === 'page' && pr === undefined) c.err(`${lf}.seriesRuntime`, 'needs lengthProof.pageRuntime');
-        // Review 2 F4: a wrong film by length answers "not listed" (old HubCloud, old catalogue-hls first folder).
+        // Review 2 F4: a wrong film by length answers "not listed" (the old server code, old catalogue-hls first folder).
         if (lengthProof.wrongFilm !== undefined && lengthProof.wrongFilm !== 'notListed') c.err(`${lf}.wrongFilm`, "'notListed' or absent");
     }
 
@@ -503,6 +536,81 @@ function checkBlocks(source, c, ctx = {}) {
     require('./jsonSourceDelegate').checkKeys(source, c, { partial });
     // Wave 3 keys.
     require('./jsonSourceSearchCheck').checkKeys(source, c, { partial });
+    // Wave 4 decision 1: a record may raise its request header cap, up to REQUEST_HEADERS_CEILING.
+    if (has(orig, 'requestHeadersMax')) {
+        const { HEADERS_MAX, REQUEST_HEADERS_CEILING } = require('./jsonSource2');
+        if (!intIn(orig.requestHeadersMax, HEADERS_MAX + 1, REQUEST_HEADERS_CEILING)) c.err(f('requestHeadersMax'), `a whole number ${HEADERS_MAX + 1} to ${REQUEST_HEADERS_CEILING}`);
+    }
+    // P0b D7: config fields a request address reads as {config.<field>.<key>}.
+    if (has(orig, 'configFields')) configFieldsCheck(orig, c);
+    // Private config fields: values that live on this server only ({private.<field>}).
+    if (has(orig, 'privateFields')) privateFieldsCheck(orig, c);
+    // Wave 4: every step part checks its own keys.
+    STEPS().checkAll(orig, c, { partial });
+}
+
+/**
+ * P0b D7 source.configFields: { <field>: { <key>: { rule, fallback } } }, 1 to 4 fields of 1 to 8 keys.
+ * {config.<field>.<key>} in a find request address is that key of the record's config field (heal, then
+ * remote, then built-in, then the record's own config block; deps.healValue); a value that is not text
+ * matching `rule` gives `fallback`. rule: anchored (^...$), up to 60 characters, no groups, alternation or
+ * back references (a stored value can never make it hang). A field that holds a secret or a key part is
+ * refused: its value would go into an address in plain text.
+ */
+const CONFIG_FIELD = /^[a-z][a-zA-Z0-9]{0,19}$/;
+const CONFIG_VALUE_MAX = 64;
+function configRuleProblem(rule) {
+    if (typeof rule !== 'string' || rule.length < 3 || rule.length > 60) return 'a pattern of 3 to 60 characters';
+    if (!rule.startsWith('^') || !rule.endsWith('$') || rule.endsWith('\\$')) return 'starts with ^ and ends with $';
+    if (/[()|]/.test(rule) || /\\[1-9k]/.test(rule)) return 'no groups, alternation or back references';
+    try { new RegExp(rule); } catch { return 'does not compile'; }
+    return null;
+}
+function configFieldsCheck(source, c) {
+    const v = source.configFields;
+    const field = 'source.configFields';
+    if (!isObj(v) || !Object.keys(v).length || Object.keys(v).length > 4) return c.err(field, 'an object of 1 to 4 config fields');
+    const secretFields = new Set(Object.values(isObj(source.secrets) ? source.secrets : {}).filter(isObj).map((e) => e.field));
+    if (isObj(source.decode) && isObj(source.decode.keyPart)) secretFields.add(source.decode.keyPart.field);
+    for (const [name, keys] of Object.entries(v)) {
+        const ff = `${field}.${name}`;
+        if (!CONFIG_FIELD.test(name)) { c.err(ff, 'a config field name'); continue; }
+        if (secretFields.has(name)) { c.err(ff, 'a field that holds a secret or a key part never goes into an address'); continue; }
+        if (!isObj(keys) || !Object.keys(keys).length || Object.keys(keys).length > 8) { c.err(ff, 'an object of 1 to 8 keys { rule, fallback }'); continue; }
+        for (const [key, spec] of Object.entries(keys)) {
+            const kf = `${ff}.${key}`;
+            if (!CONFIG_FIELD.test(key)) { c.err(kf, 'a key name'); continue; }
+            if (!isObj(spec)) { c.err(kf, 'an object { rule, fallback }'); continue; }
+            for (const k of Object.keys(spec)) if (k !== 'rule' && k !== 'fallback') c.err(`${kf}.${k}`, 'unknown field');
+            const why = configRuleProblem(spec.rule);
+            if (why) { c.err(`${kf}.rule`, why); continue; }
+            if (typeof spec.fallback !== 'string' || !spec.fallback || spec.fallback.length > CONFIG_VALUE_MAX || !new RegExp(spec.rule).test(spec.fallback)) {
+                c.err(`${kf}.fallback`, `text of 1 to ${CONFIG_VALUE_MAX} characters that matches rule`);
+            }
+        }
+    }
+}
+/** source.privateFields: 1 to 4 field names, each a private config field read as {private.<field>}. */
+function privateFieldsCheck(source, c) {
+    const v = source.privateFields;
+    const NAME = /^[a-z][a-zA-Z0-9]{0,19}$/;
+    if (!Array.isArray(v) || !v.length || v.length > 4 || !v.every((n) => typeof n === 'string' && NAME.test(n)) || new Set(v).size !== v.length) {
+        c.err('source.privateFields', '1 to 4 field names (a letter, then up to 19 letters or digits), each once');
+    }
+}
+
+/** The names {private.<name>} may use (source.privateFields). */
+const privateNames = (source) => (isObj(source) && Array.isArray(source.privateFields) ? source.privateFields.filter((n) => typeof n === 'string') : []);
+
+/** The names {config.<name>} may use: '<field>.<key>' of source.configFields. */
+const configNames = (source) => (isObj(source) && isObj(source.configFields)
+    ? Object.entries(source.configFields).flatMap(([f, keys]) => (isObj(keys) ? Object.keys(keys).map((k) => `${f}.${k}`) : [])) : []);
+
+/** Wave 4 decision 1: the request header cap of a source (default jsonSource2 HEADERS_MAX). */
+function requestHeadersMax(source) {
+    const { HEADERS_MAX, REQUEST_HEADERS_CEILING } = require('./jsonSource2');
+    const v = isObj(source) ? source.requestHeadersMax : undefined;
+    return intIn(v, HEADERS_MAX + 1, REQUEST_HEADERS_CEILING) ? v : HEADERS_MAX;
 }
 
 /**
@@ -608,9 +716,13 @@ function fallbackCheck(field, v, c) {
  */
 function engine2View(source) {
     if (!isObj(source)) return source;
+    // Wave 4: keys a step part holds are not engine 2 keys.
+    const held = STEPS().baseView(source);
+    let changed = held !== source;
+    source = held;
     const out = {};
-    let changed = false;
     for (const [k, v] of Object.entries(source)) {
+        if (k === 'requestHeadersMax' || k === 'configFields' || k === 'privateFields') { changed = true; continue; }
         if (capabilityBlocks().includes(k)) { changed = true; continue; }
         out[k] = v;
     }
@@ -656,6 +768,12 @@ function addressProves(source) {
     if (isObj(source) && isObj(source.hooks) && source.hooks.pick) return false;
     // pageProof.idCrossCheck (wave 3) proves the title by id too.
     return isObj(source) && isObj(source.pageProof) && (isObj(source.pageProof.idInAddress) || require('./jsonSourceSearchCheck').idProves(source));
+}
+
+/** A step part's own title match proves the title (part fn provesTitle); never with hooks.pick. */
+function titleMatchProves(source) {
+    if (isObj(source) && isObj(source.hooks) && source.hooks.pick) return false;
+    return isObj(source) && STEPS().provesTitle(source);
 }
 
 /** Wave 1 K4: true when a fields path holds {season} or {episode} (engine 3 only). */
@@ -707,7 +825,8 @@ const deepFreeze = (o) => {
  *   fieldsTokens: bool   (a fields path holds {season} or {episode})
  */
 function builtBlocks(source, { side = 'server' } = {}) {
-    const s = isObj(source) ? source : {};
+    // Wave 4: the engine's own settings come from the record without the keys step parts hold.
+    const s = isObj(source) ? STEPS().baseView(source) : {};
     const live = (name) => {
         const b = s[name];
         if (!isObj(b)) return null;
@@ -753,7 +872,9 @@ function builtBlocks(source, { side = 'server' } = {}) {
     out.decode = d ? { on: d.on, hook: d.b.hook, into: typeof d.b.into === 'string' ? d.b.into : DEFAULTS.decodeInto,
         secrets: Array.isArray(d.b.secrets) ? [...d.b.secrets] : [],
         maxIterations: Number.isInteger(d.b.maxIterations) ? d.b.maxIterations : DEFAULTS.maxIterations,
-        ...(d.b.field === 'url' ? { field: 'url' } : {}) } : null;
+        ...(d.b.field === 'url' ? { field: 'url' } : {}),
+        ...(isObj(d.b.keyPart) ? { keyPart: { field: d.b.keyPart.field, bytes: Number.isInteger(d.b.keyPart.bytes) ? d.b.keyPart.bytes : 16,
+            value: typeof d.b.keyPart.value === 'string' ? d.b.keyPart.value : 'session' } } : {}) } : null;
 
     out.pick = { answerOk: isObj(s.pick) && typeof s.pick.answerOk === 'string' ? s.pick.answerOk : null,
         dropWhen: isObj(s.pick) && Array.isArray(s.pick.dropWhen) && s.pick.dropWhen.length
@@ -775,9 +896,10 @@ function builtBlocks(source, { side = 'server' } = {}) {
     const so = live('sources');
     const ae = so && isObj(so.b.askEach) ? so.b.askEach : null;
     out.sources = so ? { on: so.on, mode: so.b.mode, afterMs: so.b.mode === 'hedge' ? so.b.afterMs : null,
-        ...(so.b.firstErrorStops === true ? { firstErrorStops: true } : {}),
+        ...(so.b.firstErrorStops === true || so.b.firstErrorStops === 'find' ? { firstErrorStops: so.b.firstErrorStops } : {}),
+        ...(so.b.noRowsError === 'firstSource' || so.b.noRowsError === 'countLast' ? { noRowsError: so.b.noRowsError } : {}),
         ...(so.b.failedError === 'generic' ? { failedError: 'generic' } : {}),
-        askEach: ae ? { as: ae.as, list: [...ae.list], fromStep: ae.fromStep, fromIndex: stepIndex(s, ae.fromStep),
+        askEach: ae ? { as: ae.as, list: Array.isArray(ae.list) ? [...ae.list] : [], fromStep: ae.fromStep, fromIndex: stepIndex(s, ae.fromStep),
             ...(isObj(ae.playbackHeaders) ? { playbackHeaders: JSON.parse(JSON.stringify(ae.playbackHeaders)) } : {}) } : null } : null;
 
     const lp = live('lengthProof');
@@ -818,6 +940,7 @@ function builtBlocks(source, { side = 'server' } = {}) {
     out.fieldsTokens = fieldsTokens(s);
     out.w2 = require('./jsonSourceKeysCheck').settingsOf(s);
     out.w3 = require('./jsonSourceSearchCheck').settingsOf(s, { side });
+    out.parts = isObj(source) ? STEPS().settingsOf(source, { side }) : null;
     return deepFreeze(out);
 }
 
@@ -834,11 +957,14 @@ function anyBuilt(source, { side = 'server' } = {}) {
         || w.sources || w.lengthProof.pageRuntime || w.lengthProof.perSource || w.lengthProof.waitInBudget
         || w.lengthProof.seriesRuntime || w.lengthProof.wrongFilm || w.pageProof.otherEpisodeInPath || w.pick.dropWhen
         || w.heal.redirectMove || w.heal.startHost || w.fields.thumbs || w.media.readHeaders || Object.keys(w.scripts).length
-        || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens || w.w2 || w.w3);
+        || Object.keys(w.texts).length || Object.keys(w.unreadable).length || w.fieldsTokens || w.w2 || w.w3 || w.parts);
 }
 
 module.exports = {
-    checkBlocks, builtBlocks, anyBuilt, engine2View, askEachAt, idOnPageProves, addressProves, fieldsTokens, secretsUsed,
+    checkBlocks, builtBlocks, anyBuilt, engine2View, askEachAt, idOnPageProves, addressProves, titleMatchProves, fieldsTokens, secretsUsed,
     healedNames: (source) => require('./jsonSourceSearchCheck').healedNames(source),
-    BUILT, DEFAULTS, SIDES, SECRETS_MAX, LENGTH_RULES,
+    configNames, privateNames, CONFIG_VALUE_MAX,
+    BUILT, DEFAULTS, SIDES, SECRETS_MAX, LENGTH_RULES, MODES, PICK_V3_KEYS, requestHeadersMax,
+    valuesBefore: (source) => STEPS().valuesBefore(source),
+    queryValues: (source) => STEPS().queryValues(source),
 };

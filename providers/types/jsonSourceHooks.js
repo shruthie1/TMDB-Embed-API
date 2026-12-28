@@ -55,17 +55,31 @@ function loadBlocks() {
     BLOCK_HOOKS.decode['decrypt.aesCbc'] = { fn: require('./hooks/aesCbc').aesCbc, takes: 'body',
         about: 'whole answer body as one base64 AES-256-CBC value holding JSON, key and iv from decode.secrets[0] and [1]' };
 }
-function getBlock(kind, name) {
+// Wave 4 (P0b D1): a step part may bring its own block hooks (part `hooks`, jsonSourceSteps.js); they are
+// looked up after the engine's own, so a name the engine registers always means the engine's hook.
+const partHook = (kind, name) => {
+    const own = require('./jsonSourceSteps').partHooks(kind);
+    return Object.prototype.hasOwnProperty.call(own, name) ? own[name] : null;
+};
+function blockEntry(kind, name) {
     if (!BLOCK_KINDS.includes(kind)) return null;
     loadBlocks();
-    return Object.prototype.hasOwnProperty.call(BLOCK_HOOKS[kind], name) ? BLOCK_HOOKS[kind][name].fn : null;
+    if (Object.prototype.hasOwnProperty.call(BLOCK_HOOKS[kind], name)) return BLOCK_HOOKS[kind][name];
+    return typeof name === 'string' ? partHook(kind, name) : null;
 }
-/** 'root' or 'value' (wave 2 W2); null for an unknown hook. Test hooks read the root. */
+function getBlock(kind, name) {
+    const e = blockEntry(kind, name);
+    return e ? e.fn : null;
+}
+/** 'root', 'value' (wave 2 W2) or 'body' (wave 3); null for an unknown hook. Test hooks read the root. */
 function blockTakes(kind, name) {
-    if (!getBlock(kind, name)) return null;
-    return BLOCK_HOOKS[kind][name].takes || 'root';
+    const e = blockEntry(kind, name);
+    return e ? e.takes || 'root' : null;
 }
-function blockNames(kind) { if (!BLOCK_KINDS.includes(kind)) return []; loadBlocks(); return Object.keys(BLOCK_HOOKS[kind]); }
+/** The engine's own block hook names of a kind (no step part's). */
+function engineBlockNames(kind) { if (!BLOCK_KINDS.includes(kind)) return []; loadBlocks(); return Object.keys(BLOCK_HOOKS[kind]); }
+/** Every block hook name of a kind: the engine's, then the step parts'. */
+function blockNames(kind) { return [...engineBlockNames(kind), ...Object.keys(BLOCK_KINDS.includes(kind) ? require('./jsonSourceSteps').partHooks(kind) : {})]; }
 
 /** Tests only: register a block hook (kind 'decode'), returns an undo. The name rule applies. */
 function _registerForTests(kind, name, fn, about = '') {
@@ -77,4 +91,4 @@ function _registerForTests(kind, name, fn, about = '') {
     return () => { delete BLOCK_HOOKS[kind][name]; };
 }
 
-module.exports = { POINTS, V1_POINTS, BLOCK_KINDS, describe, nameProblem, recordIds, _registerForTests, getBlock, blockNames, blockTakes };
+module.exports = { POINTS, V1_POINTS, BLOCK_KINDS, describe, nameProblem, recordIds, _registerForTests, getBlock, blockNames, blockTakes, engineBlockNames };

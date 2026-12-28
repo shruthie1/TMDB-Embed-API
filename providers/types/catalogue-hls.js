@@ -1,7 +1,7 @@
 'use strict';
 // catalogue-hls: a public catalogue keyed on the TMDB id gives the HLS master
 // url; the master names the audio languages (docs/provider-architecture.md,
-// section 3). Moved from providers/vidout.js, the first user. Everything that
+// section 3). Moved from the first server file that used it. Everything that
 // belongs to one site comes from the record: `source` (server only, never served to apps)
 // and `config` (also served in /api/resolve-config):
 //
@@ -182,7 +182,7 @@ function create(record, opts = {}) {
         return notListed();
     }
 
-    /** The older form: an array with marks, or a throw. Same answers as providers/vidout.js gave. */
+    /** The older form: an array with marks, or a throw. Same answers as the old server file gave. */
     async function resolveTitle(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
         const d = deps();
         const type = mediaType === 'tv' ? 'tv' : 'movie';

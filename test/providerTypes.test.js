@@ -158,7 +158,7 @@ test('the server-only `source` never reaches the client documents', () => {
     const list = providerList();
     // Wave 1: a json-source record the app may run (resolveOn device or both, no secrets) sends its
     // source in the provider list only (clientDoc.publicRecord), never in /api/resolve-config.
-    const appRuns = (r) => r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets;
+    const appRuns = (r) => r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets && !r.source.privateFields;
     for (const r of records.all()) {
         const section = doc[r.id] || {};
         for (const k of Object.keys(r.source || {})) {
