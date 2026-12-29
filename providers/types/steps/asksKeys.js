@@ -19,7 +19,7 @@ function keysOf(src) {
     const a = askEachOf(src); const s = isObj(src.sources) ? src.sources : {}; const w = walkOf(src);
     return { session: src.session, throttle: src.throttle, plain: a.plain, query: a.query, listPath: a.listPath, times: a.times,
         fallbackWithout: a.fallbackWithout, learnOrder: s.learnOrder, coolDown: s.sourceCoolDown, emptyTrust: s.emptyTrust,
-        partialText: s.partialText, phased: s.phased, untilDeadline: s.untilDeadline, pairs: isObj(src.hosts) ? src.hosts.pairs : undefined, failStatus: w.failStatus, goneCheck: w.goneCheck };
+        partialText: s.partialText, phased: s.phased, untilDeadline: s.untilDeadline, pairs: isObj(src.hosts) ? src.hosts.pairs : undefined, failStatus: w.failStatus, goneCheck: w.goneCheck, readInTurn: s.readInTurn };
 }
 const usesAny = (src) => isObj(src) && (Object.values(keysOf(src)).some((v) => v !== undefined) || (isObj(src.sources) && src.sources.mode === 'phased'));
 
@@ -163,7 +163,14 @@ function checkRest(c, k) {
         const p = k.pairs; const at = 'source.hosts.pairs';
         const origin = (v) => { try { const u = new URL(v); return u.protocol === 'https:' && u.pathname === '/' && !u.search && !u.hash && !u.username && `${u.origin}` === v.replace(/\/+$/, ''); } catch { return false; } };
         if (!isObj(p) || !Array.isArray(p.list) || !p.list.length || p.list.length > 4 || !p.list.every((x) => isObj(x) && origin(x.host) && origin(x.front))) c.err(at, '{ list: 1 to 4 { host, front } https origins, frontHeal }');
-        else { only(c, at, p, ['list', 'frontHeal']); if (p.frontHeal !== undefined && typeof p.frontHeal !== 'boolean') c.err(`${at}.frontHeal`, 'true or false'); }
+        else {
+            only(c, at, p, ['list', 'frontHeal', 'fromConfig']);
+            if (p.frontHeal !== undefined && typeof p.frontHeal !== 'boolean') c.err(`${at}.frontHeal`, 'true or false');
+            const fc = p.fromConfig;
+            if (fc !== undefined && !(isObj(fc) && Object.keys(fc).every((x) => ['field', 'host', 'front'].includes(x)) && ['field', 'host', 'front'].every((x) => typeof fc[x] === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(fc[x])))) {
+                c.err(`${at}.fromConfig`, '{ field, host, front }: a config field of { host, front } entries, by their names');
+            }
+        }
     }
     if (k.failStatus !== undefined && k.failStatus !== 'rank') c.err('source.hosts.walk.failStatus', "only 'rank'");
     if (k.goneCheck !== undefined && k.goneCheck !== 410) c.err('source.hosts.walk.goneCheck', 'only 410');
@@ -184,6 +191,7 @@ function checkKeys(src, c) {
     if (mode === 'phased' && !isObj(k.phased)) c.err('source.sources.phased', "needed by mode 'phased'");
     if (k.phased !== undefined && mode !== 'phased') c.err('source.sources.phased', "only with mode 'phased'");
     if (k.emptyTrust !== undefined && mode !== 'phased') c.err('source.sources.emptyTrust', "only with mode 'phased'");
+    if (k.readInTurn !== undefined && !(k.readInTurn === true && mode === 'hedge')) c.err('source.sources.readInTurn', "true, only with mode 'hedge'");
     if (isObj(k.listPath) && k.listPath.addNamed !== undefined && mode !== 'phased') c.err('source.sources.askEach.listPath.addNamed', "only with mode 'phased'");
     const needsAsk = ['plain', 'query', 'listPath', 'times', 'fallbackWithout', 'learnOrder', 'coolDown', 'emptyTrust', 'partialText'].filter((n) => k[n] !== undefined);
     if (needsAsk.length && !(isObj(src.sources) && isObj(src.sources.askEach))) c.err('source.sources.askEach', 'needed');
@@ -211,10 +219,11 @@ function settingsOf(src) {
         partialText: k.partialText || null,
         untilDeadline: k.untilDeadline === true,
         phased: k.phased ? { stepMs: k.phased.stepMs, reserveMs: k.phased.reserveMs || 0, settleMs: k.phased.settleMs === undefined ? null : k.phased.settleMs, lateMs: k.phased.lateMs || null } : null,
-        pairs: k.pairs ? { list: k.pairs.list.map((p) => ({ host: p.host.replace(/\/+$/, ''), front: p.front.replace(/\/+$/, '') })), frontHeal: Boolean(k.pairs.frontHeal) } : null,
+        pairs: k.pairs ? { list: k.pairs.list.map((p) => ({ host: p.host.replace(/\/+$/, ''), front: p.front.replace(/\/+$/, '') })), frontHeal: Boolean(k.pairs.frontHeal), fromConfig: k.pairs.fromConfig || null } : null,
         failStatus: k.failStatus || null,
         goneCheck: k.goneCheck || null,
         challenge: k.throttle ? k.throttle.challenge : null,
+        readInTurn: k.readInTurn === true,
     };
 }
 

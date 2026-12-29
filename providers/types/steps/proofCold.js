@@ -1,7 +1,9 @@
 'use strict';
 // Part C (proof) helper: a file's own audio tags label its row now when cached; a cold file is probed in the
 // background and its row is labelled in place later (the next read carries it). The answer never waits.
-//   coldFiles(rows, { cached(url), probe(url, headers), later(work), shape(tracks) }) -> number of cold files
+//   startProbe(early, url, headers, probe): one probe per file, started when the source's rows are built.
+//   coldFiles(rows, { cached(url), probe(url, headers), later(work), shape(tracks), early }) -> number of cold files
+//   early: the probes startProbe began, keyed by fileKey; one that has landed labels its row now, one in flight is not asked twice.
 //   cached: undefined = never probed (cold), null = probed, nothing usable. shape: tracks -> { audio, languages } or null.
 //   tsHeadReader(fetch, bytes) -> (url, headers, timeoutMs) => first bytes of a TS segment (guarded fetch).
 function label(row, f, source) {
@@ -11,18 +13,34 @@ function label(row, f, source) {
     return true;
 }
 
+/** The tag probe of one file, begun now (before the subtitle wait), so a tag that lands in time labels the answer. */
+// One key per file for the early probes: the address without its fragment (a row's url may gain `#.mp4` after the
+// probe began, rows.fileUrlSuffix); the fragment never reaches the server, so both name one file.
+const fileKey = (url) => String(url || '').split('#')[0];
+
+function startProbe(early, url, headers, probe) {
+    if (!early || early.has(fileKey(url)) || typeof probe !== 'function') return;
+    const e = { done: false, tracks: undefined };
+    e.p = Promise.resolve().then(() => probe(url, headers || {})).catch(() => null).then((t) => { e.done = true; e.tracks = t; return t; });
+    early.set(fileKey(url), e);
+}
+
 function coldFiles(rows, o) {
     const cold = [];
+    const early = o.early || new Map();
     for (const row of rows || []) {
         const tracks = o.cached(row.url);
-        if (tracks === undefined) cold.push(row);
+        const e = early.get(fileKey(row.url));
+        if (tracks === undefined && e && e.done) label(row, o.shape(e.tracks), o.source || 'mp4-tag');
+        else if (tracks === undefined) cold.push(row);
         else label(row, o.shape(tracks), o.source || 'mp4-tag');
     }
     if (!cold.length) return 0;
     o.later(async () => {
         const changed = [];
         await Promise.all(cold.map(async (row) => {
-            const tracks = await Promise.resolve().then(() => o.probe(row.url, row.headers || {})).catch(() => null);
+            const e = early.get(fileKey(row.url));
+            const tracks = e ? await e.p : await Promise.resolve().then(() => o.probe(row.url, row.headers || {})).catch(() => null);
             if (label(row, o.shape(tracks), o.source || 'mp4-tag')) changed.push(row);
         }));
         return changed;
@@ -56,4 +74,4 @@ function tsHeadReader(fetch, bytes) {
 // The label of a row, to see what a background step changed.
 const labelOf = (r) => JSON.stringify([r.languages, r.languageSource || null]);
 
-module.exports = { coldFiles, tsHeadReader, labelOf };
+module.exports = { coldFiles, startProbe, tsHeadReader, labelOf };

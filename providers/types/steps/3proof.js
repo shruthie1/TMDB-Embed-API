@@ -19,7 +19,7 @@ const { statedLanguage, renditionAudio } = require('./proofStated');
 const { firstSegment, isMediaPlaylist, OK, DISGUISED } = require('./proofSegment');
 const { hostGuess } = require('./proofGuess');
 const { tagLabel, applyTagLabel, claimFirst, packagerDefaults } = require('./proofTags');
-const { coldFiles, tsHeadReader, labelOf } = require('./proofCold');
+const { coldFiles, startProbe, tsHeadReader, labelOf } = require('./proofCold');
 const { itemLanguages, itemIds, defaultLanguage, sharedFile, at } = require('./proofItems');
 const { splitValue } = require('./asksPlan');
 const { itemAt, isItemPath } = require('./itemPath');
@@ -77,7 +77,8 @@ function checkClaim(o, c) {
 
 function checkSegment(v, c) {
     const p = 'source.verify.firstSegment';
-    onlyKeys(c, p, v, ['on', 'disguised', 'refused', 'short', 'page', 'hostGuess', 'tracks', 'timeoutMs']);
+    onlyKeys(c, p, v, ['on', 'disguised', 'refused', 'short', 'page', 'hostGuess', 'tracks', 'timeoutMs', 'fresh']);
+    if (has(v, 'fresh') && typeof v.fresh !== 'boolean') c.err(`${p}.fresh`, 'true or false');
     if (!Array.isArray(v.on) || !v.on.length || v.on.some((x) => !['master', 'file'].includes(x))) c.err(`${p}.on`, "a list of 'master', 'file'");
     for (const k of ['disguised', 'refused']) if (has(v, k) && v[k] !== 'mark') c.err(`${p}.${k}`, "'mark' (sinks, never dropped)");
     for (const k of ['short', 'page']) if (has(v, k) && !['mark', 'nextSource'].includes(v[k])) c.err(`${p}.${k}`, "one of 'mark', 'nextSource'");
@@ -170,7 +171,7 @@ const hostOf = (u) => { try { return new URL(u).host; } catch { return '?'; } };
 
 function stateOf(ctx) {
     const t = ctx.title;
-    if (!t.proof) t.proof = { order: [], answers: new Map(), evidence: new Map(), planP: null, mastered: new Set(), guesses: new Map(), noRef: new WeakMap(), items: null, byFile: new Map(), tags: new Map(), lengths: new Map() };
+    if (!t.proof) t.proof = { order: [], answers: new Map(), evidence: new Map(), planP: null, mastered: new Set(), early: new Map(), guesses: new Map(), noRef: new WeakMap(), items: null, byFile: new Map(), tags: new Map(), lengths: new Map() };
     return t.proof;
 }
 
@@ -344,7 +345,9 @@ async function segmentCheck(s, ctx, row, text) {
 async function deadCheck(s, ctx, row) {
     const seg = ctx.settings.segment;
     if (!['short', 'page'].some((k) => seg[k])) return;
-    const v = await Promise.resolve().then(() => s.d.verifyBytes({ url: row.url, headers: row.headers || {}, container: 'hls', provider: s.rec.id })).catch(() => null);
+    // fresh: one new read per call, never a verdict an earlier call kept.
+    const o = seg.fresh === true ? { fresh: true } : undefined;
+    const v = await Promise.resolve().then(() => s.d.verifyBytes({ url: row.url, headers: row.headers || {}, container: 'hls', provider: s.rec.id }, o)).catch(() => null);
     if (!v || v.ok !== false || !DEAD_TEXT.test(String(v.reason || ''))) return;
     const kind = /short/.test(v.reason) ? 'short' : 'page';
     if (seg[kind] === 'nextSource') throw Object.assign(new Error(`${s.label}: dead segments (${v.reason}); source dropped, next source asked`), { deadSegment: true });
@@ -502,6 +505,9 @@ function listedOn(ctx, row, languages) {
     else row.languageSource = 'record';
 }
 
+/** A file's cached mp4 tags: undefined = never probed. */
+const cachedTagsOf = (s) => (u) => (s.d.cachedTags ? s.d.cachedTags(u) : require('../../../lib/media/mp4AudioProbe').cachedAudioTracks(u));
+
 async function checkRow(s, ctx, row) {
     const st = stateOf(ctx);
     const out = { ...row };
@@ -522,6 +528,10 @@ async function checkRow(s, ctx, row) {
     if (seg && seg.on.includes('file')) await segmentCheck(s, ctx, out, null);
     const f = ctx.settings.file;
     if (f && f.defaultTagRule && hlsRow(out)) fileTsTagsOf(ctx, out, label || out.languages[0] || null);
+    // The mp4 tag probe of a cold file starts with its source's rows, before the subtitle wait (finishRows reads it).
+    if (f && f.probe === 'mp4' && !out.languages.length && !hlsRow(out) && cachedTagsOf(s)(out.url) === undefined) {
+        startProbe(st.early, out.url, out.headers, s.d.probeTags);
+    }
     return out;
 }
 
@@ -566,9 +576,8 @@ async function finishRows(s, ctx, rows) {
     if (f && f.probe === 'mp4') {
         // The mp4 tag probe reads files only: an HLS row has no mp4 tags.
         const files = rows.filter((r) => !st.mastered.has(r.url) && !r.languages.length && !hlsRow(r));
-        const mp4 = require('../../../lib/media/mp4AudioProbe');
-        const n = coldFiles(files, { cached: (u) => (s.d.cachedTags ? s.d.cachedTags(u) : mp4.cachedAudioTracks(u)),
-            probe: s.d.probeTags, later: (work) => s.d.later(s.rec.id, s.title.tmdbId, work), shape: shapeTracks });
+        const n = coldFiles(files, { cached: cachedTagsOf(s),
+            probe: s.d.probeTags, later: (work) => s.d.later(s.rec.id, s.title.tmdbId, work), shape: shapeTracks, early: st.early });
         if (n) log(s, `${n} cold file(s): tags probed in the background`);
     }
     return rows;
@@ -623,7 +632,7 @@ module.exports = {
     name: 'proof',
     owns: ['languages.oneClaimWins.evidence', 'languages.oneClaimWins.acrossAnswers', 'languages.oneClaimWins.keepQualityTwins',
         'languages.fromItems', 'verify.audioRenditions', 'verify.firstSegment.on', 'verify.firstSegment.disguised',
-        'verify.firstSegment.hostGuess', 'verify.firstSegment.tracks', 'finish.fileLanguages.from', 'finish.fileLanguages.ignoreTags',
+        'verify.firstSegment.hostGuess', 'verify.firstSegment.tracks', 'verify.firstSegment.fresh', 'finish.fileLanguages.from', 'finish.fileLanguages.ignoreTags',
         'finish.fileLanguages.defaultTagRule', 'media.headerProfiles', 'fields.noReferrer'],
     takes,
     checkKeys,

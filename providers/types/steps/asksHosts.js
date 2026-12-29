@@ -17,8 +17,34 @@ function frontOf(s, pairs, host) {
         try { healed = healedFront(s.rec.id, h); } catch { healed = null; }
         if (healed) return strip(healed);
     }
-    const pair = pairs.list.find((p) => p.host === h);
+    const pair = pairsOf(s, pairs).find((p) => p.host === h) || pairs.list.find((p) => p.host === h);
     return pair ? pair.front : pairs.list[0].front;
+}
+
+const bareOrigin = (v) => { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash; } catch { return false; } };
+
+/** hosts.pairs.fromConfig: the pairs the config field lists (host and front each a bare https origin), else the record's. */
+function pairsOf(s, pairs) {
+    const fc = pairs.fromConfig;
+    if (!fc) return pairs.list;
+    let v = null;
+    try { v = s.d && s.d.healValue ? s.d.healValue(s.rec.id, fc.field, null) : null; } catch { v = null; }
+    const list = (Array.isArray(v) ? v : []).filter((e) => e && typeof e === 'object' && bareOrigin(e[fc.host]) && bareOrigin(e[fc.front]))
+        .map((e) => ({ host: strip(e[fc.host]), front: strip(e[fc.front]) }));
+    return list.length ? list : pairs.list;
+}
+
+/** hostOrder with fromConfig: a pinned host alone; else the healed host (seeded by the first listed) first, then the list. */
+function configOrder(s, pairs, order) {
+    if (!pairs.fromConfig) return order;
+    let pinned = null;
+    try { pinned = s.d && s.d.pinnedBase ? s.d.pinnedBase(s.rec.id) : null; } catch { pinned = null; }
+    if (pinned) return order;
+    const list = pairsOf(s, pairs).map((p) => p.host);
+    const baseOf = (s.d && s.d.baseOf) || ((id, seed) => require('../../../utils/upstreamBase').getBase(id, seed));
+    let head = list[0];
+    try { head = strip(baseOf(s.rec.id, list[0]) || list[0]); } catch { head = list[0]; }
+    return [head, ...list.filter((h) => h !== head)];
 }
 
 /** All hosts failed: 403 over 429 over the one status every host gave; else none. */
@@ -31,6 +57,18 @@ function rankStatus(errors) {
 
 const ROOT_PROBE_MS = 4000;
 
+/** One root read with the record's own User-Agent (its first request's), through deps.fetch when there is one. */
+async function rootStatus(s, url, timeoutMs) {
+    const first = Array.isArray(s.source && s.source.requests) ? s.source.requests[0] : null;
+    const ua = first && first.headers ? first.headers['User-Agent'] : null;
+    const headers = typeof ua === 'string' ? { 'User-Agent': ua } : {};
+    // deps.fetch sends only the User-Agent (s.read adds its own Accept headers).
+    if (!(s.d && typeof s.d.fetch === 'function')) return (await s.read(url, { timeoutMs, headers })).status;
+    const r = await s.d.fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+    if (r.body && typeof r.body.cancel === 'function') r.body.cancel().catch(() => {});
+    return r.status;
+}
+
 /**
  * goneCheck 410: every host answered 410 and each host's root `/` answers 410 too: a moved host.
  * Each probe waits at most ROOT_PROBE_MS and never past the call's time left; no answer = not gone.
@@ -38,7 +76,7 @@ const ROOT_PROBE_MS = 4000;
 async function rootsGone(s, hosts, leftMs) {
     const timeoutMs = Math.max(1, Math.min(ROOT_PROBE_MS, leftMs));
     const gone = await Promise.all(hosts.map(async (h) => {
-        try { const r = await s.read(`${strip(h)}/`, { timeoutMs }); return r.status === 410; } catch { return false; }
+        try { return (await rootStatus(s, `${strip(h)}/`, timeoutMs)) === 410; } catch { return false; }
     }));
     return gone.length > 0 && gone.every(Boolean);
 }
@@ -88,6 +126,15 @@ function noteDone(ctx, value) {
     if (value === firstOf(ctx)) walkState(ctx).endFirst();
 }
 
+/**
+ * The answering-host rule: the host that answered this source (2xx, not blocked) gave no usable link and did not
+ * fail: the answer is empty for this source (a changed shape), never a host failure, so the next sources go on.
+ */
+function answeredEmpty(ctx, info) {
+    const host = ctx.value !== null ? walkState(ctx).answered[ctx.value] : null;
+    return Boolean(host) && !info.errors.some((x) => strip(x.host) === strip(host));
+}
+
 async function walkFailed(s, set, info, leftMs) {
     const e = info.error;
     // The answering-host rule: a host answered not here, the rest failed: the answer is not here.
@@ -97,7 +144,8 @@ async function walkFailed(s, set, info, leftMs) {
         if (status !== undefined) e.status = status;
         else delete e.status;
     }
-    if (set.goneCheck === 410 && e.status === 410 && !info.notHere) e.hostFailure = await rootsGone(s, info.errors.map((x) => x.host), leftMs);
+    // goneCheck: hostFailure is always stated (false unless every host and its root are gone).
+    if (set.goneCheck === 410) e.hostFailure = e.status === 410 && !info.notHere ? await rootsGone(s, info.errors.map((x) => x.host), leftMs) : false;
     return e;
 }
 
@@ -105,7 +153,10 @@ async function walkFailed(s, set, info, leftMs) {
 function challenged(set, reply) {
     const text = String(reply.text || '');
     try { JSON.parse(text); return null; } catch { /* not JSON */ }
-    return new RegExp(set.pattern, 'i').test(text.slice(0, 16384)) ? 'challenge page' : null;
+    // The reason names the record's challenge header when it has one, so the heal reads it as blocked, not moved.
+    const why = set.header || 'challenge page';
+    if (set.header && typeof reply.header === 'function' && reply.header(set.header)) return why;
+    return new RegExp(set.pattern, 'i').test(text.slice(0, 16384)) ? why : null;
 }
 
-module.exports = { frontOf, rankStatus, rootsGone, walkFailed, challenged, setHealedFront, laterOrder, laterSkip, noteAnswer, noteDone, ROOT_PROBE_MS };
+module.exports = { answeredEmpty, configOrder, frontOf, rankStatus, rootsGone, walkFailed, challenged, setHealedFront, laterOrder, laterSkip, noteAnswer, noteDone, ROOT_PROBE_MS };

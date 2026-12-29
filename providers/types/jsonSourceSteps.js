@@ -65,7 +65,7 @@ function checkPart(part, file) {
     if (!isObj(runMode) || !Object.values(runMode).every((f) => typeof f === 'function')) throw bad('runMode: { <mode>: function }');
     for (const m of Object.keys(runMode)) if (!VALUE_NAME.test(m) || V3().MODES.includes(m)) throw bad(`runMode ${m}: a new sources.mode value`);
     for (const fn of ['checkKeys', 'settingsOf']) if (typeof part[fn] !== 'function') throw bad(`${fn}: a function`);
-    for (const fn of ['valuesBefore', 'takes', 'givesList', 'queryValues', 'keepsKinds', 'provesTitle', 'seesEmptyAnswer', 'endsAtDeadline']) if (part[fn] !== undefined && typeof part[fn] !== 'function') throw bad(`${fn}: a function or absent`);
+    for (const fn of ['valuesBefore', 'takes', 'givesList', 'queryValues', 'keepsKinds', 'provesTitle', 'seesEmptyAnswer', 'endsAtDeadline', 'pageValues']) if (part[fn] !== undefined && typeof part[fn] !== 'function') throw bad(`${fn}: a function or absent`);
     const steps = part.steps === undefined ? {} : part.steps;
     if (!isObj(steps)) throw bad('steps: an object of call points');
     for (const [k, f] of Object.entries(steps)) {
@@ -218,6 +218,16 @@ function settingsOf(source, { side = 'server' } = {}) {
 function valuesBefore(source) {
     if (!isObj(source)) return [];
     return current().parts.flatMap((p) => (p.valuesBefore ? (p.valuesBefore(source) || []).filter((n) => typeof n === 'string' && VALUE_NAME.test(n)) : []));
+}
+
+/**
+ * Value names a part marks as page values: record-listed text, never a secret, that may fill playback headers
+ * ({v.<name>} in a row or read header). Only names the part also gives before step 0 count.
+ */
+function pageValues(source) {
+    if (!isObj(source)) return [];
+    const given = new Set(valuesBefore(source));
+    return current().parts.flatMap((p) => (p.pageValues ? (p.pageValues(source) || []).filter((n) => given.has(n)) : []));
 }
 
 /** P0b: true when a part gives the askEach list at run time (askPlan), so the record may leave sources.askEach.list out. */
@@ -493,7 +503,8 @@ async function hostsFailed(s, ctx, info) {
     let err = info.error;
     for (const p of running(s, 'hostsFailed')) {
         err = await p.steps.hostsFailed(s, ctxFor(s, p, ctx), { ...info, error: err });
-        if (isObj(err) && !(err instanceof Error) && info.notHere > 0 && typeof err.notListed === 'string' && err.notListed) return { notListed: err.notListed.slice(0, 120) };
+        // { notListed, answered: true }: a host answered (2xx) without a usable link, so the answer is empty, not a failure.
+        if (isObj(err) && !(err instanceof Error) && (info.notHere > 0 || err.answered === true) && typeof err.notListed === 'string' && err.notListed) return { notListed: err.notListed.slice(0, 120), ...(err.shapeChanged === true ? { shapeChanged: true } : {}) };
         if (!(err instanceof Error)) throw wrong(p, 'hostsFailed', info.notHere > 0 ? 'an Error or { notListed: why }' : 'an Error');
     }
     return err;
@@ -649,7 +660,7 @@ function findsTitle(source) {
 
 module.exports = {
     POINTS, STEPS_DIR, PART_FILE, loadFrom, _use,
-    baseView, heldPaths, checkAll, settingsOf, valuesBefore, givesList, queryValues, keptKinds, modeOwner, ownerOf,
+    baseView, heldPaths, checkAll, settingsOf, valuesBefore, pageValues, givesList, queryValues, keptKinds, modeOwner, ownerOf,
     on, session, askPlan, modeRunner, hostOrder, onHost, hostsFailed, onAnswer, masterRead, sourceRows, finishRows,
     askValues, sourceDone, onReply, nameRow, findTitle, askSubtitles, partHeaders, findsTitle, provesTitle, seesEmptyAnswer, endsAtDeadline, runs, returning, partHooks, startPhase, phaseOf, noteDrops,
     parts: () => current().parts,

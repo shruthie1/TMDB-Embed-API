@@ -137,6 +137,8 @@ function subtitlesOf2(list, spec = {}, base = null, start = []) {
         if (!s || typeof s !== 'object') continue;
         const raw = firstOf(s, spec.url || ['url']);
         const url = httpsUrl(raw) || resolveLink(raw == null ? null : String(raw), base);
+        // subtitles.asListed (a step part's key): repeats kept, the label as written, ids by place.
+        if (spec.asListed === true) { listedSubtitle(out, s, spec, httpsLink(raw) || url); continue; }
         if (!url || out.some((x) => x.url === url)) continue;
         // Wave 2 W9: filesOnly drops playlists; bareLabel names the language without copy number or tail.
         if (spec.filesOnly === true && require('./jsonSourceKeys').isPlaylistUrl(url)) continue;
@@ -148,6 +150,12 @@ function subtitlesOf2(list, spec = {}, base = null, start = []) {
         out.push({ url, lang, label: label || lang, id: `${spec.idPrefix || 'sub'}-${out.length}` });
     }
     return out;
+}
+
+function listedSubtitle(out, item, spec, url) {
+    if (!url) return;
+    const label = firstOf(item, spec.label || ['label']);
+    out.push({ url, lang: (label && String(label)) || `Subtitle ${out.length + 1}`, id: `${spec.idPrefix || 'sub'}-${out.length}` });
 }
 
 /** File tags -> { audio, languages }, or null. `und` and other non-languages stay null. */
@@ -286,13 +294,21 @@ function checkedHeaders(s, h) {
     return out;
 }
 
+/** `v.<name>` for each page value of this record's parts (empty without parts). */
+function pageNames(s) {
+    const steps = require('./jsonSourceSteps');
+    return new Set(steps.on(s) ? steps.pageValues(s.source).map((n) => `v.${n}`) : []);
+}
+
 /** Headers with their templates filled from st.lookup (builtinsOnly: no {v.*} or {secret.*}). */
 function fillHeaders(s, st, h, builtinsOnly = false) {
     const out = {};
+    // A part's page values ({v.<name>}, never secrets) may fill a playback header too.
+    const page = builtinsOnly && Object.values(h || {}).some((v) => String(v).includes('{v.')) ? pageNames(s) : null;
     for (const [k, v] of Object.entries(h || {})) {
         let filled;
         try {
-            filled = v.includes('{') ? template.fillV2(v, builtinsOnly ? (n) => (n.includes('.') ? null : st.lookup(n)) : st.lookup, 'raw') : v;
+            filled = v.includes('{') ? template.fillV2(v, builtinsOnly ? (n) => (n.includes('.') && !(page && page.has(n)) ? null : st.lookup(n)) : st.lookup, 'raw') : v;
         } catch (e) {
             // P0b: with step parts on, a header whose {v.<name>} value is blank or did not come (a session
             // token) is left out, as the server code it replaces did. Without parts the step fails as before.
@@ -345,7 +361,7 @@ const defaultDeps = () => ({
     // Wave 2 W3: a key under test in a heal run wins over the stored value.
     healValue: (id, field, fallback) => require('../../lib/selfheal/keys').trial(id, field) || require('../../lib/selfheal/config').cfg(id, field, fallback),
     // Wave 2 W6, W7, W8: byte check, file tags and late answers (lib/media).
-    verifyBytes: (row) => require('../../lib/media/segmentVerify').cachedVerify(row),
+    verifyBytes: (row, o) => (o && o.fresh ? require('../../lib/media/segmentVerify').verifyOne(row) : require('../../lib/media/segmentVerify').cachedVerify(row)),
     forgetBytes: (url) => require('../../lib/media/segmentVerify').forgetVerify(url),
     tsCached: (text, url) => require('../../lib/media/tsLanguages').cachedSegmentLanguages(text, url),
     tsProbe: (text, url, headers) => require('../../lib/media/tsLanguages').probeSegmentLanguages(text, url, headers),

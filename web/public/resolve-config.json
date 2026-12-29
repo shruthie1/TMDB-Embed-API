@@ -816,6 +816,238 @@
       "client": {
         "race": true,
         "muxedTs": false
+      },
+      "type": "json-source",
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://q.vidgold.vip",
+        "hosts": {
+          "walk": {
+            "list": [
+              "https://m.vidgold.vip"
+            ],
+            "failStatus": "rank",
+            "goneCheck": 410
+          },
+          "pairs": {
+            "list": [
+              {
+                "host": "https://q.vidgold.vip",
+                "front": "https://vidqueen.st"
+              },
+              {
+                "host": "https://m.vidgold.vip",
+                "front": "https://player.vidmario.net"
+              }
+            ],
+            "frontHeal": true,
+            "fromConfig": {
+              "field": "mirrors",
+              "host": "api",
+              "front": "player"
+            }
+          }
+        },
+        "throttle": {
+          "challenge": {
+            "pattern": "Just a moment|cf-turnstile|challenges\\.cloudflare\\.com|challenge-platform|cf_chl_",
+            "header": "cf-mitigated"
+          }
+        },
+        "statuses": {
+          "notListed": [],
+          "throttled": []
+        },
+        "requestHeadersMax": 13,
+        "requests": [
+          {
+            "name": "answer",
+            "url": {
+              "movie": "{base}/movie?id={tmdb}&mode=json{v.query?}",
+              "tv": "{base}/tv?id={tmdb}&season={season}&episode={episode}&mode=json{v.query?}"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+              "Accept": "application/json",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Accept-Encoding": "gzip, deflate, br",
+              "Origin": "{v.front}",
+              "Referer": "{v.front}/",
+              "Sec-Fetch-Site": "same-site",
+              "Sec-Fetch-Mode": "cors",
+              "Sec-Fetch-Dest": "empty",
+              "sec-ch-ua": "\"Chromium\";v=\"142\", \"Google Chrome\";v=\"142\", \"Not_A Brand\";v=\"99\"",
+              "sec-ch-ua-mobile": "?0",
+              "sec-ch-ua-platform": "\"macOS\"",
+              "priority": "u=1, i"
+            }
+          }
+        ],
+        "sources": {
+          "mode": "hedge",
+          "afterMs": 1500,
+          "firstErrorStops": true,
+          "noRowsError": "firstSource",
+          "learnOrder": {
+            "reprobeMs": 21600000
+          },
+          "askEach": {
+            "as": "src",
+            "fromStep": "answer",
+            "list": [
+              "s4",
+              "s1",
+              "s3",
+              "s2"
+            ],
+            "plain": {
+              "at": "last",
+              "label": "default"
+            },
+            "query": {
+              "each": "&sources={v.src}",
+              "extra": {
+                "s2": "&vh=1",
+                "s3": "&vh=1"
+              }
+            }
+          },
+          "readInTurn": true
+        },
+        "pick": {
+          "item": "",
+          "notHereWhen": {
+            "path": "source",
+            "is": "null"
+          },
+          "dropCodecs": {
+            "codecs": [
+              "hevc"
+            ],
+            "path": "codec",
+            "allDroppedRow": "sourceUrl"
+          }
+        },
+        "output": "master",
+        "fields": {
+          "url": "source.url",
+          "files": {
+            "path": "source.qualities",
+            "url": "url",
+            "else": "source.url",
+            "quality": "quality",
+            "codec": "codec",
+            "height": "source.h",
+            "qualityDefault": "1080p",
+            "plainRow": true
+          },
+          "subtitles": {
+            "path": "subtitles",
+            "url": [
+              "file",
+              "url"
+            ],
+            "lang": [
+              "label",
+              "display",
+              "lang"
+            ],
+            "idPrefix": "sst"
+          },
+          "rowText": {
+            "name": "",
+            "title": "showsst · {linkLabel|source}",
+            "labelPath": "source.label"
+          },
+          "variant": true
+        },
+        "media": {
+          "containerProbe": {
+            "timeoutMs": 4000,
+            "fallback": "hls",
+            "fallbackWhenListed": "mp4",
+            "urlSuffix": true
+          },
+          "route": {
+            "inlinePlaylist": {
+              "path": "source.manifest",
+              "names": "s[0-9]|default"
+            }
+          }
+        },
+        "verify": {
+          "firstSegment": {
+            "on": [
+              "master"
+            ],
+            "short": "nextSource",
+            "page": "nextSource",
+            "fresh": true
+          }
+        },
+        "finish": {
+          "fileLanguages": {
+            "probe": "mp4",
+            "from": "file",
+            "when": "cachedNowElseLater"
+          },
+          "subtitles": {
+            "waitMs": 500,
+            "keepLate": true,
+            "onlyWhenNone": true,
+            "onAnsweringHost": true
+          }
+        },
+        "subtitles": {
+          "request": {
+            "url": {
+              "movie": "{base}/subtitles/movie/{tmdb}",
+              "tv": "{base}/subtitles/tv/{tmdb}/{season}/{episode}"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+              "Accept": "application/json",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Accept-Encoding": "gzip, deflate, br",
+              "Origin": "{v.front}",
+              "Referer": "{v.front}/",
+              "Sec-Fetch-Site": "same-site",
+              "Sec-Fetch-Mode": "cors",
+              "Sec-Fetch-Dest": "empty",
+              "sec-ch-ua": "\"Chromium\";v=\"142\", \"Google Chrome\";v=\"142\", \"Not_A Brand\";v=\"99\"",
+              "sec-ch-ua-mobile": "?0",
+              "sec-ch-ua-platform": "\"macOS\"",
+              "priority": "u=1, i"
+            }
+          },
+          "rootList": true,
+          "url": [
+            "file",
+            "url"
+          ],
+          "label": [
+            "label",
+            "display",
+            "lang"
+          ],
+          "idPrefix": "sst-u",
+          "asListed": true
+        },
+        "playback": {
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+            "Referer": "{v.front}/",
+            "Origin": "{v.front}"
+          }
+        },
+        "pageProof": {
+          "idInAddress": {}
+        }
       }
     },
     {
@@ -899,5 +1131,5 @@
       }
     }
   ],
-  "revision": "79476b78d7ee3afc"
+  "revision": "c24d6d88861b7c62"
 }

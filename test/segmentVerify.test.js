@@ -544,3 +544,14 @@ test('verifiable: own routes skipped except /mm/hls/ and /showsst/m/', () => {
     assert.equal(sv.verifiable({ url: `${base}/showsst/other/x.m3u8` }, base), false);
     assert.equal(sv.verifiable({ url: 'https://cdn.example/x.m3u8' }, base), true);
 });
+
+// The engine's inline playlists (lib/media/routes/inlineRoute.js) are text over upstream segments too:
+// ShowsSt rows moved there from /showsst/m/ and must keep their byte check.
+test('verifiable: the inline playlist route is checked; look-alikes stay skipped', () => {
+    const base = 'http://127.0.0.1:8787';
+    assert.equal(sv.verifiable({ url: `${base}/media/inline/showsst~movie-1737773-s1.m3u8` }, base), true);
+    assert.equal(sv.verifiable({ url: `${base}/media/inline/showsst~tv-1737773-1-2-default.m3u8` }, `${base}/`), true);
+    assert.equal(sv.verifiable({ url: `${base}/media/inlineX/x.m3u8` }, base), false);
+    assert.equal(sv.verifiable({ url: `${base}/media/x.m3u8` }, base), false);
+    assert.equal(sv.verifiable({ url: `${base}/media/mpd/x.mpd` }, base), false);
+});

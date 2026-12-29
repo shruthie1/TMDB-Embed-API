@@ -665,8 +665,8 @@ skips `lookup` for them), every resolved address, and the socket's real peer.
 Refused: 403 `{"error":"address not allowed"}`, one `[addr-guard]` line per host.
 
 - Own media routes on `http://127.0.0.1:<PORT>` (`/mm/hls/`, `/showsst/m/`,
-  `/castle-demux/`, `/hybrid/`, `/cast/`) stay allowed: with `PUBLIC_BASE_URL`
-  unset the ShowsSt inline row reaches `/m3u8-proxy` that way. Other loopback
+  `/media/inline/`, `/castle-demux/`, `/hybrid/`, `/cast/`) stay allowed: with
+  `PUBLIC_BASE_URL` unset an inline playlist row reaches `/m3u8-proxy` that way. Other loopback
   paths, such as `/api/health`, are refused.
 - Tests with localhost upstreams call `addressGuard._setAllowForTests(addressGuard.isLoopback)`.
   It is code-only: never config, environment or a request.

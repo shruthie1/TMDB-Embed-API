@@ -556,7 +556,8 @@ function create(record, opts, env) {
         { const t = B.throttleError(s, step.name, res); if (t) throw t; }
         // P0b: onReply sees the raw reply first; a part may label it blocked (never answered or passed).
         if (STEPS.on(s) && !handed) {
-            const r = await STEPS.onReply(s, s.stepCtx, { step: step.name, status: res.status, text: String(res.text == null ? '' : res.text), url: res.url || req.url });
+            const r = await STEPS.onReply(s, s.stepCtx, { step: step.name, status: res.status, text: String(res.text == null ? '' : res.text), url: res.url || req.url,
+                header: (n) => (typeof res.header === 'function' ? res.header(n) : null) });
             if (r) throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status} challenge page (${r.blocked})`), { status: res.status, blocked: true });
         }
         if (s.statuses.notListed.includes(res.status)) return notListed(step.name === 'request' ? null : `${step.name} HTTP ${res.status}`);
@@ -922,6 +923,17 @@ function create(record, opts, env) {
     }
 
     /** finish.subtitles (wave 2 W8): { key, answer } where answer never rejects (a failure is no subtitles). */
+    // A part's askSubtitles: one subtitle request per title and host, shared by the sources that answer there.
+    // It runs on the title's signal (the caller passes a title-scoped state), never on one source's cancel.
+    const subsOnceBook = new WeakMap();
+    function subtitlesOnce(s, st, ask) {
+        if (!subsOnceBook.has(s.title)) subsOnceBook.set(s.title, new Map());
+        const byHost = subsOnceBook.get(s.title);
+        const host = String(st.lookup('base') || '');
+        if (!byHost.has(host)) byHost.set(host, ask());
+        return byHost.get(host);
+    }
+
     function subtitlesEarly(s, ids, st) {
         const spec = s.source.subtitles;
         const t = s.title;
@@ -954,6 +966,33 @@ function create(record, opts, env) {
      * moves on; the first host with links wins and stays the base. End: every host not here = not
      * listed; a not-here mixed with a failure = the joined error marked titleEmpty.
      */
+    /** A promise that ends once (p, end): the turn of the next source in readInTurn. */
+    function settled() {
+        let end = null;
+        const p = new Promise((ok) => { end = ok; });
+        return { p, end };
+    }
+
+    /** readInTurn: source i ended without rows, so the next may read. A source with rows keeps its turn: the hedge cancels the rest. */
+    function endTurn(turns, i, rows) {
+        const won = Array.isArray(rows) && rows.length > 0 && !rows.notListed && !rows.titleMiss;
+        if (turns && turns[i] && !won) turns[i].end();
+    }
+
+    /** readInTurn: wait until the sources before this one ended without rows; a cancel meanwhile stops it. */
+    async function waitTurn(s, value, turn, cancel) {
+        const signals = [cancel, s.signal].filter(Boolean);
+        const stop = () => Object.assign(new Error(`${s.label} source ${value} not read: a source before it answered`), { name: 'AbortError' });
+        if (signals.some((x) => x.aborted)) throw stop();
+        let off = () => {};
+        const aborted = new Promise((ok, fail) => {
+            const on = () => fail(stop());
+            for (const x of signals) x.addEventListener('abort', on, { once: true });
+            off = () => { for (const x of signals) x.removeEventListener('abort', on); };
+        });
+        try { await Promise.race([turn, aborted]); } finally { off(); }
+    }
+
     async function walkHosts(s, ids, st, steps, list) {
         // heal.startHost (B.startOf): the start host over the config field's seed, then the field's other hosts
         // before the list, and an envFirst address before all. A verify pin alone, as before.
@@ -994,7 +1033,8 @@ function create(record, opts, env) {
         // P0b A2: with a host that said not here, a part may end the walk as not listed.
         const out = await STEPS.hostsFailed(s, s.stepCtx, { error: e, errors, notHere });
         if (out instanceof Error) throw out;
-        return { ...notListed(out.notListed), notHere: true };
+        // shapeChanged: the answer had no usable link; the title fails with this error when no source gives a row.
+        return { ...notListed(out.notListed), notHere: true, ...(out.shapeChanged ? { shapeChanged: e } : {}) };
     }
 
     /**
@@ -1487,7 +1527,9 @@ function create(record, opts, env) {
             const subsAsked = earlyOn && stepsOn && STEPS.runs(s, 'askSubtitles');
             let early = earlyOn && !subsAsked ? subtitlesEarly(s, ids, stx) : null;
             const found = await findOnce();
-            if (found.notListed) return quietNotListed(s, found.why || 'not in its answer');
+            // plan.readInTurn: wait for the sources before this one; one of them won = this one stops here.
+            if (more && more.turn) await waitTurn(s, value, more.turn, cancel);
+            if (found.notListed) return Object.assign(quietNotListed(s, found.why || 'not in its answer'), found.shapeChanged ? { shapeChanged: found.shapeChanged } : {});
             if (found.plainEmpty) { console.log(`${s.tag} no links in the answer for ${s.desc}`); return []; }
             // pick.dropWhen dropped every link: no rows, no error (wave 1 K11 joins these).
             if (found.dropped) {
@@ -1502,7 +1544,9 @@ function create(record, opts, env) {
                 if (runtimeOn(s)) found.proof = 'runtime';
                 else return quietNotListed(s, 'no id to prove the title');
             }
-            if (subsAsked) { const sx = await subtitleState(s, stx, found); if (sx) early = subtitlesEarly(s, ids, sx); }
+            // The shared request belongs to the title, not to the source that starts it: it reads on the title's
+            // signal and reader (its budget), so the hedge cancelling this source does not abort a later winner's subtitles.
+            if (subsAsked) { const sx = await subtitleState(s, stx, found); if (sx) early = subtitlesOnce(s, sx, () => subtitlesEarly({ ...s, signal: s0.signal, read: s0.read }, ids, sx)); }
             if (!earlyOn) found.subtitles = await subtitleRequest(s, ids, stx, found);
             // P0b: file and listed rows are labelled at once, so a plan still being made is waited for here.
             if (stepsOn && found.kind !== 'master') for (const l of found.links) await planOf(l);
@@ -1599,7 +1643,7 @@ function create(record, opts, env) {
             const ctxOf = (v) => Object.freeze({ ids, trial: Boolean(opts.trial), value: v, as: ask.as, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true) });
             const infoOf = (i, f) => {
                 const ok = Boolean(f && !f.error && Array.isArray(f.links) && f.links.length && !f.notListed && !f.plainEmpty && !f.dropped);
-                return { value: list[i], ok, links: ok ? f.links : [], error: f && f.error ? f.error : null };
+                return { value: list[i], ok, links: ok ? f.links : [], error: f && f.error ? f.error : null, ...(f && f.shapeChanged ? { shape: true } : {}) };
             };
             // The find of source i ended (or the phase cut it).
             const lateFind = new Map();
@@ -1647,7 +1691,13 @@ function create(record, opts, env) {
                 if (!d) return;
                 if (cutAt(i)()) lateDrops.set(i, d); else STEPS.noteDrops(s0, d);
             };
-            const runOf = (v, i, at = null) => (cancel, o) => tail(v, cancel, doneOf(i), runMore(o, own, at, cutAt(i))).then(async (rows) => {
+            // plan.readInTurn (hedge): source i reads its links once sources 0 to i-1 ended.
+            const turns = plan.readInTurn && mode === 'hedge' ? list.map(() => settled()) : null;
+            const moreOf = (o, i, at) => {
+                const m = runMore(o, own, at, cutAt(i));
+                return turns && i > 0 ? { ...(m || {}), turn: Promise.all(turns.slice(0, i).map((t) => t.p)) } : m;
+            };
+            const runOf = (v, i, at = null) => (cancel, o) => tail(v, cancel, doneOf(i), moreOf(o, i, at)).then((rows) => { endTurn(turns, i, rows); return rows; }, (e) => { endTurn(turns, i, null); throw e; }).then(async (rows) => {
                 noteDrops(i, rows);
                 await endOf(i, rows, null);
                 return rows;

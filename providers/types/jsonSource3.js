@@ -717,7 +717,8 @@ async function runSources(s, mode, afterMs, runs, { firstErrorStops = false } = 
     const firstStops = firstErrorStops === true || firstErrorStops === 'find';
     const titleStopped = () => Boolean(s.signal && s.signal.aborted);
     const readOnly = (e) => firstErrorStops === 'find' && readErrors.has(e);
-    const firstStop = (x) => Boolean((x.e && !(isOwnStop(x.e) && titleStopped()) && !readOnly(x.e)) || (x.rows && x.rows.titleMiss));
+    // A dead first segment (verify.firstSegment nextSource) drops that source only: the next source is asked.
+    const firstStop = (x) => Boolean((x.e && !x.e.deadSegment && !(isOwnStop(x.e) && titleStopped()) && !readOnly(x.e)) || (x.rows && x.rows.titleMiss));
     const results = await require('../../lib/media/sourcesHedge').runSources(mode, afterMs, runs,
         { isWinner: hasRows,
             isStop: (x, i) => Boolean(x && ((x.e && isThrottle(x.e)) || (firstStops && i === 0 && firstStop(x)))) });
@@ -739,7 +740,8 @@ function join(s, results) {
         if (!hasRows(x)) continue;
         for (const r of x.rows) if (!rows.some((y) => y.url === r.url)) rows.push(r);
     }
-    const errors = done.filter((x) => x.e).map((x) => x.e);
+    // A source dropped for dead segments is not a failure of the title (verify.firstSegment nextSource).
+    const errors = done.filter((x) => x.e && !x.e.deadSegment).map((x) => x.e);
     if (rows.length) {
         // Partial: a source that failed. A hedge source cancelled after a win is not a failure.
         if (errors.length) {
@@ -751,6 +753,9 @@ function join(s, results) {
         rows.evidence = done.filter(hasRows).flatMap((x) => x.rows.evidence || []);
         return rows;
     }
+    // A source whose answer changed shape (hostsFailed shapeChanged) and no rows: the title fails with its error.
+    const shape = done.find((x) => x.rows && x.rows.shapeChanged instanceof Error);
+    if (shape) throw shape.rows.shapeChanged;
     // Wave 1 K11: a source whose links were all dropped gave no rows and no error.
     // Every source not listed or dropped, one at least dropped: [] with every drop.
     const dropped = (x) => Boolean(x.rows && !x.rows.length && !x.rows.notListed && !x.rows.titleMiss && x.rows.droppedBy);
@@ -778,7 +783,7 @@ function join(s, results) {
     }
     // P0b A8: sources.noRowsError 'firstSource': only the first source's error (or a provider throttle) fails
     // the title; a later source's error is logged. Then [], not listed only when every other source said so.
-    if (noRows === 'firstSource' && !(results[0] && results[0].e) && !errors.some(isThrottle)) {
+    if (noRows === 'firstSource' && !(results[0] && results[0].e && !results[0].e.deadSegment) && !errors.some(isThrottle)) {
         for (const e of errors) console.log(`${s.tag} ${s.desc} a source failed, no source gave a row: ${P.clean(s.rec, String(e && e.message), s.d).slice(0, 120)}`);
         const rest = done.filter((x) => !x.e);
         if (rest.some(dropped) && rest.every((x) => dropped(x) || listedNot(x))) return Object.assign([], { droppedBy: rest.filter(dropped).flatMap((x) => x.rows.droppedBy) });
@@ -786,6 +791,7 @@ function join(s, results) {
         if (miss) return miss.rows;
         return [];
     }
+    if (!errors.length && done.some((x) => x.e && x.e.deadSegment)) return [];
     throw errors[0];
 }
 

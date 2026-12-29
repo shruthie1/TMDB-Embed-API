@@ -45,6 +45,7 @@ before(async () => {
     app.use(express.json());
     app.get('/api/health', (req, res) => { ownHealthHits += 1; res.json({ ok: true }); });
     app.get('/showsst/m/own.m3u8', (req, res) => res.type('application/vnd.apple.mpegurl').send(PLAYLIST));
+    app.get('/media/inline/fx-own~movie-1-s1.m3u8', (req, res) => res.type('application/vnd.apple.mpegurl').send(PLAYLIST));
     createProxyRoutes(app);
     registerRebaseRoute(app);
     registerPairRoute(app);
@@ -241,6 +242,32 @@ test('our own media routes on our own port stay reachable; other loopback paths 
     assert.equal(ownHealthHits, h0, '/api/health was fetched through a proxy route');
     // The own-route allowance is for this process's port only.
     assert.equal(guard.isOwnRouteUrl(`http://127.0.0.1:${secretPort}/showsst/m/x.m3u8`), false);
+});
+
+// The engine's inline playlists (lib/media/routes/inlineRoute.js, ShowsSt since its move) are an own
+// route too: with PUBLIC_BASE_URL unset the row is /m3u8-proxy?url=http://127.0.0.1:<PORT>/media/inline/...
+// Same rules as the others: exact prefix, own host, own port, no '/../'.
+test('the inline playlist route on our own port stays reachable; look-alikes do not', async () => {
+    const own = await get(`/m3u8-proxy?url=${q(`${base}/media/inline/fx-own~movie-1-s1.m3u8`)}`);
+    assert.equal(own.status, 200, own.text.slice(0, 120));
+    assert.match(own.text, /#EXTM3U/);
+    const port = new URL(base).port;
+    assert.equal(guard.isOwnRouteUrl(`${base}/media/inline/fx-own~movie-1-s1.m3u8`), true);
+    assert.equal(guard.isOwnRouteUrl(`http://localhost:${port}/media/inline/x.m3u8`), true);
+    assert.equal(guard.isOwnRouteUrl(`http://127.0.0.1:${secretPort}/media/inline/x.m3u8`), false, 'another port');
+    assert.equal(guard.isOwnRouteUrl(`http://10.0.0.1:${port}/media/inline/x.m3u8`), false, 'another host');
+    assert.equal(guard.isOwnRouteUrl(`https://127.0.0.1:${port}/media/inline/x.m3u8`), false, 'not http');
+    assert.equal(guard.isOwnRouteUrl(`${base}/media/inlineX/x.m3u8`), false, 'prefix look-alike');
+    assert.equal(guard.isOwnRouteUrl(`${base}/media/inline`), false, 'no trailing slash');
+    assert.equal(guard.isOwnRouteUrl(`${base}/media/x/inline/x.m3u8`), false, 'not at the start');
+    const h0 = ownHealthHits;
+    for (const u of [`${base}/media/inline/../../api/health`, `${base}/media/inline/%2e%2e/%2e%2e/api/health`, `${base}/media/inlineX/../../api/health`]) {
+        for (const name of ['GET /ts-proxy', 'GET /m3u8-proxy', 'GET /sub-proxy']) {
+            const r = await ROUTES[name](u);
+            assert.equal(r.status, 403, `${name} ${u}`);
+        }
+    }
+    assert.equal(ownHealthHits, h0, '/api/health was fetched through a proxy route');
 });
 
 test('a refusal is not an upstream, provider or dead-host failure', async () => {

@@ -57,6 +57,8 @@ function keptHealOf(id) {
   const out = {};
   if (m && m.UPSTREAM) out.UPSTREAM = m.UPSTREAM;
   if (m && typeof m.keyHeal === 'function') out.keyHeal = m.keyHeal;
+  // The canary's explore (every source once) stays the kept code's until the engine has one.
+  if (m && typeof m.exploreVariants === 'function') out.exploreVariants = m.exploreVariants;
   return Object.keys(out).length ? out : null;
 }
 

@@ -13,11 +13,12 @@ const FILE_TEXT = ['path', 'url', 'else', 'quality', 'codec', 'description', 'ra
 
 /** Problems of a `fields.files` value, as [path, text] pairs. `readers`: the quality reader names. */
 function filesProblems(f, readers) {
-    if (!isObj(f)) return [['', '{ path, url, else, quality, codec, description, rank, height, size, qualityFrom, qualityDefault, audioEntry }']];
+    if (!isObj(f)) return [['', '{ path, url, else, quality, codec, description, rank, height, size, qualityFrom, qualityDefault, audioEntry, plainRow }']];
     const out = [];
-    for (const k of Object.keys(f)) if (![...FILE_TEXT, 'qualityFrom', 'qualityDefault', 'audioEntry'].includes(k)) out.push([`.${k}`, 'unknown field']);
+    for (const k of Object.keys(f)) if (![...FILE_TEXT, 'qualityFrom', 'qualityDefault', 'audioEntry', 'plainRow'].includes(k)) out.push([`.${k}`, 'unknown field']);
     // audioEntry false: a file row lists no audio entry (its languages carry the language).
     if (f.audioEntry !== undefined && f.audioEntry !== false) out.push(['.audioEntry', 'false (file rows list no audio entry)']);
+    if (f.plainRow !== undefined && typeof f.plainRow !== 'boolean') out.push(['.plainRow', 'true or false']);
     for (const k of FILE_TEXT) if (f[k] !== undefined && !(typeof f[k] === 'string' && NAME.test(f[k]))) out.push([`.${k}`, 'a field path']);
     if (typeof f.path !== 'string') out.push(['.path', 'a field path']);
     if (f.qualityFrom !== undefined && !(Array.isArray(f.qualityFrom) && f.qualityFrom.length && f.qualityFrom.every((n) => readers.includes(n)))) out.push(['.qualityFrom', `list of ${readers.join(', ')}`]);

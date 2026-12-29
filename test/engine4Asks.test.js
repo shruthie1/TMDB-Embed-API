@@ -37,8 +37,10 @@ async function localSource(routes) {
         const r = await fetch(`http://127.0.0.1:${port}${u.pathname}${u.search}`, { headers: { ...(o.headers || {}), 'x-host': u.hostname }, signal: AbortSignal.any(signals) });
         return { status: r.status, text: await r.text(), retryAfter: r.headers.get('retry-after'), url };
     };
+    // deps.fetch on the same local server (a root probe goes through deps.fetch when there is one).
+    const fetchOf = (url, o = {}) => { const u = new URL(url); return fetch(`http://127.0.0.1:${port}${u.pathname}${u.search}`, { ...o, headers: { ...(o.headers || {}), 'x-host': u.hostname } }); };
     const close = () => new Promise((ok) => { for (const r of open) r.destroy(); srv.close(() => ok()); });
-    return { read, seen, got, close };
+    return { read, fetch: fetchOf, seen, got, close };
 }
 const depsOf = (read, extra = {}) => ({ read, imdbOf: async () => null, runtimeMinutes: async () => null, now: () => Date.now(), cachedTags: () => undefined, probeLater: () => {}, baseOf: (id, b) => b, ...extra });
 const ENGINE3 = { engine: 3, accepts: { movie: true, tv: false, id: 'tmdb' }, playbackHeaders: {} };
@@ -218,7 +220,7 @@ test('S16: all hosts fail: status ranked 403 > 429 > the shared one; all 410 wit
     for (const rootGone of [true, false]) {
         const src = await localSource((h, url) => ({ status: url === '/' && !rootGone ? 200 : 410, body: '' }));
         try {
-            const e = await fails(run(walkRec('fx4-a-gone'), src.read));
+            const e = await fails(run(walkRec('fx4-a-gone'), src.read, { deps: { fetch: src.fetch } }));
             assert.equal(e.status, 410);
             assert.equal(Boolean(e.hostFailure), rootGone);
             assert.equal(src.got.filter((g) => g.url === '/').length, 2);
@@ -577,7 +579,7 @@ test('S16: goneCheck root probe against a hanging server: not gone, waits no lon
     try {
         const rec = walkRec('fx4-a-gonehang'); rec.limits = { budgetMs: 1500, stepTimeoutMs: 600 };
         const t0 = Date.now();
-        const e = await fails(run(rec, src.read));
+        const e = await fails(run(rec, src.read, { deps: { fetch: src.fetch } }));
         const took = Date.now() - t0;
         assert.ok(e, 'the call fails');
         assert.equal(Boolean(e.hostFailure), false, 'a root that never answers is not gone');

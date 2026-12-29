@@ -159,11 +159,27 @@ test('triggerRediscover is single-flight and then cooled down', async () => {
     assert.equal(runs, 0); // no candidates, so verify never ran
 });
 
+// showsst now runs on the shared engine (wave 4). These two tests pin the old
+// provider file's heal path, so they run it through the switch back
+// (PROVIDER_ENGINE_LEGACY). The engine's fetch does not go through global.fetch,
+// so without the switch these stubs would not stop real requests. Every guarded
+// connection (the engine's) gets ENOTFOUND here, so nothing leaves the machine.
+async function onOldShowsst(fn) {
+    const prev = process.env.PROVIDER_ENGINE_LEGACY;
+    const guard = require('../lib/net/addressGuard');
+    process.env.PROVIDER_ENGINE_LEGACY = 'showsst';
+    guard._setLookupForTests((host, opts, cb) => process.nextTick(() => (typeof opts === 'function' ? opts : cb)(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' }))));
+    try { return await fn(); } finally {
+        guard._setLookupForTests(null);
+        if (prev === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = prev;
+    }
+}
+
 // End to end through the real registry and the real showsst provider: the
 // api host dies, five failures in a row trip the streak, discovery follows a
 // 301 to a new host, verify carries a real title through showsst on it, and
 // the next request is served from the new host. No real upstream is called.
-test('registry: a failure streak heals showsst onto the host its old api redirects to', async () => {
+test('registry: a failure streak heals showsst onto the host its old api redirects to', () => onOldShowsst(async () => {
     const MP4_HEAD = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom')]);
     const BODY = { source: { label: 'MovieBox', url: 'https://frame.example/api?d=A', qualities: [{ quality: '1080p', codec: 'h264', url: 'https://frame.example/api?d=A' }] } };
     const realFetch = global.fetch;
@@ -213,9 +229,9 @@ test('registry: a failure streak heals showsst onto the host its old api redirec
         global.fetch = realFetch;
         proof._setDeps({});
     }
-});
+}));
 
-test('registry: an empty answer on a non-mainstream title does not count as a failure', async () => {
+test('registry: an empty answer on a non-mainstream title does not count as a failure', () => onOldShowsst(async () => {
     const realFetch = global.fetch;
     global.fetch = async () => new Response(JSON.stringify({ source: null }), { status: 200 });
     try {
@@ -231,7 +247,7 @@ test('registry: an empty answer on a non-mainstream title does not count as a fa
     } finally {
         global.fetch = realFetch;
     }
-});
+}));
 
 test('registry: showsst source:null on the validation title writes no ledger drift', () => {
     const { _noteUpstream } = require('../providers/registry');

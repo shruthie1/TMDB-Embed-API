@@ -48,6 +48,8 @@ async function askPlan(s, ctx, plan) {
     const set = ctx.settings;
     const list = planList(s, ctx, plan);
     const out = { ...plan, list };
+    // readInTurn: a source's links are read only once every source before it ended (answers still come at once).
+    if (set.readInTurn) out.readInTurn = true;
     if (set.fallbackWithout) out.whenEmpty = P.crossed([set.fallbackWithout.label], set.times);
     if (set.phased) Object.assign(out, { phased: set.phased, plainAt: set.plain ? list.indexOf(set.plain.label) : -1, emptyTrust: set.emptyTrust });
     Object.assign(ctx.title, { order: list, firstStops: Boolean(plan.firstErrorStops), infos: {}, rowsFrom: new Set() });
@@ -153,7 +155,9 @@ function markSkipped(rows, t) {
 }
 
 async function hostOrder(s, ctx, order) {
-    return ctx.settings.pairs && ctx.value !== null ? H.laterOrder(ctx, order) : order;
+    const pairs = ctx.settings.pairs;
+    const own = pairs ? H.configOrder(s, pairs, order) : order;
+    return pairs && ctx.value !== null ? H.laterOrder(ctx, own) : own;
 }
 
 async function onHost(s, ctx, host) {
@@ -164,6 +168,7 @@ async function onHost(s, ctx, host) {
 }
 
 async function hostsFailed(s, ctx, info) {
+    if (ctx.settings.pairs && !info.notHere && H.answeredEmpty(ctx, info)) return { notListed: 'the answer has no usable link', answered: true, shapeChanged: true };
     return H.walkFailed(s, ctx.settings, info, ctx.leftMs());
 }
 
@@ -181,18 +186,23 @@ function addNamed(ctx, reply) {
     for (const v of P.crossed([id], set.times)) t.addRun(v);
 }
 
+function jsonText(text) {
+    try { JSON.parse(String(text)); return true; } catch { return false; }
+}
+
 async function onReply(s, ctx, reply) {
     const set = ctx.settings;
     const why = set.challenge ? H.challenged(set.challenge, reply) : null;
     if (why) return { blocked: why };
-    if (set.pairs) H.noteAnswer(ctx, J3().hostOf(s), reply.status);
+    // A reply that is not JSON (empty, cut, a page) did not answer: the walk goes on to the next host.
+    if (set.pairs && jsonText(reply.text)) H.noteAnswer(ctx, J3().hostOf(s), reply.status);
     addNamed(ctx, reply);
     return null;
 }
 
 module.exports = {
     name: 'asks',
-    owns: ['session', 'throttle', 'sources.learnOrder', 'sources.sourceCoolDown', 'sources.emptyTrust', 'sources.partialText', 'sources.phased', 'sources.untilDeadline',
+    owns: ['session', 'throttle', 'sources.learnOrder', 'sources.sourceCoolDown', 'sources.emptyTrust', 'sources.partialText', 'sources.phased', 'sources.untilDeadline', 'sources.readInTurn',
         'sources.askEach.plain', 'sources.askEach.query', 'sources.askEach.listPath', 'sources.askEach.times', 'sources.askEach.fallbackWithout',
         'hosts.pairs', 'hosts.walk.failStatus', 'hosts.walk.goneCheck'],
     checkKeys: (src, c) => K.checkKeys(src, c),
@@ -200,6 +210,7 @@ module.exports = {
     valuesBefore: (src) => K.valuesBefore(src),
     endsAtDeadline: (src) => Boolean(src && src.sources && src.sources.untilDeadline === true),
     givesList: (src) => K.usesAny(src) && K.isObj(K.askEachOf(src).listPath),
+    pageValues: (src) => (K.usesAny(src) && K.keysOf(src).pairs ? ['front'] : []),
     queryValues: (src) => (K.usesAny(src) && (K.askEachOf(src).query || K.askEachOf(src).plain) ? ['query'] : []),
     runMode: { phased },
     steps: { session, askPlan, askValues, sourceDone, rowOf, finishRows, hostOrder, onHost, hostsFailed, onReply },

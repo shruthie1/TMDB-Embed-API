@@ -56,7 +56,7 @@ function bookOrder(s, ctx, order, infos, rowsFrom, { firstStops }) {
     for (let i = 0; i < order.length; i++) {
         const v = order[i];
         const info = infos[v];
-        if (!info) continue;
+        if (!info || info.shape) continue;
         if (rowsFrom.has(v)) {
             book.ok(s.rec.id, v, `answered ${s.title.tmdbId}`);
             for (const n of notHere) book.fail(s.rec.id, n, `not here while ${v} answered ${s.title.tmdbId}`);

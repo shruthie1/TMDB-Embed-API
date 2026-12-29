@@ -145,6 +145,8 @@ function checkKeys(source, c) {
         && ['url', 'lang', 'id'].every((k) => subs[k] === undefined || (Array.isArray(subs[k]) && subs[k].length && subs[k].every((n) => typeof n === 'string' && NAME_PATH.test(n)))))) {
         c.err('source.fields.subtitles', '{ path, url: [field], lang: [field], langDefault, id: [field], idPrefix, urlString, spaces, noneLeavesOut }');
     }
+    const asListed = at(source, 'subtitles', 'asListed');
+    if (asListed !== undefined && typeof asListed !== 'boolean') c.err('source.subtitles.asListed', 'true or false');
     const sf = at(source, 'subtitles', 'fromMasterFiles');
     if (sf !== undefined && !(isObj(sf) && (sf.idPrefix === undefined || typeof sf.idPrefix === 'string'))) c.err('source.subtitles.fromMasterFiles', '{ idPrefix }');
     const same = at(source, 'pick', 'sameFile');
@@ -305,11 +307,19 @@ async function fileRowOf(s, ctx, file, link, subtitles, o) {
         levels: height ? [{ height, quality: file.quality, bandwidth: 0, codecs: null }] : [], subtitles: subtitles.map((x) => ({ ...x })), headers: { ...o.headers },
         ...(/^(h264|avc)/i.test(String(file.codec || '')) ? { videoCodec: 'avc' } : /^(h265|hevc)/i.test(String(file.codec || '')) ? { videoCodec: 'hevc' } : {}),
     };
+    // fields.files.plainRow: a row states only what the answer said (no audio guess, no level, no codec).
+    if (ctx.settings.files && ctx.settings.files.plainRow === true) plainFileRow(row, language);
     const subs = ctx.settings.answerSubs;
     if (!row.subtitles.length && subs && subs.noneLeavesOut) delete row.subtitles;
     await noteFacts(s, ctx, file.url, link, plan, { size: file.size, sized });
     const order = ctx.settings.durationFrom;
     return o.ownLink && order ? withDuration(row, durationFrom(order, planEvidence(plan))) : row;
+}
+
+function plainFileRow(row, language) {
+    delete row.levels;
+    delete row.videoCodec;
+    if (!language) delete row.audio;
 }
 
 /** fields.files: the answer item's files replace the engine's one link; each row is built without a read. */
@@ -464,7 +474,7 @@ module.exports = {
     name: 'rows',
     owns: ['playback', 'media.route', 'media.containerProbe', 'fields.codecPattern', 'fields.durationFrom', 'fields.qualityFrom', 'fields.files', 'fields.fileEntries', 'fields.subtitles',
         'fields.rowText', 'fields.variant',
-        'subtitles.fromMasterFiles', 'pick.sameFile', 'pick.dropCodecs', 'pick.gated', 'pick.countOtherKinds', 'finish.subtitles.onlyWhenNone', 'finish.subtitles.onAnsweringHost'],
+        'subtitles.fromMasterFiles', 'subtitles.asListed', 'pick.sameFile', 'pick.dropCodecs', 'pick.gated', 'pick.countOtherKinds', 'finish.subtitles.onlyWhenNone', 'finish.subtitles.onAnsweringHost'],
     checkKeys,
     settingsOf,
     keepsKinds: (src) => (at(src, 'fields', 'fileEntries') || {}).kinds || null,

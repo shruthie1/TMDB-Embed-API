@@ -728,7 +728,10 @@ test('flow S10, S23, S34: a cached mp4 tag labels now; a cold file is probed lat
     const srv = await flowServer((host) => (host === 'f.example' ? { status: 206, body: MP4 } : filesAnswer([{ url: 'https://f.example/hot.mp4', quality: '1080p' }, { url: 'https://f.example/cold.mp4', quality: '720p' }])));
     try {
         const works = [];
-        const deps = { cachedTags: (u) => (u.endsWith('hot.mp4') ? [{ language: 'tel' }] : undefined), probeTags: async () => [{ language: 'tam' }], later: (id, t, w) => works.push(w) };
+        let release = null;
+        let probes = 0;
+        const slow = new Promise((ok) => { release = ok; });
+        const deps = { cachedTags: (u) => (u.endsWith('hot.mp4') ? [{ language: 'tel' }] : undefined), probeTags: () => { probes++; return slow; }, later: (id, t, w) => works.push(w) };
         const t0 = Date.now();
         const rows = await run(filesRec({ finish: { fileLanguages: { probe: 'mp4', when: 'cachedNowElseLater' } } }), srv, { deps });
         assert.ok(Date.now() - t0 < 800, 'the answer never waits for the probe');
@@ -736,8 +739,23 @@ test('flow S10, S23, S34: a cached mp4 tag labels now; a cold file is probed lat
         assert.deepEqual(by['/hot.mp4'].languages, ['Telugu']);
         assert.deepEqual(by['/cold.mp4'].languages, []);
         assert.equal(works.length, 1);
+        release([{ language: 'tam' }]);
         const changed = await works[0]();
+        assert.equal(probes, 1, 'the probe begun with the rows is not asked twice');
         assert.deepEqual([changed.length, by['/cold.mp4'].languages, by['/cold.mp4'].languageSource], [1, ['Tamil'], 'mp4-tag']);
+    } finally { await srv.close(); undo(); }
+});
+
+test('flow N19: a cold file probe begins with the source rows, so a tag that lands before the answer labels it (as the old code)', async () => {
+    const undo = withProof();
+    const srv = await flowServer((host) => (host === 'f.example' ? { status: 206, body: MP4 } : filesAnswer([{ url: 'https://f.example/cold.mp4', quality: '720p' }])));
+    try {
+        const works = [];
+        let probes = 0;
+        const deps = { cachedTags: () => undefined, probeTags: async () => { probes++; return [{ language: 'tel' }]; }, later: (id, t, w) => works.push(w) };
+        const rows = await run(filesRec({ finish: { fileLanguages: { probe: 'mp4', when: 'cachedNowElseLater' } } }), srv, { deps });
+        assert.deepEqual([rows[0].languages, rows[0].languageSource], [['Telugu'], 'mp4-tag']);
+        assert.deepEqual([works.length, probes], [0, 1]);
     } finally { await srv.close(); undo(); }
 });
 
