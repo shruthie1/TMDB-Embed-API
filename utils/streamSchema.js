@@ -428,6 +428,11 @@ function normaliseStream(raw) {
         language: languages.join('/') || undefined,
 
         ...(raw.__noProxy ? { __noProxy: true } : {}),
+        // Internal: an in-call tag read ended unknown where the VM would use
+        // ffprobe (lib/media/tagHost.js markUnread). Read and stripped by the web
+        // host (lib/web/ownStreams.js); every HTTP answer drops it
+        // (lib/pipeline/streamsRoutes.js forHttp).
+        ...(typeof raw.__tagsUnread === 'string' && raw.__tagsUnread ? { __tagsUnread: raw.__tagsUnread.slice(0, 120) } : {}),
         // A provider's own byte verdict (multimovies firstSegmentRefused):
         // sortStreamsCanonically sinks ok:false inside the language group.
         ...(raw.byteCheck && typeof raw.byteCheck === 'object' ? { byteCheck: raw.byteCheck } : {}),

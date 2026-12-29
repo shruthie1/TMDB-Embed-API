@@ -66,6 +66,10 @@ function servedDoc(source) {
     const doc = require('../lib/providers/clientDoc').withProviders(sourceOf(source).snapshot(), serverFlag);
     doc.routes = routesOf(doc, sourceOf(source));
     doc.deviceRepair = require('../lib/selfheal/deviceRepair').servedBlock();
+    // Only when an admin changed a record's address, host routes or limits (web host, recheck N3).
+    // Installed apps read named keys only and skip this one.
+    const changes = require('../lib/providers/clientDoc').recordChanges();
+    if (Object.keys(changes).length) doc.recordChanges = changes;
     const key = tmdbKey();
     return key ? { ...doc, tmdb: { apiKey: key } } : doc;
 }

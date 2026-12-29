@@ -235,11 +235,77 @@ export function browserOffline() {
  * one caller: like the prewarm, its answer is kept for the next.
  */
 const fullInflight = new Map();
-function fetchFullShared(key, type, id, season, episode) {
+/**
+ * The web host's own backend (lib/web/ownStreams.js) names in `ownSettled` the
+ * servers it finished in the first answer. The follow-up echoes them
+ * (`settled=`): that host keeps no memory between calls, so without this it
+ * runs them again, and a re-signed url is a second row to the list's merge
+ * (useResolve sameSource: provider + url + quality). It answers
+ * `ownSettledKept` for the servers it left out, and their rows come from the
+ * first answer here, so the kept full answer still lists them.
+ * A kept row goes right after the last full row that stood above it in the
+ * first answer (same row: provider + url + quality), so the server's order
+ * (Telugu, favourite, admin order, ranking) between them holds (review N8).
+ * An answer with no `ownSettled` (the VM) sends and changes nothing.
+ */
+const settledOf = (d) => (Array.isArray(d?.ownSettled) ? d.ownSettled.filter((p) => typeof p === 'string' && /^[a-z0-9_-]+$/i.test(p)) : []);
+const sameRow = (a, b) => a?.provider === b?.provider && (a.url || a.masterUrl || '') === (b.url || b.masterUrl || '') && (a.quality || '') === (b.quality || '');
+/**
+ * Review N12: with our server down, the own host settles every server whose
+ * rows it listed and names the ones that erred in `ownOpen`. Those are left out
+ * of `settled=` so they run again; a follow-up row that is the same file as a
+ * row held from the first answer is dropped, and the held row stands
+ * (withSettledRows). Same file: the same media address (fileOf) and every other
+ * fact equal (rowFacts), so a row with other languages, subtitles, quality,
+ * headers or label stays.
+ */
+const openOf = (d) => new Set((Array.isArray(d?.ownOpen) ? d.ownOpen : []).map((p) => String(p).toLowerCase()));
+export function settledEcho(first) {
+  const open = openOf(first);
+  return settledOf(first).filter((p) => !open.has(p.toLowerCase()));
+}
+// The media address of a url: host and path, a wrapped `url=` followed, a
+// numbered HLS rung named as its master. Mirrors utils/store.js mediaIdentityOf.
+function fileOf(url, depth = 0) {
+  if (!url) return '';
+  let u;
+  try { u = new URL(String(url), 'http://local.invalid'); } catch { return ''; }
+  const inner = u.searchParams.get('url');
+  if (inner && depth < 2 && /^https?:\/\//i.test(inner)) return fileOf(inner, depth + 1);
+  const host = u.hostname === 'local.invalid' ? '' : u.hostname.toLowerCase();
+  return (host + u.pathname.replace(/_(\d+)(\.m3u8)$/i, '$2')).slice(0, 300);
+}
+// Every fact of a row, each url as its media address, the per-answer id left out.
+function rowFacts(v, depth = 0) {
+  if (typeof v === 'string') return /^https?:\/\//i.test(v) ? `file:${fileOf(v)}` : v;
+  if (!v || typeof v !== 'object' || depth > 6) return v;
+  if (Array.isArray(v)) return v.map((x) => rowFacts(x, depth + 1));
+  return Object.fromEntries(Object.keys(v).filter((k) => !(depth === 0 && k === 'id')).sort().map((k) => [k, rowFacts(v[k], depth + 1)]));
+}
+const sameFile = (a, b) => a?.provider === b?.provider && Boolean(fileOf(a.url || a.masterUrl))
+  && JSON.stringify(rowFacts(a)) === JSON.stringify(rowFacts(b));
+export function withSettledRows(full, first) {
+  const kept = Array.isArray(full?.ownSettledKept) ? new Set(full.ownSettledKept.map((p) => String(p).toLowerCase())) : new Set();
+  const open = openOf(first);
+  if ((!kept.size && !open.size) || !Array.isArray(full?.streams) || !Array.isArray(first?.streams)) return full;
+  const prov = (r) => String(r?.provider || '').toLowerCase();
+  const isKept = (r) => kept.has(prov(r)) || open.has(prov(r));
+  const heldOpen = first.streams.filter((r) => open.has(prov(r)));
+  const others = full.streams.filter((r) => !kept.has(prov(r)) && !(open.has(prov(r)) && heldOpen.some((h) => sameFile(h, r))));
+  const firstAt = others.map((r) => first.streams.findIndex((f) => !isKept(f) && sameRow(f, r)));
+  const keptRows = first.streams.map((r, i) => ({ r, after: isKept(r) ? firstAt.reduce((pos, j, p) => (j >= 0 && j < i ? p : pos), -1) : null }))
+    .filter((k) => k.after !== null);
+  const put = (pos) => keptRows.filter((k) => k.after === pos).map((k) => k.r);
+  const streams = [...put(-1), ...others.flatMap((r, p) => [r, ...put(p)])];
+  const { ownSettledKept: _k, ...rest } = full;
+  return { ...rest, streams, count: streams.length };
+}
+function fetchFullShared(key, type, id, season, episode, first = null) {
   const running = fullInflight.get(key);
   if (running) return running;
-  const p = getJson(endpoint(type, id, { season, episode, full: true }), { timeoutMs: 60000 })
-    .then((full) => { cachePut(key, full); return full; })
+  const settled = settledEcho(first);
+  const p = getJson(endpoint(type, id, { season, episode, full: true, settled }), { timeoutMs: 60000 })
+    .then((answer) => { const full = withSettledRows(answer, first); cachePut(key, full); return full; })
     .finally(() => fullInflight.delete(key));
   fullInflight.set(key, p);
   return p;
@@ -261,7 +327,7 @@ export function prewarmStreams(type, id, { season = 0, episode = 0 } = {}) {
       // (or joins the running follow-up) instead of starting it.
       if (!hasRows(d) || !wantsFull(d)) return;
       logPrewarm('vm', 'full start');
-      fetchFullShared(key, type, id, season, episode).catch(() => {});
+      fetchFullShared(key, type, id, season, episode, d).catch(() => {});
     })
     .catch(() => {});
 }
@@ -273,7 +339,7 @@ export function prewarmStreams(type, id, { season = 0, episode = 0 } = {}) {
  * point 3 above. Sending one would be harmless but misleading - it would
  * suggest the browser is authenticating to the CDN when the server already did.
  */
-function isHls(s) {
+export function isHls(s) {
   const c = String(s.container || '').toLowerCase();
   if (c) return c === 'hls';
   // No container stated: fall back to the url, allowing for the proxy wrapper.
@@ -481,7 +547,7 @@ export function rankExtraCost(row, above) {
   return c;
 }
 
-export function endpoint(type, id, { season, episode, provider, refresh, capabilities, full } = {}) {
+export function endpoint(type, id, { season, episode, provider, refresh, capabilities, full, settled } = {}) {
   // The backend's own route vocabulary is movie|series, not movie|tv.
   const kind = type === 'tv' || type === 'series' ? 'series' : 'movie';
   const qs = new URLSearchParams();
@@ -490,6 +556,7 @@ export function endpoint(type, id, { season, episode, provider, refresh, capabil
   if (refresh) qs.set('refresh', '1');
   if (capabilities) qs.set('capabilities', '1');
   if (full) qs.set('full', '1');
+  if (full && Array.isArray(settled) && settled.length) qs.set('settled', settled.join(','));
   // The server skips APK-only providers (mapple, VaPlayer) for the web, so the
   // answer never waits on their timeouts (lib/routing/providerRoutes.js).
   qs.set('client', 'web');
@@ -723,7 +790,7 @@ export function resolveLive(type, id, {
       // A prewarm that already started the follow-up is joined, not repeated.
       if (wantsFull(d) && onMore) {
         onMorePending?.(true);
-        fetchFullShared(key, type, id, season, episode)
+        fetchFullShared(key, type, id, season, episode, d)
           .then((full) => {
             if (ac.signal.aborted) return;
             const more = sourcesFromResponse(full);

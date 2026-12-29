@@ -106,6 +106,15 @@ test('I: every environment name server code reads is either passed to the child 
         'PLAY_DAY_MAX_ROWS', 'SHUTDOWN_GRACE_MS', 'CAST_PLAYLIST_HOSTS', 'CAST_MAX_JOBS', 'CAST_FETCH_TIMEOUT_MS',
         // app path repairs only change what apps are served; a provider test never serves apps
         'DEVICE_REPAIRS',
+        // the web host's own streams backend (lib/web/ownStreams.js): its VM address and own-run limit
+        'API_ORIGIN', 'WEB_OWN_STREAMS_TIMEOUT_MS',
+        // signs the per-row segment wait (lib/routing/segmentWait.js), shared by web host and VM only
+        'SEGMENT_WAIT_KEY',
+        // aggregate-route settings, moved from apiServer.js into lib/pipeline/engineCore.js;
+        // a provider test runs one provider, never the aggregate
+        'PRIMARY_PROVIDERS', 'SECONDARY_GRACE_MS', 'TELUGU_WAIT', 'FIRST_ANSWER_GRACE_MS', 'EARLY_ANSWER_FLOOR_MS',
+        'REQUEST_BUDGET_MS', 'CASTLE_GATE_MAX_MS', 'PROVIDER_HIT_TTL_MS', 'PROVIDER_EMPTY_TTL_MS', 'STREAMS_CACHE_SECONDS',
+        'STREAMS_MEMO_MS', 'STREAMS_MEMO_MAX', 'SAME_NAME_MEMO_WAIT_MS',
         // set by the child itself
         'TMDB_STORE_PATH', 'UPSTREAM_BASES_FILE', 'RESOLVE_CONFIG_FILE', 'PROXY_HEADER_TOKENS_FILE', 'NETMIRROR_STATE_FILE', 'CAST_STORE_PATH']);
     const names = new Set();

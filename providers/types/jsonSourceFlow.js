@@ -398,13 +398,17 @@ function create(record, opts, env) {
             }
             if (verdict === 'shorter') B.markShorter(s, best, seconds, want);
         }
-        probeCold(s, rows, found, said);
+        await probeCold(s, rows, found, said);
         return rows;
     }
 
-    function probeCold(s, rows, found, said) {
+    // On a host that finishes tags in the call (lib/media/tagHost), the probe is waited for here.
+    async function probeCold(s, rows, found, said) {
         const cold = rows.map((row, i) => ({ row, url: found.links[i].url })).filter((x, i) => said[i].original && s.d.cachedTags(found.links[i].url) === undefined);
-        if (cold.length) s.d.probeLater(s.rec.id, s.title.tmdbId, cold);
+        const tagHost = require('../../lib/media/tagHost');
+        const waited = cold.length ? await tagHost.awaitInCall(s, s.d.probeLater(s.rec.id, s.title.tmdbId, cold)) : null;
+        // Every Original row (cold now or read before): a JS read that ended unknown marks it for the fallback host.
+        tagHost.markUnread(s, rows.map((row, i) => ({ row, url: found.links[i].url })).filter((x, i) => said[i].original), waited);
         console.log(`${s.tag} ${s.desc}: ${rows.length} file(s) ` + rows.map((r) => `${r.quality}:${r.languages.join('/') || 'und'}`).join(','));
     }
 
@@ -1126,7 +1130,7 @@ function create(record, opts, env) {
             }
             if (verdict === 'shorter') B.markShorter(s, best, seconds, want);
         }
-        probeCold(s, rows, found, said);
+        await probeCold(s, rows, found, said);
         return rows;
     }
 
@@ -1400,13 +1404,14 @@ function create(record, opts, env) {
         }
         if (!cold.length) return;
         console.log(`${s.tag} ${s.desc}: ${cold.length} file tag probe(s) in background`);
-        s.d.later(s.rec.id, s.title.tmdbId, async () => {
+        // On a host that finishes tags in the call (lib/media/tagHost), the probes are waited for here.
+        await require('../../lib/media/tagHost').awaitInCall(s, s.d.later(s.rec.id, s.title.tmdbId, async () => {
             const changed = [];
             await Promise.all(cold.map(async (m) => {
                 if (tag(m.row, await Promise.resolve().then(() => s.d.tsProbe(m.text, m.url, m.row.headers)).catch(() => null))) changed.push(m.row);
             }));
             return changed;
-        });
+        }));
     }
 
     function secretDropError(s, dropped) {

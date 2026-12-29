@@ -1,0 +1,241 @@
+{
+ "recordedWith": "ffprobe 9.0.1 over local HTTP, args of lib/media/mp4AudioProbe.js; language after realLanguage (und -> null)",
+ "recordedAt": "2026-12-29",
+ "files": {
+  "android/app/src/test/resources/fixtures/fmp4-init-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "android/app/src/test/resources/fixtures/mp4-moov-tam-tail.mp4": [
+   {
+    "language": "tam",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "android/app/src/test/resources/fixtures/mp4-moov-tam-tel-faststart.mp4": [
+   {
+    "language": "tam",
+    "codec": "aac",
+    "channels": 1
+   },
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "android/app/src/test/resources/fixtures/mp4-moov-und.mp4": [
+   {
+    "language": null,
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/multimovies/kgf2-init-stream0.m4s": [],
+  "test/fixtures/tags/multi.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   },
+   {
+    "language": "hin",
+    "codec": "aac",
+    "channels": 1
+   },
+   {
+    "language": "eng",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/none.mp4": [
+   {
+    "language": null,
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "android/app/src/test/resources/pvh/one.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/aac-51-hin.mp4": [
+   {
+    "language": "hin",
+    "codec": "aac",
+    "channels": 6
+   }
+  ],
+  "test/fixtures/tags/aac-mono-tel-mov-frag.mov": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/aac-nolang.mp4": [
+   {
+    "language": null,
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/aac-stereo-eng-frag.mp4": [
+   {
+    "language": "eng",
+    "codec": "aac",
+    "channels": 2
+   }
+  ],
+  "test/fixtures/tags/aac-tel-fast.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/aac-tel-tail.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/ac3-51-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "ac3",
+    "channels": 6
+   }
+  ],
+  "test/fixtures/tags/alac-mono-hin.mp4": [
+   {
+    "language": "hin",
+    "codec": "alac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/audio-only-tel.m4a": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/bigmoov-fast-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/bigmoov-tail-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/dual-ac3-aac.mp4": [
+   {
+    "language": "tel",
+    "codec": "ac3",
+    "channels": 1
+   },
+   {
+    "language": "eng",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/eac3-51-tam.mp4": [
+   {
+    "language": "tam",
+    "codec": "eac3",
+    "channels": 6
+   }
+  ],
+  "test/fixtures/tags/eac3-stereo-kan.mp4": [
+   {
+    "language": "kan",
+    "codec": "eac3",
+    "channels": 2
+   }
+  ],
+  "test/fixtures/tags/flac-stereo-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "flac",
+    "channels": 2
+   }
+  ],
+  "test/fixtures/tags/hevc-aac-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/mov-mac-eng.mov": [
+   {
+    "language": "eng",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/mov-mac-tel.mov": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/mp3-mono-mal.mp4": [
+   {
+    "language": "mal",
+    "codec": "mp3",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/opus-stereo-tel.mp4": [
+   {
+    "language": "tel",
+    "codec": "opus",
+    "channels": 2
+   }
+  ],
+  "test/fixtures/tags/three-tel-hin-und.mp4": [
+   {
+    "language": "tel",
+    "codec": "aac",
+    "channels": 1
+   },
+   {
+    "language": "hin",
+    "codec": "aac",
+    "channels": 1
+   },
+   {
+    "language": null,
+    "codec": "aac",
+    "channels": 1
+   }
+  ],
+  "test/fixtures/tags/video-only.mp4": []
+ }
+}

@@ -370,6 +370,10 @@ const defaultDeps = () => ({
     pinnedBase: (id) => { const u = require('../../utils/upstreamBase'); return typeof u.pinned === 'function' ? u.pinned(id) : null; },
     runtimeMinutes: (tmdbId) => require('../../lib/selfheal/proof').runtimeMinutes(tmdbId),
     cachedTags: (url) => require('../../lib/media/mp4AudioProbe').cachedAudioTracks(url),
+    // True on a host where work after the answer is lost (lib/media/tagHost): tag reads are waited for in the call.
+    tagsInCall: () => require('../../lib/media/tagHost').finishInCall(),
+    // Why a file's mp4 tags still need ffprobe after the JS read (lib/media/mp4AudioProbe), else null.
+    tagsUnread: (url) => require('../../lib/media/mp4AudioProbe').unreadReason(url),
     probeLater: (id, tmdbId, cold) => require('../../lib/media/languagesLater').later(id, tmdbId, async () => {
         const { probeAudioTracks } = require('../../lib/media/mp4AudioProbe');
         const changed = [];

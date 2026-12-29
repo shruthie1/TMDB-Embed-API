@@ -127,8 +127,10 @@ test('enableProxy on: every row proxied, direct fields still follow the config',
 test('apiServer delegates to the config module (no "has headers -> proxy" rule left)', () => {
     const fs = require('fs');
     const path = require('path');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'apiServer.js'), 'utf8');
+    // The streams engine moved out of apiServer.js into lib/pipeline/engineCore.js (review F5).
+    const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'pipeline', 'engineCore.js'), 'utf8');
     const start = src.indexOf('function routeStreamsForBrowser(');
+    assert.ok(start > 0);
     const body = src.slice(start, src.indexOf('\n}\n', start));
     assert.match(body, /routeStreams\(/);
     assert.doesNotMatch(body, /needsHeaders/);

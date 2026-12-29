@@ -60,12 +60,17 @@ test('both stream routes route header-gated streams for the browser', () => {
     // Referer. Both routes must go through the one shared routing step.
     const fs = require('fs');
     const path = require('path');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'apiServer.js'), 'utf8');
-    const agg = src.indexOf("app.get('/api/streams/:type/:tmdbId'");
-    const per = src.indexOf("app.get('/api/streams/:provider/:type/:tmdbId'");
+    // The route bodies live in lib/pipeline/streamsRoutes.js (shared with the
+    // web's own backend); apiServer.js mounts them.
+    const app = fs.readFileSync(path.join(__dirname, '..', 'apiServer.js'), 'utf8');
+    assert.match(app, /app\.get\('\/api\/streams\/:type\/:tmdbId', \(req, res\) => streamsRoutes\.aggregate\(req, res\)\)/);
+    assert.match(app, /app\.get\('\/api\/streams\/:provider\/:type\/:tmdbId', \(req, res\) => streamsRoutes\.provider\(req, res\)\)/);
+    const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'pipeline', 'streamsRoutes.js'), 'utf8');
+    const agg = src.indexOf('async function aggregate(');
+    const per = src.indexOf('async function provider(');
     assert.ok(agg > 0 && per > 0);
     const aggBody = src.slice(agg, per);
-    const perBody = src.slice(per, src.indexOf('\n});', per));
+    const perBody = src.slice(per, src.indexOf('\n}\n', per));
     assert.match(aggBody, /routeStreamsForBrowser\(/);
     assert.match(perBody, /routeStreamsForBrowser\(/);
 });

@@ -627,14 +627,20 @@ async function finishRows(s, ctx, rows) {
         const n = applyDefaults(rows, st.tags, ctx);
         if (n) log(s, `${n} file tag(s) are the packager default, listed languages kept`);
         const cold = rows.filter((r) => st.tags.has(r.url) && st.tags.get(r.url).tags === undefined);
-        if (cold.length && s.d.later) s.d.later(s.rec.id, s.title.tmdbId, () => coldTsTags(s, st, rows, cold, ctx));
+        // On a host that finishes tags in the call (lib/media/tagHost), the read is waited for here.
+        if (cold.length && s.d.later) await require('../../../lib/media/tagHost').awaitInCall(s, s.d.later(s.rec.id, s.title.tmdbId, () => coldTsTags(s, st, rows, cold, ctx)));
     }
     if (f && f.probe === 'mp4') {
         // The mp4 tag probe reads files only: an HLS row has no mp4 tags.
         const files = rows.filter((r) => !st.mastered.has(r.url) && !r.languages.length && !hlsRow(r));
+        let pending = null;
         const n = coldFiles(files, { cached: cachedTagsOf(s),
-            probe: s.d.probeTags, later: (work) => s.d.later(s.rec.id, s.title.tmdbId, work), shape: shapeTracks, early: st.early });
+            probe: s.d.probeTags, later: (work) => { pending = s.d.later(s.rec.id, s.title.tmdbId, work); return pending; }, shape: shapeTracks, early: st.early });
         if (n) log(s, `${n} cold file(s): tags probed in the background`);
+        // Every mp4 file row (cold or read early): a JS read that ended unknown marks the row for the fallback host.
+        const tagHost = require('../../../lib/media/tagHost');
+        const waited = pending ? await tagHost.awaitInCall(s, pending) : null;
+        tagHost.markUnread(s, files.map((row) => ({ row, url: row.url })), waited);
     }
     return rows;
 }
