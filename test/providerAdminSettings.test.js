@@ -103,8 +103,18 @@ test('every shipped value passes its own check, and the list names only fields t
         assert.deepEqual(cf.fieldsOf(id).map((f) => [f.key, f.in]), [['base', 'source']]);
         assert.equal(cf.check(cf.fieldsOf(id)[0], cf.shippedValue(r, cf.fieldsOf(id)[0])).error, undefined);
     }
-    assert.match(src('hubcloud'), /Object\.entries\(CONFIG_DEFAULTS\)\.map\(\(\[key, fallback\]\) => \[key, settings\.cfg\('hubcloud', key/);
+    // HubCloud has no code file since it moved to the engine: its player site is the record's base field.
+    assert.equal(records.shippedOf('hubcloud').type, 'json-source');
+    assert.ok(!fs.existsSync(path.join(__dirname, '..', 'providers', 'hubcloud.js')));
+    assert.match(JSON.stringify(records.shippedOf('hubcloud').source), /"base"/);
     assert.deepEqual(Object.keys(cf.LOCKED).sort(), ['mapple', 'netmirror']);
+});
+
+// Gap found 2026-12-29 (pre-existing since HubCloud moved to the engine, 3d3058a): the admin "Time limit"
+// field (config.budgetMs) is not read by the engine, which takes record.limits.budgetMs. Engine work.
+test('hubcloud: the admin time limit (config.budgetMs) reaches the engine', { todo: 'engine reads record.limits only' }, () => {
+    const records = require('../lib/providers/records');
+    assert.match(JSON.stringify(records.shippedOf('hubcloud').source), /budgetMs/);
 });
 
 // The parse rules of android ResolveConfig.kt, written out: every value the form can save must pass them.

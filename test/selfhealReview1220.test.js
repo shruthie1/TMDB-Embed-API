@@ -32,19 +32,19 @@ test('1 hubcloud canary title 1709391 records telugu_ok', async () => {
 
 // 2. A 404 on the HubCloud player page is a title miss (asked directly since 2026-12-25: notListed).
 test('2 hubcloud: player page 404 is notListed; other errors are not', async () => {
-    const hub = require('../providers/hubcloud');
-    const saved = { ...hub._deps };
-    hub._reset();
-    const config = () => ({ ...hub.CONFIG_DEFAULTS });
+    // HubCloud runs on the engine from its record (providers/types/json-source.js).
+    const { hubcloudEngine, resetEngine } = require('./helpers/hubcloudEngine');
+    resetEngine();
+    let answer = { status: 404, text: 'not found' };
+    const hub = hubcloudEngine(async () => answer, { imdbId: 'tt1', runtime: null });
+    const log = console.log; console.log = () => {};
     try {
-        Object.assign(hub._deps, { config, runtimeMinutes: async () => null,
-            imdbId: async () => 'tt1',
-            read: async () => ({ status: 404, text: 'not found' }) });
-        assert.equal((await hub.getHubcloudStreams('734253', 'movie')).notListed, true);
-        hub._deps.read = async () => ({ status: 500, text: '' });
-        await assert.rejects(hub.getHubcloudStreams('734253', 'movie'), (e) => e.status === 500 && e.titleEmpty !== true);
-    } finally { Object.assign(hub._deps, saved); hub._reset(); }
+        assert.equal((await hub.resolve('734253', 'movie')).notListed, true);
+        answer = { status: 500, text: '' };
+        await assert.rejects(hub.resolve('734253', 'movie'), (e) => e.status === 500 && e.titleEmpty !== true);
+    } finally { console.log = log; resetEngine(); }
 });
+
 
 // 3. A partial answer (rows came back) is state 'partial', not 'down', and is not a fail.
 test('3 canary: a partial answer writes state partial and does not grow fails', async () => {

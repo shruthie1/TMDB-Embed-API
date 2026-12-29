@@ -42,40 +42,39 @@ function provider(source) {
         return new Response('forbidden', { status: 403 });
     };
     delete require.cache[require.resolve('../providers/showsst')];
-    const s = require('../providers/showsst');
-    s._setVariants({ order: () => ['s1'], ok() {}, fail() {} });
-    return s;
+    return require('../providers/showsst');
 }
 
-test('the row plays the inline playlist, not source.url, and keeps the player headers', async () => {
-    const s = provider({ url: 'https://old.example/x.m3u8', manifest: GOOD, label: 'B' });
-    const [row] = await s.getShowsstStreams('1737773', 'movie');
-    assert.equal(row.url, `${base}/showsst/m/movie-1737773-s1.m3u8`);
-    assert.equal(row.container, 'hls');
-    assert.match(row.headers.Referer, /^https:/);
-    const res = await realFetch(row.url);
+// Rows now come from the engine on /media/inline (test/inlineRouteServer.test.js). This old route stays
+// registered for rows that installed apps still hold; it asks ShowsSt again through providers/showsst.js.
+test('the old route serves the inline playlist as an HLS playlist, asked again from the API', async () => {
+    provider({ url: 'https://old.example/x.m3u8', manifest: GOOD, label: 'B' });
+    const res = await realFetch(`${base}/showsst/m/movie-1737773-s1.m3u8`);
+    assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type').split(';')[0], 'application/vnd.apple.mpegurl');
     assert.equal(await res.text(), GOOD);
+    assert.deepEqual(apiAsks, ['?id=1737773&mode=json&sources=s1']);
 });
 
 test('after a restart the playlist is asked again, once, for the same episode and source', async () => {
-    const s = provider({ url: 'https://old.example/x.m3u8', manifest: GOOD });
-    const [row] = await s.getShowsstStreams('1399', 'tv', 1, 2);
-    assert.equal(row.url, `${base}/showsst/m/tv-1399-1-2-s1.m3u8`);
+    provider({ url: 'https://old.example/x.m3u8', manifest: GOOD });
+    const url = `${base}/showsst/m/tv-1399-1-2-s1.m3u8`;
     manifests._clear();
     apiAsks.length = 0;
-    const got = await Promise.all([realFetch(row.url), realFetch(row.url)]);
+    const got = await Promise.all([realFetch(url), realFetch(url)]);
     assert.deepEqual(await Promise.all(got.map((r) => r.text())), [GOOD, GOOD]);
     assert.deepEqual(apiAsks, ['?id=1399&season=1&episode=2&mode=json&sources=s1']);
 });
 
-test('a playlist with relative or plain http uris is not used: source.url stays', async () => {
+test('a playlist with relative or plain http uris is not served: 404', async () => {
     for (const bad of [GOOD.replace('https://good.example/1.ts', '1.ts'), GOOD.replace('https:', 'http:'),
         GOOD.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128,URI="k.key"\n#EXTINF'), '<html>', 7]) {
-        const s = provider({ url: 'https://old.example/x.m3u8', manifest: bad });
-        const [row] = await s.getShowsstStreams('1', 'movie');
-        assert.equal(row.url, 'https://old.example/x.m3u8');
+        provider({ url: 'https://old.example/x.m3u8', manifest: bad });
+        manifests._clear();
+        assert.equal((await realFetch(`${base}/showsst/m/movie-1-s1.m3u8`)).status, 404, String(bad).slice(0, 40));
+        assert.equal(manifests.usable(bad), false);
     }
+    assert.equal(manifests.usable(GOOD), true);
 });
 
 test('a bad name is refused without asking upstream; an upstream failure is 502, no playlist is 404', async () => {

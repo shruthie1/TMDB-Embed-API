@@ -130,11 +130,20 @@ test('Task 3: a heal shows in the served config', async () => {
 
 test('Task 3: new provider sections equal the provider constants', async () => {
   const cfg = JSON.parse((await serve()).body);
+  // A server the engine serves with no resolve code left (castletv, multimovies, showsst) has its built-in
+  // values in its record's config block; the others still keep CONFIG_DEFAULTS beside their heal facts.
+  const records = require('../lib/providers/records');
   for (const name of ['castletv', 'multimovies', 'vidrock', 'vidrift', 'onetouchtv', 'showsst']) {
     const mod = require(`../providers/${name}`);
-    assert.ok(mod.CONFIG_DEFAULTS, `${name} exports CONFIG_DEFAULTS`);
-    assert.deepStrictEqual(noPrewarm(cfg[name]), mod.CONFIG_DEFAULTS, name);
+    const builtIn = mod.CONFIG_DEFAULTS || noPrewarm(records.shippedOf(name).config);
+    assert.ok(builtIn, `${name} has built-in values`);
+    assert.deepStrictEqual(noPrewarm(cfg[name]), builtIn, name);
   }
+  // The values the resolve code held at 67612af, written out: moving them to the records changed none.
+  assert.deepStrictEqual(noPrewarm(cfg.castletv), { bases: ['https://api.hlowb.com'], keySuffix: 'T!BgJB', apiVersions: { search: 'v1.1.0', details: 'v1.9.9', video: 'v2.0.1' } });
+  assert.deepStrictEqual(noPrewarm(cfg.multimovies), { bases: ['https://vidbolt.xyz', 'https://vidbolt.pro'], resolvePath: '/api/resolve', playerPath: '/movie/{id}',
+    sites: ['https://multimovies.wtf'], scrapers: ['https://raw.githubusercontent.com/mayurgj/nama/main/providers/multimovies.js'] });
+  assert.deepStrictEqual(noPrewarm(cfg.showsst).mirrors, [{ api: 'https://q.vidgold.vip', player: 'https://vidqueen.st' }, { api: 'https://m.vidgold.vip', player: 'https://player.vidmario.net' }]);
 });
 
 test('Task 3: unknown top-level keys survive the merge', async () => {

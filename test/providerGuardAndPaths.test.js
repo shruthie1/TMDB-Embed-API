@@ -81,34 +81,16 @@ test('finding 3: a name with no DNS answer, or a private one, cannot be saved', 
 
 // Review F3 (2026-12-29): the paths are no longer admin fields (the engine record holds them); the switch-back
 // module still reads them through the same rule, so the rule and the module must still agree.
-test('finding 7: multimovies paths pass the rule only when the switch-back module uses them, and it uses what passes', () => {
+test('finding 7: multimovies path rules stay out of the admin form; a saved resolvePath is one installed apps read', () => {
     const cf = require('../lib/providers/configFields');
-    const mm = require('../providers/multimovies');
     const passes = (k, v) => cf.pathRule(k === 'resolvePath' ? 'mmResolvePath' : 'mmPlayerPath')(v);
     assert.ok(!cf.FIELDS.multimovies.some((f) => f.key === 'resolvePath' || f.key === 'playerPath'));
-    const use = (config) => { records.setOverlay([{ id: 'multimovies', changes: { config } }]); };
-    const samples = {
-        resolvePath: ['/api/resolve', '/api/resolve2', '/v2/api/resolve.php', '/api/resolve?src=2', '/api/{id}', '//x', 'api', '/a b', '/' + 'a'.repeat(250)],
-        playerPath: ['/movie/{id}', '/watch/{id}/play', '/player/watch', '/movie/{id}?a=1', '/m/{id}/{id}', 'movie/{id}', '/m/{id}#x'],
-    };
-    try {
-        for (const v of samples.resolvePath) {
-            const saves = passes('resolvePath', v);
-            use({ resolvePath: v });
-            const used = mm._internal.resolveUrl('27205', 'movie').includes(`${v}?type=movie`);
-            assert.equal(saves, used, `resolvePath ${JSON.stringify(v)}: saves ${saves}, used ${used}`);
-            // Installed apps read resolvePath (ResolveConfig.kt o.path: starts with "/"): every saved value passes.
-            if (saves) assert.ok(v.startsWith('/'));
-        }
-        for (const v of samples.playerPath) {
-            const saves = passes('playerPath', v);
-            use({ playerPath: v });
-            const used = mm._internal.playerPath('27205') === v.replace('{id}', '27205');
-            assert.equal(saves, used, `playerPath ${JSON.stringify(v)}: saves ${saves}, used ${used}`);
-        }
-        assert.ok(!passes('resolvePath', '/api/resolve?src=2'), 'the reviewer case is refused');
-        assert.ok(!passes('playerPath', '/player/watch'), 'the reviewer case is refused');
-    } finally { records.setOverlay([]); }
+    const samples = ['/api/resolve', '/api/resolve2', '/v2/api/resolve.php', '/api/resolve?src=2', '/api/{id}', '//x', 'api', '/a b', '/' + 'a'.repeat(250)];
+    // Installed apps read resolvePath (ResolveConfig.kt o.path: starts with "/"): every saved value passes.
+    for (const v of samples) if (passes('resolvePath', v)) assert.ok(v.startsWith('/'), v);
+    assert.ok(passes('resolvePath', '/api/resolve') && passes('playerPath', '/movie/{id}'), "today's paths pass");
+    assert.ok(!passes('resolvePath', '/api/resolve?src=2'), 'the reviewer case is refused');
+    assert.ok(!passes('playerPath', '/player/watch'), 'the reviewer case is refused');
 });
 
 // ---- round 4, items D, E, F -------------------------------------------------------------
@@ -189,23 +171,18 @@ test('round 4 F: a host with public and private answers is reached on the public
     assert.equal(guard.isPublicAddress('::ffff:127.0.0.1'), false);
 });
 
-test('round 4 A: the rate limits of netmirror, multimovies and hubcloud go into a test child and come back', () => {
+test('round 4 A: the NetMirror rate limits go into a test child and come back; engine servers keep theirs in metrics', () => {
     const throttles = require('../lib/providers/throttles');
     const later = Date.now() + 3600e3;
-    for (const f of ['../providers/multimovies', '../providers/hubcloud']) require(f);
     throttles.absorb({ multimovies: { until: later }, hubcloud: { 'https://hub.example': later },
         netmirror: { v: 1, throttle: { until: later, nextMs: 1200000, reason: 'test' }, newtv: { blockedUntil: later, reason: 'test' }, bucket: { tokens: 0, at: Date.now() } } });
     const s = throttles.snapshot();
-    assert.equal(s.multimovies.until, later);
-    assert.equal(s.hubcloud['https://hub.example'], later);
+    assert.deepEqual(Object.keys(s), ['netmirror'], 'no module-memory limit for an engine server');
     assert.equal(s.netmirror.throttle.until, later);
     assert.equal(s.netmirror.newtv.blockedUntil, later);
     assert.ok(s.netmirror.bucket.tokens < 1);
     assert.deepEqual(s.netmirror.cache, {}, 'cached answers stay out: a draft asks its own address');
     assert.equal(throttles.blockedUntil('netmirror'), later);
     assert.equal(throttles.blockedUntil('multimovies'), 0, 'multimovies only slows VidBolt: still testable');
-    throttles.absorb({ multimovies: { until: Date.now() - 1 } });
-    assert.equal(throttles.snapshot().multimovies.until, later, 'the later limit is kept');
-    require('../providers/hubcloud')._reset();
     require('../utils/netmirrorGuard').guard.reset();
 });

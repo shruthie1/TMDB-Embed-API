@@ -1,10 +1,8 @@
-// showsst - a plain JSON api keyed on TMDB id.
-//
-// Ported from the sibling resolver (ott/apps/resolver/src/resolver/fastsource.js).
-// Two things make it worth having despite its ceiling:
-//   - it maps on TMDB id directly, so it cannot land on the wrong film the way
-//     a title-matched provider can;
-//   - it answers in a second or two with no auth, no session, no browser.
+// showsst: the server-only heal facts of the ShowsSt record. Its rows come from the json-source engine
+// (lib/providers/records.json, providers/types/json-source.js). This file keeps what the engine does not do:
+//   - UPSTREAM: the host heal (utils/upstreamBase.js), read through providers/registry.js healFactsOf.
+//   - exploreVariants: the canary's explore (every source once), also read through healFactsOf.
+//   - fetchManifest: the inline playlist again for /showsst/m (lib/media/showsstManifest.js).
 //
 // HOST HISTORY. The routes (/movie?id=&mode=json, /tv?id=&season=&episode=)
 // never changed; only the host did.
@@ -51,7 +49,6 @@ function validOrigin(value) {
     try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash; }
     catch { return false; }
 }
-const API_BASE = MIRRORS[0].api;
 // Today's static mirrors (env mirror excluded); routes/resolve-config.json
 // carries the same (provider self-heal Task 3).
 const CONFIG_DEFAULTS = {
@@ -65,16 +62,12 @@ const CONFIG_DEFAULTS = {
 // read per call. Its player is the same name with `api.` -> `player.`, the
 // pairing every mirror so far has used.
 const upstream = require('../utils/upstreamBase');
-const { verifyOne } = require('../lib/media/segmentVerify');
 const { probeAudioTracks, cachedAudioTracks } = require('../lib/media/mp4AudioProbe');
 const languagesLater = require('../lib/media/languagesLater');
 const inlineManifest = require('../lib/media/showsstManifest');
 const { envBase } = require('../lib/media/mmDash');
-const { createDropAccount, attach, record: recordDrops } = require('../lib/selfheal/dropAccount');
 const { canonicalLanguage } = require('../utils/streamSchema');
 const { heightToTier } = require('../lib/media/hlsManifest');
-const { sideCall } = require('../lib/providers/shared/sideCall');
-const { hedge: hedgeSources } = require('../lib/media/sourcesHedge');
 const playerFor = (api) => upstream.getPlayer('showsst', api)
     || staticMirrors().find((m) => m.api === api)?.player
     || (/^https:\/\/api\./.test(api) ? api.replace('//api.', '//player.') : null);
@@ -146,20 +139,6 @@ async function probeContainer(url, headers, fallback) {
     return fallback;
 }
 
-// A fragment never leaves the client, so `#.mp4` changes nothing upstream but
-// makes processStreamsForProxy pick /ts-proxy (it matches /\.(mp4|mkv)$/).
-// 2026-11-24 (movie/1359490): the HLS source listed 1034 segments on
-// p16-sg.tiktokcdn.com and each one is a 70 B 1x1 PNG (HTTP 200, image/png),
-// with or without Referer/Origin. Players fetched them forever. One read of
-// the first segment says so; only that proof drops the source. A timeout or a
-// network error is no verdict, and the source stays.
-const DEAD_SEGMENT = /^(middle )?segment (short|html|text)\b/;
-
-async function deadSegments(url, headers) {
-    const v = await verifyOne({ url, headers, container: 'hls' });
-    return !v.ok && DEAD_SEGMENT.test(v.reason || '') ? v.reason : null;
-}
-
 // The MP4's own audio tags, or nothing. ffprobe reads the moov (a few hundred
 // KB) and caches per file for 30 min (lib/media/mp4AudioProbe.js, 12 s
 // timeout). The answer never waits for it (owner 2026-11-24: ShowsSt went
@@ -183,6 +162,8 @@ async function fileAudio(url, headers, { probe = probeAudioTracks } = {}) {
     return shapeAudio(await Promise.resolve().then(() => probe(url, headers)).catch(() => null));
 }
 
+// A fragment never leaves the client, so `#.mp4` changes nothing upstream but
+// makes processStreamsForProxy pick /ts-proxy (it matches /\.(mp4|mkv)$/).
 function forProxy(url, container) {
     return container === 'mp4' || container === 'mkv' ? `${url}#.${container}` : url;
 }
@@ -224,22 +205,9 @@ async function callMirror(mirror, path, signal = null) {
 // only one tomorrow. The bare route stays last: it was the only answer that
 // worked until 2026-12-19.
 //
-// The order is learned (lib/selfheal/variants.js): a source that keeps
-// coming back null while a later one answers the same title, or whose
-// segments are dead, is demoted behind the others (never skipped) and
-// re-probed first once every 6 h. A title the catalogue lacks still costs one
-// call per source; no source is failed for it.
 const SOURCES = ['s4', 's1', 's3', 's2', null];
 const VH_SOURCES = new Set(['s2', 's3']);
 const variantOf = (src) => (src == null ? 'default' : src);
-
-let book = null;
-const variants = () => book || require('../lib/selfheal/variants').variantBook();
-
-function isExplicitNull(body) {
-    return body !== null && typeof body === 'object' && !Array.isArray(body)
-        && Object.prototype.hasOwnProperty.call(body, 'source') && body.source === null;
-}
 
 function basePath(tmdbId, mediaType, seasonNum, episodeNum) {
     // `season`/`episode` spelled out in full: `s`/`e` get {"error":"missing parameters"}.
@@ -282,9 +250,6 @@ async function firstAnswer(tmdbId, path, signal = null) {
     throw Object.assign(new AggregateError(failures, `showsst: all ${order.length} mirrors failed for ${tmdbId}${status ? ` (HTTP ${status})` : ''}: ${failures.map((e) => [e.message, e.code, e.cause?.code, e.cause?.message].filter(Boolean).join(' ')).join('; ')}`), { status, hostFailure });
 }
 
-// One answer with a source url -> rows, or { dead } when the first segment
-// proves the source dead (PNG/HTML/text). `check` false: no segment read
-// (the canary's explore reads media bytes itself).
 // Subtitle entries as the player reads them: `label || display`, `file || url`.
 function parseSubtitles(list, idPrefix) {
     return Array.isArray(list)
@@ -294,7 +259,8 @@ function parseSubtitles(list, idPrefix) {
         : [];
 }
 
-async function rowsFrom(body, mirror, tmdbId, variant, { check = true, where = {} } = {}) {
+// One answer with a source url -> rows. No segment read: the canary's explore reads media bytes itself.
+async function rowsFrom(body, mirror, tmdbId, variant, { where = {} } = {}) {
     // The player plays `manifest` in place of `url` when the answer has one
     // (Srimathi: url's segments 403, manifest's play). It covers the single
     // stream only; a qualities list names its own urls.
@@ -329,13 +295,6 @@ async function rowsFrom(body, mirror, tmdbId, variant, { check = true, where = {
     const hasQualities = Array.isArray(source.qualities) && source.qualities.length > 0;
     const container = inline ? 'hls' : await probeContainer(variants_[0].url, headers, hasQualities ? 'mp4' : 'hls');
     const label = source.label || 'source';
-    if (check && container === 'hls') {
-        const dead = await deadSegments(variants_[0].url, headers);
-        if (dead) {
-            console.log(`[showsst] dead segments for ${tmdbId} (${label}, sources=${variant}): ${dead}; source dropped, next source asked`);
-            return { dead, label, found: variants_.length };
-        }
-    }
     // Each quality is its own file: each is read for its own tags.
     const isFile = container === 'mp4' || container === 'mkv';
     const found = isFile ? variants_.map((v) => fileAudioNow(v.url)) : variants_.map(() => null);
@@ -360,151 +319,6 @@ async function rowsFrom(body, mirror, tmdbId, variant, { check = true, where = {
     return { rows, hevc };
 }
 
-// Measured 2026-12-23 05:37Z, VM1, title 1619638 (not in the catalogue): one
-// after another s4 883 ms, s1 217 ms, s3 10154 ms, s2 8963 ms, default
-// 10135 ms, all null: 30.4 s, past the 20 s provider deadline (18 prod
-// timeouts). Asked together: 10.4 s. So the first source in the learned order
-// is asked alone; the others are asked together once it has no usable answer
-// or after HEDGE_MS. Answers are still read in the learned order. BUDGET_MS
-// caps all API asks; a source it cuts is unanswered, never null.
-const BUDGET_MS = 15000;
-const HEDGE_MS = 1500;
-
-// The player's own subtitle service ("MissouriMonster" in its menu):
-// /subtitles/movie/{id}, /subtitles/tv/{id}/{season}/{episode}, an array of
-// {label, file, type, source}; 404 {"error":"no subtitles found"} when none.
-// Measured 2026-12-23: RRR 579974 sources=s1 answered subtitles [] while this
-// service listed 215 (Telugu among them, files served with CORS *); answered
-// in 319 ms (Mirai 645 ms, Breaking Bad 1x1 308 ms). Srimathi 1737773: 404
-// after 5776 ms. Asked only for an answer that has a source url and no
-// subtitles, at once (it runs while the stream is probed), and waited for at
-// most SUBS_WAIT_MS after the rows are ready (subtitles only; the audio and
-// video rows never wait longer than that for it).
-const SUBS_WAIT_MS = 500;
-function subtitlesPath(tmdbId, mediaType, seasonNum, episodeNum) {
-    return mediaType === 'tv'
-        ? `/subtitles/tv/${tmdbId}/${seasonNum || 1}/${episodeNum || 1}`
-        : `/subtitles/movie/${tmdbId}`;
-}
-
-async function getShowsstStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
-    console.log(`[showsst] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
-    const base = basePath(tmdbId, mediaType, seasonNum, episodeNum);
-    const order = variants().order('showsst', SOURCES);
-    const acct = createDropAccount('showsst', { tmdbId });
-    const finish = (rows) => attach(rows, recordDrops(acct.summary(rows)));
-    const budget = AbortSignal.timeout(Number(process.env.SHOWSST_BUDGET_MS) || BUDGET_MS);
-    const done = new AbortController();
-    const signal = AbortSignal.any([budget, done.signal]);
-
-    // The first source in the learned order, with mirror failover. The others
-    // start together after HEDGE_MS or when read (lib/media/sourcesHedge.js);
-    // every source uses `signal`, so `done` aborts them all.
-    let firstMirror = null;
-    const asks = hedgeSources([
-        () => firstAnswer(tmdbId, pathOf(base, order[0]), signal)
-            .then((r) => { firstMirror = r.mirror; return r; }, (error) => ({ error })),
-        ...order.slice(1).map((src) => () => askOne(src)),
-    ], Number(process.env.SHOWSST_HEDGE_MS) || HEDGE_MS, { unref: false });
-    const firstP = asks.at(0);
-    const subsPath = subtitlesPath(tmdbId, mediaType, seasonNum, episodeNum);
-    // On the mirror that gave the answer; any failure is "no extra subtitles".
-    // Bound by the budget only, not by `done`: an answer after the wait is
-    // kept and joins the rows on the next read (languagesLater.subtitlesWithin).
-    const subs = sideCall((m) => callMirror(m, subsPath, budget)
-        .then((b) => parseSubtitles(b, 'sst-u'), () => []));
-    const askSubs = subs.start;
-    // The others: on the mirror that answered, or the primary mirror when
-    // hedged before it answered (then on the answering mirror if that differs).
-    const askOne = async (src) => {
-        const primary = firstMirror || mirrors()[0];
-        try { return { body: await callMirror(primary, pathOf(base, src), signal), mirror: primary }; } catch (e) {
-            const f = await firstP;
-            if (signal.aborted || !f.mirror || f.mirror.api === primary.api) return { error: e, mirror: primary };
-            try { return { body: await callMirror(f.mirror, pathOf(base, src), signal), mirror: f.mirror }; } catch (e2) { return { error: e2, mirror: f.mirror }; }
-        }
-    };
-    try {
-        return await readInOrder();
-    } finally {
-        asks.stopTimer();
-        done.abort();
-    }
-
-    async function readInOrder() {
-    let mirror = null;
-    const nulls = [];
-    let drift = null;
-    // A null from one named source says nothing about the next one, and a
-    // source that fails is logged and skipped, so it cannot hide an answer
-    // from the source after it.
-    for (let i = 0; i < order.length; i++) {
-        const src = order[i];
-        const v = variantOf(src);
-        const r = await asks.at(i);
-        if (r.error) {
-            // The first source failed on every mirror: unknown, not empty,
-            // and its status feeds the canary's host repair. Nothing more is
-            // asked (the hedge may already have asked; done aborts those).
-            if (i === 0) throw r.error;
-            const cut = budget.aborted;
-            console.log(`[showsst] ${r.mirror.api} sources=${src || 'default'} ${cut ? 'unanswered within the budget' : 'failed'} for ${tmdbId}: ${r.error.message}`);
-            // Our own budget cut is not the source's failure.
-            if (!cut) variants().fail('showsst', v, `error ${String(r.error.message).slice(0, 60)}`);
-            continue;
-        }
-        mirror = r.mirror;
-        const body = r.body;
-        const source = body && body.source;
-        if (isExplicitNull(body)) { nulls.push(v); continue; }
-        if (!source || !source.url) {
-            // Only an explicit {"source":null} is a catalogue miss. Any other
-            // answer without a source url is a changed shape (2026-12-19).
-            acct.found(1, v);
-            acct.drop('shape', v);
-            drift = drift || new Error(`showsst: unexpected answer shape for ${tmdbId} from ${mirror.api} (no source field or source without url)`);
-            continue;
-        }
-        if (!parseSubtitles(body.subtitles, 'sst').length) askSubs(mirror);
-        const out = await rowsFrom(body, mirror, tmdbId, v, { where: { mediaType, season: seasonNum, episode: episodeNum } });
-        if (out.dead) {
-            acct.found(out.found, v);
-            acct.drop('dead-segments', v, out.found);
-            variants().fail('showsst', v, `dead segments: ${out.dead}`);
-            continue;
-        }
-        if (subs.started() && out.rows.every((row) => !row.subtitles.length)) {
-            const extra = await languagesLater.subtitlesWithin({ provider: 'showsst', tmdbId,
-                title: { type: mediaType, tmdbId, season: seasonNum, episode: episodeNum }, key: subsPath, answer: subs.answer(),
-                waitMs: Number(process.env.SHOWSST_SUBS_WAIT_MS) || SUBS_WAIT_MS, rows: out.rows });
-            if (extra && extra.length) {
-                for (const row of out.rows) row.subtitles = extra;
-                console.log(`[showsst] ${tmdbId} sources=${v} had no subtitles; ${extra.length} from ${subsPath}`);
-            } else if (extra === null) {
-                console.log(`[showsst] ${tmdbId} sources=${v} had no subtitles; ${subsPath} not answered within the wait (kept if it answers later)`);
-            }
-        }
-        acct.found(out.rows.length + out.hevc, v);
-        if (out.hevc) acct.drop('hevc', v, out.hevc);
-        for (const r of out.rows) acct.keep(r, v);
-        variants().ok('showsst', v, `answered ${tmdbId}`);
-        // A source that was null for a title another source carries.
-        for (const n of nulls) variants().fail('showsst', n, `null while sources=${v} answered ${tmdbId}`);
-        return finish(out.rows);
-    }
-    if (drift) throw drift;
-    const rows = finish([]);
-    if (nulls.length === order.length) {
-        // Every source answered JSON without a source: not in this catalogue,
-        // which must not count toward the breaker. Mirror named so a log read
-        // alone says which host gave the JSON null (2026-12-19 check).
-        console.log(`[showsst] No source url for ${tmdbId} (${mirror.api} answered JSON, source null on ${order.map(variantOf).join(',')})`);
-        rows.notListed = true;
-    }
-    return rows;
-    }
-}
-
 /**
  * Canary explore (lib/selfheal/canary.js): every source once on the first
  * mirror that answers, no early stop, no segment read. Rows carry `variant`.
@@ -524,7 +338,7 @@ async function exploreVariants(tmdbId, mediaType = 'movie', seasonNum = null, ep
             }
         }
         if (!body || !body.source || !body.source.url) continue;
-        const r = await rowsFrom(body, first.mirror, tmdbId, v, { check: false, where: { mediaType, season: seasonNum, episode: episodeNum } });
+        const r = await rowsFrom(body, first.mirror, tmdbId, v, { where: { mediaType, season: seasonNum, episode: episodeNum } });
         if (r.rows && r.rows.length) out.push(r.rows[0]);
     }
     console.log(`[showsst] explore ${tmdbId}: ${out.length} source(s) answered (${out.map((r) => r.variant).join(',') || '-'})`);
@@ -532,6 +346,8 @@ async function exploreVariants(tmdbId, mediaType = 'movie', seasonNum = null, ep
 }
 
 /** The inline playlist again, for a row whose kept text is gone (lib/media/showsstManifest.js). */
+// The resolver's API budget, kept for this one ask.
+const BUDGET_MS = 15000;
 async function fetchManifest({ tmdbId, mediaType, season, episode, variant }) {
     const src = variant === 'default' ? null : variant;
     const signal = AbortSignal.timeout(Number(process.env.SHOWSST_BUDGET_MS) || BUDGET_MS);
@@ -554,4 +370,4 @@ function probeColdFiles(cold, headers, { probe = probeAudioTracks } = {}) {
     };
 }
 
-module.exports = { getShowsstStreams, exploreVariants, fetchManifest, SOURCES, fileAudio, fileAudioNow, probeColdFiles, API_BASE, MIRRORS, UPSTREAM, streamHeaders, CONFIG_DEFAULTS, _mirrors: mirrors, _variants: variants, _setVariants: (b) => { book = b; } };
+module.exports = { UPSTREAM, exploreVariants, fetchManifest, _mirrors: mirrors };

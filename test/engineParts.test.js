@@ -17,7 +17,6 @@ test('masterRow: one module at lib/media/masterRow builds rows and checks length
 });
 
 test('sourceKey: encode id, unwrapped 3 deep, else host + path', () => {
-    const mm = require('../providers/multimovies');
     const cases = [
         'https://sacdn.hakunaymatata.com/dash/5820588283537016992_0_0/master.m3u8?Policy=a&Signature=b',
         'https://bridge.example/hls?url=' + encodeURIComponent('https://cdn.example/x/master.m3u8?sig=1'),
@@ -25,14 +24,16 @@ test('sourceKey: encode id, unwrapped 3 deep, else host + path', () => {
         'not a url?x=1',
     ];
     assert.deepEqual(cases.map((u) => sourceKey(u)), ['5820588283537016992', 'cdn.example/x/master.m3u8', '1234567890', 'not a url']);
-    for (const u of cases) assert.equal(mm.masterKey(u), sourceKey(u), u);
+    // The old MultiMovies masterKey (removed after 67612af) was sourceKey itself: the literals above are its answers.
     assert.equal(unwrap('https://a.example/?u=https%3A%2F%2Fb.example%2Fz', { unwrapQuery: 'u' }), 'https://b.example/z');
 });
 
-test('lastClaimWins: same answers as both teluguClaimWinner copies', () => {
+test('lastClaimWins: same answers as both teluguClaimWinner copies (the MultiMovies one is the 67612af rule, rebuilt)', () => {
     const a = 'https://sacdn.hakunaymatata.com/dash/5820588283537016992_0/master.m3u8';
     const b = 'https://sacdn.hakunaymatata.com/dash/5355663801620775816_0/master.m3u8';
-    const mm = require('../providers/multimovies');
+    // The MultiMovies copy at 67612af: lastClaimWins over stated-Telugu sources, keyed by sourceKey.
+    const { statedLanguage } = require('../providers/types/steps/proofStated');
+    const mm = { teluguClaimWinner: (lists) => lastClaimWins(lists, { isClaim: (x) => Boolean(x && x.url && statedLanguage(x.language, { none: ['original'], subtitleWords: true }) === 'Telugu'), keyOf: (x) => sourceKey(x.url), out: () => false }) };
     const s = (url, language) => ({ url, language });
     assert.equal(mm.teluguClaimWinner([[s(a, 'Telugu'), s(b, 'Telugu')]]), '5355663801620775816');
     assert.equal(mm.teluguClaimWinner([[s(a, 'Telugu'), s(b, 'Hindi')]]), null);

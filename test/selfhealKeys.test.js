@@ -131,11 +131,23 @@ test('(e) vidrock: a wrong key now throws a key-class error (not an empty answer
     const realFetch = global.fetch;
     t.after(() => { global.fetch = realFetch; });
     const enc = gcmEncrypt(GOOD, 'https://cdn.example/m.m3u8');
-    global.fetch = async (url) => (String(url).includes('/api/movie/') ? res(JSON.stringify({ Nova: { url: enc, language: 'English' } })) : res('', 404));
-    const vidrock = require('../providers/vidrock');
-    await assert.rejects(() => vidrock.getVidrockStreams('579974', 'movie'), (e) => classify({ message: e.message }) === 'key');
+    const asked = [];
+    global.fetch = async (url) => {
+        asked.push(String(url));
+        if (String(url).includes('/api/movie/')) return new Response(JSON.stringify({ Nova: { url: enc, language: 'English' } }), { status: 200 });
+        if (String(url) === 'https://cdn.example/m.m3u8') return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nv.m3u8\n', { status: 200 });
+        return new Response('', { status: 404 });
+    };
+    // The live engine on the vidrock record, as providers/registry.js builds it.
+    const rec = require('../lib/providers/records').get('vidrock');
+    const read = async (url, o) => { const r = await global.fetch(url, o); return { url: String(url), status: r.status, text: await r.text(), retryAfter: null }; };
+    const engine = require('../providers/types/json-source').create(rec, { deps: { read, imdbOf: async () => 'tt0000001', runtimeMinutes: async () => null }, current: () => rec });
+    await assert.rejects(() => engine.resolveTitle('579974', 'movie', null, null), (e) => classify({ message: e.message }) === 'key');
+    assert.ok(!asked.includes('https://cdn.example/m.m3u8'), 'nothing decrypted with the wrong key');
     // The right key (as a trial) decrypts it.
-    assert.equal(keys.withTrial('vidrock', { key: GOOD }, () => vidrock.decryptStreamUrl(enc)), 'https://cdn.example/m.m3u8');
+    const rows = await keys.withTrial('vidrock', { key: GOOD }, () => engine.resolveTitle('579974', 'movie', null, null));
+    assert.ok(asked.includes('https://cdn.example/m.m3u8'), asked.join('\n'));
+    assert.ok(Array.isArray(rows));
 });
 
 // ---- the key heal run ----
@@ -273,7 +285,6 @@ test('onetouchtv: a wrong key is a key-class error with no retry', () => {
     try { ott._internal.decrypt(Buffer.from('x'.repeat(32)).toString('base64')); } catch (e) { err = e; }
     assert.ok(err);
     assert.equal(classify({ message: err.message }), 'key');
-    assert.equal(ott._internal.isRetryable(err), false);
 });
 
 // ---- review batch 2, I1: a moved host answering 200 HTML must still heal ----
@@ -296,8 +307,7 @@ test('I1 onetouchtv: an HTML 200 body is not a key error and is not retried', ()
         assert.ok(err, body);
         assert.ok(!err.keyError, `keyError on ${body.slice(0, 20)}`);
         assert.notEqual(classify({ message: err.message }), 'key', err.message);
-        assert.equal(ott._internal.isRetryable(err), false);
-    }
+        }
 });
 
 test('I1 registry: HTML-200 failures count on the host streak and start a host rediscover, no key run', async () => {

@@ -15,13 +15,12 @@ const Plan = require('../providers/types/steps/asksPlan');
 const Hosts = require('../providers/types/steps/asksHosts');
 
 const ID = 'showsst';
-const FN = 'getShowsstStreams';
 const TITLE = { type: 'movie', tmdbId: '579974', season: null, episode: null };
 
 test('showsst: the record is json-source on engine 3, built from part keys only', () => {
     const r = records.get(ID);
     assert.equal(r.type, 'json-source');
-    assert.equal(r.entry, FN);
+    assert.equal(r.entry, null, 'no code resolver: the engine serves it');
     assert.equal(r.engine, undefined);
     assert.equal(r.source.engine, 3);
     assert.doesNotThrow(() => jsonSource.assertRunnable(r));

@@ -1,25 +1,30 @@
 'use strict';
 // Part C (proof): language plan and stream checks. Review findings 1 to 4 first, from the current code's behaviour.
+// "The current code" is the MultiMovies code removed after 67612af: its answers are frozen (test/helpers/frozen.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const legacy = require('../providers/multimovies');
+const old = require('./helpers/frozen')('engine4Proof');
+const { sourceKey } = require('../lib/providers/shared/sourceKey');
+const { statedLanguage: stated } = require('../providers/types/steps/proofStated');
 const { claimPlan } = require('../providers/types/steps/proofPlan');
 const { deadRenditions } = require('../providers/types/steps/proofAudio');
 
 const CODES = { tel: 'Telugu', te: 'Telugu', tam: 'Tamil', ta: 'Tamil', kan: 'Kannada', kn: 'Kannada', hin: 'Hindi', hi: 'Hindi', mal: 'Malayalam', ml: 'Malayalam' };
-const OPTS = { language: 'Telugu', codes: CODES, keyOf: (x) => (x && x.url ? legacy.masterKey(x.url) : null),
-    statedOf: legacy.sourceLanguage, isFile: (x) => x.kind === 'mp4', qualityOf: (x) => x.quality, twins: true };
+// The old masterKey was sourceKey; the old sourceLanguage is statedLanguage with these words (M23 below).
+const STATED_RULE = { none: ['original'], subtitleWords: true };
+const OPTS = { language: 'Telugu', codes: CODES, keyOf: (x) => (x && x.url ? sourceKey(x.url) : null),
+    statedOf: (x) => stated(x && x.language, STATED_RULE), isFile: (x) => x.kind === 'mp4', qualityOf: (x) => x.quality, twins: true };
 
 const src = (id, language, kind = 'hls', quality = '1080p') => ({ id, language, kind, quality,
     url: kind === 'mp4' ? `https://files.example/v/${id}-${quality}.mp4` : `https://media.example/v/${id}/master.m3u8` });
-const ev = (list) => new Map(list.filter(([, e]) => e).map(([s, e]) => [legacy.masterKey(s.url), e]));
+const ev = (list) => new Map(list.filter(([, e]) => e).map(([s, e]) => [sourceKey(s.url), e]));
 const plain = (p) => [...p.sources].map(([k, d]) => [k, d.language, d.drop]);
 
 // The current code's plan, in the part's names.
 function legacyPlan(lists, evidence) {
     const m = new Map([...evidence].map(([k, e]) => [k, e.header === 'file' ? { ...e, header: 'mp4' } : e]));
-    const p = legacy.mpdLanguagePlan(lists, m);
+    const p = old.live('mm.mpdLanguagePlan', lists, m);
     const sources = new Map([...p.sources].map(([k, d]) => [k, { listed: d.listed, language: d.language, drop: d.drop,
         reason: d.reason === 'mpd' ? 'tag' : d.reason, tag: d.mpd }]));
     return { fallback: p.fallback, claims: p.claims, proven: p.tel, fixed: p.fixed, winner: p.fallback ? p.winner : null, sources };
@@ -54,15 +59,17 @@ test('finding 4 and 3: claim plan equals the current code for every answer order
         const pick = (a) => a[Math.floor(r() * a.length)];
         const all = Array.from({ length: n }, (_, i) => src(`s${f}x${i}`, pick(STATED), r() < 0.4 ? 'mp4' : 'hls', r() < 0.5 ? '1080p' : '480p'));
         const evidence = ev(all.map((s) => [s, pick(EVID)]));
+        const frame = [];
         for (const order of permutations(all)) {
             for (const lists of splits(order)) {
                 // and once with the first source listed again in the last answer
-                for (const ls of [lists, lists.length > 1 ? [...lists.slice(0, -1), [...lists[lists.length - 1], order[0]]] : lists]) {
-                    assert.deepEqual(view(claimPlan(ls, evidence, OPTS)), view(legacyPlan(ls, evidence)), JSON.stringify(ls.map((l) => l.map((x) => x.id))));
-                    layouts++;
-                }
+                for (const ls of [lists, lists.length > 1 ? [...lists.slice(0, -1), [...lists[lists.length - 1], order[0]]] : lists]) frame.push(ls);
             }
         }
+        // One frozen digest per frame of layouts: the 67612af plans, in layout order.
+        const got = frame.map((ls) => view(claimPlan(ls, evidence, OPTS)));
+        assert.equal(old.hash(got), old.digest(`claim plan frame ${f}`, () => frame.map((ls) => view(legacyPlan(ls, evidence)))), `frame ${f}`);
+        layouts += frame.length;
     }
     assert.ok(layouts > 10000, `layouts ${layouts}`);
 });
@@ -89,7 +96,7 @@ test('finding 4: a proven claim never drops and a contradicted claim never wins,
     for (const order of permutations([a, b, c])) {
         for (const lists of splits(order)) {
             const p = claimPlan(lists, evidence, OPTS);
-            const d = (s) => p.sources.get(legacy.masterKey(s.url));
+            const d = (s) => p.sources.get(sourceKey(s.url));
             assert.equal(d(a).language, 'Telugu');
             assert.equal(d(c).drop, true);
             assert.equal(d(c).reason, 'tag');
@@ -101,14 +108,14 @@ test('finding 2: the winning file claim keeps its other-quality file twins; mani
     const hi = src('w', 'Telugu', 'mp4', '1080p'); const lo = src('w', 'Telugu', 'mp4', '480p');
     const other = src('o', 'Telugu', 'mp4', '480p'); const m1 = src('m1', 'Telugu'); const m2 = src('m2', 'Telugu');
     const p = claimPlan([[other, lo, hi]], new Map(), OPTS);
-    const d = (s) => p.sources.get(legacy.masterKey(s.url));
+    const d = (s) => p.sources.get(sourceKey(s.url));
     assert.equal(d(hi).drop, false);
     assert.equal(d(lo).language, 'Telugu');
     assert.equal(d(other).language, 'Telugu', 'a 480p file twin of the winning answer keeps the claim');
     const q = claimPlan([[m1, m2]], new Map(), OPTS);
     assert.deepEqual(plain(q).map((x) => x[2]), [true, false]);
     const off = claimPlan([[other, lo, hi]], new Map(), { ...OPTS, twins: false });
-    assert.equal(off.sources.get(legacy.masterKey(other.url)).drop, true, 'twins is opt-in');
+    assert.equal(off.sources.get(sourceKey(other.url)).drop, true, 'twins is opt-in');
 });
 
 test('finding 3: when every claim has a tag, the tags relabel every source', () => {
@@ -116,7 +123,7 @@ test('finding 3: when every claim has a tag, the tags relabel every source', () 
     const evidence = ev([[kurd, { ok: true, lang: 'tel' }], [hindi, { ok: true, lang: 'tam' }], [tel, { ok: true, lang: 'kan' }], [eng, { ok: true, lang: 'eng' }]]);
     const p = claimPlan([[kurd, hindi], [tel, eng]], evidence, OPTS);
     assert.equal(p.fallback, false);
-    const d = (s) => p.sources.get(legacy.masterKey(s.url));
+    const d = (s) => p.sources.get(sourceKey(s.url));
     assert.equal(d(kurd).language, 'Telugu', 'tel makes a subtitle source Telugu');
     assert.equal(d(hindi).language, 'Tamil', 'tam replaces another listed language');
     assert.equal(d(tel).drop, true);
@@ -191,7 +198,7 @@ test('M27, M54: mp4 header language and length from range reads only; errors giv
 
 test('M25, M26: manifest url and audio tag equal the current code', () => {
     const spec = { host: 'cdn.example', signParams: ['Policy', 'Signature', 'Key-Pair-Id'] };
-    const real = legacy.mpdUrlOf; const sign = 'Policy=p&Signature=s&Key-Pair-Id=k';
+    const real = (u) => old.call('mm.mpdUrlOf', u); const sign = 'Policy=p&Signature=s&Key-Pair-Id=k';
     // The current code is pinned to its own host; compare on that host, then prove the host is the record's.
     const H = 'sacdn.hakunaymatata.com';
     const urls = [`https://${H}/dash/abc/master.m3u8?${sign}`, `https://${H}/dash/abc/master.m3u8`, `https://w.example/p?url=${encodeURIComponent(`https://${H}/dash/x/a.m3u8`)}&${sign}`,
@@ -200,7 +207,7 @@ test('M25, M26: manifest url and audio tag equal the current code', () => {
     assert.equal(mpdUrlOf(`https://cdn.example/dash/abc/m.m3u8?${sign}`, spec), `https://cdn.example/dash/abc/index.mpd?Policy=p&Signature=s&Key-Pair-Id=k`);
     const texts = ['<MPD><AdaptationSet contentType="audio" lang="TEL"></AdaptationSet></MPD>', '<AdaptationSet mimeType="audio/mp4" lang="tam"><AdaptationSet contentType="audio" lang="tel">',
         '<AdaptationSet contentType="video" lang="eng">', '<AdaptationSet contentType="audio" lang=" ">', ''];
-    for (const t of texts) assert.equal(mpdAudioLang(t), legacy.mpdAudioLang(t), t);
+    for (const t of texts) assert.equal(mpdAudioLang(t), old.call('mm.mpdAudioLang', t), t);
 });
 
 test('M26, M54: manifest tag read: ok, error status, not a manifest, timeout', async () => {
@@ -218,7 +225,7 @@ test('M26, M54: manifest tag read: ok, error status, not a manifest, timeout', a
 test('M23: stated language equals the current code (sub and Original are none)', () => {
     const o = { none: ['original'], subtitleWords: true };
     for (const raw of ['Telugu', 'telugu', 'Telugu sub', 'Tamil subs', 'Hindi subtitles', 'Original', 'ORIGINAL', '', null, 'Hindi dubbed', 'Kurdish sub', 'English', 'Klingon'])
-        assert.equal(statedLanguage(raw, o), legacy.sourceLanguage({ language: raw }), String(raw));
+        assert.equal(statedLanguage(raw, o), old.call('mm.sourceLanguage', { language: raw }), String(raw));
 });
 
 test('M22, M29: one rendition stamped only when alone and generic; equals the current code', () => {
@@ -230,7 +237,7 @@ test('M22, M29: one rendition stamped only when alone and generic; equals the cu
     for (const text of masters) {
         for (const stamp of [null, 'Telugu']) {
             for (const dead of [null, new Set(['https://media.example/v/1/a1.m3u8'])]) {
-                assert.deepEqual(renditionAudio(text, base, { dead, stamp, genericNames: GEN }), legacy.audioFromMaster(text, base, dead, stamp), `${text} ${stamp} ${Boolean(dead)}`);
+                assert.deepEqual(renditionAudio(text, base, { dead, stamp, genericNames: GEN }), old.call('mm.audioFromMaster', text, base, dead, stamp), `${text} ${stamp} ${Boolean(dead)}`);
             }
         }
     }
@@ -246,9 +253,18 @@ test('M39: image and media heads equal the current code', () => {
     const heads = [[0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0x47, 0x49, 0x46, 0x38], [0x47, 0x40, 0x11, 0x10, 0x00, 0xff], [...Buffer.from('....ftypisom')],
         [...Buffer.from('ID3')], [0xff, 0xf1], [0x1a, 0x45, 0xdf, 0xa3], [...Buffer.from('<html>')], [...Buffer.from('GET text')], []];
     for (const h of heads) {
-        assert.equal(seg.looksLikeImage(h), legacy.looksLikeImage(h), String(h));
-        assert.equal(seg.looksLikeMedia(h), legacy._internal.looksLikeMedia(h), String(h));
+        assert.equal(seg.looksLikeImage(h), old.call('mm.looksLikeImage', h), String(h));
+        assert.equal(seg.looksLikeMedia(h), old.call('mm.looksLikeMedia', h), String(h));
     }
+});
+
+// Moved from vidboltRelayPerRow (review 2026-12-24): one "G" at byte 0 is not an MPEG-TS sync on its own.
+test('a direct file that answers with a GIF or text is not proven ok', () => {
+    for (const b of [Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00', 'latin1'), Buffer.from('Gone away, sorry'), Buffer.from('<html><body>no</b')]) {
+        assert.equal(seg.looksLikeMedia(b), false, b.toString('latin1'));
+    }
+    assert.equal(seg.looksLikeMedia(Buffer.from([0x47, 0x40, 0x11, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])), true);
+    assert.equal(seg.looksLikeMedia(Buffer.from('\0\0\0\x20ftypisom\0\0\0\0', 'latin1')), true);
 });
 
 test('M40, M48, S9: first segment verdict table, one alternate profile on 403 (real server)', async () => {
@@ -300,12 +316,11 @@ test('M36: PMT tag matrix equals the current code (English never labels, never a
     for (const tracks of trackSets) {
         for (const claim of claims) {
             for (const languages of [[], ['Tamil']]) {
-                const old = { url: 'https://h.example/a.m3u8', quality: '1080p', languages: [...languages], title: 't' };
-                legacy._labelFromSegment(old, tracks, 1, claim);
+                const was = old.call('mm.labelFromSegment', { url: 'https://h.example/a.m3u8', quality: '1080p', languages: [...languages], title: 't' }, tracks, 1, claim);
                 const row = { url: 'https://h.example/a.m3u8', quality: '1080p', languages: [...languages], title: 't' };
                 const v = tagLabel(row, tracks, { language: 'Telugu', codes: CODES, ignore: ['English'], claim: claim && { ...claim, reason: claim.reason === 'mpd' ? 'tag' : claim.reason } });
                 if (v && v.languages) applyTagLabel(row, v.languages);
-                assert.deepEqual([row.languages, row.languageSource, row.audio], [old.languages, old.languageSource, old.audio], JSON.stringify({ tracks, claim, languages }));
+                assert.deepEqual([row.languages, row.languageSource, row.audio], [was.languages, was.languageSource, was.audio], JSON.stringify({ tracks, claim, languages }));
             }
         }
     }

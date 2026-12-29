@@ -8,8 +8,6 @@ const assert = require('node:assert');
 const http = require('http');
 const express = require('express');
 const { processStreamsForProxy, createProxyRoutes } = require('../proxy/proxyServer');
-const { streamFromMaster } = require('../providers/multimovies');
-const { normaliseStream } = require('../utils/streamSchema');
 // Localhost fixtures stand in for public upstreams (test-only, lib/net/addressGuard.js).
 const addressGuard = require('../lib/net/addressGuard');
 addressGuard._setAllowForTests(addressGuard.isLoopback);
@@ -70,24 +68,6 @@ test('a plain upstream URL, with or without a url= param, is unchanged', () => {
     }
 });
 
-const H265_MASTER = [
-    '#EXTM3U',
-    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="tel",NAME="Telugu",URI="audio_te.m3u8"',
-    '#EXT-X-STREAM-INF:BANDWIDTH=5000000,AUDIO="a",RESOLUTION=1920x800', 'video.m3u8', '',
-].join('\n');
-
-test('multimovies: an _h265_ master (bridge-wrapped) is tagged videoCodec hevc', () => {
-    const row = streamFromMaster({ quality: '1080p' }, H265_MASTER, BRIDGE);
-    assert.equal(row.videoCodec, 'hevc');
-    assert.equal(normaliseStream(row).videoCodec, 'hevc');
-    const bare = streamFromMaster({ quality: '1080p' }, H265_MASTER, SACDN);
-    assert.equal(bare.videoCodec, 'hevc');
-});
-
-test('multimovies: a master without _h265_ or CODECS stays unknown', () => {
-    const row = streamFromMaster({ quality: '1080p' }, H265_MASTER, 'https://img.example/media/abc/index.m3u8');
-    assert.equal(row.videoCodec ?? null, null);
-});
 
 test('ts-proxy: an upstream 403 logs one greppable line with host, path, ct, server, body head', async () => {
     const body = '<?xml version="1.0"?><Error><Code>MissingKey</Code><Message>Missing Key-Pair-Id</Message></Error>' + 'x'.repeat(400);

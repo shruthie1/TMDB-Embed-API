@@ -113,23 +113,42 @@ async function main() {
     session.install();
 
     // Capture the provider's own return value (array props such as notListed
-    // do not survive the JSON route).
-    const provPath = path.join(code, 'providers', `${c.provider}.js`);
-    const mod = require(provPath);
-    const fnName = FN[c.provider];
+    // do not survive the JSON route). A json-source record has no providers/<id>.js
+    // resolver: the registry builds it from the record, and the route calls its resolve(ctx).
+    const registry = require(path.join(code, 'providers', 'registry.js'));
+    const contract = require(path.join(code, 'lib', 'providers', 'contract.js'));
+    const records = require(path.join(code, 'lib', 'providers', 'records.js'));
+    const rec = records.get(c.provider);
+    const engineRun = Boolean(rec && rec.type === 'json-source');
+    const mod = engineRun ? registry.loadProvider(`custom:${c.provider}`) : require(path.join(code, 'providers', `${c.provider}.js`));
+    if (!mod) throw new Error(`${c.provider}: no resolver`);
+    const fnName = engineRun ? 'resolve' : FN[c.provider];
     const realFn = mod[fnName];
     const providerResult = { called: 0 };
+    const keep = (r) => {
+        if (providerResult.called === 1) Object.assign(providerResult, { isArray: Array.isArray(r), rows: plain(Array.isArray(r) ? [...r] : r), props: arrayProps(r) || {} });
+    };
     mod[fnName] = async function captured(...args) {
         providerResult.called++;
         try {
             const r = await realFn.apply(this, args);
-            if (providerResult.called === 1) Object.assign(providerResult, { isArray: Array.isArray(r), rows: plain(Array.isArray(r) ? [...r] : r), props: arrayProps(r) || {} });
+            if (!engineRun) keep(r);
+            else {
+                // The legacy view of the engine's result, as the route reads it; an error result is kept as the error.
+                try { keep(contract.toLegacy(r)); } catch (e) {
+                    if (providerResult.called === 1) Object.assign(providerResult, { error: String(e && e.message), errorProps: plain({ ...e }) });
+                }
+            }
             return r;
         } catch (e) {
             if (providerResult.called === 1) Object.assign(providerResult, { error: String(e && e.message), errorProps: plain({ ...e }) });
             throw e;
         }
     };
+    // The direct ask when the route refused: the engine's legacy entry for a record, the file's function else.
+    const direct = engineRun
+        ? async (...args) => { providerResult.called++; try { const r = await mod.resolveTitle(...args); keep(r); return r; } catch (e) { if (providerResult.called === 1) Object.assign(providerResult, { error: String(e && e.message), errorProps: plain({ ...e }) }); throw e; } }
+        : (...args) => mod[fnName](...args);
 
     const app = require(path.join(code, 'apiServer.js'));
     const server = app.listen(0, '127.0.0.1');
@@ -143,7 +162,7 @@ async function main() {
     if (!providerResult.called) {
         // The route refused before asking the provider (disabled, quarantined,
         // not for this surface): ask it directly so the rows are still pinned.
-        try { await mod[fnName](c.tmdbId, c.type === 'movie' ? 'movie' : 'tv', c.season, c.episode); } catch { /* recorded above */ }
+        try { await direct(c.tmdbId, c.type === 'movie' ? 'movie' : 'tv', c.season, c.episode); } catch { /* recorded above */ }
         providerResult.direct = true;
     }
 

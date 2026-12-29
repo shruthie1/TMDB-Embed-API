@@ -1,0 +1,583 @@
+{
+ "castletv rows late": [
+  {
+   "name": "CastleTV [Telugu/Tamil] | 1080p",
+   "title": "Leo (2023)\n1080p | 1.50 GB | Castle",
+   "url": "https://cdn.example/leo/a/1080/index_1.m3u8?t=1",
+   "quality": "1080p",
+   "provider": "CastleTV",
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+    "Accept": "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "identity",
+    "Connection": "keep-alive",
+    "Sec-Fetch-Dest": "video",
+    "Sec-Fetch-Mode": "no-cors",
+    "Sec-Fetch-Site": "cross-site",
+    "DNT": "1"
+   },
+   "subtitles": [
+    {
+     "url": "https://subs.example/te%201.srt",
+     "lang": "te",
+     "id": "castle-7"
+    },
+    {
+     "url": "https://subs.example/en.srt",
+     "lang": "English",
+     "id": "castle-1"
+    }
+   ],
+   "language": "Telugu/Tamil"
+  },
+  {
+   "name": "CastleTV [Hindi] | 480p",
+   "title": "Leo (2023)\n480p | Unknown | Castle",
+   "url": "https://cdn.example/leo/b/480/index.m3u8",
+   "quality": "480p",
+   "provider": "CastleTV",
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+    "Accept": "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "identity",
+    "Connection": "keep-alive",
+    "Sec-Fetch-Dest": "video",
+    "Sec-Fetch-Mode": "no-cors",
+    "Sec-Fetch-Site": "cross-site",
+    "DNT": "1"
+   },
+   "subtitles": [
+    {
+     "url": "https://subs.example/te%201.srt",
+     "lang": "te",
+     "id": "castle-7"
+    },
+    {
+     "url": "https://subs.example/en.srt",
+     "lang": "English",
+     "id": "castle-1"
+    }
+   ],
+   "language": "Hindi",
+   "languageSource": "ts-pmt"
+  },
+  {
+   "name": "CastleTV | 720p",
+   "title": "Leo (2023)\n720p | 700 MB | Castle",
+   "url": "https://cdn.example/leo/c/720/index.m3u8",
+   "quality": "720p",
+   "provider": "CastleTV",
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+    "Accept": "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "identity",
+    "Connection": "keep-alive",
+    "Sec-Fetch-Dest": "video",
+    "Sec-Fetch-Mode": "no-cors",
+    "Sec-Fetch-Site": "cross-site",
+    "DNT": "1"
+   }
+  }
+ ],
+ "multimovies rows vb1": {
+  "tel": {
+   "name": "MultiMovies | 1080p | Telugu",
+   "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+   "url": "https://media.example/tel/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [
+    "Telugu"
+   ],
+   "audio": [
+    {
+     "language": "Telugu",
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "multi": {
+   "name": "MultiMovies | 1080p | Multi Audio",
+   "title": "MultiMovies · VidBolt · Multi Audio (te, ta)",
+   "url": "https://media.example/multi/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [
+    "te",
+    "ta"
+   ],
+   "audio": [
+    {
+     "language": "te",
+     "name": "Telugu",
+     "channels": null,
+     "codec": null
+    },
+    {
+     "language": "ta",
+     "name": "Tamil",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "none": {
+   "name": "MultiMovies | 1080p | Unknown",
+   "title": "MultiMovies · VidBolt · Unknown",
+   "url": "https://media.example/none/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [],
+   "audio": [
+    {
+     "language": null,
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "orig": {
+   "name": "MultiMovies | 1080p | Original",
+   "title": "MultiMovies · VidBolt · Original",
+   "url": "https://media.example/orig/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [],
+   "audio": [
+    {
+     "language": null,
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "subs": {
+   "name": "MultiMovies | 1080p | Hindi",
+   "title": "MultiMovies · VidBolt · Hindi (Hindi)",
+   "url": "https://media.example/subs/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [
+    "Hindi"
+   ],
+   "audio": [
+    {
+     "language": "Hindi",
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [
+    {
+     "url": "https://subs.example/en.vtt",
+     "lang": "en",
+     "id": "mm-sub-0"
+    }
+   ],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "dropTag": {
+   "name": "MultiMovies | 1080p | Unknown",
+   "title": "MultiMovies · VidBolt · Unknown [audio tag disagrees, unverified]",
+   "url": "https://media.example/dtag/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [],
+   "audio": [
+    {
+     "language": null,
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "dropDup": {
+   "name": "MultiMovies | 1080p | Unknown",
+   "title": "MultiMovies · VidBolt · Unknown [duplicate listing, unverified]",
+   "url": "https://media.example/ddup/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [],
+   "audio": [
+    {
+     "language": null,
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "late": {
+   "name": "MultiMovies | 1080p | Telugu",
+   "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+   "url": "https://media.example/late/master.m3u8",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [
+    "Telugu"
+   ],
+   "audio": [
+    {
+     "language": null,
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 800,
+     "quality": "1080p",
+     "bandwidth": 4000000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1",
+   "languageSource": "ts-pmt"
+  },
+  "file": {
+   "name": "MultiMovies | 1080p | Telugu",
+   "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+   "url": "https://files.example/get/7.mp4",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "mp4",
+   "languages": [
+    "Telugu"
+   ],
+   "audio": [
+    {
+     "language": "Telugu",
+     "name": null,
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": false,
+   "levels": [
+    {
+     "height": 1080,
+     "quality": "1080p",
+     "bandwidth": 0,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "fileDrop": {
+   "name": "MultiMovies | 480p | Unknown",
+   "title": "MultiMovies · VidBolt · Unknown [duplicate listing, unverified]",
+   "url": "https://files.example/get/8.mp4",
+   "provider": "multimovies",
+   "quality": "480p",
+   "container": "mp4",
+   "languages": [],
+   "audio": [],
+   "selectableAudio": false,
+   "levels": [
+    {
+     "height": 480,
+     "quality": "480p",
+     "bandwidth": 0,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": null,
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+    "Referer": "https://vidbolt.xyz/",
+    "Origin": "https://vidbolt.xyz"
+   },
+   "variant": "vb1"
+  },
+  "route": {
+   "name": "MultiMovies | 1080p | Telugu",
+   "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+   "url": "{ENV_BASE}/mm/hls/1234567890/master.m3u8?s=aHR0cHM6Ly9zYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9kYXNoLzEyMzQ1Njc4OTBfMTA4MF9oMjY1Xzk1Ni9pbmRleC5tcGQ_UG9saWN5PXAmU2lnbmF0dXJlPXMmS2V5LVBhaXItSWQ9aw&l=Telugu",
+   "provider": "multimovies",
+   "quality": "1080p",
+   "container": "hls",
+   "languages": [
+    "Telugu"
+   ],
+   "audio": [
+    {
+     "language": "Telugu",
+     "name": "Audio",
+     "channels": null,
+     "codec": null
+    }
+   ],
+   "selectableAudio": true,
+   "levels": [
+    {
+     "height": 1080,
+     "quality": "1080p",
+     "bandwidth": 4128000,
+     "codecs": null
+    }
+   ],
+   "codecs": null,
+   "videoCodec": "hevc",
+   "subtitles": [],
+   "headers": {},
+   "__noProxy": true,
+   "dashDirect": true,
+   "variant": "vb1"
+  }
+ },
+ "showsst rows": [
+  {
+   "url": "https://files.example/one.mp4#.mp4",
+   "provider": "showsst",
+   "languages": [
+    "Telugu"
+   ],
+   "audio": [
+    {
+     "language": "Telugu"
+    }
+   ],
+   "languageSource": "mp4-tag",
+   "selectableAudio": false,
+   "quality": "1080p",
+   "container": "mp4",
+   "subtitles": [
+    {
+     "url": "https://subs.example/te.vtt",
+     "lang": "Telugu",
+     "id": "sst-0"
+    },
+    {
+     "url": "https://subs.example/x.vtt",
+     "lang": "English",
+     "id": "sst-1"
+    },
+    {
+     "url": "https://subs.example/n.vtt",
+     "lang": "Subtitle 3",
+     "id": "sst-2"
+    }
+   ],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    "Referer": "https://player.example/",
+    "Origin": "https://player.example"
+   },
+   "title": "showsst · Leo HD",
+   "variant": "s1"
+  },
+  {
+   "url": "https://files.example/q/720.mp4#.mp4",
+   "provider": "showsst",
+   "languages": [
+    "Telugu",
+    "Hindi"
+   ],
+   "audio": [
+    {
+     "language": "Telugu"
+    },
+    {
+     "language": "Hindi"
+    }
+   ],
+   "languageSource": "mp4-tag",
+   "selectableAudio": false,
+   "quality": "720p",
+   "container": "mp4",
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    "Referer": "https://player.example/",
+    "Origin": "https://player.example"
+   },
+   "title": "showsst · source",
+   "variant": "s2"
+  },
+  {
+   "url": "https://files.example/q/1080.mp4#.mp4",
+   "provider": "showsst",
+   "languages": [
+    "Tamil"
+   ],
+   "selectableAudio": false,
+   "quality": "1080p",
+   "container": "mp4",
+   "subtitles": [],
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    "Referer": "https://player.example/",
+    "Origin": "https://player.example"
+   },
+   "title": "showsst · source",
+   "variant": "s2",
+   "audio": [
+    {
+     "language": "Tamil"
+    }
+   ],
+   "languageSource": "mp4-tag"
+  }
+ ]
+}

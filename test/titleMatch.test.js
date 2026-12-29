@@ -20,7 +20,10 @@ const src = (f) => fs.readFileSync(path.join(PROVIDERS, f), 'utf8');
 // Every provider that matches on a TITLE string must deaccent before it
 // strips to [a-z0-9]. Providers that match on an IMDB/TMDB id are immune and
 // are deliberately not listed.
-const TITLE_MATCHERS = ['castletv.js', 'netmirror.js', 'onetouchtv.js'];
+// CastleTV matches through the engine (its record's titleSearch, providers/types/jsonSourceSearch.js) since
+// providers/castletv.js lost its resolver; OneTouchTV's file keeps its own matcher helpers.
+const TITLE_MATCHERS = ['types/jsonSourceSearch.js', 'types/steps/catalogueMatch.js', 'netmirror.js', 'onetouchtv.js'];
+const TITLE_MATCH_REQUIRE = /require\(['"](\.\.\/)+utils\/titleMatch['"]\)/;
 
 test('every title-matching provider deaccents before stripping', () => {
     // The rule now lives in one place, so pin it there by BEHAVIOUR rather
@@ -33,7 +36,7 @@ test('every title-matching provider deaccents before stripping', () => {
     // And every title-based provider must route through it. Providers that
     // match on an IMDB/TMDB id are immune and are deliberately not listed.
     for (const f of TITLE_MATCHERS) {
-        assert.match(src(f), /require\(['"]\.\.\/utils\/titleMatch['"]\)/,
+        assert.match(src(f), TITLE_MATCH_REQUIRE,
             `${f} does not use the shared title matcher`);
     }
 });
@@ -42,7 +45,7 @@ test('every title-matching provider deaccents before stripping', () => {
 // matcher that cannot identify the title must return nothing so another
 // provider can win - a wrong stream that plays is undetectable downstream.
 test('castletv has no blind rows[0] fallback', () => {
-    const s = src('castletv.js');
+    const s = ['castletv.js', 'types/jsonSourceSearch.js', 'types/steps/catalogueMatch.js', 'types/steps/catalogueFind.js'].map(src).join('\n');
     const code = s.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
     assert.doesNotMatch(code, /\|\|\s*rows\[0\]/,
         'castletv fell back to rows[0], which serves a confidently wrong film');
@@ -120,7 +123,7 @@ test('title-matching providers query the plain-alphabet spelling too', () => {
     assert.ok(spellings.includes('Baahubali'),
         'the doubled-vowel spelling is never sent upstream');
 
-    for (const file of ['castletv.js', 'netmirror.js', 'onetouchtv.js']) {
+    for (const file of ['types/jsonSourceSearch.js', 'netmirror.js']) {
         assert.match(src(file), /searchSpellings\(/,
             `${file} never sends a deaccented query upstream`);
     }
@@ -154,6 +157,9 @@ test('castletv keeps every language track, not just existIndividualVideo ones', 
     const code = s.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
     assert.doesNotMatch(code, /filter\([^)]*existIndividualVideo === true/,
         'pickPreferredTracks is filtering on the advisory eiv flag again');
+    // The engine asks every listed track (record source.sources.askEach); no rule reads the advisory flag.
+    assert.doesNotMatch(JSON.stringify(require('../lib/providers/records').get('castletv').source), /existIndividualVideo/,
+        'the castletv record filters tracks on the advisory eiv flag');
 });
 
 // The matcher must accept a catalogue title that merely omits a part suffix.
@@ -283,10 +289,10 @@ test('utils/titleMatch shared module: tolerates a leading article differing betw
 // --- providers share one title-matching implementation ---
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'providers', f), 'utf8');
 
-for (const file of ['castletv.js', 'netmirror.js', 'onetouchtv.js']) {
+for (const file of ['types/jsonSourceSearch.js', 'netmirror.js', 'onetouchtv.js']) {
     test(`providers share one title-matching implementation: ${file} imports utils/titleMatch`, () => {
         const src = read(file);
-        assert.ok(/require\(['"]\.\.\/utils\/titleMatch['"]\)/.test(src),
+        assert.ok(TITLE_MATCH_REQUIRE.test(src),
             `${file} must require ../utils/titleMatch`);
         assert.ok(!/const deaccent = \(v\) =>/.test(src),
             `${file} still defines its own deaccent`);
@@ -294,7 +300,7 @@ for (const file of ['castletv.js', 'netmirror.js', 'onetouchtv.js']) {
 }
 
 test('providers share one title-matching implementation: castletv never falls back to rows[0]', () => {
-    assert.ok(!/\|\|\s*rows\[0\]/.test(read('castletv.js')),
+    assert.ok(!/\|\|\s*rows\[0\]/.test(['castletv.js', 'types/jsonSourceSearch.js', 'types/steps/catalogueMatch.js'].map(read).join('\n')),
         'a bad match must lose to no match');
 });
 

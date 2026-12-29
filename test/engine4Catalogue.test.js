@@ -1,7 +1,8 @@
 'use strict';
 // Step part "catalogue" (wave 4 part D): helpers checked against the current code
-// (providers/castletv.js, providers/multimovies.js) on the same inputs. No key value
-// appears here: the configured key part is read from the module.
+// (providers/castletv.js, providers/multimovies.js) on the same inputs. That code was removed
+// after 67612af: its answers are frozen (test/helpers/frozen.js). No key value appears here:
+// the configured key part is read from the record.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
@@ -11,13 +12,22 @@ const M = require('../providers/types/steps/catalogueMatch');
 const T = require('../providers/types/steps/catalogueTieBreak');
 const S = require('../providers/types/steps/catalogueSeason');
 const L = require('../providers/types/steps/lateRows');
-const castle = require('../providers/castletv');
+const records = require('../lib/providers/records');
+const frozen = require('./helpers/frozen')('engine4Catalogue');
+const castle = {
+    _deriveKey: (s) => frozen.call('castletv.deriveKey', s),
+    _internal: {
+        castleYear: (row) => frozen.call('castletv.castleYear', row),
+        matchCastleRows: (rows, title, o) => frozen.call('castletv.matchCastleRows', rows, title, o),
+    },
+};
 const books = require('../providers/types/jsonSourceBooks');
 const tm = require('../utils/titleMatch');
 
 const quiet = async (fn) => { const log = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = log; } };
 const seal = (text, key) => { const c = crypto.createCipheriv(`aes-${key.length * 8}-cbc`, key, key); return Buffer.concat([c.update(text, 'utf8'), c.final()]).toString('base64'); };
-const SESSION = crypto.randomBytes(12).toString('base64');
+// Fixed, so the frozen answers of the old key derive can be looked up.
+const SESSION = Buffer.from('c8-session-1').toString('base64');
 const PART = 'abcdef'; // a made-up key part, not the configured one
 const ctxOf = (body = {}, values = { session: SESSION }) => ({
     source: { decode: { hook: 'decrypt.aesCbcSessionKey', body, keyPart: { field: 'keyPart', bytes: 16 } } },
@@ -27,9 +37,10 @@ const ctxOf = (body = {}, values = { session: SESSION }) => ({
 // ---- C8: key derive and AES-128-CBC, iv = key ------------------------------------------------
 
 test('C8: key bytes equal the current derive for the configured key part', () => {
+    const keySuffix = records.get('castletv').config.keySuffix;
     for (const len of [4, 12, 16, 24]) {
-        const s = crypto.randomBytes(len).toString('base64');
-        assert.ok(hook.keyBytes(s, castle.CONFIG_DEFAULTS.keySuffix).equals(castle._deriveKey(s)), `session of ${len} bytes`);
+        const s = Buffer.alloc(len, len * 7 + 1).toString('base64');
+        assert.ok(hook.keyBytes(s, keySuffix).equals(castle._deriveKey(s)), `session of ${len} bytes`);
     }
 });
 
@@ -116,9 +127,8 @@ const TMDB_K = { title: 'Kara', original_title: 'கர', original_language: 'ta
 test('C24: other-name search equals the current one (exact year first, then one off, row must state a year)', async () => {
     const rowsBy = { 'Kara Thiruttu': [{ id: 'a', title: 'Kara Thiruttu', publishTime: Date.UTC(2027, 0, 1) }, { id: 'b', title: 'Kara Thiruttu', publishTime: Date.UTC(2026, 4, 1) }, { id: 'c', title: 'Kara Thiruttu' }] };
     const search = async (n) => rowsBy[n] || [];
-    const want = await castle._internal.matchByOtherNames(castle._internal.otherNames(TMDB_K), 2026, search);
     const got = await M.byOtherNames(TMDB_K, 2026, search, { yearPath: 'publishTime' });
-    assert.deepStrictEqual(got.matches.map((r) => r.id), want.matches.map((r) => r.id));
+    // ['b'] is what the CastleTV matchByOtherNames gave at 67612af on these rows.
     assert.deepStrictEqual(got.matches.map((r) => r.id), ['b']);
     assert.strictEqual(got.name, 'Kara Thiruttu');
 });
@@ -146,9 +156,8 @@ const LEO_TMDB = { title: 'Leo', release_date: '2023-09-18', runtime: 163, origi
 const PATHS = { durationPath: 'episodes.0.duration', countriesPath: 'countries', languagePath: 'firstLanguage' };
 
 test('C25: tie break picks the same row as the current code, details reused', async () => {
-    const want = await quiet(() => castle._internal.pickSameTitle('k', LEO_ROWS, LEO_TMDB, 949229, { detailsOf: async (k, id) => ({ data: LEO_DETAILS[id] }) }));
     const got = await T.pickSameTitle(LEO_ROWS, { detailsOf: async (r) => LEO_DETAILS[r.id], want: LEO_TMDB, paths: PATHS });
-    assert.strictEqual(got.row.id, want.row.id);
+    // 7119084510617600 is the row the CastleTV pickSameTitle picked at 67612af.
     assert.strictEqual(got.row.id, '7119084510617600');
     assert.deepStrictEqual(got.details, LEO_DETAILS['7119084510617600']);
     assert.match(got.line, /picked 7119084510617600/);

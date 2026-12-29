@@ -28,6 +28,21 @@ const fresh = (rel) => {
     return require(`../providers/${rel}`);
 };
 const realFetch = global.fetch;
+// A json-source server (ShowsSt, CastleTV) has no resolve file: the live engine builds it from its record,
+// as providers/registry.js does. Its reads go through global.fetch here; the byte check is a seam.
+function engineOf(id) {
+    const f = (u, o) => global.fetch(u, o);
+    const read = async (url, o = {}) => {
+        const r = await f(String(url), o);
+        const text = await r.text();
+        return Object.defineProperty({ status: r.status, text, retryAfter: null, url: String(url) }, 'header', { value: (n) => r.headers.get(n) });
+    };
+    read.acceptsBody = true;
+    const rec = require('../lib/providers/records').get(id);
+    require('../providers/types/jsonSourceBlocks')._reset();
+    const engine = require('../providers/types/json-source').create(rec, { deps: { read, fetch: f, runtimeMinutes: async () => null, verifyBytes: async () => null }, current: () => rec });
+    return (tmdb, type, season = null, episode = null) => engine.resolveTitle(String(tmdb), type, season, episode);
+}
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 // ---------- VaPlayer ----------
@@ -66,12 +81,10 @@ test('vaplayer: a timeout on the wrapper throws', async (t) => {
 test('showsst: every mirror failing throws; a null source stays []', async (t) => {
     t.after(() => { global.fetch = realFetch; });
     global.fetch = async () => new Response('busy', { status: 503 });
-    let { getShowsstStreams } = fresh('showsst');
-    await assert.rejects(getShowsstStreams('1', 'movie'), /mirrors failed/);
+    await assert.rejects(engineOf('showsst')('1', 'movie'), /every host failed/);
 
     global.fetch = async () => json({ source: null });
-    ({ getShowsstStreams } = fresh('showsst'));
-    const out = await getShowsstStreams('1', 'movie');
+    const out = await engineOf('showsst')('1', 'movie');
     assert.deepEqual([...out], []);
     assert.equal(out.notListed, true, 'a null source is "not listed", kept out of the breaker');
 });
@@ -154,9 +167,9 @@ function castleFetch({ failLang, seasons = [] }) {
     return async (url, opts = {}) => {
         const u = String(url);
         if (u.includes('getSecurityKey')) return json({ code: 200, data: SEC });
-        if (u.includes('searchByKeyword')) return new Response(enc({ data: { rows: [{ id: 77, title: 'Film 6001' }] } }));
+        if (u.includes('searchByKeyword')) return new Response(enc({ data: { rows: [{ id: 77, title: 'Film 6001', publishTime: Date.UTC(2024, 0, 1) }] } }));
         if (u.includes('/movie?')) {
-            return new Response(enc({ data: { seasons, episodes: [{ id: 9, number: 1, tracks: [
+            return new Response(enc({ code: 200, data: { seasons, episodes: [{ id: 9, number: 1, duration: 9000, tracks: [
                 { languageId: 1, languageName: 'Hindi' }, { languageId: 2, languageName: 'Telugu' }] }] } }));
         }
         if (u.includes('getVideo2')) {
@@ -171,7 +184,7 @@ function castleFetch({ failLang, seasons = [] }) {
 test('castletv: a language track whose calls all failed marks the answer partial', async (t) => {
     t.after(() => { global.fetch = realFetch; });
     global.fetch = castleFetch({ failLang: '2' });
-    const { getCastletvStreams } = fresh('castletv');
+    const getCastletvStreams = engineOf('castletv');
     const out = await getCastletvStreams('6001', 'movie');
     assert.equal(out.length, 1, 'the Hindi row is still served');
     assert.match(out.upstreamError || '', /Telugu/);
@@ -180,7 +193,7 @@ test('castletv: a language track whose calls all failed marks the answer partial
 test('castletv: every track healthy -> no upstreamError', async (t) => {
     t.after(() => { global.fetch = realFetch; });
     global.fetch = castleFetch({ failLang: null });
-    const { getCastletvStreams } = fresh('castletv');
+    const getCastletvStreams = engineOf('castletv');
     const out = await getCastletvStreams('6001', 'movie');
     assert.equal(out.length, 2);
     assert.equal(out.upstreamError, undefined);
@@ -189,7 +202,7 @@ test('castletv: every track healthy -> no upstreamError', async (t) => {
 test('castletv: a season Castle does not list is not served from another season', async (t) => {
     t.after(() => { global.fetch = realFetch; });
     global.fetch = castleFetch({ failLang: null, seasons: [{ number: 1, movieId: 77 }] });
-    const { getCastletvStreams } = fresh('castletv');
+    const getCastletvStreams = engineOf('castletv');
     const missing = await getCastletvStreams('6001', 'tv', 2, 1);
     assert.deepEqual([...missing], []);
     assert.equal(missing.notListed, true);

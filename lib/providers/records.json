@@ -125,7 +125,7 @@
       "label": "CastleTV",
       "group": null,
       "type": "json-source",
-      "entry": "getCastletvStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -612,7 +612,7 @@
       "label": "HubCloud",
       "group": "HubCloud",
       "type": "json-source",
-      "entry": "getHubcloudStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -881,7 +881,7 @@
       "label": "VidBolt",
       "group": "VidBolt",
       "type": "json-source",
-      "entry": "getMultimoviesStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -1315,7 +1315,7 @@
       "label": "Vidrift",
       "group": "Vidrift",
       "type": "json-source",
-      "entry": "getVidriftStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -1536,7 +1536,7 @@
       "label": "VidRock",
       "group": null,
       "type": "json-source",
-      "entry": "getVidrockStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -2275,7 +2275,7 @@
       "label": "OneTouchTV",
       "group": null,
       "type": "json-source",
-      "entry": "getOnetouchtvStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -2517,7 +2517,7 @@
       "label": "ShowsSt",
       "group": null,
       "type": "json-source",
-      "entry": "getShowsstStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {

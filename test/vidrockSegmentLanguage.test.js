@@ -9,8 +9,6 @@ const fs = require('fs');
 const path = require('path');
 
 const ts = require('../lib/media/tsLanguages');
-const { streamFromMaster, withSegmentLanguages } = require('../providers/vidrock');
-const { normaliseStream } = require('../utils/streamSchema');
 
 const FIVE = fs.readFileSync(path.join(__dirname, 'fixtures/vidrock-pmt-hin-tam-tel-mal-kan.ts'));
 const UND = fs.readFileSync(path.join(__dirname, 'fixtures/vidrock-pmt-und.ts'));
@@ -64,28 +62,4 @@ test('probe failure is unknown and not cached', async () => {
     assert.equal(await ts.probeSegmentLanguages(MEDIA, URL_, {}, { fetchHeadFn }), null);
     assert.equal(await ts.probeSegmentLanguages(MEDIA, URL_, {}, { fetchHeadFn }), null);
     assert.equal(n, 2);
-});
-
-test('vidrock single-variant row takes the PMT languages; stated language ignored', async () => {
-    const base = streamFromMaster('Lyra', { language: 'Hindi' }, URL_, MEDIA);
-    assert.deepEqual(base.languages, []);
-    const row = await withSegmentLanguages(base, MEDIA, URL_, async () => ({ languages: ts.languagesOf(ts.pmtAudioTracks(FIVE)) }));
-    assert.deepEqual(row.languages, ['Hindi', 'Tamil', 'Telugu', 'Malayalam', 'Kannada']);
-    assert.equal(row.selectableAudio, false);
-    const n = normaliseStream(row);
-    assert.ok(n.languages.includes('Telugu'));
-});
-
-test('vidrock row stays unknown on und, on probe failure, and is not probed when it has variants', async () => {
-    const base = streamFromMaster('Orion', { language: 'English' }, URL_, MEDIA);
-    const und = await withSegmentLanguages(base, MEDIA, URL_, async () => ({ languages: ts.languagesOf(ts.pmtAudioTracks(UND)) }));
-    assert.deepEqual(und.languages, []);
-    const fail = await withSegmentLanguages(base, MEDIA, URL_, async () => null);
-    assert.deepEqual(fail.languages, []);
-    const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nv.m3u8\n';
-    const multi = streamFromMaster('Nova', { language: 'English' }, 'https://x/m.m3u8', master);
-    let probed = false;
-    await withSegmentLanguages(multi, master, 'https://x/m.m3u8', async () => { probed = true; return null; });
-    assert.equal(probed, false);
-    assert.equal(await withSegmentLanguages(null, MEDIA, URL_, async () => { throw new Error('no'); }), null);
 });

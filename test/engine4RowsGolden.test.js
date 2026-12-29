@@ -1,38 +1,26 @@
 'use strict';
-// Part B golden rows: the old server code (providers/{showsst,castletv,multimovies}.js, unchanged since dae6da1)
-// builds the expected rows from made-up answers; the shared engine builds its rows from the same answers through
+// Part B golden rows: the old server code (providers/{showsst,castletv,multimovies}.js, unchanged from dae6da1
+// to 67612af, removed after) built the expected rows from made-up answers, now frozen; the shared engine builds its rows from the same answers through
 // the real flow (local server). Compared with deepEqual on the row text and route fields: name (also when absent),
 // title, subtitles (also when absent), url, quality, variant, __noProxy, dashDirect and, on route rows, headers.
-// Internal old functions are read by compiling the old file with one extra export line (no change to the file).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const Module = require('node:module');
 
 const jsonSource = require('../providers/types/json-source');
 const STEPS = require('../providers/types/jsonSourceSteps');
-const mm = require('../providers/multimovies');
 const mmDash = require('../lib/media/mmDash');
 const mpdHls = require('../lib/media/mpdHls');
 const hls = require('../lib/media/hlsManifest');
 
 // ---- the old code -------------------------------------------------------------------------------------------
-/** Internal functions of an old provider file; `stubs`: modules it requires, by the end of the require path. */
-function oldInternals(file, names, stubs = {}) {
-    const f = path.join(__dirname, '..', 'providers', file);
-    const m = new Module(f, module);
-    m.filename = f;
-    m.paths = Module._nodeModulePaths(path.dirname(f));
-    const req = (id) => { const hit = Object.keys(stubs).find((k) => id.endsWith(k)); return hit ? stubs[hit] : m.require(id); };
-    req.resolve = (id) => Module._resolveFilename(id, m);
-    const src = `${fs.readFileSync(f, 'utf8')}\n;module.exports.__golden = { ${names.join(', ')} };`;
-    vm.runInThisContext(Module.wrap(src), { filename: f }).call(m.exports, m.exports, req, m, f, path.dirname(f));
-    return m.exports.__golden;
-}
+// The old provider files were removed after 67612af. Their rows for these answers are frozen
+// (test/helpers/frozen.js): each compute below ran once on the 67612af code, in a capture run.
+const frozen = require('./helpers/frozen')('engine4RowsGolden');
+/** Every string with `from` in it, with `to` there instead (the env-dependent VM base). */
+const swap = (v, from, to) => (typeof v === 'string' ? v.split(from).join(to) : Array.isArray(v) ? v.map((x) => swap(x, from, to))
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x, from, to)])) : v);
 
 // ---- the engine ---------------------------------------------------------------------------------------------
 const quiet = async (fn) => { const log = console.log; const warn = console.warn; console.log = () => {}; console.warn = () => {}; try { return await fn(); } finally { console.log = log; console.warn = warn; } };
@@ -122,6 +110,7 @@ const oldOpts = (p) => (p.drop ? { language: null, dropLabel: true, reason: OLD_
 
 /** The old rows: streamFromMaster / streamFromFile / the dash route row (multimovies.js:1007-1023), variant as :1530. */
 function mmOld(variant) {
+    const mm = frozen.oldModule('multimovies.js');
     const out = {};
     for (const [k, src] of Object.entries(MM)) {
         const opts = oldOpts(MM_PLANS[src.url]);
@@ -173,7 +162,8 @@ test('golden multimovies: masters, file entries and the evidence MPD route row e
             const rec = mmRec('fx4-golden-mm');
             assert.equal(errorOf(rec), null);
             const rows = await resolveWith(rec, depsOf(src.read));
-            const old = mmOld('vb1');
+            // The VM base depends on the env: frozen as {ENV_BASE}.
+            const old = swap(frozen.value('multimovies rows vb1', () => swap(mmOld('vb1'), mmDash.envBase(), '{ENV_BASE}')), '{ENV_BASE}', mmDash.envBase());
             const byKey = (k) => rows.find((r) => (k === 'route' ? r.dashDirect : r.url === MM[k].url));
             for (const k of Object.keys(MM)) {
                 assert.ok(byKey(k), `${k} row missing: ${rows.map((r) => r.url).join(' ')}`);
@@ -187,8 +177,6 @@ test('golden multimovies: masters, file entries and the evidence MPD route row e
 
 // ==== castletv ==============================================================================================
 const CASTLE_TEXT = { name: '{label}< [{langs/}]> | {quality}', title: '{film}\n{quality} | {size} | Castle' };
-const castle = oldInternals('castletv.js', ['buildCastleStreams', 'mediaIdentity']);
-const castleInternal = require('../providers/castletv')._internal;
 const C_SUBS = [{ url: 'https://subs.example/te 1.srt', abbreviate: 'te', languageId: 7 }, { url: 'https://subs.example/en.srt', title: 'English' }, { url: '' }];
 const C_ANSWERS = {
     te: { langName: 'Telugu', videos: [{ url: 'https://cdn.example/leo/a/1080/index_1.m3u8?t=1', resolution: 3, size: 1500000000, resolutionDescription: '1080p' },
@@ -199,6 +187,8 @@ const C_ANSWERS = {
 
 /** The old rows: buildCastleStreams per language answer, one row per file naming its languages (castletv.js:721-745), then fileLanguagesNow. */
 async function castleOld(late) {
+    const castle = frozen.oldModule('castletv.js', ['buildCastleStreams', 'mediaIdentity']);
+    const castleInternal = frozen.oldModule('castletv.js')._internal;
     const byMedia = new Map();
     for (const a of Object.values(C_ANSWERS)) {
         for (const s of castle.buildCastleStreams({ data: a }, '', 'Leo (2023)', 3)) {
@@ -239,7 +229,7 @@ test('golden castletv: film title line, size, language word in the name, subtitl
             const rec = castleRec('fx4-golden-castle');
             assert.equal(errorOf(rec), null);
             const rows = await resolveWith(rec, depsOf(src.read));
-            const old = await castleOld(late);
+            const old = await frozen.value('castletv rows late', () => castleOld(late));
             const order = (list) => [...list].sort((a, b) => a.url.localeCompare(b.url));
             assert.deepEqual(views(order(rows)), views(order(old)));
         });
@@ -250,7 +240,7 @@ test('golden castletv: film title line, size, language word in the name, subtitl
 const SHOWSST_TEXT = { name: '', title: 'showsst · {linkLabel|source}', labelPath: 'source.label' };
 const tags = new Map();
 const lateWork = [];
-const showsst = oldInternals('showsst.js', ['rowsFrom'], {
+const showsstOld = () => frozen.oldModule('showsst.js', ['rowsFrom'], {
     '/mp4AudioProbe': { cachedAudioTracks: (url) => (tags.has(url) ? tags.get(url) : undefined), probeAudioTracks: async (url) => tags.get(`late:${url}`) || null },
     '/languagesLater': { later: (p, id, work) => { lateWork.push(work); } },
 });
@@ -281,9 +271,13 @@ test('golden showsst: no name, title from the source label, subtitles, variant, 
     const answers = Object.fromEntries(Object.entries(S_ANSWERS).map(([k, a]) => [k, { ...a, source: { id: '9041', ...a.source } }]));
     const src = await localSource((host, p) => ({ body: answers[new URL(`https://x${p}`).searchParams.get('src')] }));
     try {
-        const old = [];
-        for (const [v, a] of Object.entries(S_ANSWERS)) old.push(...(await quiet(() => showsst.rowsFrom(a, { api: 'https://api.example', player: 'https://player.example' }, '9041', v, { check: false }))).rows);
-        await Promise.all(lateWork.map((w) => w()));
+        const old = await frozen.value('showsst rows', async () => {
+            const showsst = showsstOld();
+            const out = [];
+            for (const [v, a] of Object.entries(S_ANSWERS)) out.push(...(await quiet(() => showsst.rowsFrom(a, { api: 'https://api.example', player: 'https://player.example' }, '9041', v, { check: false }))).rows);
+            await Promise.all(lateWork.map((w) => w()));
+            return out;
+        });
         await withStandIn(standIn({ relabel: { 'https://files.example/q/1080.mp4': ['Tamil'] } }), async () => {
             const rec = showsstRec('fx4-golden-showsst');
             assert.equal(errorOf(rec), null);

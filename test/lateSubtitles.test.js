@@ -10,7 +10,6 @@ const assert = require('node:assert/strict');
 
 const later = require('../lib/media/languagesLater');
 const { normaliseStream } = require('../utils/streamSchema');
-const vidrock = require('../providers/vidrock');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LIST = [{ url: 'https://s/te.vtt', lang: 'Telugu', label: 'Telugu' }, { url: 'https://s/en.vtt', lang: 'English', label: 'English2' }];
@@ -133,39 +132,3 @@ test('memory is bounded by the number of kept subtitle entries; the oldest answe
 });
 
 // ---- VidRock, end to end through the provider ----
-const { createCipheriv, randomBytes } = require('crypto');
-function encrypt(url) {
-    const iv = randomBytes(12);
-    const c = createCipheriv('aes-256-gcm', vidrock._internal.streamKey(), iv);
-    const body = Buffer.concat([c.update(url, 'utf8'), c.final()]);
-    return Buffer.concat([iv, body, c.getAuthTag()]).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nhttps://cdn.example/v/1080.m3u8\n';
-
-test('vidrock: a late subtitle answer reaches the cached rows and the next resolve', async () => {
-    const realFetch = global.fetch; const realSubs = vidrock._deps.fetchSubs;
-    const realVerify = vidrock._deps.verifyBytes; const realRuntime = vidrock._deps.runtimeMinutes;
-    vidrock._deps.verifyBytes = async () => null; vidrock._deps.runtimeMinutes = async () => null;
-    process.env.VIDROCK_SUBS_WAIT_MS = '50';
-    try {
-        global.fetch = async (url) => (String(url).includes('/api/')
-            ? new Response(JSON.stringify({ Nova: { url: encrypt('https://cdn.example/master.m3u8'), language: 'English' } }), { status: 200 })
-            : new Response(MASTER, { status: 200 }));
-        vidrock._deps.fetchSubs = () => sleep(250).then(() => new Response(JSON.stringify([{ label: 'Telugu', file: 'https://s/te.vtt' }]), { status: 200 }));
-        const a = await vidrock.getVidrockStreams('579974', 'movie');
-        assert.equal(a.length, 1);
-        assert.equal((a[0].subtitles || []).length, 0);
-        assert.equal(a.upstreamError, undefined);
-        await sleep(350);
-        const cached = a.map((r) => normaliseStream(r));
-        assert.deepEqual(later.apply(cached, { type: 'movie', tmdbId: '579974' })[0].subtitles.map((s) => s.lang), ['Telugu'], 'late answer joins the cached row');
-        vidrock._deps.fetchSubs = () => new Promise(() => {});
-        const b = await vidrock.getVidrockStreams('579974', 'movie');
-        assert.deepEqual(b[0].subtitles.map((s) => s.lang), ['Telugu'], 'next resolve has it at once');
-        assert.equal(b.upstreamError, undefined);
-    } finally {
-        global.fetch = realFetch; vidrock._deps.fetchSubs = realSubs;
-        vidrock._deps.verifyBytes = realVerify; vidrock._deps.runtimeMinutes = realRuntime;
-        delete process.env.VIDROCK_SUBS_WAIT_MS;
-    }
-});

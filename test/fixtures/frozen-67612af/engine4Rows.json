@@ -1,0 +1,497 @@
+{
+ "mm.masterKey 5287ba17ca560d327eb0": "1234567890",
+ "mm.masterKey 97f7d865962e6a58e711": "1234567890",
+ "mm.masterKey e1d73a47e0710a0411d4": "s.example/v/other/master.m3u8",
+ "mm.streamFromFile 23b7fab675f6987f6364": {
+  "name": "MultiMovies | Auto | Telugu",
+  "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+  "url": "https://f.example.net/a.mp4",
+  "provider": "multimovies",
+  "quality": "Auto",
+  "container": "mp4",
+  "languages": [
+   "Telugu"
+  ],
+  "audio": [
+   {
+    "language": "Telugu",
+    "name": null,
+    "channels": null,
+    "codec": null
+   }
+  ],
+  "selectableAudio": false,
+  "levels": [],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromFile 5c76b428abbe73bc50e3": {
+  "name": "MultiMovies | 1080p | Telugu",
+  "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+  "url": "https://f.example.net/a.mp4",
+  "provider": "multimovies",
+  "quality": "1080p",
+  "container": "mp4",
+  "languages": [
+   "Telugu"
+  ],
+  "audio": [
+   {
+    "language": "Telugu",
+    "name": null,
+    "channels": null,
+    "codec": null
+   }
+  ],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 1080,
+    "quality": "1080p",
+    "bandwidth": 0,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromFile 70910f6c60daf9225327": {
+  "name": "MultiMovies | 480p | Telugu",
+  "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+  "url": "https://f.example.net/a.mp4",
+  "provider": "multimovies",
+  "quality": "480p",
+  "container": "mp4",
+  "languages": [
+   "Telugu"
+  ],
+  "audio": [
+   {
+    "language": "Telugu",
+    "name": null,
+    "channels": null,
+    "codec": null
+   }
+  ],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 480,
+    "quality": "480p",
+    "bandwidth": 0,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromFile 96950d661f523498c0c9": {
+  "name": "MultiMovies | Auto | Telugu",
+  "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+  "url": "https://f.example.net/a.mp4",
+  "provider": "multimovies",
+  "quality": "Auto",
+  "container": "mp4",
+  "languages": [
+   "Telugu"
+  ],
+  "audio": [
+   {
+    "language": "Telugu",
+    "name": null,
+    "channels": null,
+    "codec": null
+   }
+  ],
+  "selectableAudio": false,
+  "levels": [],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromFile bfb85776a18d20971c76": {
+  "name": "MultiMovies | Auto | Telugu",
+  "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+  "url": "https://f.example.net/a.mp4",
+  "provider": "multimovies",
+  "quality": "Auto",
+  "container": "mp4",
+  "languages": [
+   "Telugu"
+  ],
+  "audio": [
+   {
+    "language": "Telugu",
+    "name": null,
+    "channels": null,
+    "codec": null
+   }
+  ],
+  "selectableAudio": false,
+  "levels": [],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromFile cffe05712c94a84c0222": {
+  "name": "MultiMovies | 720p | Telugu",
+  "title": "MultiMovies · VidBolt · Telugu (Telugu)",
+  "url": "https://f.example.net/a.mp4",
+  "provider": "multimovies",
+  "quality": "720p",
+  "container": "mp4",
+  "languages": [
+   "Telugu"
+  ],
+  "audio": [
+   {
+    "language": "Telugu",
+    "name": null,
+    "channels": null,
+    "codec": null
+   }
+  ],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 720,
+    "quality": "720p",
+    "bandwidth": 0,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster 304c78f43639587c8939": {
+  "name": "MultiMovies | 1080p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/movie.x265.1080p/master.m3u8",
+  "provider": "multimovies",
+  "quality": "1080p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 1080,
+    "quality": "1080p",
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": null,
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster 31835eed9dd1d8249081": {
+  "name": "MultiMovies | 720p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/p.m3u8",
+  "provider": "multimovies",
+  "quality": "720p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 720,
+    "quality": "720p",
+    "bandwidth": 1000,
+    "codecs": "hvc1.1.6.L120,mp4a.40.2"
+   }
+  ],
+  "codecs": "hvc1.1.6.L120,mp4a.40.2",
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster 3d2f9628d6dd3fc724d1": {
+  "name": "MultiMovies | 480p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "480p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": null,
+    "quality": null,
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster 7f6e42946815f2724610": {
+  "name": "MultiMovies | Auto | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "Auto",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": null,
+    "quality": null,
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster 9d37254365c0d6396068": {
+  "name": "MultiMovies | 720p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "720p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 720,
+    "quality": "720p",
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [
+   {
+    "url": "https://s.example/te.vtt",
+    "lang": "te",
+    "id": "mm-sub-0"
+   },
+   {
+    "url": "https://s.example/hi.srt",
+    "lang": "Hindi",
+    "id": "mm-sub-1"
+   },
+   {
+    "url": "https://s.example/kn.vtt",
+    "lang": "Subtitle 3",
+    "id": "mm-sub-2"
+   }
+  ],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster c51171000c029f716054": {
+  "name": "MultiMovies | 2160p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "2160p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 2160,
+    "quality": "2160p",
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster cbf848776908aa6816a0": {
+  "name": "MultiMovies | 1080p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "1080p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 1080,
+    "quality": "1080p",
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster e87233b71ad5611a2b99": {
+  "name": "MultiMovies | 1080p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://bridge.example/h?url=https%3A%2F%2Fcdn.example.net%2Fa%2F1234567890_1080_h265_956%2Fmaster.m3u8",
+  "provider": "multimovies",
+  "quality": "1080p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 1080,
+    "quality": "1080p",
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster f7d326573888f7e787bf": {
+  "name": "MultiMovies | 720p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "720p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 720,
+    "quality": "720p",
+    "bandwidth": 1000,
+    "codecs": "avc1.64001f,mp4a.40.2"
+   }
+  ],
+  "codecs": "avc1.64001f,mp4a.40.2",
+  "videoCodec": "avc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.streamFromMaster f9ecd186ef66974e34fe": {
+  "name": "MultiMovies | 1080p | Unknown",
+  "title": "MultiMovies · VidBolt · Unknown",
+  "url": "https://cdn.example.net/a/1234567890_1080_h265_956/master.m3u8",
+  "provider": "multimovies",
+  "quality": "1080p",
+  "container": "hls",
+  "languages": [],
+  "audio": [],
+  "selectableAudio": false,
+  "levels": [
+   {
+    "height": 800,
+    "quality": "1080p",
+    "bandwidth": 1000,
+    "codecs": null
+   }
+  ],
+  "codecs": null,
+  "videoCodec": "hevc",
+  "subtitles": [],
+  "headers": {
+   "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+   "Referer": "https://vidbolt.xyz/",
+   "Origin": "https://vidbolt.xyz"
+  }
+ },
+ "mm.tierOf 0d4dc165f39b0c5a594b": null,
+ "mm.tierOf 186084431ad1f8de9a6e": "360p",
+ "mm.tierOf 37eb969413cb7f02a523": "1440p",
+ "mm.tierOf 5106b68e9c4dfce56b5f": "1080p",
+ "mm.tierOf 993a7765b9df97405219": "2160p",
+ "mm.tierOf a29e199061f25fb22338": "720p",
+ "mm.tierOf b905310d935e81972200": "360p",
+ "mm.tierOf b9ab269b85d1a9d2a1de": "480p",
+ "mm.tierOf e33cbe4a0ebafd91d812": "720p",
+ "mm.tierOf f171b6108bad82d3d73d": "1440p",
+ "mm.tierOf ff9817fac47873277087": "1080p"
+}

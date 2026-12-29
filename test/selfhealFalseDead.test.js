@@ -130,67 +130,6 @@ test('B3 variant book: promote puts a working variant first until it is demoted;
     assert.deepEqual(book.order('showsst', base), ['s4', 's1', 's3']);
 });
 
-test('B4 showsst asks s3 and s2 (with vh=1) when s4 and s1 are null, and learns which source answered', async (t) => {
-    const real = global.fetch;
-    t.after(() => { global.fetch = real; });
-    const calls = [];
-    global.fetch = async (url) => {
-        const u = String(url);
-        calls.push(u);
-        if (/vidgold/.test(u)) {
-            if (/sources=s3&vh=1/.test(u)) return new Response(JSON.stringify({ source: { label: 'Bloodstone', url: 'https://cdn.example/s3/index.m3u8' } }), { status: 200 });
-            return new Response(JSON.stringify({ source: null }), { status: 200 });
-        }
-        if (/index\.m3u8/.test(u)) return new Response('#EXTM3U\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n', { status: 200 });
-        if (/seg0\.ts/.test(u)) return new Response(Buffer.alloc(188 * 20, 0x47), { status: 206 });
-        throw new Error(`unexpected ${u}`);
-    };
-    delete require.cache[require.resolve('../providers/showsst')];
-    const ss = require('../providers/showsst');
-    assert.deepEqual(ss.SOURCES, ['s4', 's1', 's3', 's2', null]);
-    const rows = await ss.getShowsstStreams('27205', 'movie');
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].variant, 's3');
-    const api = calls.filter((u) => /vidgold/.test(u) && !u.includes('/subtitles/'));
-    assert.deepEqual(api, [
-        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s4',
-        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s1',
-        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s3&vh=1',
-        // Asked together with s1 and s3 once s4 is null (2026-12-23).
-        'https://q.vidgold.vip/movie?id=27205&mode=json&sources=s2&vh=1',
-        'https://q.vidgold.vip/movie?id=27205&mode=json',
-    ]);
-    const book = ss._variants();
-    const s4 = book.list('showsst').find((r) => r.variant === 's4');
-    const s3 = book.list('showsst').find((r) => r.variant === 's3');
-    assert.equal(s4.streak_fail, 1, 'null while another source answered the same title');
-    assert.equal(s3.ok, 1);
-    assert.equal(rows.drops.state, 'ok');
-});
-
-test('B5 showsst: dead segments on one source move on to the next source, the drop is accounted', async (t) => {
-    const real = global.fetch;
-    t.after(() => { global.fetch = real; });
-    global.fetch = async (url) => {
-        const u = String(url);
-        if (/sources=s4/.test(u)) return new Response(JSON.stringify({ source: { label: 'Obsidian', url: 'https://png.example/a.m3u8' } }), { status: 200 });
-        if (/sources=s1/.test(u)) return new Response(JSON.stringify({ source: { label: 'Bloodstone', url: 'https://ok.example/b.m3u8' } }), { status: 200 });
-        if (/vidgold/.test(u)) return new Response(JSON.stringify({ source: null }), { status: 200 });
-        if (/png\.example\/a\.m3u8/.test(u)) return new Response('#EXTM3U\n#EXTINF:4,\nseg.png\n#EXT-X-ENDLIST\n', { status: 200 });
-        if (/seg\.png/.test(u)) return new Response(Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), { status: 200 });
-        if (/ok\.example\/b\.m3u8/.test(u)) return new Response('#EXTM3U\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n', { status: 200 });
-        if (/seg0\.ts/.test(u)) return new Response(Buffer.alloc(188 * 20, 0x47), { status: 206 });
-        throw new Error(`unexpected ${u}`);
-    };
-    delete require.cache[require.resolve('../providers/showsst')];
-    const ss = require('../providers/showsst');
-    const rows = await ss.getShowsstStreams('27206', 'movie');
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].variant, 's1');
-    assert.equal(rows.drops.drops['dead-segments'], 1);
-    assert.equal(rows.drops.state, 'ok');
-});
-
 // ---- C. error classification ------------------------------------------------------
 
 test('C1 Cloudflare 1027 (daily plan limit) waits until 00:00 UTC, even past the first 4 KB', () => {

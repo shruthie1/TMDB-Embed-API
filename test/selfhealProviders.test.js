@@ -18,6 +18,12 @@ process.env.NETMIRROR_STATE_FILE = path.join(dir, 'netmirror-state.json');
 const config = require('../lib/selfheal/config');
 const up = require('../utils/upstreamBase');
 const mm = require('../providers/multimovies');
+const records = require('../lib/providers/records');
+const jsonSource = require('../providers/types/json-source');
+const { configValue } = require('../providers/types/jsonSourceSearch');
+const keyHook = require('../providers/types/hooks/aesCbcSessionKey');
+// The engine's own config read (heal, then remote, then built-in, then the record), as it runs live.
+const engineDeps = () => require('../providers/types/jsonSourceParts').defaultDeps();
 const vidrock = require('../providers/vidrock');
 const ott = require('../providers/onetouchtv');
 const castle = require('../providers/castletv');
@@ -30,15 +36,16 @@ beforeEach(() => {
 afterEach(() => { config.shared._setRemote(null); config.setHeals({}); });
 
 test('(a) no remote: every provider uses today\'s exact host and key', () => {
-    assert.strictEqual(mm._internal.resolveUrl('27205', 'movie'), 'https://vidbolt.xyz/api/resolve?type=movie&id=27205');
-    assert.deepStrictEqual(mm._internal.streamHeaders(), mm.STREAM_HEADERS);
+    const d = engineDeps();
+    assert.deepStrictEqual(d.healValue('multimovies', 'bases', records.get('multimovies').config.bases), ['https://vidbolt.xyz', 'https://vidbolt.pro']);
     assert.strictEqual(vidrock._internal.apiBase(), 'https://vidrock.net');
     assert.deepStrictEqual(vidrock._internal.headers(), vidrock.HEADERS);
     assert.strictEqual(vidrock._internal.streamKey().toString('hex'), vidrock.CONFIG_DEFAULTS.key);
     assert.strictEqual(ott._internal.mainUrl(), 'https://api3.devcorp.me');
     assert.strictEqual(ott._internal.fetchHeaders().Referer, 'https://onetouchtv.xyz/');
-    assert.strictEqual(castle._internal.castleBase(), 'https://api.hlowb.com');
-    assert.strictEqual(castle._internal.apiVersion('video'), 'v2.0.1');
+    const castleRec = records.get('castletv');
+    assert.deepStrictEqual(d.healValue('castletv', 'bases', castleRec.config.bases), ['https://api.hlowb.com']);
+    assert.strictEqual(configValue({ source: castleRec.source, rec: castleRec, d }, 'apiVersions.video'), 'v2.0.1');
     assert.deepStrictEqual(showsst._mirrors().map((m) => m.api), ['https://q.vidgold.vip', 'https://m.vidgold.vip']);
     assert.strictEqual(vaplayer._internal.wrapperOrigin(), 'https://vaplayer.ru');
     assert.strictEqual(vaplayer._internal.streamApi(), 'https://streamdata.vaplayer.ru/api.php');
@@ -53,7 +60,9 @@ test('(b) remote multimovies.bases: the request goes there with its Referer', as
         throw new Error('getaddrinfo ENOTFOUND stub');
     };
     t.after(() => { global.fetch = realFetch; });
-    await mm.getMultimoviesStreams('27205', 'movie').catch(() => null);
+    const rec = records.get('multimovies');
+    const engine = jsonSource.create(rec, { deps: { imdbOf: async () => 'tt0000001', runtimeMinutes: async () => null }, current: () => rec });
+    await engine.resolveTitle('27205', 'movie', null, null).catch(() => null);
     const api = calls.find((c) => /\/api\/resolve/.test(c.url));
     assert.ok(api, calls.map((c) => c.url).join('\n'));
     assert.match(api.url, /^https:\/\/x\.test\/api\/resolve\?type=movie&id=27205/);
@@ -74,12 +83,17 @@ test('(c) vidrock, onetouchtv and multimovies export UPSTREAM', () => {
 
 test('(d) castle keySuffix from config changes the derived key; versions follow config', () => {
     const sk = Buffer.alloc(8, 7).toString('base64');
-    const before = castle._deriveKey(sk).toString('hex');
+    const rec = records.get('castletv');
+    const d = engineDeps();
+    const s = { source: rec.source, rec, d };
+    const keyNow = () => keyHook.keyBytes(sk, d.healValue('castletv', 'keySuffix', rec.config.keySuffix)).toString('hex');
+    const before = keyNow();
     config.shared._setRemote({ version: 2, castletv: { keySuffix: 'ZZZZZZ', apiVersions: { video: 'v2.0.2', search: 'bad' } } });
-    assert.notStrictEqual(castle._deriveKey(sk).toString('hex'), before);
-    assert.strictEqual(castle._internal.apiVersion('video'), 'v2.0.2');
-    assert.strictEqual(castle._internal.apiVersion('search'), 'v1.1.0'); // malformed -> today's
-    assert.strictEqual(castle._internal.apiVersion('details'), 'v1.9.9'); // missing -> today's
+    assert.notStrictEqual(keyNow(), before);
+    assert.strictEqual(keyNow(), keyHook.keyBytes(sk, 'ZZZZZZ').toString('hex'));
+    assert.strictEqual(configValue(s, 'apiVersions.video'), 'v2.0.2');
+    assert.strictEqual(configValue(s, 'apiVersions.search'), 'v1.1.0'); // malformed -> today's
+    assert.strictEqual(configValue(s, 'apiVersions.details'), 'v1.9.9'); // missing -> today's
 });
 
 test('heals: vidrock key and multimovies base heal apply per call; bad key falls back', () => {

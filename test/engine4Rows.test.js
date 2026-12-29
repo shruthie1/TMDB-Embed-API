@@ -14,7 +14,14 @@ const PICK = require('../providers/types/steps/rowsPick');
 const HEAD = require('../providers/types/steps/rowsHeaders');
 const mpdRoute = require('../lib/media/routes/mpdRoute');
 const inlineRoute = require('../lib/media/routes/inlineRoute');
-const mm = require('../providers/multimovies');
+// The MultiMovies code these helpers were compared with was removed after 67612af: its answers are frozen.
+const frozen = require('./helpers/frozen')('engine4Rows');
+const mm = {
+    tierOf: (l) => frozen.call('mm.tierOf', l),
+    streamFromMaster: (...a) => frozen.call('mm.streamFromMaster', ...a),
+    streamFromFile: (...a) => frozen.call('mm.streamFromFile', ...a),
+    masterKey: (u) => frozen.call('mm.masterKey', u),
+};
 
 const master = (levels, extra = '') => ['#EXTM3U', extra,
     ...levels.map((l, i) => `#EXT-X-STREAM-INF:BANDWIDTH=${l.bw || 1000 - i},RESOLUTION=${l.w}x${l.h}${l.codecs ? `,CODECS="${l.codecs}"` : ''}\nv${i}.m3u8`)].join('\n');

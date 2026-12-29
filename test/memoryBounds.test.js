@@ -18,7 +18,6 @@ stub('providers/registry.js', {
 
 const { createByteLru, CASTLE_SEG_CACHE_MAX_BYTES } = require('../lib/media/republish');
 const hybrid = require('../utils/hybridStream');
-const castle = require('../providers/castletv');
 // Operator detail lives behind admin auth (routes/admin.js).
 const adminAuth = require('./_adminAuth').setupAdminAuth();
 const app = require('../apiServer');
@@ -78,19 +77,6 @@ test('hybrid describeCache sweeps expired entries before evicting live ones', ()
     hybrid._rememberDescribe('fresh', null);
     assert.equal(hybrid._describeCache.size, 1);
     hybrid._describeCache.clear();
-});
-
-test('CastleTV file verdicts stay at their cap past many distinct files', () => {
-    const { _fileVerdicts: m, _rememberVerdict: remember, FILE_VERDICTS_MAX: max } = castle._internal;
-    m.clear();
-    for (let i = 0; i < max * 3; i++) remember(`https://cdn.example/f${i}.m3u8?sig=x`, { languages: ['te'] });
-    assert.equal(m.size, max);
-    assert.ok(m.has(`cdn.example/f${max * 3 - 1}.m3u8`));
-    m.clear();
-    for (let i = 0; i < max; i++) m.set(`old${i}`, { value: { languages: [] }, expiresAt: 0 });
-    remember('https://cdn.example/new.m3u8', { languages: [] });
-    assert.equal(m.size, 1);
-    m.clear();
 });
 
 test('/api/admin/health reports off-heap memory next to the existing fields', async () => {

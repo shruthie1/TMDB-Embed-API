@@ -33,30 +33,28 @@ function stubFetch(t, route) {
 }
 
 test('vidbolt: a server answering after 2 s but inside its step cap is heard (default settle)', async (t) => {
-    const mm = require('../providers/multimovies');
-    const saved = { ...mm._config };
-    // Only the audio probe is shortened; settleMs keeps its default.
-    Object.assign(mm._config, { audioTimeoutMs: 300 });
-    mm._clearServerList();
-    mm._setServerList(['atlas', 'vega']);
-    t.after(async () => { Object.assign(mm._config, saved); mm._clearServerList(); await mm._disguiseSettled(); });
+    // The live engine on the multimovies record, as providers/registry.js builds it.
+    const rec = require('../lib/providers/records').get('multimovies');
+    require('../providers/types/jsonSourceBlocks')._reset();
+    const engine = require('../providers/types/json-source').create(rec, { deps: { imdbOf: async () => 'tt16539454', runtimeMinutes: async () => null }, current: () => rec });
     stubFetch(t, (u) => {
         if (/\/api\/resolve/.test(u)) {
             if (only(u) === 'vega') {
                 return new Promise((r) => setTimeout(() => r(new Response(body('vega',
                     [{ url: TE_MASTER_URL, kind: 'hls', quality: '720p', language: 'Telugu' }]), { status: 200 })), 2300));
             }
-            return new Response(body('atlas', []), { status: 200 });
+            return new Response(body(only(u) || 'atlas', []), { status: 200 });
         }
         if (/vidbolt\.xyz\/movie\//.test(u)) return '<html></html>';
         if (u === TE_MASTER_URL) return TE_MASTER;
         if (/te\/a\.m3u8/.test(u)) return '#EXTM3U\n#EXTINF:6,\na0.ts\n#EXT-X-ENDLIST\n';
         return null;
     });
-    const rows = await mm.getMultimoviesStreams('857598', 'movie');
+    const rows = await engine.resolveTitle('857598', 'movie', null, null);
     assert.equal(rows.upstreamError, undefined, `partial: ${rows.upstreamError}`);
-    assert.equal(rows.length, 1);
-    assert.match(rows[0].url || '', /pushpa2-te/);
+    const te = rows.filter((r) => /pushpa2-te/.test(r.url || ''));
+    assert.equal(te.length, 1, JSON.stringify(rows.map((r) => r.url)));
+    assert.deepEqual(te[0].languages, ['Telugu']);
 });
 
 // ---- 2. "segment short 721b" (Cineverse canary, Pushpa 2, every run since

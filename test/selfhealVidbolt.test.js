@@ -15,7 +15,6 @@ delete process.env.RESOLVE_CONFIG_URL;
 const up = require('../utils/upstreamBase');
 const vidbolt = require('../lib/selfheal/vidbolt');
 const titlePage = require('../lib/selfheal/titlePage');
-const mm = require('../providers/multimovies');
 
 const FX = path.join(__dirname, 'fixtures', 'selfheal');
 const TITLE = fs.readFileSync(path.join(FX, 'mm-title.html'), 'utf8');
@@ -88,9 +87,20 @@ test('(a) both bases dead: title page names vidbolt.new, validated, adopted; nex
     assert.strictEqual(r.out.candidates.find((c) => c.url === 'https://vidbolt.new').how, 'titlepage');
     const api = f.calls.find((c) => c.url.startsWith('https://vidbolt.new/api/resolve'));
     assert.strictEqual(api.referer, 'https://vidbolt.new/movie/27205');
-    // The live provider now uses it.
-    assert.strictEqual(mm._internal.resolveUrl('27205', 'movie'), 'https://vidbolt.new/api/resolve?type=movie&id=27205');
-    assert.strictEqual(mm._internal.streamHeaders().Referer, 'https://vidbolt.new/');
+    // The live engine (the multimovies record) now asks there.
+    const live = fakeFetch({});
+    const realFetch = global.fetch;
+    global.fetch = live;
+    try {
+        const rec = require('../lib/providers/records').get('multimovies');
+        const engine = require('../providers/types/json-source').create(rec, { deps: { imdbOf: async () => 'tt1375666', runtimeMinutes: async () => null }, current: () => rec });
+        await engine.resolveTitle('27205', 'movie', null, null).catch(() => null);
+    } finally { global.fetch = realFetch; }
+    const next = live.calls.find((c) => /\/api\/resolve\?type=movie&id=27205/.test(c.url));
+    assert.ok(next, live.calls.map((c) => c.url).join('\n'));
+    assert.match(next.url, /^https:\/\/vidbolt\.new\/api\/resolve\?type=movie&id=27205/);
+    assert.strictEqual(next.referer, 'https://vidbolt.new/movie/27205');
+    assert.ok(!live.calls.some((c) => /vidbolt\.(xyz|pro)/.test(c.url)), 'the dead bases are not asked');
     for (const p of ['[heal] multimovies candidate https://vidbolt.new via titlepage', '[heal] multimovies reject vidbolt.pro', '[heal] multimovies adopt https://vidbolt.new via titlepage']) {
         assert.ok(logs.lines.some((l) => l.startsWith(p)), `missing ${p}\n${logs.lines.join('\n')}`);
     }
@@ -383,12 +393,4 @@ test('pending VidBolt path is scoped to candidate own-resolve, not concurrent no
  let called=false;await run.ownResolve('https://vidbolt.new',async()=>{called=true;return [];},{tmdbId:'27205',mediaType:'movie'});
  assert.equal(called,true);assert.deepEqual(seen,['/v/{id}']);assert.equal(up.getField('multimovies','playerPath'),null);
  await run.ownResolve('https://other.test',async()=>[],{tmdbId:'27205',mediaType:'movie'});assert.equal(seen.length,1);
-});
-
-test('production VidBolt path override is coroutine-local and restored after rejected own-resolve',async()=>{
- const run=mm.UPSTREAM.healRun();run.state.pending={origin:'https://candidate.test',tmpl:'/new-player/{id}'};
- const original=mm._internal.playerPath('27205');let release;const gate=new Promise(r=>release=r);let observed;
- const trial=run.ownResolve('https://candidate.test',async()=>{observed=mm._internal.playerPath('27205');await gate;throw new Error('candidate rejected');},{tmdbId:'27205',mediaType:'movie'});
- assert.equal(observed,'/new-player/27205');assert.equal(mm._internal.playerPath('27205'),original);
- release();await assert.rejects(trial,/candidate rejected/);assert.equal(mm._internal.playerPath('27205'),original);
 });

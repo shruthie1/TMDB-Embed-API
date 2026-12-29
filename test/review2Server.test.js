@@ -166,9 +166,8 @@ test('N7a: a changed provider config drops only its own rows', () => {
 // ---- N7b --------------------------------------------------------------------
 
 test('N7b: a relay 429 on one source does not stop sources on other hosts', async () => {
-    const hub = require('../providers/hubcloud');
-    const page = require('../lib/mmhub/hubcloudPage');
-    const original = { ...hub._deps };
+    // HubCloud runs on the engine from its record (providers/types/json-source.js).
+    const { hubcloudEngine, resetEngine, MEDIA } = require('./helpers/hubcloudEngine');
     const KEY = 'public-page-key';
     const seal = (v) => 'pa!~' + Buffer.from(v).map((b, i) => b ^ KEY.charCodeAt(i % KEY.length)).toString('base64url');
     const first = 'https://cdn.example/a/master.m3u8', second = 'https://cdn.example/b/master.m3u8';
@@ -179,22 +178,20 @@ test('N7b: a relay 429 on one source does not stop sources on other hosts', asyn
     const master = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="te",NAME="te",URI="te.m3u8"\n'
         + '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x536,AUDIO="a"\n720.m3u8\n';
     const visited = [];
+    resetEngine();
     try {
-        hub._reset();
-        hub._deps.config = () => ({ ...hub.CONFIG_DEFAULTS, base: 'https://hdplay4u.tv' });
-        hub._deps.imdbId = async () => 'tt39390582';
-        hub._deps.runtimeMinutes = async () => 150;
-        hub._deps.now = Date.now;
-        hub._deps.read = async (url) => {
+        const hub = hubcloudEngine(async (url) => {
             visited.push(url);
-            if (url.startsWith('https://hdplay4u.tv/')) return { status: 200, text: html };
-            if (url === second) return { status: 429, text: 'quota', retryAfter: '60' };
-            return { status: 200, text: url.includes('master') ? master : '#EXTM3U\n#EXTINF:9000,\ns.ts\n#EXT-X-ENDLIST\n' };
-        };
-        assert.ok(page);
-        const rows = await hub.getHubcloudStreams('1709391');
+            if (url.startsWith('https://hdplay4u.net/')) return { status: 200, text: html };
+            if (url === second) return { status: 429, text: 'quota', retryAfter: 60 };
+            return { status: 200, text: url.includes('master') ? master : MEDIA };
+        }, { imdbId: 'tt39390582' });
+        const log = console.log; console.log = () => {};
+        let rows;
+        try { rows = await hub.resolve('1709391'); } finally { console.log = log; }
         assert.ok(visited.includes(third), visited.join('\n'));
         assert.strictEqual(rows.length, 2);
         assert.ok(rows.upstreamError);
-    } finally { Object.assign(hub._deps, original); hub._reset(); }
+    } finally { resetEngine(); }
 });
+

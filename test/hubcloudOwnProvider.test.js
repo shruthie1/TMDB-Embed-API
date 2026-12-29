@@ -27,9 +27,12 @@ test('HubCloud is not observed as a MultiMovies server but keeps its play-outcom
     assert.ok(ranking.serverScore('hubcloud', { store }) > 0.4);
 });
 
-test('the provider file does not load the MultiMovies catalogue', () => {
-    const src = require('node:fs').readFileSync(require.resolve('../providers/hubcloud'), 'utf8');
-    assert.doesNotMatch(src, /mmhub\/page['"]|_deps\.catalog/);
+test('the HubCloud record does not read the MultiMovies catalogue', () => {
+    // HubCloud runs on the engine from its record alone (no providers/hubcloud.js).
+    const rec = require('../lib/providers/records').get('hubcloud');
+    assert.equal(rec.type, 'json-source');
+    assert.equal(require('node:fs').existsSync(require('node:path').join(__dirname, '..', 'providers', 'hubcloud.js')), false);
+    assert.doesNotMatch(JSON.stringify(rec.source), /multimovies|mmhub|cataloguePage|linkFinder/i);
 });
 
 test('the older Supabase record is replaced by the shipped one, with the HubCloud entry complete', async () => {

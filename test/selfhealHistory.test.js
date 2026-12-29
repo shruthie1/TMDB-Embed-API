@@ -260,11 +260,10 @@ test('names fit the Supabase limits, and a refused push logs once', async () => 
 // hdplay4u.tv, and wins over routes/resolve-config.json. A proven redirect move
 // is a heal, which wins over the cloud value, and writes one history row each.
 test('a proven redirect move overrides a cloud-pinned old host and writes one history row', async () => {
-    const { store, up, restore } = fresh();
+    const { store, restore } = fresh();
     const config = require('../lib/selfheal/config');
     const page = require('../lib/mmhub/page');
-    const hub = require('../providers/hubcloud');
-    const saved = { ...hub._deps };
+    const { hubcloudEngine, playerPage, resetEngine, MASTER, MEDIA } = require('./helpers/hubcloudEngine');
     const version = require('../routes/resolve-config.json').version;
     config.shared.setCloud({ version, mmhub: { site: 'https://m1.multimovies.bar' }, hubcloud: { base: 'https://hdplay4u.tv' } });
     try {
@@ -286,20 +285,15 @@ test('a proven redirect move overrides a cloud-pinned old host and writes one hi
         a.equal(mm[0].new_value, 'https://m1.multimovies.living');
         a.equal(mm[0].how, 'redirect');
 
-        const KEY = 'k';
-        const sealed = (v) => 'pa!~' + Buffer.from(v).map((b, i) => b ^ KEY.charCodeAt(i % KEY.length)).toString('base64url');
-        const html = `<script>window.__PA_SEAL_KEY__="${KEY}";window.__PA_PLAY__=${JSON.stringify({ ok: true, item: { tmdb_id: 579974, imdb_id: 'tt8178634', runtime_minutes: 150 },
-            streams: [{ m3u8_url: sealed('https://cdn.example/master.m3u8') }] })};</script>`;
-        hub._reset();
-        hub._deps.imdbId = async () => 'tt8178634';
-        hub._deps.runtimeMinutes = async () => 150;
-        hub._deps.read = async (url) => {
+        // HubCloud runs on the engine (its record's heal.redirectMove stores the proven move).
+        resetEngine();
+        const hub = hubcloudEngine(async (url) => {
             const u = new URL(url);
             if (u.host === 'hdplay4u.tv') return { status: 301, text: '', location: `https://hdplay4u.net${u.pathname}${u.search}` };
-            if (u.host === 'hdplay4u.net') return { status: 200, text: html };
-            return { status: 200, text: url.includes('master') ? '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="te",NAME="Telugu",URI="te.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,AUDIO="a"\n720.m3u8\n' : '#EXTM3U\n#EXTINF:9000,\ns.ts\n#EXT-X-ENDLIST\n' };
-        };
-        a.equal((await hub.getHubcloudStreams('579974')).length, 1);
+            if (u.host === 'hdplay4u.net') return { status: 200, text: playerPage() };
+            return { status: 200, text: url.includes('master') ? MASTER : MEDIA };
+        });
+        a.equal((await hub.resolve('579974')).length, 1);
         a.equal(config.cfg('hubcloud', 'base', null), 'https://hdplay4u.net');
         // The APK reads hubcloud.base from /api/resolve-config: it gets the healed host.
         a.equal(config.snapshot().hubcloud.base, 'https://hdplay4u.net');
@@ -307,10 +301,10 @@ test('a proven redirect move overrides a cloud-pinned old host and writes one hi
         a.equal(hc.length, 1);
         a.equal(hc[0].new_value, 'https://hdplay4u.net');
         // The next call goes straight to the new host: no second history row.
-        a.equal((await hub.getHubcloudStreams('579974')).length, 1);
+        a.equal((await hub.resolve('579974')).length, 1);
         a.equal(store.selfhealHistoryList({ provider: 'hubcloud' }).filter((x) => x.status === 'applied').length, 1);
     } finally {
-        Object.assign(hub._deps, saved); hub._reset(); page._reset();
+        resetEngine(); page._reset();
         config.shared.setCloud(null); restore(); store.close();
     }
 });
@@ -320,9 +314,8 @@ test('a proven redirect move overrides a cloud-pinned old host and writes one hi
 // undone value is not served or re-accepted.
 function moveFixture() {
     const page = require('../lib/mmhub/page');
-    const hub = require('../providers/hubcloud');
     const discovery = require('../lib/mmhub/siteDiscovery');
-    const saved = { ...hub._deps };
+    const { hubcloudEngine, playerPage, resetEngine, MASTER, MEDIA } = require('./helpers/hubcloudEngine');
     const watch = 'const watchConfig = {"initialServers":[{"name":"HubCloud","url":"https:\\/\\/hdplay4u.tv\\/watch\\/tt8178634?embed=1"},{"name":"Vidrift","url":"https:\\/\\/embed.vidrift.net\\/embed\\/movie\\/579974"}]};';
     const fetch = async (url) => {
         const u = new URL(url);
@@ -332,23 +325,19 @@ function moveFixture() {
         return new Response(watch);
     };
     const mm = (extra = {}) => page.read({ tmdbId: '579974', type: 'movie', ...extra }, { fetch, details: async () => ({ title: 'RRR' }), log: () => {} });
-    const KEY = 'k';
-    const sealed = (v) => 'pa!~' + Buffer.from(v).map((b, i) => b ^ KEY.charCodeAt(i % KEY.length)).toString('base64url');
-    const html = `<script>window.__PA_SEAL_KEY__="${KEY}";window.__PA_PLAY__=${JSON.stringify({ ok: true, item: { tmdb_id: 579974, imdb_id: 'tt8178634', runtime_minutes: 150 },
-        streams: [{ m3u8_url: sealed('https://cdn.example/master.m3u8') }] })};</script>`;
-    hub._reset();
-    hub._deps.imdbId = async () => 'tt8178634';
-    hub._deps.runtimeMinutes = async () => 150;
-    hub._deps.read = async (url) => {
+    // HubCloud runs on the engine (its record's heal.redirectMove stores and renews the move).
+    resetEngine();
+    const engine = hubcloudEngine(async (url) => {
         const u = new URL(url);
         if (u.host === 'hdplay4u.tv') return { status: 301, text: '', location: `https://hdplay4u.net${u.pathname}${u.search}` };
-        if (u.host === 'hdplay4u.net') return { status: 200, text: html };
-        return { status: 200, text: url.includes('master') ? '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="te",NAME="Telugu",URI="te.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,AUDIO="a"\n720.m3u8\n' : '#EXTM3U\n#EXTINF:9000,\ns.ts\n#EXT-X-ENDLIST\n' };
-    };
+        if (u.host === 'hdplay4u.net') return { status: 200, text: playerPage() };
+        return { status: 200, text: url.includes('master') ? MASTER : MEDIA };
+    });
+    const hub = { getHubcloudStreams: (id) => engine.resolve(id) };
     page._reset(); discovery._reset();
     // The config mirror of the heals (lib/selfheal/config.js) outlives up._reset.
     require('../lib/selfheal/config').setHeals({});
-    return { page, hub, discovery, mm, restore: () => { Object.assign(hub._deps, saved); hub._reset(); page._reset(); discovery._reset(); } };
+    return { page, hub, discovery, mm, restore: () => { resetEngine(); page._reset(); discovery._reset(); } };
 }
 
 test('a proven redirect move lives 7 days, is renewed by use past half life, and adds no history row', async () => {

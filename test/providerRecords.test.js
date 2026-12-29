@@ -14,8 +14,12 @@ const plain = (v) => (v instanceof RegExp ? { $re: v.source } : Array.isArray(v)
     : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
 
 test('the same 15 providers (Atlantic and Silverline replaced Nexus and InsertUnit) and entry functions, each with a module that exports it', () => {
-    // null: a json-source record with no code file (Atlantic, Silverline, VidOut, GD Mirror, Cineverse) has no entry function.
-    assert.deepEqual(records.mapOf((r) => r.entry), Object.fromEntries(Object.entries(before.functionMap).filter(([, v]) => v !== null)));
+    // null: a json-source record runs on the engine and has no entry function (every moved server, and Atlantic,
+    // Silverline, VidOut, GD Mirror, Cineverse from the start). The same 15 ids; the code providers keep their entry.
+    assert.deepEqual(Object.keys(records.mapOf(() => 1)).sort(), Object.keys(before.functionMap).sort());
+    const codeIds = records.idsWhere((r) => r.type === 'code' || !r.type);
+    assert.deepEqual(codeIds.sort(), ['mapple', 'netmirror', 'vaplayer']);
+    assert.deepEqual(records.mapOf((r) => r.entry), Object.fromEntries(codeIds.map((id) => [id, before.functionMap[id]])));
     for (const r of records.all()) {
         // A json-source record has no code file and no entry: the engine runs it.
         if (r.entry === null) { assert.equal(r.type, 'json-source', r.id); continue; }
