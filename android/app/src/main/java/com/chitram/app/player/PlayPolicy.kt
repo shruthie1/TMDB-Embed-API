@@ -505,6 +505,20 @@ object PlayPolicy {
     }
 
     /**
+     * A hand pick failed before its frame: does the picked server's [next] row ([sameServerNext])
+     * play before our server's backup copy and the re-resolve of [picked]? Refused segments
+     * ([segmentsRefused]): yes, the backup has the same origin and the same refusal. Any other
+     * failure (expired link, timeout, host blocked for this phone) is no proof the row is dead,
+     * so the wanted language is kept: yes only when [next] carries [lang] or [picked] did not
+     * carry it either. No [next]: no, the backup runs (R3, R11).
+     */
+    fun sameServerBeforeBackup(picked: Source, next: Source?, lang: String?, segmentsRefused: Boolean): Boolean {
+        if (next == null) return false
+        if (segmentsRefused) return true
+        return langRank(next, lang) == 0 || langRank(picked, lang) != 0
+    }
+
+    /**
      * 0: the row carries [lang]; 1: no language tag; 2: another language. [lang] blank: 0.
      * A guess of [lang] that failed twice on this title (server langRank "guess-failed")
      * is not counted as carrying it: 1, with the untagged rows (web deadSources.nextAlive).

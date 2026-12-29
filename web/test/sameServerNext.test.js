@@ -46,3 +46,39 @@ describe('a failed hand pick plays the picked server\'s own next row', () => {
     expect(body).toMatch(/pickedIdRef\.current === failed\.id/);
   });
 });
+
+// The APK's PlayPolicy.manualPick skips a hand pick whose bytes were already refused and plays
+// the picked server's next live row. The web tried the refused row once first.
+describe('a hand pick of a row already refused plays the picked server\'s own next row', () => {
+  const hc = row('hc', 'hubcloud');
+  const vbTe = row('vbTe', 'multimovies', { extra: { bytesRefused: true } });
+  const vbRace = row('vbRace', 'multimovies', { extra: { race: 'refused' } });
+  const vbOk = row('vbOk', 'multimovies');
+  const vb4k = row('vb4k', 'multimovies', { langs: [], quality: '2160p', url: 'https://stray.vidbolt.xyz/c/master.m3u8' });
+  const vbHi = row('vbHi', 'multimovies', { langs: ['Hindi'] });
+
+  it('a refused pick gives the same server\'s next row; a live pick plays as asked', () => {
+    expect(typeof flow.refusedPickTarget).toBe('function');
+    expect(flow.refusedPickTarget([hc, vbTe, vb4k], new Set(), vbTe, { lang: 'Telugu' }, undefined, groupOf)?.id).toBe('vb4k');
+    expect(flow.refusedPickTarget([hc, vbRace, vb4k], new Set(), vbRace, { lang: 'Telugu' }, undefined, groupOf)?.id).toBe('vb4k');
+    expect(flow.refusedPickTarget([hc, vbOk, vb4k], new Set(), vbOk, { lang: 'Telugu' }, undefined, groupOf)).toBeNull();
+    // A refused fact the caller knows (this play's start race) counts too.
+    expect(flow.refusedPickTarget([hc, vbOk, vb4k], new Set(), vbOk, { lang: 'Telugu' }, (s) => s.id === 'vbOk', groupOf)?.id).toBe('vb4k');
+  });
+
+  it('no other row of the server in the language: the pick plays as asked', () => {
+    expect(typeof flow.refusedPickTarget).toBe('function');
+    expect(flow.refusedPickTarget([hc, vbTe, vbHi], new Set(), vbTe, { lang: 'Telugu' }, undefined, groupOf)).toBeNull();
+    expect(flow.refusedPickTarget([hc, vbTe, vb4k], new Set(['vb4k']), vbTe, { lang: 'Telugu' }, undefined, groupOf)).toBeNull();
+  });
+
+  it('Player pickSource asks refusedPickTarget before the pick is switched to', () => {
+    const player = readFileSync(fileURLToPath(new URL('../components/Player.jsx', import.meta.url)), 'utf8');
+    const i = player.indexOf('const pickSource = useCallback(');
+    const body = player.slice(i, player.indexOf('\n  }, [', i));
+    const own = body.indexOf('refusedPickTarget(');
+    expect(own).toBeGreaterThan(0);
+    expect(own).toBeLessThan(body.indexOf('pickedIdRef.current ='));
+    expect(own).toBeLessThan(body.indexOf('switchSource(src'));
+  });
+});

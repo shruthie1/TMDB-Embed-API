@@ -41,7 +41,7 @@ import { lengthVerdict, confirmVerdict, judgeBeforeFrame, shorterNote } from '..
 import { strictLength, shorterExit } from '../lib/player/lengthFacts';
 import { playRuntime, useEpisodeRuntime } from '../lib/player/episodeRuntime';
 import {
-  SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, sameServerNext, tickSourceSwitch,
+  SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, refusedPickTarget, sameServerNext, tickSourceSwitch,
 } from '../lib/player/switchFlow';
 import { noByteLimitMs } from '../lib/player/segmentLimit';
 import { createWarmScheduler } from '../lib/player/warmSources';
@@ -2342,12 +2342,25 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   } : null), [stream, currentSourceId, currentSource, rowLabel, addAudioJourney]);
   // Also the server branch of pickLanguage, so a failed language switch goes
   // back the same way a failed server pick does. `opts` reaches switchSource.
+  const { raceVerdict } = resolve;
   const pickSource = useCallback((src, lang = null, opts = undefined) => {
     // The list is locked while a server switch runs: it ends in a frame, or
     // in a bounded timeout that moves on by itself.
     if (srcSwitch.current) {
       setNotice(`Still switching to ${srcSwitch.current.label}…`);
       return undefined;
+    }
+    // A row already refused is not tried again: the picked server's own next row plays
+    // instead (APK PlayPolicy.manualPick). None: the pick plays as asked.
+    if (!opts?.ctx?.strictLanguage) {
+      const own = refusedPickTarget(sourceListRef.current, deadSources.current, src,
+        { ...failoverCtxRef.current, lang: lang || failoverCtxRef.current?.lang },
+        (s) => s?.id != null && raceVerdict(s.id) === 'refused');
+      if (own && own.id != null && own.id === currentSourceId) {
+        setNotice(`${rowLabel(src.id, src.provider)} refused to play. Staying on ${rowLabel(own.id, own.provider)}.`);
+        return undefined;
+      }
+      if (own) src = own;
     }
     viewerChoseRef.current = true;
     pickedIdRef.current = src?.id ?? null;
@@ -2363,7 +2376,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     // server…" and not that the old server was slow.
     opts = { ...opts, asked: true };
     return switchSource(src, lang, opts);
-  }, [switchSource, switchGuard, snapshot, rowLabel, currentSourceId, setNotice, addAudioJourney, repick]);
+  }, [switchSource, switchGuard, snapshot, rowLabel, currentSourceId, setNotice, addAudioJourney, repick, raceVerdict]);
   pickSourceRef.current = pickSource;
   const pickLanguage = useCallback((language) => {
     if (srcSwitch.current) { setNotice(`Still switching to ${srcSwitch.current.label}…`); return; }

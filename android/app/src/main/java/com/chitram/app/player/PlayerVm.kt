@@ -1495,6 +1495,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (hedgeHeld(cur, "${cur?.provider ?: "Source"}: $errName", why) { handleError(e) }) return
         // A pair the device cannot play: the next donor, or back to what played before. Never the donor alone.
         if (pairFailed("${e.errorCodeName}", pos)) return
+        // R3: a hand pick plays its own server's next row before our server's backup, if it keeps the language.
+        if (cur?.onDevice != null && (action == FailPolicy.Action.RERESOLVE || action == FailPolicy.Action.FAILOVER) && toSameServer(cur, pos, "${cur.provider}: $errName", why, "did not play", beforeBackup = true)) return
         // R11: a device row that failed plays its VM backup next (StartRace.deviceLeads), once.
         if (cur?.onDevice != null && (action == FailPolicy.Action.RERESOLVE || action == FailPolicy.Action.FAILOVER) && toBackup(cur, pos, "${cur.provider}: $errName", why)) return
         if (action == FailPolicy.Action.RERESOLVE && cur?.onDevice != null) {
@@ -2103,6 +2105,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (!isOffline() && FailPolicy.aliveNoFrameNext(bytesCame, lastPlayable(s)) && !(s.id == manualPickId && manualFallback != null)) {
             android.util.Log.i("Chitram", "[switch] ${s.provider}: alive, no frame -> next row (no repeat of this row)")
             dropKept(s)
+            // R3: a hand pick plays its own server's next row before our server's backup, if it keeps the language.
+            if (toSameServer(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why, "did not play", beforeBackup = true)) return
             // R11: a device row's VM backup of another file is the next row (StartRace.backupFor).
             if (toBackup(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why)) return
             failover("${s.provider}: $reason", player.currentPosition.coerceAtLeast(0), why)
@@ -2112,6 +2116,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (!isOffline()) dropKept(s)
         if (!isOffline() && pairFailed(reason, player.currentPosition.coerceAtLeast(0))) return
         val action = FailPolicy.onError(s, null, refreshedOnce, s.onDevice in reresolved, offline = isOffline(), twinTried = s.provider.lowercase() in twinTried, languageSelection = languageTrial != null, rowDelivered = alive || deliveredThisPlay)
+        // R3: a hand pick plays its own server's next row before our server's backup, if it keeps the language.
+        if ((action == FailPolicy.Action.RERESOLVE || action == FailPolicy.Action.FAILOVER) && s.onDevice != null && toSameServer(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why, "did not play", beforeBackup = true)) return
         // R11: a device row that failed plays its VM backup next, as in handleError; never the same file again.
         if ((action == FailPolicy.Action.RERESOLVE || action == FailPolicy.Action.FAILOVER) && toBackup(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why)) return
         if (backFromPick(s, action, "${s.provider}: $reason", why)) return
@@ -2181,11 +2187,15 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * segments, any failure that would go back or down the list): the picked server's own next
      * live row plays at the same position (PlayPolicy.sameServerNext), and stays a hand pick, so
      * the way back to the row before ([manualFallback]) is kept. [closed]: the attempt is already
-     * ended, marked tried and reported (failover). False when the server has no such row.
+     * ended, marked tried and reported (failover). [beforeBackup]: asked before our server's
+     * backup or the re-resolve after a failure that is not a refusal; the row plays only when it
+     * keeps the wanted language (PlayPolicy.sameServerBeforeBackup). False when the server has no such row.
      */
-    private fun toSameServer(s: Source, pos: Long, reason: String, why: String, verb: String, closed: Boolean = false): Boolean {
+    private fun toSameServer(s: Source, pos: Long, reason: String, why: String, verb: String, closed: Boolean = false, beforeBackup: Boolean = false): Boolean {
         if (s.id != manualPickId || framedThisPlay || pairedAudio != null || languageTrial != null) return false
-        val next = PlayPolicy.sameServerNext(s, sources, tried + s.id, want(s), ctxHeight) ?: return false
+        val lang = want(s)
+        val next = PlayPolicy.sameServerNext(s, sources, tried + s.id, lang, ctxHeight) ?: return false
+        if (beforeBackup && !PlayPolicy.sameServerBeforeBackup(s, next, lang, segmentsRefused = false)) return false
         if (!closed) {
             endAttempt(LoadingModel.RowState.FAILED, why)
             tried += s.id
@@ -2238,9 +2248,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (action == FailPolicy.Action.RERESOLVE) { reresolve(s, pos, reason, why); return }
         markRefused(s.id)
         dropKept(s)
+        // R3: a hand pick plays its own server's next row before our server's backup.
+        if (toSameServer(s, pos, reason, why, "refused to play")) return
         // R11: a device row's VM backup of another file plays next; the same file is refused the same way.
         if (pairedAudio == null && toBackup(s, pos, reason, why)) return
-        if (toSameServer(s, pos, reason, why, "refused to play")) return
         val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id }
         manualFallback = null
         if (back != null && pairedAudio == null) {

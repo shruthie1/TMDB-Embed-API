@@ -160,6 +160,18 @@ export function sameServerNext(sources, dead, failed, ctx = {}, groupOf = rowGro
   return nextAlive(pool, dead2, { lang: ctx.lang || PREFERRED_LANGUAGE, height: ctx.height || null });
 }
 
+/**
+ * A hand pick of a row already refused (server byte check, this play's start race, or
+ * `isRefused`): the picked server's own next live row (sameServerNext) plays instead, so the
+ * refused row is not tried again. Null when the pick is not refused or the server has no such
+ * row: the pick plays as asked. APK twin: PlayPolicy.manualPick.
+ */
+export function refusedPickTarget(sources, dead, picked, ctx = {}, isRefused = undefined, groupOf = rowGroup) {
+  if (!picked) return null;
+  const refused = picked.bytesRefused || picked.race === 'refused' || (isRefused ? isRefused(picked) : false);
+  return refused ? sameServerNext(sources, dead, picked, ctx, groupOf) : null;
+}
+
 // The advance copy lives in loadingModel.js, shared with the APK's
 // LoadingModel.kt: "{from} didn't start. Trying {to}."
 export { advanceNotice } from './loadingModel';

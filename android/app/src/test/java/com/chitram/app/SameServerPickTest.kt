@@ -2,7 +2,9 @@ package com.chitram.app
 
 import com.chitram.app.data.Source
 import com.chitram.app.player.PlayPolicy
+import com.chitram.app.player.StartRace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -89,5 +91,68 @@ class SameServerPickTest {
         }
         val f = body("failover")
         assertTrue("failover tries the picked server's own next row", f.indexOf("toSameServer(") in 0 until f.indexOf("lateMove.failed("))
+    }
+
+    // R3: our server is only the fallback. A hand-picked device row refused before its frame
+    // plays the picked server's own next live row before our server's backup copy of the
+    // failed row (toBackup). Every toBackup call on a failure path comes after a toSameServer call.
+    @Test fun theSameServersNextRowPlaysBeforeOurServersBackup() {
+        val src = SourceText.app("player/PlayerVm.kt")
+        for (fn in listOf("onSegmentRefused", "judgeDead", "handleError")) {
+            val i = src.indexOf("private fun $fn(")
+            assertTrue("no $fn in PlayerVm", i >= 0)
+            val b = src.substring(i, src.indexOf("\n    private fun ", i + 1).let { if (it < 0) src.length else it })
+            var from = 0
+            var k = b.indexOf("toBackup(")
+            assertTrue("$fn still plays the backup", k >= 0)
+            while (k >= 0) {
+                val before = b.substring(from, k)
+                assertTrue("$fn: the picked server's own next row before the backup at $k", before.contains("toSameServer("))
+                // A failure that is not a refusal keeps the wanted language: PlayPolicy.sameServerBeforeBackup decides.
+                if (fn != "onSegmentRefused") assertTrue("$fn: only a next row that keeps the language goes before the backup", before.contains("beforeBackup = true"))
+                from = k + 1
+                k = b.indexOf("toBackup(", from)
+            }
+        }
+    }
+
+    // The coordinator review of app-117-1: a failure that is not a refusal (expired link, timeout,
+    // host blocked for this phone) is no proof the row is dead. A Telugu pick does not leave Telugu
+    // for an untagged row of its server before the backup or the re-resolve is tried.
+    private val te = row("te", "castletv")
+    private val teNext = row("teNext", "castletv", url = "https://h2/teNext/master.m3u8")
+    private val untagged = row("un", "castletv", langs = emptyList())
+    private val untaggedNext = row("unNext", "castletv", langs = emptyList(), url = "https://h2/unNext/master.m3u8")
+
+    @Test fun teluguPickUntaggedNextOrdinaryErrorTheBackupFirst() {
+        assertEquals(false, PlayPolicy.sameServerBeforeBackup(te, untaggedNext, "Telugu", segmentsRefused = false))
+    }
+
+    @Test fun teluguPickTeluguNextTheNextFirst() {
+        assertEquals(true, PlayPolicy.sameServerBeforeBackup(te, teNext, "Telugu", segmentsRefused = false))
+    }
+
+    @Test fun untaggedPickUntaggedNextTheNextFirst() {
+        assertEquals(true, PlayPolicy.sameServerBeforeBackup(untagged, untaggedNext, "Telugu", segmentsRefused = false))
+    }
+
+    @Test fun segmentsRefusedTheNextFirstTaggedOrNot() {
+        assertEquals(true, PlayPolicy.sameServerBeforeBackup(te, untaggedNext, "Telugu", segmentsRefused = true))
+        assertEquals(true, PlayPolicy.sameServerBeforeBackup(te, teNext, "Telugu", segmentsRefused = true))
+    }
+
+    @Test fun noNextRowTheBackup() {
+        assertEquals(false, PlayPolicy.sameServerBeforeBackup(te, null, "Telugu", segmentsRefused = false))
+        assertEquals(false, PlayPolicy.sameServerBeforeBackup(te, null, "Telugu", segmentsRefused = true))
+    }
+
+    // The picked server has no other live row: no same-server row, so our server's backup plays.
+    @Test fun noOtherRowOfThePickedServerTheBackupRuns() {
+        val dev = Source("dev", "castletv", "castletv", "https://h/dev/master.m3u8", false, "1080p", emptyList(), listOf("Telugu"),
+            false, false, emptyList(), null, null, false, onDevice = "castletv")
+        val vm = row("vm", "castletv", url = "https://vm/backup/other/master.m3u8")
+        val hi = row("hi", "castletv", langs = listOf("Hindi"))
+        assertNull(PlayPolicy.sameServerNext(dev, listOf(hc, dev, hi), setOf("dev"), "Telugu", 1080))
+        assertEquals(vm, StartRace.backupFor(dev, mapOf("dev" to vm), setOf("dev")))
     }
 }
