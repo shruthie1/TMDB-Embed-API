@@ -1,3 +1,5 @@
+import { languageKey } from '../subtitles';
+
 /**
  * What to do with a FATAL hls.js error.
  *
@@ -11,6 +13,12 @@
  * Pure so it can be tested without mounting the player.
  */
 export function fatalAction(data) {
+  // A media segment refused before the first frame (segmentRefusalGuard): the row ends
+  // now, as the APK's FailPolicy.onSegmentRefused. Not a stale link: no refresh.
+  if (data?.details === 'segmentsRefused') {
+    return { kind: 'refused', failover: true, reason: data.reason || 'segments refused',
+      message: 'This server refused to play.' };
+  }
   const code = data?.response?.code;
   // The reason names the status (2026-12-21): the server counts 403/404/410
   // toward the row's host (lib/media/deadHosts.js). Prod reports said only
@@ -115,6 +123,62 @@ export function audioSegmentFailCounter(count = AUDIO_SEGMENT_FAILS) {
     },
     onLoaded(frag) {
       if (frag?.type === 'audio') { run = 0; key = null; }
+    },
+  };
+}
+
+/**
+ * Refused segment guard (APK PlayPolicy.segmentRefused, FailPolicy.onSegmentRefused).
+ * 1322273 (2026-12-29, live web): media segments answered 403 from +1.7 s after a pick.
+ * hls.js 1.7 does not retry a 4xx fragment: it raises a NON-fatal fragLoadError and moves
+ * to another level, so the player waited for the fatal (+11 s), refreshed the link, and
+ * left the row at the 20 s switch limit.
+ *
+ * Counts only fragLoadError with HTTP 403, 404 or 410 on a video ('main') or audio
+ * fragment before the first frame. Playlists, captions, timeouts, network errors (no
+ * status), 429 and 5xx never count. The row ends once nothing in it could still play:
+ * every video level has refused a segment (`row.levels`, 1 when unknown), or every audio
+ * track of the wanted language has (`row.want`: the language order, Telugu first; all
+ * tracks when none carries it; one rendition when `row.audioTracks` is empty). A refused
+ * alternate audio track, or one level of several, leaves the row to hls.js. Fires once.
+ */
+export const SEGMENT_REFUSED_CODES = new Set([403, 404, 410]);
+
+export function segmentRefusalGuard() {
+  const main = new Set();
+  const audio = new Set();
+  let fired = false;
+  const trackKey = (t) => languageKey(t?.lang) || languageKey(t?.name);
+  const neededTracks = (tracks, want) => {
+    for (const w of (Array.isArray(want) ? want : [want]).map(languageKey).filter(Boolean)) {
+      const hit = tracks.filter((t) => { const k = trackKey(t); return k === w || k.startsWith(`${w} `); });
+      if (hit.length) return hit;
+    }
+    return tracks;
+  };
+  return {
+    onError(data, row = {}) {
+      if (fired || row.framed || data?.details !== 'fragLoadError') return null;
+      const code = Number(data?.response?.code) || 0;
+      if (!SEGMENT_REFUSED_CODES.has(code)) return null;
+      const frag = data?.frag;
+      const level = frag?.level ?? 0;
+      let done = false;
+      if (frag?.type === 'main') {
+        main.add(level);
+        done = main.size >= Math.max(1, Number(row.levels) || 1);
+      } else if (frag?.type === 'audio') {
+        audio.add(level);
+        const tracks = (Array.isArray(row.audioTracks) ? row.audioTracks : []).map((t, i) => ({ ...t, id: t?.id ?? i }));
+        if (!tracks.length) done = true;
+        else {
+          const needed = neededTracks(tracks, row.want);
+          done = needed.some((t) => t.id === level) && needed.every((t) => audio.has(t.id));
+        }
+      }
+      if (!done) return null;
+      fired = true;
+      return `http ${code} ${frag.type}/${level}`;
     },
   };
 }

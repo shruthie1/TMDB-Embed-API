@@ -10,7 +10,7 @@ import { repairFrameTimes } from './tsFrameTimes';
 import { planPlayUrl, isEarlyFailure, clientRoute, logRoute, directReferrerPolicy, DIRECT_FIRST_FRAME_MS, DIRECT_NO_BYTES_MS } from './directRoute';
 import { cachedPlaylistLoader } from './playlistCache';
 import { cachedSegmentLoader, clearSegments, SEGMENT_STEADY_MS } from './segmentCache';
-import { badSegmentCounter, audioSegmentFailCounter } from './fatalPolicy';
+import { badSegmentCounter, audioSegmentFailCounter, segmentRefusalGuard } from './fatalPolicy';
 import { qualityName } from './qualityName';
 import { RACE_MIN_SEGMENT_BYTES } from './startRace';
 import { LINK_RECHECK_MS } from './linkCheck';
@@ -684,6 +684,7 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
       // audio fragment failing three times in a row leaves the row, before or
       // after the first frame. hls.js keeps those errors non-fatal.
       const audioFails = audioSegmentFailCounter();
+      const refusals = segmentRefusalGuard();
       hls.on(Hls.Events.FRAG_LOADED, (_e, data) => { audioFails.onLoaded(data?.frag); });
       // A fatal with no HTTP status after the first frame: the host, or the
       // viewer's own link? With a link check given (Player: linkCheck.js), the
@@ -736,6 +737,20 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
           stopByteWatch();
           try { hls.stopLoad(); } catch { /* torn down */ }
           cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'audioSegments', reason: `audio segments failing ${audioLabel}` }, hls, stream);
+          return;
+        }
+        // A media segment refused before the first frame (fatalPolicy.segmentRefusalGuard): the
+        // row ends now, not at the fatal, the stale refresh or the 20 s switch limit.
+        const refusedLabel = refusals.onError(data, {
+          framed: firstFrame, levels: hls.levels?.length || 1, audioTracks: hls.audioTracks || [], want: wantLangRef.current,
+        });
+        if (refusedLabel) {
+          console.info(`[switch] ${stream?.provider || 'source'} segments refused ${refusedLabel} before a frame, failing over`);
+          fellBack = true; // the row is left: no later direct verdict
+          clearTimeout(frameTimer);
+          stopByteWatch();
+          try { hls.stopLoad(); } catch { /* torn down */ }
+          cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'segmentsRefused', reason: `segments refused ${refusedLabel}` }, hls, stream);
           return;
         }
         if (mode === 'direct' && isEarlyFailure(data, firstFrame)) {
