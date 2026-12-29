@@ -140,20 +140,23 @@ class StartRace(
          */
         /**
          * Device-first (owner 2026-11-24): VM rows that land after device rows. A VM row
-         * of a provider the device already shows, carrying no language those device rows
-         * lack, is the same source: dropped, so the list has no duplicate. A VM row that
-         * adds a language (file tags, hybrid) is kept: no audio information is lost.
+         * of a provider the device already shows is dropped only when one device row is the
+         * same for the viewer ([sameForViewer]), so the list has no duplicate. A VM row that
+         * adds a service, quality, subtitle, language or header is kept: nothing is lost (R9).
          * NetMirror catalogs differ by catalog, so only the same url counts there.
          *
          * 1.2.65: a VM row that is the same file as a device row (FileTags.fileKey: host+path,
          * ShowsSt prism also the query's sha1) gives that device row its languages and
          * languageSource, then is dropped: one row, with the VM's file tags.
          */
-        data class Dupes(val kept: List<Source>, val dropped: List<Source>, val shown: List<Source>, val merged: List<String> = emptyList())
+        data class Dupes(val kept: List<Source>, val dropped: List<Source>, val shown: List<Source>, val merged: List<String> = emptyList(),
+                         /** Device row id -> the dropped VM row of a twin server ([FailPolicy.hasDeviceTwin]): tried next when it fails (R11). */
+                         val backups: Map<String, Source> = emptyMap())
 
         fun dropVmDupes(shown: List<Source>, vm: List<Source>, runtimeMin: Int? = null): Dupes {
             val out = shown.toMutableList()
             val merged = ArrayList<String>()
+            val backups = LinkedHashMap<String, Source>()
             fun keyOf(s: Source) = s.provider.lowercase() to com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
             val (sameFile, rest) = vm.partition { v ->
                 if (v.onDevice != null || v.provider.lowercase() == "netmirror") return@partition false
@@ -168,19 +171,169 @@ class StartRace(
                     com.chitram.app.resolve.FileTags.mergeLength(out[i], v, runtimeMin)?.let { out[i] = it }
                 }
                 if (langs) merged += v.provider.lowercase()
+                if (FailPolicy.hasDeviceTwin(v.provider)) backups.putIfAbsent(out[hits.first()].id, v)
                 true
             }
             val device = out.filter { it.onDevice != null }
-            fun langs(s: Source) = (s.audioLanguages ?: s.languages).map { it.lowercase() }.toSet()
             val byProvider = device.groupBy { it.provider.lowercase() }
             val urls = device.map { it.url }.toSet()
             val (kept, dropped) = rest.partition { v ->
                 val p = v.provider.lowercase()
                 val same = byProvider[p] ?: return@partition true
                 if (p == "netmirror") return@partition v.url !in urls
-                !same.flatMap(::langs).toSet().containsAll(langs(v))
+                val twin = same.firstOrNull { sameForViewer(it, v) } ?: return@partition true
+                if (FailPolicy.hasDeviceTwin(v.provider)) backups.putIfAbsent(twin.id, v)
+                false
             }
-            return Dupes(kept, sameFile + dropped, out, merged)
+            return Dupes(kept, sameFile + dropped, out, merged, backups)
+        }
+
+        /**
+         * R1/R3 (app-dedupe-2, 2026-12-29). Rows of both sides at one time.
+         * Before: [splitTwins] showed every VM row and hid each device row of a server the VM also
+         * answered, one per server, as a twin for a VM failure (1.2.3, c93c917: "the VM row shows
+         * (demux languages, hybrid, cast-ready URL)"). Its other device rows were lost (R9).
+         *
+         * Now, for a server with a device twin ([FailPolicy.hasDeviceTwin], record `resolveOn: both`):
+         * a device row and a VM row that are the same file, or the same for the viewer
+         * ([sameForViewer]), are one row. [vmShown] false (first answer, refresh): the device row
+         * shows, with the richer facts of the two ([richer]), and the VM row is its backup
+         * ([Lead.backups]), tried next when it fails. [vmShown] true (device rows that land after the
+         * VM rows are on screen): the VM row stays, so no row disappears while someone chooses or
+         * plays, and the device row is its twin as before. Every other row of either side shows.
+         * Servers without a device twin (record `resolveOn: device`) keep [splitTwins] exactly.
+         */
+        data class Lead(val vm: List<Source>, val device: List<Source>, val twins: Map<String, Source>, val backups: Map<String, Source>)
+
+        fun deviceLeads(backend: List<Source>, device: List<Source>, vmShown: Boolean = false, runtimeMin: Int? = null): Lead {
+            val (twinable, other) = device.partition { FailPolicy.hasDeviceTwin(it.provider) }
+            val (otherShown, otherTwins) = splitTwins(backend, other)
+            fun fileOf(s: Source) = com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
+            val vmLeft = backend.toMutableList()
+            val shown = ArrayList<Source>()
+            val twins = LinkedHashMap(otherTwins)
+            val backups = LinkedHashMap<String, Source>()
+            for (d in twinable) {
+                val i = vmLeft.indexOfFirst { v -> v.onDevice == null && v.provider.equals(d.provider, ignoreCase = true) && (fileOf(v) == fileOf(d) || sameForViewer(d, v)) }
+                if (i < 0) { shown += d; continue }
+                if (vmShown) { twins.putIfAbsent(d.provider.lowercase(), d); continue }
+                val v = vmLeft.removeAt(i)
+                shown += richer(d, v, runtimeMin)
+                backups[d.id] = v
+            }
+            return Lead(vmLeft, otherShown + shown, twins, backups)
+        }
+
+        /**
+         * The ?full=1 answer after the first list: a full row of a twin server that is not the same
+         * file as a listed row (mergeMoreLanguages absorbs those) but is the same for the viewer as a
+         * listed device row is that row's backup, not a second row. Returns the indexes to leave out
+         * of the full answer and the new backups (device row id -> VM row).
+         */
+        fun fullTwins(list: List<Source>, full: List<Source?>): Pair<Set<Int>, Map<String, Source>> {
+            fun keyOf(s: Source) = s.provider.lowercase() to com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
+            val listed = list.map(::keyOf).toHashSet()
+            val dev = list.filter { it.onDevice != null && FailPolicy.hasDeviceTwin(it.provider) }
+            if (dev.isEmpty()) return emptySet<Int>() to emptyMap()
+            val skip = HashSet<Int>()
+            val backups = LinkedHashMap<String, Source>()
+            full.forEachIndexed { i, f ->
+                if (f == null || f.onDevice != null || keyOf(f) in listed || !FailPolicy.hasDeviceTwin(f.provider)) return@forEachIndexed
+                val t = dev.firstOrNull { it.provider.equals(f.provider, ignoreCase = true) && sameForViewer(it, f) } ?: return@forEachIndexed
+                skip += i
+                backups.putIfAbsent(t.id, f)
+            }
+            return skip to backups
+        }
+
+        /**
+         * [d] with the richer facts of its VM twin [v]: the VM's file languages (FileTags.mergeLanguages),
+         * length and lengthSuspect (FileTags.mergeLength), a higher quality, and every subtitle language
+         * [d] lacks. The id, url and headers stay the device row's.
+         */
+        fun richer(d: Source, v: Source, runtimeMin: Int? = null): Source {
+            var out = d
+            com.chitram.app.resolve.FileTags.mergeLanguages(out, v)?.takeIf { langsOf(it).containsAll(langsOf(d)) }?.let { out = it }
+            com.chitram.app.resolve.FileTags.mergeLength(out, v, runtimeMin)?.let { out = it }
+            if (Ranking.height(v) > Ranking.height(out)) out = out.copy(quality = v.quality, levels = if (out.levels.isEmpty()) v.levels else out.levels)
+            val have = subsOf(out)
+            val more = v.subtitles.filter { (it.lang ?: it.label ?: "").trim().lowercase() !in have }
+            if (more.isNotEmpty()) out = out.copy(subtitles = out.subtitles + more)
+            return out
+        }
+
+        /**
+         * R9 (app-dedupe 2026-12-29): a VM row of another file is dropped only when one held device
+         * row gives the viewer the same thing: the same service label, the same languages, the same
+         * quality, at least the same subtitles and the same headers. A row of another service of a
+         * hand-over server ("GD mirror / Vidrift" beside "GD mirror / VidBolt"), another quality, a
+         * subtitle or a language the held row lacks, or other headers, stays a row.
+         */
+        fun sameForViewer(held: Source, v: Source): Boolean =
+            sameService(held, v) && langsOf(held) == langsOf(v) &&
+                held.quality.trim().equals(v.quality.trim(), ignoreCase = true) &&
+                subsOf(held).containsAll(subsOf(v)) && headersOf(held) == headersOf(v)
+
+        /**
+         * The service of two rows of one server. Both carry a serverLabel: those. Only one does (a
+         * server row from an older path, or a device row before engine 3): the other row's service
+         * is its record label, as the engine gives a row with no hand-over link (JsonSourceEngine,
+         * jsonSource3 `row.serverLabel = s.label`). Neither does: the row labels, as before.
+         */
+        private fun sameService(a: Source, b: Source): Boolean {
+            fun norm(x: String?) = x?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            fun recordLabel(s: Source) = norm(com.chitram.app.data.ProviderRecords.get(s.provider)?.label) ?: norm(s.provider)
+            val la = norm(a.serverLabel)
+            val lb = norm(b.serverLabel)
+            return when {
+                la != null && lb != null -> la == lb
+                la != null -> la == recordLabel(b)
+                lb != null -> lb == recordLabel(a)
+                else -> norm(a.label) == norm(b.label)
+            }
+        }
+        /** Both lists: a server row with an empty audio list has `audioLanguages = []` and its languages only in [Source.languages]. */
+        private fun langsOf(s: Source) = (s.languages + s.audioLanguages.orEmpty()).map { com.chitram.app.data.Ranking.canonLang(it) ?: it.trim().lowercase() }.toSet()
+        private fun subsOf(s: Source) = s.subtitles.map { (it.lang ?: it.label ?: "").trim().lowercase() }.toSet()
+        /**
+         * The headers the row's upstream request carries: a device row's [Source.headers]; a VM row's
+         * [Source.directHeaders] when it has a direct url, else those inside its proxy wrapper.
+         */
+        private fun headersOf(s: Source) = when {
+            s.onDevice != null -> s.headers
+            s.directUrl != null -> s.directHeaders
+            else -> DirectRoute.unwrap(s.url)?.second ?: s.headers
+        }.entries.associate { (k, v) -> k.lowercase() to v }
+
+        /**
+         * The VM backup of the failed device row [failed] ([Lead.backups]), or null. Not one already
+         * tried, nor one outside the viewer's language trial ([fits]), nor
+         * the same file ([sameFile]): that only repeats a failed direct play through our server
+         * (R4, owner 2026-12-26). The device side asks the source for a fresh address instead.
+         */
+        fun backupFor(failed: Source, backups: Map<String, Source>, tried: Set<String>, fits: (Source) -> Boolean = { true }): Source? {
+            if (failed.onDevice == null) return null
+            val b = backups[failed.id] ?: return null
+            if (b.id in tried || !fits(b)) return null
+            if (sameFile(failed, b)) return null
+            return b
+        }
+
+        /** The same media file (FileTags.fileKey of the inner url), whatever route each row plays by. */
+        fun sameFile(a: Source, b: Source): Boolean {
+            fun key(s: Source) = com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
+            return key(a) == key(b)
+        }
+
+        /**
+         * Cast (c93c917: the VM row is cast-ready, no headers, no phone in the path): a device row
+         * with a VM backup casts the backup, in the list and as the row on screen. Returns the
+         * rows for CastWatch.Chain and the row to cast first.
+         */
+        fun castRows(sources: List<Source>, playing: Source, backups: Map<String, Source>): Pair<List<Source>, Source> {
+            fun swap(s: Source) = if (s.onDevice != null) backups[s.id] ?: s else s
+            val base = sources.ifEmpty { listOf(playing) }.let { if (it.any { x -> x.id == playing.id }) it else listOf(playing) + it }
+            return base.map(::swap).distinctBy { it.id } to swap(playing)
         }
 
         /** `[lang] vm languages merged onto device row <provider>`, once per merge. */

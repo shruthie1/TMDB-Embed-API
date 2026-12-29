@@ -486,7 +486,8 @@ class OnDeviceResolver(
                 onLate = { rows -> keepLate(type, id, season, episode, preferred, rows.map { toSource(it, codecs).copy(incomplete = true) }, lease, rec.id) },
                 onHealed = { anchors, rows -> keepHealed(type, id, season, episode, preferred, anchors, rows.map { toSource(it, codecs) }, lease, rec.id) }) }) {
                 // ENGINE 3: late rows (a later preferred-language row joins here, as mapple's Later does).
-                is com.chitram.app.engine.EngineResult.Rows -> r.rows.map { toSource(it, codecs) }
+                // The engine's serverLabel per row (Node rowFields) goes on the row: the VM join compares services (StartRace.sameForViewer).
+                is com.chitram.app.engine.EngineResult.Rows -> r.rows.mapIndexed { i, x -> toSource(x, codecs).let { s -> r.serverLabels.getOrNull(i)?.let { l -> s.copy(serverLabel = l) } ?: s } }
                 is com.chitram.app.engine.EngineResult.NotListed -> emptyList()
                 is com.chitram.app.engine.EngineResult.WrongFilm -> emptyList()
                 is com.chitram.app.engine.EngineResult.Failed -> {

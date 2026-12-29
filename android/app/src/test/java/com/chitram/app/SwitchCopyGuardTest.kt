@@ -58,7 +58,8 @@ class SwitchCopyGuardTest {
     @Test fun failNoticeUsesAttemptsTakenBeforePlay() {
         // The decision is LoadingModel.failNotice (tested in LoadingModelTest); here only the call order.
         // hedgeHeld: RACE-SPEC-V2 rule 5, a failed head moves to the hedge's proven row.
-        for (name in listOf("failover", "toDevice", "hedgeHeld")) {
+        // toBackup: a failed device row plays its VM backup (app-dedupe-2, app-rows-1).
+        for (name in listOf("failover", "toDevice", "hedgeHeld", "toBackup")) {
             // failover's pick and play live in advance() since the full-list wait (784572).
             val b = (if (name == "failover") body("failover") + body("advance") else body(name)).lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
             val snap = b.indexOf("val before = attempts")
@@ -67,7 +68,7 @@ class SwitchCopyGuardTest {
             assertTrue("$name snapshots before play", snap < Regex("\\bplay\\(").find(b)!!.range.first)
             assertFalse("$name has no live-attempt notice", b.contains("LoadingModel.advanceNotice("))
         }
-        assertEquals(4, Regex("LoadingModel\\.failNotice\\(before, ").findAll(vm).count())
+        assertEquals(5, Regex("LoadingModel\\.failNotice\\(before, ").findAll(vm).count())
     }
 
     @Test fun noLanguageFallbackBeforeFirstFrame() {

@@ -332,6 +332,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var capJob: Job? = null
     /** Device rows hidden behind a VM row of the same provider, by lowercase provider. */
     private var twins: Map<String, Source> = emptyMap()
+    /** Device row id -> its VM twin (StartRace.deviceLeads, dropVmDupes, fullTwins): tried next when that device row fails (R11). */
+    private var backups: Map<String, Source> = emptyMap()
     /** Providers whose VM row already fell back to the device once in this title. */
     private val twinTried = HashSet<String>()
     /** On-device providers already re-resolved once for this title. */
@@ -818,6 +820,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         twinTried.clear()
         silentPicks.clear()
         twins = emptyMap()
+        backups = emptyMap()
         refreshedOnce = false
         manualPickId = null
         manualFallback = null
@@ -869,6 +872,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             deviceJobs.forEach { it.cancel() }
             deviceBg?.cancel()
             twins = emptyMap()
+            backups = emptyMap()
         }
         player.stop()
         phase = Phase.Resolving
@@ -950,10 +954,11 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 }
                 StartRace.vmRequiredLines(backend).forEach { android.util.Log.i("Chitram", it) }
             }
-            // Same provider from both sides: the VM row shows, the device row waits as its twin.
-            val (shown, twinMap) = StartRace.splitTwins(backend, first.device)
-            twins = twinMap
-            val list = Ranking.merge(backend, shown, preferred, pin, manualPin)
+            // Same row from both sides (R1/R3): the device row shows, the VM row is its backup (StartRace.deviceLeads).
+            val lead = StartRace.deviceLeads(backend, first.device, runtimeMin = r.runtimeMin)
+            twins = lead.twins
+            backups = lead.backups
+            val list = Ranking.merge(lead.vm, lead.device, preferred, pin, manualPin)
             putSources(list, loadedFor = r)
             if (firstListSize == 0) firstListSize = list.size
             // An empty first list keeps "Finding sources…": later paths may still bring rows.
@@ -1056,9 +1061,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         // Device-first: a VM row that repeats a device row already shown is dropped (no duplicate).
         // Dedupe and merge run off Main (joinSources), against the newest list.
-        val (kept, dropped, _, merged) = joinSources(r) { list ->
+        val (kept, dropped, _, merged, lateBackups) = joinSources(r) { list ->
             StartRace.dropVmDupes(list, rows, r.runtimeMin).let { d -> Ranking.merge(d.shown, d.kept, preferred, pin, manualPin) to d }
         } ?: return
+        backups = lateBackups + backups
         StartRace.vmRequiredLines(kept).forEach { android.util.Log.i("Chitram", it) }
         merged.forEach { android.util.Log.i("Chitram", StartRace.mergedLine(it)) }
         if (dropped.isNotEmpty()) android.util.Log.i("Chitram", "[route] ${dropped.size} vm row(s) dropped: same as device rows (${dropped.map { it.provider.lowercase() }.distinct().joinToString(",")})")
@@ -1100,9 +1106,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             if (request != r) return@launch
             if (more == null) { android.util.Log.i("Chitram", "[vm] full follow-up gave nothing; first list stands"); return@launch }
             noteSameName(r, PlayPolicy.sameNameOf(more.sameNameFilm, more.sameNameState))
-            val (updated, before) = joinSources(r) { list ->
-                Ranking.mergeMoreLanguages(list, more, preferred, g.codecs, pin, manualPin, r.runtimeMin).let { (l, u) -> l to (u to list.size) }
+            val (updated, before, fullBackups) = joinSources(r) { list ->
+                // A full row that is the same for the viewer as a listed device row is its backup, not a second row.
+                val (skip, fb) = StartRace.fullTwins(list, more.streams.mapIndexed { i, s -> Ranking.toSource(s, i, g.codecs) })
+                @Suppress("NAME_SHADOWING") val more = if (skip.isEmpty()) more else more.copy(streams = more.streams.filterIndexed { i, _ -> i !in skip })
+                Ranking.mergeMoreLanguages(list, more, preferred, g.codecs, pin, manualPin, r.runtimeMin).let { (l, u) -> l to Triple(u, list.size, fb) }
             } ?: return@launch
+            if (fullBackups.isNotEmpty()) backups = fullBackups + backups
             updated.forEach { android.util.Log.i("Chitram", "[lang] full follow-up languages updated on $it") }
             android.util.Log.i("Chitram", "[vm] full follow-up: ${sources.size - before} new row(s), ${updated.size} row(s) with new languages, of ${more.streams.size} in ${System.currentTimeMillis() - t0}ms")
             lateAfterEnd(r, sources.size - before)
@@ -1115,8 +1125,9 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val rows = d.await()
         if (request != r || rows.isEmpty()) return
         val lateTwins = joinSources(r) { list ->
-            val (shown, lateTwins) = StartRace.splitTwins(list.filter { it.onDevice == null }, rows)
-            Ranking.merge(list, shown, preferred, pin, manualPin) to lateTwins
+            // The VM rows are on screen: a device twin waits behind its VM row (no row disappears); every other device row shows.
+            val lead = StartRace.deviceLeads(list.filter { it.onDevice == null }, rows, vmShown = true)
+            Ranking.merge(list, lead.device, preferred, pin, manualPin) to lead.twins
         } ?: return
         twins = twins + lateTwins
         android.util.Log.i("Chitram", "on-device ${rows.size} row(s) joined late")
@@ -1481,6 +1492,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (hedgeHeld(cur, "${cur?.provider ?: "Source"}: $errName", why) { handleError(e) }) return
         // A pair the device cannot play: the next donor, or back to what played before. Never the donor alone.
         if (pairFailed("${e.errorCodeName}", pos)) return
+        // R11: a device row that failed plays its VM backup next (StartRace.deviceLeads), once.
+        if (cur?.onDevice != null && (action == FailPolicy.Action.RERESOLVE || action == FailPolicy.Action.FAILOVER) && toBackup(cur, pos, "${cur.provider}: $errName", why)) return
         if (action == FailPolicy.Action.RERESOLVE && cur?.onDevice != null) {
             reresolve(cur, pos, "${cur.provider}: $errName", why)
             return
@@ -1661,6 +1674,39 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             play(fresh, audioLanguage = language ?: selectedAudioLanguage)
             notice = "Switching to ${label(fresh)}…"
         }
+    }
+
+    /**
+     * A device row failed and has a VM backup ([backups]) not tried yet: the backup joins the
+     * list and plays at the same position (R11). False when there is none, or when the
+     * backup is the same file (StartRace.backupFor: no repeat through our server, R4). The device side is spent: a failed
+     * backup goes to the next row, not back to the device (twinTried), and a hand pick stays a
+     * hand pick (a failed backup goes back to the row before, backFromPick).
+     */
+    private fun toBackup(s: Source, pos: Long, reason: String, why: String): Boolean {
+        val r = request ?: return false
+        val b = StartRace.backupFor(s, backups, tried) { languageTrial == null || AudioChoice.candidates(listOf(it), languageTrial!!).isNotEmpty() }
+        if (b == null) {
+            if (backups[s.id]?.let { StartRace.sameFile(s, it) } == true) android.util.Log.i("Chitram", "recover: $reason -> vm backup is the same file, not repeated")
+            return false
+        }
+        backups = backups - s.id
+        val before = attempts
+        android.util.Log.i("Chitram", "recover: $reason -> vm backup")
+        endAttempt(LoadingModel.RowState.FAILED, why)
+        tried += s.id
+        twinTried += s.provider.lowercase()
+        if (manualPickId == s.id) manualPickId = b.id
+        report(s, ok = false, reason = reason)
+        judged = true // play() resets it: no watchdog verdict on the failed row meanwhile
+        val pref = g.prefs.preferredAudio()
+        viewModelScope.launch {
+            joinSources(r) { list -> Ranking.merge(list, listOf(b), pref, null) to Unit } ?: return@launch
+            if (request != r || current?.id != s.id) return@launch
+            play(b, pos)
+            notice = LoadingModel.failNotice(before, s.id, label(s), label(b), skip = why == LoadingModel.Reason.UNSUPPORTED)
+        }
+        return true
     }
 
     /**
@@ -2051,6 +2097,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (!isOffline() && FailPolicy.aliveNoFrameNext(bytesCame, lastPlayable(s)) && !(s.id == manualPickId && manualFallback != null)) {
             android.util.Log.i("Chitram", "[switch] ${s.provider}: alive, no frame -> next row (no repeat of this row)")
             dropKept(s)
+            // R11: a device row's VM backup of another file is the next row (StartRace.backupFor).
+            if (toBackup(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why)) return
             failover("${s.provider}: $reason", player.currentPosition.coerceAtLeast(0), why)
             return
         }
@@ -2058,6 +2106,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (!isOffline()) dropKept(s)
         if (!isOffline() && pairFailed(reason, player.currentPosition.coerceAtLeast(0))) return
         val action = FailPolicy.onError(s, null, refreshedOnce, s.onDevice in reresolved, offline = isOffline(), twinTried = s.provider.lowercase() in twinTried, languageSelection = languageTrial != null, rowDelivered = alive || deliveredThisPlay)
+        // R11: a device row that failed plays its VM backup next, as in handleError; never the same file again.
+        if ((action == FailPolicy.Action.RERESOLVE || action == FailPolicy.Action.FAILOVER) && toBackup(s, player.currentPosition.coerceAtLeast(0), "${s.provider}: $reason", why)) return
         if (backFromPick(s, action, "${s.provider}: $reason", why)) return
         when (action) {
             FailPolicy.Action.WAIT_ONLINE -> { judged = false; goOffline() }
@@ -2159,6 +2209,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         if (action == FailPolicy.Action.RERESOLVE) { reresolve(s, pos, reason, why); return }
         markRefused(s.id)
         dropKept(s)
+        // R11: a device row's VM backup of another file plays next; the same file is refused the same way.
+        if (pairedAudio == null && toBackup(s, pos, reason, why)) return
         val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id }
         manualFallback = null
         if (back != null && pairedAudio == null) {
@@ -2886,9 +2938,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         player.pause()
         saveProgress()
         castJob?.cancel()
-        val chain = CastWatch.Chain(sources.ifEmpty { listOf(playing) }.let { if (it.any { x -> x.id == playing.id }) it else listOf(playing) + it }, castMemory)
-        val s = chain.first(playing)
-        if (s.id != playing.id) android.util.Log.i("Chitram", "[cast] receiver ${castMemory.lastReceiver} refused HEVC before: casting ${s.provider} ${s.id} in place of ${playing.provider}")
+        // A device row with a VM backup casts the backup: cast-ready, no headers, no phone in the path (StartRace.castRows).
+        val (castList, castNow) = StartRace.castRows(sources, playing, backups)
+        if (castNow.id != playing.id) android.util.Log.i("Chitram", "[cast] ${playing.provider}: casting its vm backup ${castNow.id}")
+        val chain = CastWatch.Chain(castList, castMemory)
+        val s = chain.first(castNow)
+        if (s.id != castNow.id) android.util.Log.i("Chitram", "[cast] receiver ${castMemory.lastReceiver} refused HEVC before: casting ${s.provider} ${s.id} in place of ${castNow.provider}")
         val first = prepareCast(s, r) ?: return null
         startCastWatch(chain, r, first)
         return first.spec
@@ -3141,10 +3196,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val pin = saved?.provider
         val manual = saved?.manual == true
         val vmRows = res.vm?.let { Ranking.fromResponse(it, preferred, g.codecs, pin, manual = manual) }.orEmpty()
-        val (shown, twinMap) = StartRace.splitTwins(vmRows, res.device)
+        val lead = StartRace.deviceLeads(vmRows, res.device, runtimeMin = r.runtimeMin)
         val errored = phase is Phase.Failed
         // The playing row stays in the list (selected) even when the new answer lacks it; nothing switches.
-        val plan = RefreshModel.apply(Ranking.merge(vmRows, shown, preferred, pin, manual), res.failed, current, errored) { l, cur -> Ranking.merge(l, listOf(cur), preferred, pin, manual) }
+        val plan = RefreshModel.apply(Ranking.merge(lead.vm, lead.device, preferred, pin, manual), res.failed, current, errored) { l, cur -> Ranking.merge(l, listOf(cur), preferred, pin, manual) }
         val list = plan.list
         if (list == null) {
             // Nothing came back: the old list stays as it is.
@@ -3154,7 +3209,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // Rows still joining from the start would bring old urls back.
         lateJobs.forEach { it.cancel() }
         fullJob?.cancel(); tagJob?.cancel(); endFullWait()
-        twins = twinMap
+        twins = lead.twins
+        backups = lead.backups
         putSources(list, loadedFor = r)
         listReady = true
         refreshModel = refreshModel.finish(t, RefreshModel.outcome(before, list, false, preferred))

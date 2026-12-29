@@ -43,9 +43,12 @@ const routes = app.locals.streamsRoutes;
 
 // The stub VM: answers every aggregate with one row per server, as the VM would.
 const vmHits = [];
-const VM_PROXIED = { url: 'https://vm.example/m3u8-proxy?url=x', route: { web: 'proxy', apk: 'direct' } };
-const vmRows = [row('silverline', 'vm'), row('gdmirror', 'vm', VM_PROXIED), row('showsst', 'vm'),
-  ...['vidout', 'cineverse', 'hubcloud', 'vidrift', 'onetouchtv'].map((p) => row(p, 'vm', VM_PROXIED))];
+// The VM's proxy url carries the upstream headers (`&headers=`), here the same ones the own row
+// sends: another file that is the same for the viewer (mergeServer sameForViewer drops it).
+const VM_PROXIED = (p) => ({ url: `https://vm.example/m3u8-proxy?url=x&headers=${encodeURIComponent(JSON.stringify(ROWS[p]()[0].headers || {}))}`,
+  route: { web: 'proxy', apk: 'direct' } });
+const vmRows = [row('silverline', 'vm'), row('gdmirror', 'vm', VM_PROXIED('gdmirror')), row('showsst', 'vm'),
+  ...['vidout', 'cineverse', 'hubcloud', 'vidrift', 'onetouchtv'].map((p) => row(p, 'vm', VM_PROXIED(p)))];
 const vm = http.createServer((req, res) => {
   vmHits.push(req.url);
   res.setHeader('content-type', 'application/json');
