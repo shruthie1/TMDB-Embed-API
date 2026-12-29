@@ -13,11 +13,10 @@ const { configDoc, providerList, withProviders } = require('../lib/providers/cli
 
 const GONE = ['insertunit', 'nexus'];
 
-test('the deleted providers have no record, module or legacy copy', () => {
+test('the deleted providers have no record or module', () => {
     for (const id of GONE) {
         assert.equal(records.get(id), null, id);
         assert.equal(fs.existsSync(path.join(__dirname, '..', 'providers', `${id}.js`)), false, id);
-        assert.equal(fs.existsSync(path.join(__dirname, '..', 'providers', 'legacy', `${id}.js`)), false, id);
     }
 });
 

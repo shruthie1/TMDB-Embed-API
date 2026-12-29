@@ -20,6 +20,13 @@ function delegateRecord(extra = {}, sourceExtra = {}) {
             find: { catalogueLink: { page: 'multimovies', server: '^demo link$', keyParam: 'key' } },
             delegate: { url: { movie: '{base}/m/{imdb}?key={key}', tv: '{base}/t/{tmdb}/{season}/{episode}?key={key}' } }, ...sourceExtra } };
 }
+// The linked source each ran on before the move (its frozen linked record, deleted 2026-12-29).
+const OLD_LINKED = {
+    gdmirror: { base: 'https://streams.theneozen.com', directUrls: { movie: '{base}/embed/movie/{imdb}?key={key}', tv: '{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}' },
+        linkFinderServer: '^gd mirror$', keyParam: 'key', cataloguePage: 'multimovies' },
+    cineverse: { base: 'https://rozgarlelo.modiplay.xyz', directUrls: { movie: '{base}/embed/tmdb/movie?id={tmdb}', tv: '{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}' },
+        linkFinderServer: '^cineverse$', cataloguePage: 'multimovies', listedPattern: 'data-code="(?!{tmdb}:)[^"]+"' },
+};
 const listedPage = (url) => async () => ({ site: 'https://mm.example', path: '/movie/x', servers: [{ name: 'Demo Link', url }] });
 
 test('wave 3: the shipped GD mirror and Cineverse records pass the engine check and keep every old setting', () => {
@@ -27,7 +34,7 @@ test('wave 3: the shipped GD mirror and Cineverse records pass the engine check 
         const rec = records.get(id);
         assert.equal(rec.type, 'json-source');
         assert.equal(errorOf(rec), null, id);
-        const old = require(`../providers/legacy/${id}.linked.json`).source;
+        const old = OLD_LINKED[id];
         // handTo and directoryOf name what the old linked source took as fixed: the three child
         // extractors and the GD mirror table entry (lib/mmhub/linkedResolver.js defaults).
         const { handTo, directoryOf, directoryPlayer, ...view } = D.viewOf(rec).source;
@@ -35,8 +42,7 @@ test('wave 3: the shipped GD mirror and Cineverse records pass the engine check 
         assert.equal(directoryOf, 'gdmirror', `${id}: directoryOf is the old directory entry`);
         // directoryPlayer: the GD directory player origin the code once held fixed (gdDirectory.js), now in the record.
         assert.equal(directoryPlayer, id === 'gdmirror' ? 'https://pro.iqsmartgames.com' : undefined, `${id}: directoryPlayer`);
-        assert.deepEqual(view, Object.fromEntries(['base', 'directUrls', 'linkFinderServer', 'keyParam', 'cataloguePage', 'listedPattern']
-            .filter((k) => old[k] !== undefined).map((k) => [k, old[k]])), `${id}: the view equals the old linked source`);
+        assert.deepEqual(view, old, `${id}: the view equals the old linked source`);
     }
 });
 
@@ -99,26 +105,9 @@ test('wave 3: listedMarker makes an unlisted title "not in its catalogue"; a fai
     linked._reset();
 });
 
-test('wave 3: the switch back runs the code live before the move on the frozen linked record', async () => {
-    for (const id of ['gdmirror', 'cineverse']) {
-        const kept = require(`../providers/legacy/${id}.js`);
-        const code = require(`../providers/${id}.js`);
-        assert.equal(kept.resolve, code.resolve, `${id}: legacy file is the old provider file`);
-        // The registry calls the entry directly: it runs the file's resolve, so the named child stays.
-        const real = code.resolve;
-        const seen = [];
-        code.resolve = async (ctx) => { seen.push(ctx.title); return linked.withFailedProvider(contract.fromArray(Object.assign([], { upstreamError: 'Some linked services failed: vidrift: HTTP 502' })), id); };
-        try {
-            const out = await kept[records.get(id).entry]('9600', 'movie');
-            assert.deepEqual([out.length, out.failedProvider], [0, 'vidrift']);
-        } finally { code.resolve = real; }
-        assert.deepEqual(seen, [{ tmdbId: '9600', type: 'movie', season: null, episode: null }]);
-    }
+test('wave 3: both run from their record on the engine', () => {
     const registry = require('../providers/registry');
-    const prev = process.env.PROVIDER_ENGINE_LEGACY;
-    process.env.PROVIDER_ENGINE_LEGACY = 'gdmirror';
-    try { assert.equal(registry.engineOf('gdmirror'), 'legacy'); } finally { if (prev === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = prev; }
-    assert.equal(registry.providerInfo('gdmirror').file, 'custom:gdmirror');
+    for (const id of ['gdmirror', 'cineverse']) assert.equal(registry.providerInfo(id).file, `custom:${id}`, id);
 });
 
 // The GD directory player address is a record field (R6, R7): the engine reads it from the record,

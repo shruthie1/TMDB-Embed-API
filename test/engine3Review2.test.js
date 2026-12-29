@@ -239,16 +239,9 @@ test('otherEpisodeInPath is checked; hubcloud sets it', () => {
     assert.equal(records.get('hubcloud').source.pageProof.otherEpisodeInPath, 'notListed');
 });
 
-// ---- fix 6: the env switch back does not change the served record (S/moves/wave1/switch-back.md) ----
-test('switch back: PROVIDER_ENGINE_LEGACY and engine legacy leave the served vidout record as it is', () => {
+// ---- fix 6: the app gets the engine 3 vidout source ----
+test('the served vidout record carries the engine 3 source', () => {
     const clientDoc = require('../lib/providers/clientDoc');
-    const served = () => JSON.stringify(clientDoc.providerList().find((p) => p.id === 'vidout'));
-    const before = served();
-    assert.equal(JSON.parse(before).source.engine, 3, 'the app gets the engine 3 source');
-    const old = process.env.PROVIDER_ENGINE_LEGACY;
-    process.env.PROVIDER_ENGINE_LEGACY = 'vidout';
-    try { assert.equal(served(), before); } finally { if (old === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = old; }
-    const realGet = records.get;
-    records.get = (name) => { const r = realGet.call(records, name); return name === 'vidout' ? { ...r, engine: 'legacy' } : r; };
-    try { assert.equal(served(), before); } finally { records.get = realGet; }
+    const served = clientDoc.providerList().find((p) => p.id === 'vidout');
+    assert.equal(served.source.engine, 3, 'the app gets the engine 3 source');
 });

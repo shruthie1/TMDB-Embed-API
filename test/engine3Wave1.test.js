@@ -1,6 +1,6 @@
 'use strict';
 // Wave 1 (2026-12-27): server-side keys with no shared case (K7 error fields, K8, K9, K10),
-// the switch back for the four moved servers, and the moved records themselves.
+// and the moved records themselves.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -158,96 +158,6 @@ test('the four moved records run on engine 3, keep their config block, and keep 
     }
 });
 
-test('silverline and atlantic: the engine 3 source is the engine 1 source plus the two wave 1 keys', () => {
-    for (const id of ['silverline', 'atlantic']) {
-        const { engine, pageProof, lengthProof, ...rest } = records.get(id).source;
-        const { engine: e1, ...old } = require(`../providers/legacy/${id}.source.json`);
-        assert.equal(engine, 3); assert.equal(e1, 1);
-        assert.deepEqual(pageProof, { idInAddress: {} });
-        assert.deepEqual(lengthProof, { rule: 'oneLevel' });
-        assert.deepEqual(rest, old, id);
-    }
-});
-
-// ---- switch back ----
-const registry = require('../providers/registry');
-const TITLE = { tmdbId: '579974', type: 'movie', season: null, episode: null };
-async function withEnv(v, fn) {
-    const old = process.env.PROVIDER_ENGINE_LEGACY;
-    if (v == null) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = v;
-    try { return await fn(); } finally { if (old === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = old; }
-}
-for (const [id, fn] of [['silverline', 'resolveTitle'], ['atlantic', 'resolveTitle'], ['hubcloud', 'getHubcloudStreams'], ['vidout', 'getVidoutStreams']]) {
-    test(`switch back ${id}: the env switch runs the kept file (${fn}); unset runs the engine`, async () => {
-        const info = registry.providerInfo(id);
-        assert.ok(String(info.file).startsWith('custom:'), info.file);
-        const kept = require(`../providers/legacy/${id}.js`);
-        const real = kept[fn];
-        const legacyRows = Object.assign([], { from: 'legacy' });
-        const engineRows = [{ url: 'https://media.example/e.m3u8', provider: id }];
-        kept[fn] = async () => legacyRows;
-        const module = { resolveTitle: async () => engineRows, resolve: async () => ({ status: 'ok', streams: engineRows, notListed: false }) };
-        try {
-            await withEnv(id, async () => assert.equal(await registry.runEngine(info, module, TITLE), legacyRows));
-            await withEnv('all', async () => assert.equal(await registry.runEngine(info, module, TITLE), legacyRows));
-            await withEnv(null, async () => assert.notEqual(await registry.runEngine(info, module, TITLE), legacyRows));
-        } finally { kept[fn] = real; }
-    });
-}
-
-test('switch back: silverline and atlantic kept files run their engine 1 source', async () => {
-    const seen = [];
-    const realCustom = registry.customResolver;
-    for (const id of ['silverline', 'atlantic']) {
-        const file = require.resolve(`../providers/legacy/${id}.js`);
-        delete require.cache[file];
-        registry.customResolver = (rec) => { seen.push([rec.id, rec.source.engine]); return { resolveTitle: async () => [] }; };
-        try { await require(file).resolveTitle('1', 'movie'); } finally { registry.customResolver = realCustom; delete require.cache[file]; }
-    }
-    assert.deepEqual(seen, [['silverline', 1], ['atlantic', 1]]);
-});
-
-test('switch back: a fileless record with no kept file logs one line and runs the engine', async () => {
-    const info = registry.providerInfo('silverline');
-    const file = path.join(__dirname, '..', 'providers', 'legacy', 'silverline.js');
-    // The real file stays in place: other test files read this folder at the same time.
-    const realExists = fs.existsSync;
-    fs.existsSync = (f) => (f === file ? false : realExists(f));
-    const lines = [];
-    const warn = console.warn; console.warn = (m) => lines.push(String(m));
-    try {
-        const rows = [{ url: 'https://media.example/e.m3u8', provider: 'silverline' }];
-        const module = { resolveTitle: async () => rows };
-        await withEnv('silverline', async () => {
-            assert.deepEqual([...await registry.runEngine(info, module, TITLE)].map((r) => r.url), ['https://media.example/e.m3u8']);
-            await registry.runEngine(info, module, TITLE);
-        });
-    } finally { console.warn = warn; fs.existsSync = realExists; }
-    assert.deepEqual(lines.filter((l) => /^legacy silverline: no kept file$/.test(l)), ['legacy silverline: no kept file']);
-});
-
-// The other switch: a record whose `engine` is 'legacy' (set in the store) runs the kept file too.
-test('switch back: a record with engine legacy runs the kept file for all four', async () => {
-    const records = require('../lib/providers/records');
-    const realGet = records.get;
-    for (const [id, fn] of [['silverline', 'resolveTitle'], ['atlantic', 'resolveTitle'], ['hubcloud', 'getHubcloudStreams'], ['vidout', 'getVidoutStreams']]) {
-        const info = registry.providerInfo(id);
-        const kept = require(`../providers/legacy/${id}.js`);
-        const real = kept[fn];
-        const legacyRows = Object.assign([], { from: 'legacy' });
-        kept[fn] = async () => legacyRows;
-        const module = { resolveTitle: async () => [], resolve: async () => ({ status: 'ok', streams: [], notListed: false }) };
-        records.get = (name) => { const r = realGet.call(records, name); return name === id ? { ...r, engine: 'legacy' } : r; };
-        try {
-            await withEnv(null, async () => {
-                assert.equal(registry.engineOf(id), 'legacy', id);
-                assert.equal(await registry.runEngine(info, module, TITLE), legacyRows, id);
-            });
-        } finally { kept[fn] = real; records.get = realGet; }
-        await withEnv(null, async () => assert.equal(registry.engineOf(id), 'contract', id));
-    }
-});
-
 // ---- K14 lengthProof.onDevice: described and validated; the server ignores it ----
 test('K14: onDevice defaults to true, vidout sets false, a bad value is refused, the server length rule is unchanged', () => {
     const C = require('../providers/types/jsonSource3Check');
@@ -263,25 +173,6 @@ test('K14: onDevice defaults to true, vidout sets false, a bad value is refused,
     assert.throws(() => jsonSource.assertRunnable({ ...records.get('vidout'), source: { ...vid, lengthProof: { ...rest, onDevice: 'no' } } }),
         /source\.lengthProof\.onDevice: true or false/);
     assert.doesNotThrow(() => jsonSource.assertRunnable({ ...records.get('vidout'), source: { ...vid, lengthProof: { ...rest, onDevice: true } } }));
-});
-
-// Wave 1 review fault 6: the vidout switch back runs the code live at 76c71ec
-// (providers/vidout.js on its catalogue-hls record), not the 8bff891 copy.
-test('fault 6: switch back vidout runs providers/vidout.js on the catalogue-hls record', async () => {
-    const live = require('../providers/vidout');
-    assert.equal(require('../providers/legacy/vidout.js'), live);
-    const info = registry.providerInfo('vidout');
-    const real = live._deps.fetchText;
-    const asked = [];
-    live._deps.fetchText = async (url) => { asked.push(url); return { status: 404, text: '' }; };
-    const module = { resolveTitle: async () => [], resolve: async () => ({ status: 'ok', streams: [], notListed: false }) };
-    try {
-        const rows = await quiet(() => withEnv('vidout', () => registry.runEngine(info, module, TITLE)));
-        assert.equal(rows.notListed, true);
-    } finally { live._deps.fetchText = real; }
-    const folders = require('../providers/legacy/vidout.catalogue.json').source.extraFolders;
-    assert.equal(asked.length, 1 + folders.length);
-    assert.match(asked[0], /\/hls\/movie\/579974$/);
 });
 
 // Wave 1 review fault 3: a slow TMDB runtime never holds back the master read (old engine 1 and

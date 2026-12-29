@@ -3,7 +3,7 @@ const { test, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const vo = require('../providers/vidout');
+const vo = require('./fixtures/type-harness/vidout');
 const { normaliseStream } = require('../utils/streamSchema');
 const { routeFor } = require('../lib/routing/providerRoutes');
 

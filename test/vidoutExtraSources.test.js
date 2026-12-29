@@ -3,7 +3,7 @@ const { test, afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const vo = require('../providers/vidout');
+const vo = require('./fixtures/type-harness/vidout');
 
 // Measured live 2026-12-23 (laptop). The VIDOUT catalogue repo has four stream
 // folders: hls/ (the one we read), orion/, bigbang/, kisskh/. vidout.pages.dev

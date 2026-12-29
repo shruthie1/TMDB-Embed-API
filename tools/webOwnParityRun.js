@@ -51,7 +51,7 @@ function isolate() {
     process.env.TMDB_API_KEY = 'replay';
     process.env.DEFAULT_PROVIDERS = servers.join(',');
     process.env.API_ORIGIN = VM_DOWN;
-    for (const k of ['CHITRAM_SUPABASE_URL', 'CHITRAM_SUPABASE_SERVICE_ROLE_KEY', 'RESOLVE_CONFIG_URL', 'TMDB_SPARE_KEYS', 'NETMIRROR_OTP', 'FEBBOX_CLIENT_ID', 'FEBBOX_CLIENT_SECRET', 'ENGINE_SHARED_WRITE', 'PROVIDER_ENGINE_LEGACY', 'FFMPEG_PATH', 'FFPROBE_PATH']) delete process.env[k];
+    for (const k of ['CHITRAM_SUPABASE_URL', 'CHITRAM_SUPABASE_SERVICE_ROLE_KEY', 'RESOLVE_CONFIG_URL', 'TMDB_SPARE_KEYS', 'NETMIRROR_OTP', 'FEBBOX_CLIENT_ID', 'FEBBOX_CLIENT_SECRET', 'ENGINE_SHARED_WRITE', 'FFMPEG_PATH', 'FFPROBE_PATH']) delete process.env[k];
     process.chdir(tmp);
     return tmp;
 }

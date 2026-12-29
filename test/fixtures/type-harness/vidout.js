@@ -1,4 +1,7 @@
 'use strict';
+// TEST HARNESS ONLY (2026-12-29). The live vidout record runs on the json-source engine. This file was
+// providers/vidout.js: it builds the generic catalogue-hls type from the frozen record beside it, so the
+// tests that guard that type's rows keep running. No server code requires it.
 // vidout - MultiMovies' "VIDOUT" server (vidout.pages.dev). Its player reads
 // a public GitHub catalogue keyed on the TMDB id:
 //   movie: raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls/movie/<tmdb>
@@ -24,12 +27,12 @@
 // the catalogue address, folders and link rules are in its record
 // (lib/providers/records.json). This file keeps the older exports.
 
-const tagged = require('../lib/media/masterRow');
-const catalogueHls = require('./types/catalogue-hls');
+const tagged = require('../../../lib/media/masterRow');
+const catalogueHls = require('../../../providers/types/catalogue-hls');
 // Wave 1: the live record runs on the json-source engine (lib/providers/records.json);
-// this file keeps the catalogue-hls record it was built from (providers/legacy/vidout.catalogue.json).
-const frozen = (r) => (r && r.type === 'catalogue-hls' ? r : { ...(r || { id: 'vidout' }), ...require('./legacy/vidout.catalogue.json') });
-const RECORD = frozen(require('../lib/providers/records').get('vidout'));
+// this file keeps the catalogue-hls record it was built from (test/fixtures/type-harness/vidout.catalogue.json).
+const frozen = (r) => (r && r.type === 'catalogue-hls' ? r : { ...(r || { id: 'vidout' }), ...require('./vidout.catalogue.json') });
+const RECORD = frozen(require('../../../lib/providers/records').get('vidout'));
 // The site's facts: `config` (also served to apps) and `source` (server only).
 const SPEC = { ...RECORD.config, ...RECORD.source };
 
@@ -46,12 +49,12 @@ const _config = {
 
 const _deps = {
     fetchText: (url, headers, timeoutMs = _config.stepTimeoutMs) => tagged.fetchText(url, headers, timeoutMs),
-    runtimeMinutes: (tmdbId) => require('../lib/selfheal/proof').runtimeMinutes(tmdbId),
+    runtimeMinutes: (tmdbId) => require('../../../lib/selfheal/proof').runtimeMinutes(tmdbId),
 };
 
 // The live record on each call (RECORD is the start-up copy; its source is
 // fixed, but an admin edits label, checks and limits).
-const live = () => frozen(require('../lib/providers/records').get('vidout')) || RECORD;
+const live = () => frozen(require('../../../lib/providers/records').get('vidout')) || RECORD;
 const resolver = catalogueHls.create(RECORD, { deps: _deps, limits: _config, current: live });
 
 // Canary validation title: Pushpa 2, the tagged Telugu master.
@@ -103,7 +106,7 @@ function getVidoutStreams(tmdbId, mediaType = 'movie', seasonNum = null, episode
 // resolve(ctx) runs the exported function late-bound, so a caller that
 // replaces getVidoutStreams (tests, fixture capture) sees the call; the bridge keeps
 // the very same array and marks.
-const resolve = require('../lib/providers/contract').fromLegacy((...a) => module.exports.getVidoutStreams(...a));
+const resolve = require('../../../lib/providers/contract').fromLegacy((...a) => module.exports.getVidoutStreams(...a));
 
 module.exports = {
     getVidoutStreams,

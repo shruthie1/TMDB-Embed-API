@@ -54,7 +54,7 @@ test('viewer cancellation after a mirror result propagates and starts no followi
  assert.equal(reads,0);
 });
 test('catalog says title not listed -> GD mirror and Cineverse answer notListed, never an error; unknown catalog stays an error',async()=>{
- const gd=require('../providers/gdmirror'),cv=require('../providers/cineverse');
+ const gd=require('./fixtures/type-harness/gdmirror'),cv=require('./fixtures/type-harness/cineverse');
  const keep=[{...gd._deps},{...cv._deps}];
  const notListed={site:'https://mm.example',path:null,pattern:null,servers:[],notListed:true};
  // Cineverse asks its direct link first (docs section 7); here it is down, so
@@ -80,7 +80,7 @@ test('catalog says title not listed -> GD mirror and Cineverse answer notListed,
 // Say which empty it was: the catalogue has no page for the title, or the
 // page lists no GD mirror server.
 test('GD mirror says why it returned no rows',async()=>{
- const gd=require('../providers/gdmirror');const keep={...gd._deps};const warn=console.warn,lines=[];
+ const gd=require('./fixtures/type-harness/gdmirror');const keep={...gd._deps};const warn=console.warn,lines=[];
  console.warn=(l)=>lines.push(String(l));
  try{
   gd._deps.read=async()=>({site:'https://mm.example',path:null,servers:[],notListed:true});

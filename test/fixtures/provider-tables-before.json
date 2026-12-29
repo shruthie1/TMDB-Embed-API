@@ -9,9 +9,9 @@
   "multimovies": "getMultimoviesStreams",
   "vidrock": "getVidrockStreams",
   "vidrift": "getVidriftStreams",
-  "vidout": "getVidoutStreams",
-  "cineverse": "getCineverseStreams",
-  "gdmirror": "getGdMirrorStreams",
+  "vidout": null,
+  "cineverse": null,
+  "gdmirror": null,
   "hubcloud": "getHubcloudStreams",
   "atlantic": null,
   "silverline": null

@@ -60,17 +60,10 @@ test('startHost: a title starts where the heal store says, over that seed; witho
     assert.equal(seen.length, 0, 'no heal store read without the key');
 });
 
-test('switch back: a heal verify runs the code that serves (the kept function under PROVIDER_ENGINE_LEGACY)', () => {
+test('a heal verify runs the code that serves; the heal facts come from providers/castletv.js', () => {
     const registry = require('../providers/registry');
     const info = registry.providerInfo('castletv');
     const module = registry.loadProvider(info.file);
-    const kept = require('../providers/legacy/castletv').getCastletvStreams;
-    const was = process.env.PROVIDER_ENGINE_LEGACY;
-    try {
-        delete process.env.PROVIDER_ENGINE_LEGACY;
-        assert.equal(registry._servingFunction(info, module), module.resolveTitle);
-        process.env.PROVIDER_ENGINE_LEGACY = 'castletv';
-        assert.equal(registry._servingFunction(info, module), kept);
-        assert.equal(module.UPSTREAM, require('../providers/legacy/castletv').UPSTREAM, 'heal facts come from the kept file');
-    } finally { if (was === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = was; }
+    assert.equal(registry._servingFunction(info, module), module.resolveTitle);
+    assert.equal(module.UPSTREAM, require('../providers/castletv').UPSTREAM);
 });

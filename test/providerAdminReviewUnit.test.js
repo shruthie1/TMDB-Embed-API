@@ -159,7 +159,7 @@ test('7: one audit row that clashes in Supabase does not hold back the others', 
 // ---- finding 8 -----------------------------------------------------------------
 test('8: a label edit reaches the rows of the shipped data-type providers', async () => {
     const master = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720', 'v.m3u8', ''].join('\n');
-    const vo = require('../providers/vidout');
+    const vo = require('./fixtures/type-harness/vidout');
     records.applyRow({ id: 'vidout', changes: { label: 'VORenamed' }, isCustom: false, revision: 1 });
     assert.match(vo.rowFromMaster(master, 'https://cdn.example/m.m3u8').title, /^VORenamed/);
     // The page lookup (gdmirror's key) answers with a listed server.
@@ -168,7 +168,7 @@ test('8: a label edit reaches the rows of the shipped data-type providers', asyn
     lf.server = async () => ({ status: 'listed', server: { name: 'S', url: 'https://gd.example/e/1?key=k1' }, path: '/x' });
     for (const id of ['cineverse', 'gdmirror']) {
         records.applyRow({ id, changes: { label: `${id}Renamed` }, isCustom: false, revision: 1 });
-        const mod = require(`../providers/${id}`);
+        const mod = require(`./fixtures/type-harness/${id}`);
         let display = null;
         const saved = { ...mod._deps };
         Object.assign(mod._deps, { resolveLinked: async (url, ctx, o) => { display = o.display; return [{ url: 'https://cdn.example/m.m3u8', provider: id }]; },

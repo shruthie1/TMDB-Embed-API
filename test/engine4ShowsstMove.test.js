@@ -1,7 +1,6 @@
 'use strict';
-// Wave 4: showsst runs on the shared engine from its record (parts asks, proof, rows). The old code stays in
-// providers/showsst.js; providers/legacy/showsst.js is that file, run by env PROVIDER_ENGINE_LEGACY or record
-// engine 'legacy'. The record runs against a real local server here; the full comparison is the safety net
+// Wave 4: showsst runs on the shared engine from its record (parts asks, proof, rows). providers/showsst.js
+// keeps its heal facts (UPSTREAM, the canary's explore). The record runs against a real local server here; the full comparison is the safety net
 // (scratchpad moves/w4-showsst, net.sh), not this file.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -19,30 +18,7 @@ const ID = 'showsst';
 const FN = 'getShowsstStreams';
 const TITLE = { type: 'movie', tmdbId: '579974', season: null, episode: null };
 
-function withEnv(value, fn) {
-    const before = process.env.PROVIDER_ENGINE_LEGACY;
-    if (value === null) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = value;
-    const restore = () => { if (before === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = before; };
-    return Promise.resolve().then(fn).finally(restore);
-}
-async function withRecordLegacy(fn) {
-    const realGet = records.get;
-    records.get = (name) => { const r = realGet.call(records, name); return r && r.id === ID ? { ...r, engine: 'legacy' } : r; };
-    try { return await fn(); } finally { records.get = realGet; }
-}
-function watch() {
-    const info = registry.providerInfo(ID);
-    const built = registry.loadProvider(info.file);
-    const calls = [];
-    const module = { ...built, resolve: async (ctx) => { calls.push(['engine', ctx.record.id]); return { status: 'ok', streams: [], notListed: false }; } };
-    const kept = require('../providers/legacy/showsst.js');
-    const real = kept[FN];
-    const oldRows = [{ url: 'https://media.example/old.mp4' }];
-    kept[FN] = async (...a) => { calls.push(['old', ...a]); return oldRows; };
-    return { info, module, calls, oldRows, restore: () => { kept[FN] = real; } };
-}
-
-test('showsst: the record is json-source on engine 3, built from part keys only, and the kept file is the old code', () => {
+test('showsst: the record is json-source on engine 3, built from part keys only', () => {
     const r = records.get(ID);
     assert.equal(r.type, 'json-source');
     assert.equal(r.entry, FN);
@@ -51,29 +27,17 @@ test('showsst: the record is json-source on engine 3, built from part keys only,
     assert.doesNotThrow(() => jsonSource.assertRunnable(r));
     const parts = Object.keys(STEPS.settingsOf(r.source) || {}).sort();
     assert.deepEqual(parts, ['asks', 'proof', 'rows']);
-    assert.equal(require('../providers/legacy/showsst.js'), require('../providers/showsst.js'));
     assert.equal(registry.providerInfo(ID).custom, true);
-    // The heal facts come from the kept file.
+    // The heal facts come from providers/showsst.js.
     assert.equal(registry.loadProvider(registry.providerInfo(ID).file).UPSTREAM, require('../providers/showsst.js').UPSTREAM);
 });
 
-test('showsst: no switch runs the engine; env and record legacy run the old code with the title arguments', async () => {
-    const w = watch();
-    try {
-        await withEnv(null, async () => {
-            assert.equal(registry.engineOf(ID), 'contract');
-            await registry.runEngine(w.info, w.module, TITLE);
-        });
-        await withEnv(`nexus, ${ID}`, async () => {
-            assert.equal(registry.engineOf(ID), 'legacy');
-            assert.equal(await registry.runEngine(w.info, w.module, TITLE), w.oldRows);
-        });
-        await withEnv(null, () => withRecordLegacy(async () => {
-            assert.equal(registry.engineOf(ID), 'legacy');
-            assert.equal(await registry.runEngine(w.info, w.module, TITLE), w.oldRows);
-        }));
-    } finally { w.restore(); }
-    assert.deepEqual(w.calls, [['engine', ID], ['old', '579974', 'movie', null, null], ['old', '579974', 'movie', null, null]]);
+test('showsst: the engine answers', async () => {
+    const info = registry.providerInfo(ID);
+    const calls = [];
+    const module = { ...registry.loadProvider(info.file), resolve: async (ctx) => { calls.push(['engine', ctx.record.id]); return { status: 'ok', streams: [], notListed: false }; } };
+    await registry.runEngine(info, module, TITLE);
+    assert.deepEqual(calls, [['engine', ID]]);
 });
 
 /** A real local server: routes(host, url) gives { status, body } . Hosts ride in x-host. */

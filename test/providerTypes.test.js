@@ -179,33 +179,3 @@ test('the server-only `source` never reaches the client documents', () => {
     assert.ok(!/"source"/.test(seen));
 });
 
-test('parity: vidout gives the same rows and marks on the new and the old engine', async () => {
-    const tagged = require('../lib/media/masterRow');
-    const tmdb = require('../utils/tmdb');
-    const proof = require('../lib/selfheal/proof');
-    const keep = { fetchText: tagged.fetchText, imdb: tmdb.resolveImdbId, rt: proof.runtimeMinutes, env: process.env.PROVIDER_ENGINE_LEGACY };
-    const pages = {
-        'https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls/movie/857598': { status: 200, text: 'https://cdn.vo.example/master.txt' },
-        'https://cdn.vo.example/master.txt': { status: 200, text: MASTER },
-    };
-    tagged.fetchText = async (url) => pages[url] || { status: 404, text: '' };
-    tmdb.resolveImdbId = async () => 'tt8178634';
-    proof.runtimeMinutes = async () => null;
-    const registry = require('../providers/registry');
-    try {
-        for (const [name, fn, id] of [['vidout', 'getVidoutStreams', '857598'], ['vidout', 'getVidoutStreams', '1003598']]) {
-            const info = { name, functionName: fn, file: `${name}.js` };
-            const mod = require(`../providers/${name}`);
-            const title = { type: 'movie', tmdbId: id, season: null, episode: null };
-            delete process.env.PROVIDER_ENGINE_LEGACY;
-            const now = await registry.runEngine(info, mod, title);
-            process.env.PROVIDER_ENGINE_LEGACY = name;
-            const old = await registry.runEngine(info, mod, title);
-            assert.deepEqual([...now], [...old], `${name} ${id} rows`);
-            assert.deepEqual({ ...now }, { ...old }, `${name} ${id} marks`);
-        }
-    } finally {
-        tagged.fetchText = keep.fetchText; tmdb.resolveImdbId = keep.imdb; proof.runtimeMinutes = keep.rt;
-        if (keep.env === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = keep.env;
-    }
-});

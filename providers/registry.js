@@ -50,14 +50,16 @@ function customResolver(record, opts = {}) {
     ...(opts.current ? { current: opts.current } : {}), ...(opts.limits ? { limits: opts.limits } : {}) });
 }
 const customCache = new Map();
-function keptHealOf(id) {
-  const file = path.join(__dirname, 'legacy', `${id}.js`);
-  if (!/^[a-z0-9-]+$/.test(id) || !fs.existsSync(file)) return null;
+// Heal facts of a shipped record with no resolve file: providers/<id>.js when it exists (the upstream
+// it heals, its key heal, the canary's explore). The rows always come from the engine.
+function healFactsOf(id) {
+  const file = path.join(__dirname, `${id}.js`);
+  if (!records.isShipped(id) || !/^[a-z0-9-]+$/.test(id) || !fs.existsSync(file)) return null;
   const m = require(file);
   const out = {};
   if (m && m.UPSTREAM) out.UPSTREAM = m.UPSTREAM;
   if (m && typeof m.keyHeal === 'function') out.keyHeal = m.keyHeal;
-  // The canary's explore (every source once) stays the kept code's until the engine has one.
+  // The canary's explore (every source once) stays the code file's until the engine has one.
   if (m && typeof m.exploreVariants === 'function') out.exploreVariants = m.exploreVariants;
   return Object.keys(out).length ? out : null;
 }
@@ -71,10 +73,9 @@ function customModule(id) {
   try {
     const r = customResolver(record, records.isShipped(id) ? { current: () => records.get(id) } : {});
     module = { resolve: r.resolve, resolveTitle: r.resolveTitle };
-    // A moved server keeps its heal facts in its kept file (providers/legacy/<id>.js): the
-    // upstream it heals and its key heal (wave 2, moves/wave2/keys.md "Switch back").
-    const kept = keptHealOf(id);
-    if (kept) Object.assign(module, kept);
+    // A moved server keeps its heal facts in providers/<id>.js: the upstream it heals and its key heal.
+    const heal = healFactsOf(id);
+    if (heal) Object.assign(module, heal);
     records.noteBuild(id, record, null);
   } catch (e) {
     console.error(`Failed to build custom provider ${id}:`, e.message);
@@ -371,17 +372,6 @@ function exploreOf(name) {
   return module && typeof module.exploreVariants === 'function' ? module.exploreVariants : null;
 }
 
-// Which code answers for a provider (docs/provider-architecture.md, section 4).
-//   contract  the module's own resolve(ctx), or its older function through the bridge
-//   legacy    the older function, called as before the redesign; a provider whose code
-//             moved into a shared type has its old file in providers/legacy/
-// The record's `engine` decides (default contract). PROVIDER_ENGINE_LEGACY, a
-// comma list of ids or `all`, puts a provider back without a code change.
-function engineOf(name) {
-  const forced = String(process.env.PROVIDER_ENGINE_LEGACY || '').toLowerCase().split(',').map((x) => x.trim());
-  if (forced.includes('all') || forced.includes(name)) return 'legacy';
-  return (records.get(name) || {}).engine === 'legacy' ? 'legacy' : 'contract';
-}
 const TMDB_LOOKUPS = {
   imdbId: (type, tmdbId) => require('../utils/tmdb').resolveImdbId(type, tmdbId),
   about: async (type, tmdbId) => {
@@ -396,33 +386,12 @@ const TMDB_LOOKUPS = {
 function runEngine(info, module, title) {
   return require('../lib/net/addressGuard').asProvider(() => runEngineIn(info, module, title));
 }
-const legacyMissing = new Set();
-// The older function a switched-back provider runs: a record with no code file (json-source) has it in
-// providers/legacy/<id>.js, function record.entry or resolveTitle (null when none is kept); a code file
-// provider in providers/legacy/<file>, else its own function.
-function keptFunction(info, module) {
-  if (info.custom) {
-    const rec = records.get(info.name) || {};
-    const keptFile = path.join(__dirname, 'legacy', `${info.name}.js`);
-    const fn = records.isShipped(info.name) && require('fs').existsSync(keptFile) ? require(keptFile)[rec.entry || 'resolveTitle'] : null;
-    return typeof fn === 'function' ? fn : null;
-  }
-  const kept = path.join(__dirname, 'legacy', info.file);
-  return require('fs').existsSync(kept) ? require(kept)[info.functionName] : module[info.functionName];
-}
-// The function that answers for a provider now: a heal verify must run the code that serves.
+// The function that answers for a provider: a heal verify must run the code that serves.
 function servingFunction(info, module) {
-  const kept = engineOf(info.name) === 'legacy' ? keptFunction(info, module) : null;
-  return kept || module[info.functionName];
+  return module[info.functionName];
 }
 async function runEngineIn(info, module, title) {
   const old = module[info.functionName];
-  if (engineOf(info.name) === 'legacy') {
-    // None kept for a record with no code file: one log line, the engine runs.
-    const fn = keptFunction(info, module);
-    if (fn) return fn(title.tmdbId, title.type, title.season, title.episode);
-    if (!legacyMissing.has(info.name)) { legacyMissing.add(info.name); console.warn(`legacy ${info.name}: no kept file`); }
-  }
   const resolve = typeof module.resolve === 'function' ? module.resolve : contract.fromLegacy(old);
   const ctx = contract.createContext({ title, record: records.get(info.name), lookups: TMDB_LOOKUPS });
   return contract.toLegacy(await resolve(ctx));
@@ -598,4 +567,4 @@ function isQuarantined(name) {
 }
 
 
-module.exports = { engineOf, runEngine, listProviders, getProvider, customResolver, providerInfo: (name) => providerInfos().find((p) => p.name === String(name).toLowerCase()) || null, loadProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify, _servingFunction: servingFunction };
+module.exports = { runEngine, listProviders, getProvider, customResolver, providerInfo: (name) => providerInfos().find((p) => p.name === String(name).toLowerCase()) || null, loadProvider, PROVIDER_DEADLINE_MS, healNow, verifyTitleOf, exploreOf, noteProxyStatus, _resetProxyStreaks: () => proxyStreak.clear(), _noteUpstream: noteUpstream, _checkLegacy: checkLegacy, _makeVerify: makeVerify, _servingFunction: servingFunction };

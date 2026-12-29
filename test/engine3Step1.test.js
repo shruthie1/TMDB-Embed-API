@@ -12,7 +12,6 @@ const path = require('path');
 const jsonSource = require('../providers/types/json-source');
 const { CAPABILITY_BLOCKS } = require('../providers/types/jsonSource2');
 const hooks = require('../providers/types/jsonSourceHooks');
-const records = require('../lib/providers/records');
 const schema = require('../lib/providers/schema');
 const guard = require('../lib/net/addressGuard');
 const { nextHop } = require('../lib/providers/safeFetch');
@@ -134,24 +133,6 @@ test('this server runs engine 3; engine 4 is "needs engine 4"', () => {
                 assert.ok(two.rows.length > 0);
                 assert.deepEqual(await run(3), two);
             } finally { undo.forEach((u) => u()); }
-        });
-    }
-}
-
-{
-    const { SCENARIOS, mockDeps, outcome } = require('./fixtures/json-source/scenarios');
-    for (const sc of SCENARIOS) {
-        test(`parity as engine 3: ${sc.name}`, async () => {
-            const run = async (n) => {
-                // Wave 1: the live record is engine 3; the engine 1 source it had is kept for the switch back.
-                const record = withEngine({ ...records.get(sc.provider), source: require(`../providers/legacy/${sc.provider}.source.json`) }, n);
-                const deps = mockDeps(sc);
-                try {
-                    const engine = jsonSource.create(record, { deps });
-                    return sameText(clone(await quiet(() => outcome(() => engine.resolveTitle(...sc.args), deps))));
-                } catch (e) { return { invalid: sameText(e.message.replace(`${record.id}: `, '')) }; }
-            };
-            assert.deepEqual(await run(3), await run(2));
         });
     }
 }

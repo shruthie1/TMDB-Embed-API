@@ -124,17 +124,11 @@ test('startHost never reaches an app: the served vidrift record is the source wi
     assert.deepEqual(publicRecord(other).source.heal, { redirectMove: {} });
 });
 
-test('switch back: a heal verify runs the code that serves (the kept function under PROVIDER_ENGINE_LEGACY)', () => {
+test('a heal verify runs the code that serves: the engine module', () => {
     const registry = require('../providers/registry');
-    const was = process.env.PROVIDER_ENGINE_LEGACY;
-    try {
-        for (const [id, fn] of [['vidrock', 'getVidrockStreams'], ['onetouchtv', 'getOnetouchtvStreams'], ['vidrift', 'getVidriftStreams'], ['hubcloud', 'getHubcloudStreams']]) {
-            const info = registry.providerInfo(id);
-            const module = registry.loadProvider(info.file);
-            delete process.env.PROVIDER_ENGINE_LEGACY;
-            assert.equal(registry._servingFunction(info, module), module.resolveTitle, id);
-            process.env.PROVIDER_ENGINE_LEGACY = id;
-            assert.equal(registry._servingFunction(info, module), require(`../providers/legacy/${id}`)[fn], id);
-        }
-    } finally { if (was === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = was; }
+    for (const id of ['vidrock', 'onetouchtv', 'vidrift', 'hubcloud']) {
+        const info = registry.providerInfo(id);
+        const module = registry.loadProvider(info.file);
+        assert.equal(registry._servingFunction(info, module), module.resolveTitle, id);
+    }
 });

@@ -154,13 +154,11 @@ test('soak 1: 5 multimovies titleEmpty errors (VidBolt 2xx, no source) on a non-
 test('soak 1: the registry wrapper keeps titleEmpty on the [] + upstreamError throw', async (t) => {
     const calls = captureRediscover(t);
     const reg = require('../providers/registry');
-    const mm = require('../providers/multimovies');
-    const real = mm.getMultimoviesStreams;
-    mm.getMultimoviesStreams = async () => Object.assign([], { upstreamError: 'multimovies vidbolt server(s) not heard: vega(cut)', titleEmpty: true });
-    // Wave 4: multimovies is a json-source record; the old code (patched above) runs on the switch back.
-    const env = process.env.PROVIDER_ENGINE_LEGACY;
-    process.env.PROVIDER_ENGINE_LEGACY = 'multimovies';
-    t.after(() => { mm.getMultimoviesStreams = real; if (env === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = env; });
+    // Wave 4: multimovies is a json-source record; its built engine module answers (resolve patched here).
+    const mod = reg.loadProvider('custom:multimovies');
+    const real = mod.resolve;
+    mod.resolve = require('../lib/providers/contract').fromLegacy(async () => Object.assign([], { upstreamError: 'multimovies vidbolt server(s) not heard: vega(cut)', titleEmpty: true }));
+    t.after(() => { mod.resolve = real; });
     const p = reg.getProvider('multimovies');
     for (let i = 0; i < 5; i++) {
         await assert.rejects(p.fetch({ tmdbId: '1496785', type: 'movie' }), (e) => e.titleEmpty === true);
@@ -173,13 +171,11 @@ test('soak 1: the registry wrapper keeps titleEmpty on the [] + upstreamError th
 // so it stays out of the breaker count.
 test('the registry wrapper keeps notListed on an empty result', async (t) => {
     const reg = require('../providers/registry');
-    // Wave 1: vidout runs on the json-source engine; its kept code runs under the legacy switch.
-    const vo = require('../providers/legacy/vidout');
-    const real = vo.getVidoutStreams;
-    const env = process.env.PROVIDER_ENGINE_LEGACY;
-    process.env.PROVIDER_ENGINE_LEGACY = 'vidout';
-    vo.getVidoutStreams = async () => Object.assign([], { notListed: true });
-    t.after(() => { vo.getVidoutStreams = real; if (env === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = env; });
+    // Wave 1: vidout runs on the json-source engine; its built engine module answers (resolve patched here).
+    const mod = reg.loadProvider('custom:vidout');
+    const real = mod.resolve;
+    mod.resolve = require('../lib/providers/contract').fromLegacy(async () => Object.assign([], { notListed: true }));
+    t.after(() => { mod.resolve = real; });
     const out = await reg.getProvider('vidout').fetch({ tmdbId: '27205', type: 'movie' });
     assert.deepStrictEqual([...out], []);
     assert.equal(out.notListed, true);

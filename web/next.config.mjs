@@ -90,7 +90,7 @@ export function streamsTracing(root) {
       fromWeb('utils/user-config.json'), fromWeb('user-config.json'), fromWeb('utils/auth-users.json'),
       fromWeb('lib/providers/private-config.json'),
       fromWeb('data/**'), fromWeb('**/session.secret'), fromWeb('ADMIN_PASSWORD'),
-      ...keyed.flatMap((id) => [fromWeb(`providers/${id}.js`), fromWeb(`providers/legacy/${id}.js`)]),
+      ...keyed.map((id) => fromWeb(`providers/${id}.js`)),
     ],
   };
 }

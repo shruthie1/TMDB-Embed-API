@@ -6,7 +6,7 @@
 // (tmdb-embed-api, the rollback) and the web project, so it could never be web-only (recheck N2).
 // Private: .env*, utils/user-config.json, user-config.json, utils/auth-users.json,
 // lib/providers/private-config.json, data/, session.secret, ADMIN_PASSWORD, and the code
-// files of every record with source.privateFields (providers/<id>.js, providers/legacy/<id>.js:
+// files of every record with source.privateFields (providers/<id>.js:
 // they hold the "this server only" value). Root devDependencies are never packed (L7).
 //
 // Fast part (always): the config's includes and excludes applied the way Next 14 applies them
@@ -68,8 +68,6 @@ function fakeTree() {
     put('lib/providers/private-config.json', `{"keyed":{"signKey":"${MARK}"}}`);
     put('providers/plain.js');
     put('providers/keyed.js');
-    put('providers/legacy/keyed.js');
-    put('providers/legacy/plain.js');
     put('proxy/proxyServer.js');
     put('routes/resolve-config.json', '{}');
     put('utils/config.js');
@@ -94,12 +92,12 @@ test('switch on: the streams route packs the engine and production deps, no priv
     const root = fakeTree();
     try {
         const files = applyTracing(path.join(root, 'web'), streamsTracing(root));
-        for (const want of ['lib/web/ownHost.js', 'lib/pipeline/engineCore.js', 'providers/plain.js', 'providers/legacy/plain.js',
+        for (const want of ['lib/web/ownHost.js', 'lib/pipeline/engineCore.js', 'providers/plain.js',
             'lib/providers/records.json', 'routes/resolve-config.json', 'proxy/proxyServer.js', 'utils/config.js', 'package.json',
             'node_modules/alpha/index.js', 'node_modules/alpha/node_modules/beta/index.js', 'node_modules/gamma/build/Release/x.node']) {
             assert.ok(files.includes(want), `${want} packed`);
         }
-        const bad = files.filter((f) => PRIVATE_RE.test(f) || /^providers\/(legacy\/)?keyed\.js$/.test(f) || f.startsWith('node_modules/linty/'));
+        const bad = files.filter((f) => PRIVATE_RE.test(f) || /^providers\/keyed\.js$/.test(f) || f.startsWith('node_modules/linty/'));
         assert.deepEqual(bad, [], 'private files or devDependencies packed');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -111,7 +109,6 @@ test('the real config names every record with a private field, and the switch-of
     const { excludes } = streamsTracing(ROOT);
     for (const id of ids) {
         assert.ok(excludes.includes(`../providers/${id}.js`), `${id} code file excluded`);
-        assert.ok(excludes.includes(`../providers/legacy/${id}.js`), `${id} kept file excluded`);
     }
     const prev = process.env.WEB_OWN_STREAMS;
     delete process.env.WEB_OWN_STREAMS;
@@ -149,7 +146,7 @@ test('real switch-on build: the route .nft.json holds no private file and no pla
         const files = JSON.parse(fs.readFileSync(nft, 'utf8')).files.map((f) => path.relative(ROOT, path.join(pageDir, f)));
         assert.ok(files.includes('lib/web/ownHost.js'), 'engine entry packed');
         const keyed = keyedIds(ROOT);
-        const bad = files.filter((f) => PRIVATE_RE.test(f) || keyed.some((id) => f === `providers/${id}.js` || f === `providers/legacy/${id}.js`)
+        const bad = files.filter((f) => PRIVATE_RE.test(f) || keyed.some((id) => f === `providers/${id}.js`)
             || /^node_modules\/(eslint|nodemon)\//.test(f));
         const holding = files.filter((f) => { try { return fs.statSync(path.join(ROOT, f)).size < 4e6 && fs.readFileSync(path.join(ROOT, f)).includes(MARK); } catch { return false; } });
         fs.writeFileSync(path.join(os.tmpdir(), 'pack-trace-last.json'), JSON.stringify({ count: files.length, bad, holding }, null, 1));

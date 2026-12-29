@@ -12,7 +12,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-'));
 process.env.UPSTREAM_BASES_FILE = path.join(tmp, 'heals.json');
 process.env.TMDB_STORE_PATH = path.join(tmp, 'l.sqlite');
 process.env.RESOLVE_CONFIG_FILE = path.join(tmp, 'rc.json');
-delete process.env.PROVIDER_ENGINE_LEGACY;
 for (const k of ['CHITRAM_SUPABASE_URL', 'CHITRAM_SUPABASE_SERVICE_ROLE_KEY', 'RESOLVE_CONFIG_URL']) delete process.env[k];
 const asked = [];
 const refuse = (u) => { asked.push(String(u)); return Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })); };

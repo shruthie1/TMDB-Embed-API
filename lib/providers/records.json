@@ -1662,7 +1662,7 @@
       "label": "VIDOUT",
       "group": "VIDOUT",
       "type": "json-source",
-      "entry": "getVidoutStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -1916,7 +1916,7 @@
       "label": "GD mirror",
       "group": "GD mirror",
       "type": "json-source",
-      "entry": "getGdMirrorStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {
@@ -2021,7 +2021,7 @@
       "label": "Cineverse",
       "group": "Cineverse",
       "type": "json-source",
-      "entry": "getCineverseStreams",
+      "entry": null,
       "state": "on",
       "order": null,
       "surfaces": {

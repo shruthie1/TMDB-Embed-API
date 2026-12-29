@@ -338,9 +338,8 @@ providers/types/        embed-hls.js  catalogue-hls.js  linked.js  json-source.j
                         jsonSourceHooks.js  template.js  and other jsonSource*.js helpers
 providers/types/steps/  engine step parts (1asks, 2catalogue, 3proof, 4rows) and their helpers
 providers/types/hooks/  decode hooks (aesCbc, aesCbcSessionKey, aesGcm, sealedPage)
-providers/<id>.js       code providers (netmirror, multimovies, mapple, vaplayer), and helper code
-                        of moved servers that other modules and tests still import
-providers/legacy/       old code of moved servers, for the switch back (section 11, step 6)
+providers/<id>.js       code providers (netmirror, mapple, vaplayer), and the heal facts (UPSTREAM,
+                        keyHeal, exploreVariants) and private config of moved servers; rows come from the engine
 providers/registry.js   runs a provider, holds no names
 ```
 
@@ -358,7 +357,7 @@ reads `providers/types/` for its checks).
 | 3 | Fixtures of 15 providers | Files exist, cleaned | Not needed |
 | 4 | Delete dead providers, Showbox alone | Suites pass | Revert commit |
 | 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
-| 6 | One provider per commit | Fixture match, then a real play | `engine: "legacy"` on that record, or `PROVIDER_ENGINE_LEGACY=<id>`. Old files are in `providers/legacy/` |
+| 6 | One provider per commit | Fixture match, then a real play | Revert commit. The switch back and the old copies were deleted on 2026-12-29 (one engine) |
 | 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
 | 8 | Ordering, favourites, no proxy retry. Retry removed on web and APK (owner 2026-12-26): a failed direct play goes to the next server. An APK certificate failure (device clock) does too | Empty settings give today's order; the cases in section 6; `useHlsDirect.test.jsx`, `DirectRouteTest.noProxyRetryOfADirectRow` | Clear the order; revert the retry commit |
 | 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |

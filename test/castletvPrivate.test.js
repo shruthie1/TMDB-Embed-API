@@ -1,6 +1,6 @@
 'use strict';
-// CastleTV on the shared engine: its sign value is a private config field. The kept server code supplies it
-// (providers/legacy/castletv.js -> providers/castletv.js PRIVATE_CONFIG), env may override it, and it is never
+// CastleTV on the shared engine: its sign value is a private config field. The server code file supplies it
+// (providers/castletv.js PRIVATE_CONFIG), env may override it, and it is never
 // in the record, the served config or the public record. No value is printed here.
 
 const test = require('node:test');
