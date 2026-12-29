@@ -81,6 +81,18 @@ class AppPortServersTest {
         assertTrue("$out", out is EngineResult.Failed)
     }
 
+    /**
+     * VidriftBigbangApkTest.anUnknownStreamFieldIsADriftNotNotListed (row 121): an unknown stream field beside
+     * orionStreams keeps the Orion rows (no stream lost). The old resolver's drift report is not ported: it needs
+     * a record setting the server engine reads too (owner rules R5, R7).
+     */
+    @Test fun `an unknown stream key on the page keeps the rows`() {
+        val out = Vr({ page(meta(it, extra = """"evionUrl":"https://cdn.example/evion/$it/index.m3u8"""")) }).run(992003)
+        println("PORT vidrift unknownkey out=$out")
+        assertEquals("$out", 1, rows(out).size)
+        assertTrue(rows(out)[0].url.contains("/orion/"))
+    }
+
     // ---- ShowSST on the recorded RRR cassette (ShowsstOneTouchApkTest, ShowsstSelfHealingTest) --------------
 
     private fun showsst(local: Interceptor): Pair<EngineResult, List<String>> {
