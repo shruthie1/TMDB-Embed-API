@@ -35,12 +35,12 @@ class ServedRecordUpdateTest {
 
     @Test fun servedNewerRecordWinsForEveryEngineServer() {
         EngineRecords.log = {}
-        EngineRecords.use(JsonArray(shipped.map { withSource(it, "base", JsonPrimitive(moved)) }), 19)
+        EngineRecords.use(JsonArray(shipped.map { withSource(it, "base", JsonPrimitive(moved)) }), com.chitram.app.data.ShippedEngineRecords.VERSION)
         val got = bases()
         assertTrue("no engine record ran", got.isNotEmpty())
         for (id in listOf("hubcloud", "vidrock", "onetouchtv")) assertTrue("$id missing: $got", id in got)
         val stale = got.filterValues { it != moved }
-        assertTrue("served v19 records ignored, shipped kept: $stale", stale.isEmpty())
+        assertTrue("served records of the shipped version ignored, shipped kept: $stale", stale.isEmpty())
     }
 
     @Test fun servedRecordWithAnEnvOrPrivateSecretKeepsTheShippedRecord() {
@@ -48,12 +48,12 @@ class ServedRecordUpdateTest {
         val hc = shipped.first { it["id"] == JsonPrimitive("hubcloud") }
         val shippedBase = (hc["source"]!!.jsonObject["base"] as JsonPrimitive).content
         val env = withSource(withSource(hc, "base", JsonPrimitive(moved)), "secrets", Json.parseToJsonElement("""{"seal0":"HUBCLOUD_SEAL"}"""))
-        EngineRecords.use(JsonArray(shipped.map { if (it["id"] == hc["id"]) env else it }), 19)
+        EngineRecords.use(JsonArray(shipped.map { if (it["id"] == hc["id"]) env else it }), com.chitram.app.data.ShippedEngineRecords.VERSION)
         assertEquals(shippedBase, bases()["hubcloud"])
         val priv = withSource(withSource(withSource(hc, "base", JsonPrimitive(moved)), "privateFields",
             Json.parseToJsonElement("""["sealSecrets"]""")), "secrets",
             Json.parseToJsonElement("""{"seal0":{"from":"healField","field":"sealSecrets"}}"""))
-        EngineRecords.use(JsonArray(shipped.map { if (it["id"] == hc["id"]) priv else it }), 19)
+        EngineRecords.use(JsonArray(shipped.map { if (it["id"] == hc["id"]) priv else it }), com.chitram.app.data.ShippedEngineRecords.VERSION)
         assertEquals(shippedBase, bases()["hubcloud"])
     }
 }

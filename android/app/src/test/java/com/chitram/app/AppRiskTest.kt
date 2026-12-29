@@ -102,10 +102,11 @@ class AppRiskTest {
 
     /**
      * A tam header in by the evidence wait (2.5 s) takes Telugu off its file and gives it to the HLS claim.
-     * One that lands after it changes nothing, now or later: the engine has no late relabel, and Node's
-     * 3proof.js caps the same read at evidence.timeoutMs (2500) with no late pass either. Same as Node.
+     * One that lands after it (4 s, within evidence.lateHeaderMs) no longer waits the rows: they come back with
+     * the no-proof labels, then the late plan relabels them as the published 1.2.112 did (FileTags.replan /
+     * applyPlan): A loses Telugu on its own tam header. Node waits by timeoutMs and has no late pass (gap).
      */
-    @Test fun `1 a header in time relabels, a late header never does, as on Node`() {
+    @Test fun `1 a header in time relabels, a late header relabels the rows given`() {
         val files = mapOf("/d/teA.mp4" to mp4("tam"))
         val inTime = rowsOf(runVb(Vb(answer(hlsC, fileA), files, headDelayMs = 200), 990101))
         println("RISK1 inTime audio=${inTime.map { it.url.takeLast(12) to it.audio.map { a -> a.language } }}")
@@ -116,14 +117,32 @@ class AppRiskTest {
         val none = rowsOf(runVb(Vb(answer(hlsC, fileA), emptyMap()), 990102))
         PhasedRun.clearState(); FileTags.clearCache()
         val t0 = System.currentTimeMillis()
-        val late = rowsOf(runVb(Vb(answer(hlsC, fileA), files, headDelayMs = 4_000), 990103))
+        val late = rowsOf(runVb(Vb(answer(hlsC, fileA), files, headDelayMs = 3_000), 990103))
         val ms = System.currentTimeMillis() - t0
-        Thread.sleep(4_500) // the late header is in by now
         val langs = { l: List<Resolved> -> l.associate { (if ("teA" in it.url) "A" else "C") to it.languages } }
-        assertEquals("a late header gives the no-proof labels", langs(none), langs(late))
-        assertTrue("A keeps its stated Telugu: ${langs(late)}", tel(late.first { "teA" in it.url }))
-        assertEquals("no late plan is kept for the player", null, FileTags.planned("https://cdn.example/d/teA.mp4?sign=a&t=1"))
-        println("RISK1 pre inTime=${langs(inTime)} none=${langs(none)} late=${langs(late)} lateMs=$ms")
+        assertEquals("the rows go with the no-proof labels", langs(none), langs(late))
+        val a = late.first { "teA" in it.url }
+        val c = late.first { "teC" in it.url }
+        val shown = { r: Resolved -> FileTags.applyPlan(com.chitram.app.resolve.OnDeviceResolver.toSource(r, com.chitram.app.data.CodecSupport { _, _ -> null })).languages }
+        val until = System.currentTimeMillis() + 12_000
+        while (FileTags.planned(a.url) == null && System.currentTimeMillis() < until) Thread.sleep(100)
+        println("RISK1 late planned A=${FileTags.planned(a.url)} C=${FileTags.planned(c.url)} lateMs=$ms shownA=${shown(a)} shownC=${shown(c)}")
+        assertNotNull("the late tam header re-plans A", FileTags.planned(a.url))
+        assertFalse("A loses Telugu on its own tam header: ${shown(a)}", shown(a).any { it.equals("Telugu", true) })
+        assertTrue("C keeps or takes Telugu: ${shown(c)}", shown(c).any { it.equals("Telugu", true) })
+    }
+
+    /** A late header that proves its own Telugu takes no label off another row: a row loses a label only on its own proof. */
+    @Test fun `1 a late Telugu header takes no label off a row without its own proof`() {
+        val late = rowsOf(runVb(Vb(answer(hlsC, fileA), mapOf("/d/teA.mp4" to mp4("tel")), headDelayMs = 3_000), 990104))
+        val c = late.first { "teC" in it.url }
+        val a = late.first { "teA" in it.url }
+        val shown = { r: Resolved -> FileTags.applyPlan(com.chitram.app.resolve.OnDeviceResolver.toSource(r, com.chitram.app.data.CodecSupport { _, _ -> null })).languages }
+        val before = shown(c)
+        Thread.sleep(9_000)
+        println("RISK1b planned A=${FileTags.planned(a.url)} C=${FileTags.planned(c.url)} C before=$before after=${shown(c)} A=${shown(a)}")
+        assertTrue("A keeps Telugu: ${shown(a)}", shown(a).any { it.equals("Telugu", true) })
+        assertTrue("C loses no label without its own proof: $before -> ${shown(c)}", before.all { b -> shown(c).any { it.equals(b, true) } })
     }
 
     // ---- 2. SourceKey.of: two files that differ only in the query ------------------------------------
@@ -308,17 +327,22 @@ class AppRiskTest {
 
     /**
      * The old app's VidBolt config had two built-in hosts (vidbolt.xyz, vidbolt.pro) and healed to the
-     * second. The record names one base and no hosts.walk, on the app and on Node (records.json), so
-     * neither tries vidbolt.pro. Same as Node, listed: adding a walk is a record change for the owner.
+     * second. The record now walks both (source.hosts.walk), with no served config (the record alone): a dead
+     * first page moves the whole title to the second host, whose page gives the token and the Referer.
      */
-    @Test fun `6 a dead VidBolt host is not walked past on the engine, the old app did`() {
+    @Test fun `6 a dead VidBolt host is walked past on the engine, as the old app did`() {
         val site = Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz"))
         val r = runVb(site, 990601)
-        assertTrue("engine: $r", rowsOf(r).isEmpty())
-        assertEquals("vidbolt.pro never asked", 0, site.seen.count { it.url.host == "vidbolt.pro" })
+        val resolves = site.seen.filter { it.url.encodedPath == "/api/resolve" }
+        println("RISK6 engine=${rowsOf(r).size} rows, xyz asks=${site.seen.count { it.url.host == "vidbolt.xyz" }} pro asks=${site.seen.count { it.url.host == "vidbolt.pro" }}")
+        assertTrue("engine: $r", rowsOf(r).isNotEmpty())
+        val pro = resolves.filter { it.url.host == "vidbolt.pro" }
+        assertTrue("resolve asks on vidbolt.pro", pro.isNotEmpty())
+        assertEquals("one page read on vidbolt.pro", 1, site.seen.count { it.url.host == "vidbolt.pro" && it.url.encodedPath.startsWith("/movie/") })
+        assertTrue("each vidbolt.pro ask carries its page's token", pro.all { it.header("X-VB-Token") == token })
+        assertTrue("each vidbolt.pro ask's Referer is vidbolt.pro", pro.all { it.header("Referer")?.startsWith("https://vidbolt.pro/") == true })
         val old = Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz"))
         val compiled = runBlocking { MultiMoviesResolver(old.client, config = { MultiMoviesConfig() }).resolveAll("movie", 990602, 0, 0) }
-        println("RISK6 engine=$r compiled=${compiled.size} rows, pro asks=${old.seen.count { it.url.host == "vidbolt.pro" }}")
         assertTrue("the old app found it on vidbolt.pro", compiled.isNotEmpty() && old.seen.any { it.url.host == "vidbolt.pro" })
     }
 

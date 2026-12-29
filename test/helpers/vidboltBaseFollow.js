@@ -46,6 +46,7 @@ const log = console.log; const warn = console.warn; console.log = () => {}; cons
     for (const u of asked) { let h = '?'; try { h = new URL(u).host; } catch { /* */ } hosts[h] = (hosts[h] || 0) + 1; }
     console.log = log; console.warn = warn;
     const paths = [...new Set(asked.map((u) => { try { return new URL(u).pathname; } catch { return '?'; } }))];
-    log(JSON.stringify({ tree: path.basename(tree), mode, type: info.custom ? 'engine' : 'code', hosts, ...(mode === 'path' ? { paths } : {}) }));
+    const firstHost = (() => { try { return new URL(asked[0]).host; } catch { return null; } })();
+    log(JSON.stringify({ tree: path.basename(tree), mode, type: info.custom ? 'engine' : 'code', hosts, firstHost, ...(mode === 'path' ? { paths } : {}) }));
     process.exit(0);
 })();

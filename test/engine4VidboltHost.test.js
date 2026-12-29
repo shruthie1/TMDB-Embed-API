@@ -14,7 +14,10 @@ for (const mode of ['pin', 'config']) {
         const r = run(mode);
         assert.equal(r.type, 'engine');
         assert.ok(r.hosts['vidbolt.pro'] > 0, JSON.stringify(r.hosts));
-        assert.equal(r.hosts['vidbolt.xyz'] || 0, 0, JSON.stringify(r.hosts));
+        assert.equal(r.firstHost, 'vidbolt.pro', JSON.stringify(r));
+        // A verify pin asks its host alone. The config order starts on its first host; with every request
+        // refused the host walk (2026-12-29, app risk 6) then tries the other listed address.
+        if (mode === 'pin') assert.equal(r.hosts['vidbolt.xyz'] || 0, 0, JSON.stringify(r.hosts));
     });
 }
 

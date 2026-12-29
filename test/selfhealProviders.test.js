@@ -67,7 +67,10 @@ test('(b) remote multimovies.bases: the request goes there with its Referer', as
     assert.ok(api, calls.map((c) => c.url).join('\n'));
     assert.match(api.url, /^https:\/\/x\.test\/api\/resolve\?type=movie&id=27205/);
     assert.match(api.referer, /^https:\/\/x\.test\//);
-    assert.ok(!calls.some((c) => c.url.includes('vidbolt.xyz')), 'today\'s host not asked');
+    // The remote base is asked first. With every request failing, the record's hosts.walk (2026-12-29, the second
+    // VidBolt address as app 1.2.112) then tries its listed hosts, after it.
+    const firstOld = calls.findIndex((c) => /vidbolt\.(xyz|pro)/.test(c.url));
+    assert.ok(firstOld === -1 || firstOld > calls.findIndex((c) => c.url.startsWith('https://x.test/')), 'today\'s host only after the remote base');
     assert.strictEqual(mm.UPSTREAM.seed, 'https://x.test');
 });
 

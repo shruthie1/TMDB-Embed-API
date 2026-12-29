@@ -1,5 +1,5 @@
 {
-  "version": 19,
+  "version": 20,
   "ttlSec": 300,
   "mmhub": {
     "site": "https://m1.multimovies.living",
@@ -870,6 +870,14 @@
           "id": "tmdb"
         },
         "base": "https://vidbolt.xyz",
+        "hosts": {
+          "walk": {
+            "list": [
+              "https://vidbolt.xyz",
+              "https://vidbolt.pro"
+            ]
+          }
+        },
         "requestHeadersMax": 11,
         "exactHeaders": true,
         "stepRedirects": "answer",
@@ -1120,7 +1128,8 @@
                 }
               },
               "mp4Head": true,
-              "timeoutMs": 2500
+              "timeoutMs": 2500,
+              "lateHeaderMs": 8000
             }
           }
         },
@@ -2455,5 +2464,5 @@
       }
     }
   ],
-  "revision": "9fc6185830dbf4fc"
+  "revision": "ec4ea4230a676956"
 }

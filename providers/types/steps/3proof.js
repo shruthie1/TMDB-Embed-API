@@ -49,8 +49,13 @@ function checkClaim(o, c) {
     if (!has(o, 'evidence')) return;
     const e = o.evidence;
     if (!isObj(e)) return c.err(`${p}.evidence`, 'an object { mpd, mp4Head, timeoutMs }');
-    onlyKeys(c, `${p}.evidence`, e, ['mpd', 'mp4Head', 'timeoutMs']);
+    onlyKeys(c, `${p}.evidence`, e, ['mpd', 'mp4Head', 'timeoutMs', 'lateHeaderMs']);
     if (has(e, 'timeoutMs') && !intIn(e.timeoutMs, 100, 15000)) c.err(`${p}.evidence.timeoutMs`, 'whole milliseconds 100 to 15000');
+    // lateHeaderMs: the device reads a file header on to this time and re-plans the rows it gave (PhasedRun.replanLate).
+    // This server waits for evidence by timeoutMs and has no late pass yet (app risk 1 gap, 2026-12-29).
+    if (has(e, 'lateHeaderMs') && (!intIn(e.lateHeaderMs, (Number.isInteger(e.timeoutMs) ? e.timeoutMs : 2500) + 1, 60000) || e.mp4Head !== true)) {
+        c.err(`${p}.evidence.lateHeaderMs`, 'whole milliseconds above timeoutMs, at most 60000, only with mp4Head true');
+    }
     if (has(e, 'mp4Head') && typeof e.mp4Head !== 'boolean') c.err(`${p}.evidence.mp4Head`, 'true or false');
     if (has(e, 'mpd')) {
         const m = e.mpd;

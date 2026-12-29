@@ -445,7 +445,7 @@
   ]
  },
  "resolveConfig": {
-  "version": 19,
+  "version": 20,
   "ttlSec": 300,
   "mapple": {
    "enabled": true,

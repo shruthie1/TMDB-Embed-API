@@ -74,7 +74,8 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
                          val sources: List<Listed> = emptyList(), val skipped: Int = 0, val noReferrer: Boolean = false, val named: String? = null)
     /** One listed source: url, stated language, listed quality, a file kind. */
     private class Listed(val url: String, val stated: String?, val quality: String?, val file: Boolean)
-    private class Built(val row: Resolved?, val label: String)
+    /** [audio0]: the row's tracks before the plan's stamp (a late re-plan stamps them again). */
+    private class Built(val row: Resolved?, val label: String, val audio0: List<AudioTrack> = emptyList())
     private class LateRow(val row: Resolved, val ask: String, val at: Long)
 
     /** The record's settings, read once per run. */
@@ -134,6 +135,11 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         )
         val mp4Head = evidence?.get("mp4Head") == JsonPrimitive(true) && claim != null
         val evidenceMs = num(evidence?.get("timeoutMs")) ?: 2_500L
+        /**
+         * evidence.lateHeaderMs (opt-in): a file header read goes on to this time; one that lands after the
+         * evidence wait re-plans the rows already given (rows never wait longer). Null: off.
+         */
+        val lateHeaderMs = num(evidence?.get("lateHeaderMs"))?.takeIf { mp4Head }
         val seg = obj(obj(src["verify"])?.get("firstSegment"))
         val segOn = (seg?.get("on") as? JsonArray)?.mapNotNull { str(it) }?.toSet() ?: if (seg != null) setOf("master", "file") else emptySet()
         val segMs = num(seg?.get("timeoutMs")) ?: 5_000L
@@ -257,6 +263,8 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         val files = LinkedHashMap<String, String?>()
         val mpds = LinkedHashMap<String, Deferred<ClaimPlan.Evidence>>()
         val proofs = LinkedHashMap<String, Deferred<ClaimPlan.Evidence?>>()
+        // Each header read's in-time end (epoch ms): the rows wait for it no later than this.
+        val proofBy = ConcurrentHashMap<String, Long>()
         val lengths = ConcurrentHashMap<String, Double>()
         val planDone = CompletableDeferred<ClaimPlan.Plan>()
         var skippedKinds = 0
@@ -274,8 +282,11 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
                 jobs[k] = when {
                     l.file -> {
                         files[k] = l.quality
-                        if (s.mp4Head && mpdUrl == null && s.plan.statedLanguage(l.stated) == s.plan.language)
-                            proofs[k] = lateScope.async { mp4Proof(l.url, hdrs, minOf(s.evidenceMs, left()).coerceAtLeast(1)) { lengths[k] = it } }
+                        if (s.mp4Head && mpdUrl == null && s.plan.statedLanguage(l.stated) == s.plan.language) {
+                            val inCap = minOf(s.evidenceMs, left()).coerceAtLeast(1)
+                            proofBy[k] = System.currentTimeMillis() + inCap
+                            proofs[k] = lateScope.async { mp4Proof(l.url, hdrs, s.lateHeaderMs?.coerceAtLeast(inCap) ?: inCap) { lengths[k] = it } }
+                        }
                         async { fileRow(s, l, k, hdrs, planDone, lengths, left = { left() }, label = a.label) }
                     }
                     mpdUrl != null -> {
@@ -371,8 +382,14 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         // 6. languages: the evidence in by its time limit, then one plan for the title
         val evidenceIn = HashMap<String, ClaimPlan.Evidence>()
         mpds.forEach { (k, d) -> evidenceIn[k] = d.await() }
-        proofs.forEach { (k, d) -> withTimeoutOrNull(s.evidenceMs + 250) { runCatching { d.await() }.getOrNull() }?.let { evidenceIn[k] = it } }
+        proofs.forEach { (k, d) ->
+            // A late header read runs on past its in-time end; the rows wait no longer than without it.
+            val wait = if (s.lateHeaderMs == null) s.evidenceMs + 250 else ((proofBy[k] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0L) + 250
+            withTimeoutOrNull(wait) { runCatching { d.await() }.getOrNull() }?.let { evidenceIn[k] = it }
+        }
         val plan = s.plan.plan(lists, evidenceIn, files)
+        // This plan covers these files now: an older late re-plan of theirs no longer applies.
+        if (s.lateHeaderMs != null) lists.flatten().forEach { (u, _) -> FileTags.forgetPlan(u) }
         if (plan.fallback) log("$tag claim fallback for ${t.tmdbId}: ${plan.why}; winner ${plan.winner ?: "-"}")
         log("$tag claim ${t.tmdbId} claims=${plan.claims} proven=${plan.proven} fixed=${plan.fixed} fallback=${if (plan.fallback) 1 else 0}")
         planDone.complete(plan)
@@ -380,6 +397,7 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
 
         // 7. rows in ask order, one per source
         val done = jobs.mapValues { it.value.await() }
+        if (s.lateHeaderMs != null) proofs.filterKeys { it !in evidenceIn }.takeIf { it.isNotEmpty() }?.let { replanLate(s, t, lists.toList(), files.toMap(), evidenceIn.toMap(), it, plan, done) }
         val seen = HashSet<String>()
         val out = ArrayList<Resolved>()
         val outLabels = ArrayList<String>()
@@ -424,13 +442,14 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
 
     // ---- session and asks -----------------------------------------------------------------------
 
-    /** Hosts in order: the served seed field (heal.startHost.seedField), the record's own copy, then source.base. */
+    /** Hosts in order: the served seed field (heal.startHost.seedField), the record's own copy, source.base, then source.hosts.walk.list. */
     private fun hostsOf(rec: EngineRecord): List<String> {
         val seed = str(obj(obj(rec.source["heal"])?.get("startHost"))?.get("seedField"))
         val bare = Regex("^https://[A-Za-z0-9.-]+(:\\d{1,5})?$")
         val served = seed?.let { f -> runCatching { deps.config(rec.id, f) }.getOrNull() ?: rec.config?.get(f) }
         val listed = when (served) { is JsonArray -> served.mapNotNull { str(it) }; is JsonPrimitive -> listOfNotNull(str(served)); else -> emptyList() }
-        return (listed.map { it.trimEnd('/') } + listOfNotNull(str(rec.source["base"])?.trimEnd('/')))
+        val walk = (obj(obj(rec.source["hosts"])?.get("walk"))?.get("list") as? JsonArray).orEmpty().mapNotNull { str(it)?.trimEnd('/') }
+        return (listed.map { it.trimEnd('/') } + listOfNotNull(str(rec.source["base"])?.trimEnd('/')) + walk)
             .filter { bare.matches(it) && RelayHosts.publicOrigin(it) == it }.distinct()
     }
 
@@ -550,10 +569,11 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         val plan = planDone.await()
         val (refused, hdrs) = check?.await() ?: (null to hdrs0)
         val h = ClaimPlan.listedHeight(l.quality)
-        val row = base(s, l.url, k, hdrs, s.plan.stamp(listOf(AudioTrack(null, "Audio", true)), planned(s, plan, k, l.stated)),
+        val audio0 = listOf(AudioTrack(null, "Audio", true))
+        val row = base(s, l.url, k, hdrs, s.plan.stamp(audio0, planned(s, plan, k, l.stated)),
             if (h > 0) listOf(Level(height = h, quality = "${h}p")) else emptyList())
             .copy(progressive = true, durationSec = lengths[k]?.takeIf { "mp4Head" in s.durationFrom })
-        Built(if (refused != null) row.copy(segmentRefused = true).also { log("[${s.rec.id}] first bytes refused: http $refused, row sinks") } else row, label)
+        Built(if (refused != null) row.copy(segmentRefused = true).also { log("[${s.rec.id}] first bytes refused: http $refused, row sinks") } else row, label, audio0)
     }
 
     private suspend fun hlsRow(s: Set, l: Listed, k: String, hdrs0: Map<String, String>, planDone: Deferred<ClaimPlan.Plan>, left: () -> Long, label: String): Built = coroutineScope {
@@ -581,16 +601,17 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         val length = if ("mediaPlaylist" in s.durationFrom && media) mediaLength(text) else null
         val row = base(s, l.url, k, hdrs, s.plan.stamp(m.audio, planned(s, plan, k, l.stated)), m.levels.sortedByDescending { it.height })
             .copy(codecs = m.codecs, variantCodecs = m.variantCodecs, subtitles = subs, durationSec = length, videoCodec = codecOf(s, m, l.url))
-        Built(if (refused != null) row.copy(segmentRefused = true).also { log("[${s.rec.id}] first segment refused: http $refused, row sinks") } else row, label)
+        Built(if (refused != null) row.copy(segmentRefused = true).also { log("[${s.rec.id}] first segment refused: http $refused, row sinks") } else row, label, m.audio)
     }
 
     private suspend fun dashRow(s: Set, l: Listed, k: String, mpdUrl: String, m: ClaimPlan.Evidence, hdrs: Map<String, String>,
                                 planDone: Deferred<ClaimPlan.Plan>, label: String): Built {
         val plan = planDone.await()
         if (!m.ok) { log("[${s.rec.id}] MPD source dropped: ${m.error}"); return Built(null, label) }
-        val row = base(s, mpdUrl, k, hdrs, s.plan.stamp(listOf(AudioTrack(null, "Audio", true)), planned(s, plan, k, l.stated)),
+        val audio0 = listOf(AudioTrack(null, "Audio", true))
+        val row = base(s, mpdUrl, k, hdrs, s.plan.stamp(audio0, planned(s, plan, k, l.stated)),
             m.levels.sortedByDescending { it.height }).copy(codecs = m.codecs, dash = true, durationSec = m.durationSec?.takeIf { "mpd" in s.durationFrom })
-        return Built(row, label)
+        return Built(row, label, audio0)
     }
 
     private fun Set.alternateFor(h: Map<String, String>): Map<String, String>? {
@@ -672,6 +693,35 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         if ((first == 403 || first == 429) && alt != null && once(alt) == null) return null to alt
         return first to hdrs
     }
+
+    /**
+     * evidence.lateHeaderMs: the header reads still out when the rows went, awaited without holding them. Once
+     * one lands, the title is planned again with every header in (the same rule, [ClaimPlan.plan]); each row whose
+     * languages that plan changes goes to [FileTags.replan], so the rows on screen and the kept rows take it
+     * (FileTags.applyPlan). A row loses a label only on contrary proof of its own ([ClaimPlan.mayRelabel]).
+     */
+    private fun replanLate(s: Set, t: EngineTitle, lists: List<List<Pair<String, String?>>>, files: Map<String, String?>,
+                           evidenceIn: Map<String, ClaimPlan.Evidence>, waiting: Map<String, Deferred<ClaimPlan.Evidence?>>,
+                           plan: ClaimPlan.Plan, done: Map<String, Built>) {
+        lateScope.launch {
+            val got = HashMap(evidenceIn)
+            waiting.forEach { (k, d) -> runCatching { d.await() }.onFailure { x -> if (x is CancellationException) throw x }.getOrNull()?.let { got[k] = it } }
+            if (got.size == evidenceIn.size) return@launch
+            val late = s.plan.plan(lists, got, files)
+            for ((k, b) in done) {
+                val row = b.row ?: continue
+                val was = languagesOf(row)
+                val lang = late.sources[k]?.language ?: plan.sources[k]?.language.takeIf { late.sources[k] == null }
+                val now = languagesOf(row.copy(audio = s.plan.stamp(b.audio0, lang)))
+                if (now == was || !s.plan.mayRelabel(was, now, got[k])) continue
+                log("[${s.rec.id}] late header plan for ${t.tmdbId}: $k ${was.ifEmpty { listOf("-") }} -> ${now.ifEmpty { listOf("-") }}")
+                FileTags.replan(row.url, now)
+            }
+        }
+    }
+
+    /** A row's languages as the list shows them (OnDeviceResolver.toSource). */
+    private fun languagesOf(r: Resolved): List<String> = com.chitram.app.resolve.OnDeviceResolver.toSource(r, NO_CODECS).languages
 
     /** A file's own header (languages.oneClaimWins.evidence.mp4Head): an entry for the plan when its code is known. */
     private suspend fun mp4Proof(url: String, headers: Map<String, String>, cap: Long, onLength: (Double) -> Unit): ClaimPlan.Evidence? {
@@ -775,6 +825,7 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
 
     companion object {
         private const val NOT_JSON = "not JSON"
+        private val NO_CODECS = com.chitram.app.data.CodecSupport { _, _ -> null }
         private val LATE_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
         /** Per record: the last host that gave rows, the ask list read and when, late rows by title then source key. */

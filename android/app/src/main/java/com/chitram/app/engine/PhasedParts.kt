@@ -39,7 +39,7 @@ object PhasedParts {
     val SERVER_SIDE = listOf("fields.rowText", "sources.partialText", "sources.partialOn", "finish.fileLanguages", "verify.firstSegment.disguised",
         "verify.firstSegment.tracks", "verify.firstSegment.hostGuess", "verify.audioRenditions", "pick.countOtherKinds", "media.route.mpdToHls")
 
-    private val TOP = setOf("engine", "accepts", "base", "heal", "requestHeadersMax", "exactHeaders", "stepRedirects", "session", "statuses",
+    private val TOP = setOf("engine", "accepts", "base", "heal", "hosts", "requestHeadersMax", "exactHeaders", "stepRedirects", "session", "statuses",
         "requests", "sources", "output", "fields", "pick", "playbackHeaders", "subtitles", "media", "languages", "verify", "finish", "late",
         "fileKind", "pageProof")
     private const val HEADERS_CEILING = 16
@@ -86,6 +86,15 @@ object PhasedParts {
         objAt("source.heal", source["heal"])?.let { h ->
             only("source.heal", h, setOf("startHost"))
             h["startHost"]?.let { s -> if (obj(s)?.keys != setOf("seedField") || str(obj(s)?.get("seedField"))?.let { WORD.matches(it) } != true) err("source.heal.startHost", "{ seedField }") }
+        }
+        // hosts.walk: the other addresses, in order, after the seed field and source.base (PhasedRun.hostsOf).
+        objAt("source.hosts", source["hosts"])?.let { h ->
+            only("source.hosts", h, setOf("walk"))
+            objAt("source.hosts.walk", h["walk"])?.let { w ->
+                only("source.hosts.walk", w, setOf("list"))
+                val l = w["list"] as? JsonArray
+                if (l == null || l.size !in 1..4 || !l.all { v -> str(v)?.let { ORIGIN.matches(it) && RelayHosts.publicOrigin(it) == it } == true }) err("source.hosts.walk.list", "1 to 4 https origins")
+            } ?: err("source.hosts.walk", "required")
         }
         val headersMax = whole(source["requestHeadersMax"])?.toInt() ?: StepParts.HEADERS_MAX
         if (source.containsKey("requestHeadersMax") && headersMax !in 1..HEADERS_CEILING) err("source.requestHeadersMax", "a whole number 1 to $HEADERS_CEILING")
@@ -334,7 +343,7 @@ object PhasedParts {
             if (o.containsKey("acrossAnswers") && !isTrue(o["acrossAnswers"])) err("$w.acrossAnswers", "true or absent")
             if (o.containsKey("keepQualityTwins") && str(o["keepQualityTwins"]) != "file") err("$w.keepQualityTwins", "'file'")
             obj(o["evidence"])?.let { e ->
-                for (k in e.keys) if (k !in setOf("mpd", "mp4Head", "timeoutMs")) err("$w.evidence.$k", "unknown field")
+                for (k in e.keys) if (k !in setOf("mpd", "mp4Head", "timeoutMs", "lateHeaderMs")) err("$w.evidence.$k", "unknown field")
                 obj(e["mpd"])?.let { m ->
                     for (k in m.keys) if (k !in setOf("host", "signParams", "codes")) err("$w.evidence.mpd.$k", "unknown field")
                     if (str(m["host"])?.let { HOST.matches(it) } != true) err("$w.evidence.mpd.host", "a host name")
@@ -343,6 +352,12 @@ object PhasedParts {
                 }
                 if (e.containsKey("mp4Head") && !isBool(e["mp4Head"])) err("$w.evidence.mp4Head", "true or false")
                 if (e.containsKey("timeoutMs") && !ms(e["timeoutMs"], 100, 30_000)) err("$w.evidence.timeoutMs", "ms 100 to 30000")
+                // lateHeaderMs: a header read goes on past timeoutMs to this time and re-plans the rows given (PhasedRun.replanLate).
+                if (e.containsKey("lateHeaderMs")) {
+                    val floor = (whole(e["timeoutMs"]) ?: 2_500L) + 1
+                    if (!ms(e["lateHeaderMs"], floor, 60_000)) err("$w.evidence.lateHeaderMs", "ms above timeoutMs, at most 60000")
+                    if (!isTrue(e["mp4Head"])) err("$w.evidence.lateHeaderMs", "only with mp4Head true")
+                }
             } ?: err("$w.evidence", "required")
         }
     }

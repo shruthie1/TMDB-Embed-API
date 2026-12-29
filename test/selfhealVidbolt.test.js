@@ -100,7 +100,10 @@ test('(a) both bases dead: title page names vidbolt.new, validated, adopted; nex
     assert.ok(next, live.calls.map((c) => c.url).join('\n'));
     assert.match(next.url, /^https:\/\/vidbolt\.new\/api\/resolve\?type=movie&id=27205/);
     assert.strictEqual(next.referer, 'https://vidbolt.new/movie/27205');
-    assert.ok(!live.calls.some((c) => /vidbolt\.(xyz|pro)/.test(c.url)), 'the dead bases are not asked');
+    // The adopted host is asked first. With every request failing here, the record's hosts.walk (2026-12-29, the
+    // second VidBolt address as app 1.2.112) then tries its listed hosts, after it.
+    const firstDead = live.calls.findIndex((c) => /vidbolt\.(xyz|pro)/.test(c.url));
+    assert.ok(firstDead === -1 || firstDead > live.calls.findIndex((c) => c.url.startsWith('https://vidbolt.new/')), 'the dead bases only after the adopted host');
     for (const p of ['[heal] multimovies candidate https://vidbolt.new via titlepage', '[heal] multimovies reject vidbolt.pro', '[heal] multimovies adopt https://vidbolt.new via titlepage']) {
         assert.ok(logs.lines.some((l) => l.startsWith(p)), `missing ${p}\n${logs.lines.join('\n')}`);
     }

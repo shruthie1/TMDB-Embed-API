@@ -81,11 +81,12 @@ object FileTags {
     fun planned(url: String): List<String>? = synchronized(planned) { planned[fileKey(url)] }
 
     /**
-     * [s] with its plan languages ([replan]), or [s] itself: only a MultiMovies device row,
-     * never over the file's own tags (file tags beat labels).
+     * [s] with its plan languages ([replan]), or [s] itself: only a device row whose file a late plan
+     * covers (MultiMovies, or an engine record with evidence.lateHeaderMs), never over the file's own
+     * tags (file tags beat labels).
      */
     fun applyPlan(s: Source): Source {
-        if (s.onDevice == null || !s.onDevice.equals(MultiMoviesResolver.NAME, true) || s.languageSource in FILE_SOURCES) return s
+        if (s.onDevice == null || s.languageSource in FILE_SOURCES) return s
         val langs = planned(s.url) ?: return s
         if (s.languages == langs && s.languageSource == PLAN_SOURCE) return s
         return withLanguages(s, langs, PLAN_SOURCE)

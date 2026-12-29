@@ -58,6 +58,8 @@ module.exports = function install(flow) {
             if (!opts.trial) STEPS.configCheck(s0);
             s0.stepCtx = Object.freeze({ ids, trial: Boolean(opts.trial), value: null, as: null, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true) });
             const sess = await STEPS.session(s0, s0.stepCtx);
+            // hosts.walk with a session page: its values belong to its host (st.sessionHost); another host gets its own.
+            if (b.stepKeys && b.stepKeys.walk && s0.rec && s0.rec.source && s0.rec.source.session) { st.sessionHost = s0.run.base; st.sessionsByHost = new Map(); }
             if (sess && sess.notListed) return quietNotListed(s0, sess.notListed);
             if (sess && sess.values) Object.assign(st.values, sess.values);
         }
@@ -110,6 +112,7 @@ module.exports = function install(flow) {
                 Object.assign(stx.values, st.values, { [ask.as]: value });
                 // A move reached by the steps before askEach is adopted by each source at its pick (as the app).
                 if (st.move) stx.move = st.move;
+                if (st.sessionHost) { stx.sessionHost = st.sessionHost; stx.sessionsByHost = st.sessionsByHost; }
                 if (st.titleProof) stx.titleProof = st.titleProof;
             }
             const stepKeys = b.stepKeys || null;
@@ -407,6 +410,7 @@ module.exports = function install(flow) {
                 stx = titleState(s, ids);
                 Object.assign(stx.values, st.values, { [ask.as]: value });
                 if (st.move) stx.move = st.move;
+                if (st.sessionHost) { stx.sessionHost = st.sessionHost; stx.sessionsByHost = st.sessionsByHost; }
                 if (stepsOn) {
                     ph = STEPS.startPhase(s, [value], false);
                     s.stepCtx = ctxOf(stx, value);

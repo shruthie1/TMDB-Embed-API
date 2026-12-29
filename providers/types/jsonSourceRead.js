@@ -62,14 +62,32 @@ module.exports = function install(flow) {
         try { await Promise.race([turn, aborted]); } finally { off(); }
     }
 
-    async function walkHosts(s, ids, st, steps, list) {
-        // heal.startHost (B.startOf): the start host over the config field's seed, then the field's other hosts
-        // before the list, and an envFirst address before all. A verify pin alone, as before.
+    /**
+     * hosts.walk order: the start host over the config field's seed (heal.startHost, B.startOf), then the
+     * field's other hosts before the list, and an envFirst address before all. A verify pin alone, as before.
+     */
+    function walkOrderOf(s, list) {
         const startHost = s.run.blocks.startHost;
         const start = B.startOf(s.rec, s.run.blocks, s.d);
         const pin = s.d.pinnedBase ? s.d.pinnedBase(s.rec.id) : null;
         const env = pin ? null : B.envHost(startHost);
-        let order = K.walkOrder(pin, env || start, [start, ...B.fieldHosts(s.rec, s.d, startHost), ...list]);
+        return K.walkOrder(pin, env || start, [start, ...B.fieldHosts(s.rec, s.d, startHost), ...list]);
+    }
+
+    /** The session page on [host] for this title, once (st.sessionsByHost): its values. */
+    function sessionOn(s, st, host) {
+        if (!st.sessionsByHost.has(host)) {
+            const values = {};
+            const ctx = Object.freeze({ ...s.stepCtx, values });
+            st.sessionsByHost.set(host, STEPS.session(s, ctx).then((r) => ({ ...values, ...((r && r.values) || {}) })));
+        }
+        return st.sessionsByHost.get(host);
+    }
+
+    async function walkHosts(s, ids, st, steps, list) {
+        const order0 = walkOrderOf(s, list);
+        // The host the title's session page ran on goes first: its values ({v.<name>}) belong to it.
+        let order = st.sessionHost && order0.includes(st.sessionHost) ? [st.sessionHost, ...order0.filter((h) => h !== st.sessionHost)] : order0;
         // Wave 4: hostOrder may reorder the hosts, onHost gives values for one host, hostsFailed picks the error.
         const stepsOn = STEPS.on(s);
         if (stepsOn) order = await STEPS.hostOrder(s, s.stepCtx, order);
@@ -84,13 +102,27 @@ module.exports = function install(flow) {
             }
             // P0b A3: the source's own host, so walks that run at once never share one.
             s.run.base = host; s.hostBase = host;
+            // Another host than the session page's: its own page gives its values (once per title and host), as the
+            // device runs the whole title again on the next host (PhasedRun hosts).
+            if (st.sessionsByHost && host !== st.sessionHost) {
+                try { Object.assign(st.values, await sessionOn(s, st, host)); } catch (e) {
+                    if (B.isThrottle(e) || (s.signal && s.signal.aborted)) throw e;
+                    fails.push(`${host}: ${clean(s, String(e && e.message)).slice(0, 80)}`);
+                    errors.push({ host, error: e });
+                    continue;
+                }
+            }
             let f;
             try { f = await findSteps(s, ids, st, steps, {}); } catch (e) {
                 if (B.isThrottle(e) || (e && e.code === 'TEMPLATE_VALUE')) throw e;
                 fails.push(`${host}: ${clean(s, String(e && e.message)).slice(0, 80)}`);
                 errors.push({ host, error: e });
+                // The session's host is up (a 4xx): its values ({v.<name>}) belong to it, so no other host is asked with them.
+                if (host === st.sessionHost && e && e.status > 0 && e.status < 500) break;
                 continue;
             }
+            // The session's host answered: its answer stands, as on one host (no other host gets its values).
+            if (host === st.sessionHost && f.notListed) return f;
             if (f.notListed && f.notHere) { notHere++; continue; }
             if (f.notListed) { fails.push(`${host}: ${f.why || 'not listed'}`); continue; }
             return f;
@@ -517,5 +549,5 @@ module.exports = function install(flow) {
         return rows;
     }
 
-    return { settled, endTurn, waitTurn, walkHosts, subtitleState, subtitleRequest, planOf, readFiles, readMasters, secretDropError, withoutSecretItems };
+    return { settled, endTurn, waitTurn, walkHosts, walkOrderOf, subtitleState, subtitleRequest, planOf, readFiles, readMasters, secretDropError, withoutSecretItems };
 };
