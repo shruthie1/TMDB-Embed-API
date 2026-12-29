@@ -1401,7 +1401,7 @@
    "web": true,
    "apk": true
   },
-  "resolveOn": "server",
+  "resolveOn": "both",
   "needsProxy": {
    "web": true,
    "apk": false
@@ -1409,6 +1409,37 @@
   "client": {
    "race": true,
    "muxedTs": false
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://streams.theneozen.com",
+   "find": {
+    "catalogueLink": {
+     "page": "multimovies",
+     "server": "^gd mirror$",
+     "keyParam": "key",
+     "settings": "mmhub"
+    }
+   },
+   "delegate": {
+    "url": {
+     "movie": "{base}/embed/movie/{imdb}?key={key}",
+     "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
+    },
+    "handTo": [
+     "multimovies",
+     "vidrift",
+     "vidout"
+    ],
+    "directoryOf": "gdmirror",
+    "directoryPlayer": "https://pro.iqsmartgames.com"
+   }
   }
  },
  {
@@ -1421,7 +1452,7 @@
    "web": true,
    "apk": true
   },
-  "resolveOn": "server",
+  "resolveOn": "both",
   "needsProxy": {
    "web": true,
    "apk": false
@@ -1429,6 +1460,40 @@
   "client": {
    "race": true,
    "muxedTs": false
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://rozgarlelo.modiplay.xyz",
+   "find": {
+    "catalogueLink": {
+     "page": "multimovies",
+     "server": "^cineverse$",
+     "settings": "mmhub"
+    }
+   },
+   "pageProof": {
+    "listedMarker": {
+     "pattern": "data-code=\"(?!{tmdb}:)[^\"]+\""
+    }
+   },
+   "delegate": {
+    "url": {
+     "movie": "{base}/embed/tmdb/movie?id={tmdb}",
+     "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
+    },
+    "handTo": [
+     "multimovies",
+     "vidrift",
+     "vidout"
+    ],
+    "directoryOf": "gdmirror"
+   }
   }
  },
  {

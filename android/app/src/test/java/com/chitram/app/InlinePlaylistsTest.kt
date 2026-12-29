@@ -12,6 +12,7 @@ import org.junit.Test
 
 /** Review rev-app 7: the device playlist store is bounded by total size; the playlist being played is never evicted. */
 class InlinePlaylistsTest {
+    @org.junit.Before fun fresh() { InlinePlaylists.clear(); InlinePlaylists.now = System::currentTimeMillis }
     @After fun clear() { InlinePlaylists.clear(); InlinePlaylists.now = System::currentTimeMillis }
 
     private val line = "#EXTINF:6,\nhttps://seg.example.net/0123456789abcdef.ts\n"

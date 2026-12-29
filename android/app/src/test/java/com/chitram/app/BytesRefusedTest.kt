@@ -60,7 +60,10 @@ class BytesRefusedTest {
         // Device VidBolt row: was RERESOLVE (a 5 s VidBolt run giving the same master).
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onError(row("dev", "multimovies", listOf("Telugu"), refused = true, onDevice = "multimovies"), 403, refreshedOnce = false))
         // Unmarked rows keep their recovery.
-        assertEquals(FailPolicy.Action.REFRESH, FailPolicy.onError(row("gd", "gdmirror", listOf("Telugu")), 403, refreshedOnce = false))
+        // App gdcine: GD mirror runs on the device (resolveOn both), so a VM row asks its device twin first,
+        // and after the twin was tried it still refreshes on 403.
+        assertEquals(FailPolicy.Action.DEVICE, FailPolicy.onError(row("gd", "gdmirror", listOf("Telugu")), 403, refreshedOnce = false))
+        assertEquals(FailPolicy.Action.REFRESH, FailPolicy.onError(row("gd", "gdmirror", listOf("Telugu")), 403, refreshedOnce = false, twinTried = true))
         assertEquals(FailPolicy.Action.RERESOLVE, FailPolicy.onError(row("dev", "multimovies", listOf("Telugu"), onDevice = "multimovies"), 403, refreshedOnce = false))
         // Offline still waits: the byte check says nothing about the network.
         assertEquals(FailPolicy.Action.WAIT_ONLINE, FailPolicy.onError(row("gd", "gdmirror", listOf("Telugu"), refused = true), null, refreshedOnce = false, offline = true))

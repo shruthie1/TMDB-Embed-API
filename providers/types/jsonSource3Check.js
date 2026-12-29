@@ -36,7 +36,7 @@ const BUILT = Object.freeze({
     verify: { keys: ['firstSegment'] },
     finish: { keys: ['fileLanguages', 'subtitles'] },
     // Wave 3: delegate, find.catalogueLink, pageProof.listedMarker; checked in jsonSourceDelegate.js.
-    delegate: { keys: ['url'] },
+    delegate: { keys: ['url', 'handTo', 'directoryOf', 'directoryPlayer'] },
     // Wave 3 (jsonSourceSearchCheck.js).
     late: { keys: ['lastGood'] },
 });

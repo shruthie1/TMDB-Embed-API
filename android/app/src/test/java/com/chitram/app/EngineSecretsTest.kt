@@ -127,7 +127,8 @@ class EngineSecretsTest {
         val oldBuiltIn = setOf("mapple", "vaplayer", "castletv", "multimovies", "netmirror", "showsst", "onetouchtv", "vidrift", "vidout", "hubcloud")
         val added = providers.filter { it["source"] != null && (it["id"] as JsonPrimitive).content !in oldServed }
         // multimovies: VidBolt became an engine record on main (e7d28ab); it is built in on the old app.
-        assertEquals(setOf("hubcloud", "onetouchtv", "vidrock", "atlantic", "silverline", "castletv", "multimovies"), added.map { (it["id"] as JsonPrimitive).content }.toSet())
+        // gdmirror, cineverse: hand-over sources served to the app (engine 3), so the old app skips them.
+        assertEquals(setOf("hubcloud", "onetouchtv", "vidrock", "atlantic", "silverline", "castletv", "multimovies", "gdmirror", "cineverse"), added.map { (it["id"] as JsonPrimitive).content }.toSet())
         com.chitram.app.old53ec.EngineRecords.log = {}
         try {
             for (e in added) {

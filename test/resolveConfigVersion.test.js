@@ -7,8 +7,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 
-// App engine (hubcloud, onetouchtv, vidrock sources served): version 15. OneTouchTV app engine limits: version 17. CastleTV source served (GAPS step 11): 16 on its branch; merged as version 18.
-const SHIPPED = { version: 18, digest: '8d9b3734af71df9d' };
+// App engine (hubcloud, onetouchtv, vidrock sources served): version 15. OneTouchTV app engine limits: version 17. CastleTV source served (GAPS step 11): 16 on its branch; merged as version 18. GD Mirror and Cineverse served for the app engine (handTo, mmhub section shipped): 19.
+const SHIPPED = { version: 19, digest: '235c620b789f5a7c' };
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
 

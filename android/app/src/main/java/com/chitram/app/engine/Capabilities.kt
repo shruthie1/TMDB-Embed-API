@@ -31,8 +31,8 @@ object Capabilities {
         "gate" to setOf("coolDown", "throttle", "episodeRequired", "on"),
         "ids" to setOf("imdb", "absoluteEpisode", "on"),
         "hosts" to setOf("followMove", "relays", "badHostMs", "timeoutMarksBad", "walk", "on"),
-        // Wave 3: catalogueLink and listedMarker are known keys. They come only with the server-only `delegate` block,
-        // which stays unknown here, so the app refuses such a record (it cannot run a page's listed services).
+        // Wave 3: catalogueLink and listedMarker come with the `delegate` block, checked and run whole by
+        // HandOverParts / HandOverRun (a source with delegate never reaches this check).
         "find" to setOf("retry", "titleSearch", "catalogueLink", "cacheMs", "on"),
         "decode" to setOf("hook", "into", "secrets", "maxIterations", "body", "on", "field"),
         "pageProof" to setOf("idOnPage", "episodeOnPage", "sameTitle", "idInAddress", "mismatch", "otherEpisodeInPath", "listedMarker", "idCrossCheck", "seasonName", "on"),

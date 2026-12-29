@@ -27,7 +27,8 @@ test('directory quota preserves its published fallback and marks it partial',asy
 test('later GD helper quota retains earlier mirrors and makes no next helper request',async()=>{
  const html='let FinalID="579974";let idType="tmdbid";';let helpers=0;
  const out=await gd.links(html,'https://streams.iqsmartgames.com/embed',{tmdbId:'579974',type:'movie'},
-  {read:async(url)=>{
+  // The page names no player_base: the record's directoryPlayer gives the helper address.
+  {player:'https://pro.iqsmartgames.com',read:async(url)=>{
    if(url.includes('/mymovieapi'))return {status:200,text:JSON.stringify([{slug:'one'},{slug:'two'},{slug:'three'}])};
    helpers++;return helpers===1?{status:200,text:JSON.stringify({sources:{a:'https://mirror.example/e/'},mresult:{a:'movie'}})}:{status:429,text:'quota'};
   }});

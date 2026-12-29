@@ -65,6 +65,9 @@ class ClientCacheTest {
 
     @Before fun setup() {
         MultiMoviesResolver.resetServerState()
+        // These tests drive the compiled VidBolt resolver (mock origin); with MULTIMOVIES in ENGINE_MAY_TAKE the shipped
+        // engine record would take over, so no engine records are served here. The engine path: VidboltEngineReplayTest.
+        com.chitram.app.engine.EngineRecords.use(kotlinx.serialization.json.JsonArray(emptyList()))
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
@@ -93,7 +96,7 @@ class ClientCacheTest {
         ) { clock }
     }
 
-    @After fun stop() = server.shutdown()
+    @After fun stop() { server.shutdown(); com.chitram.app.engine.EngineRecords.use(null) }
 
     /** MultiMovies /api/resolve calls (one resolve asks every server: [perResolve] calls). */
     private fun mmCalls() = hits.count { it.endsWith("/api/resolve") }

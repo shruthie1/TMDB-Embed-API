@@ -3,12 +3,6 @@
   "gaps": {
     "castletv": {
       "web": "source.privateFields (apkSignKey) lives on our server only; closes when the web host holds the key as a setting"
-    },
-    "cineverse": {
-      "app": "record says resolveOn server, so lib/providers/clientDoc.js serves and ships no source: no compiled resolver (not in OnDevice.kt BUILT_IN) and no engine record in ShippedEngineRecords.kt, the app asks our server. Closes when the record says both and the regenerated APK files ship it (work in progress)"
-    },
-    "gdmirror": {
-      "app": "record says resolveOn server, so lib/providers/clientDoc.js serves and ships no source: no compiled resolver (not in OnDevice.kt BUILT_IN) and no engine record in ShippedEngineRecords.kt, the app asks our server. Closes when the record says both and the regenerated APK files ship it (work in progress)"
     }
   }
 }

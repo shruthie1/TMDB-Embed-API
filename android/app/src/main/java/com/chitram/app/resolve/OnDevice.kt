@@ -166,9 +166,37 @@ class OnDeviceResolver(
             otherTitle = { t, i -> names(t, i)?.title },
             // Catalogue sources: title facts as the compiled catalogue resolver gets them (catalogueFacts).
             titleFacts = { t, i -> catalogueFacts(t, i) },
+            // Hand-over sources: a listed service runs through this app's own resolver for it.
+            handOver = { sid, t -> handOverRows(sid, t) },
         )) }
     }
     private fun engineOn(): com.chitram.app.engine.JsonSourceEngine? = engineDefault
+
+    /**
+     * One general hand-over step (HandOverRun): the rows of service [id] for [t] from the resolver this
+     * app runs for that id. Its engine record when [engineFor] gives one (so a service moved to the
+     * engine is taken from there with no change here), else its built-in resolver. Off = no rows.
+     */
+    private suspend fun handOverRows(id: String, t: com.chitram.app.engine.EngineTitle): com.chitram.app.engine.HandOverAnswer {
+        val none = com.chitram.app.engine.HandOverAnswer(emptyList())
+        val cfg = cfgNow()
+        if (!cfg.enabled(id)) return none
+        engineRecord(id)?.let { rec ->
+            return when (val r = engineOn()!!.resolve(rec, t)) {
+                is com.chitram.app.engine.EngineResult.Rows -> com.chitram.app.engine.HandOverAnswer(r.rows, partial = r.rows.any { it.incomplete })
+                is com.chitram.app.engine.EngineResult.NotListed -> com.chitram.app.engine.HandOverAnswer(emptyList(), notListed = true)
+                is com.chitram.app.engine.EngineResult.WrongFilm -> com.chitram.app.engine.HandOverAnswer(emptyList(), notListed = true)
+                is com.chitram.app.engine.EngineResult.Failed -> if (r.titleEmpty) com.chitram.app.engine.HandOverAnswer(emptyList(), titleEmpty = true) else throw StepException(id, r.status ?: 0, r.message)
+            }
+        }
+        val rows = when (id) {
+            MULTIMOVIES -> multimovies?.resolveAll(t.type, t.tmdbId, t.season, t.episode, null, budgetMs = MULTIMOVIES_BUDGET_MS)
+            VIDRIFT -> vidrift?.resolveAll(t.type, t.tmdbId, t.season, t.episode, null, budgetMs = VIDRIFT_BUDGET_MS, cfg = cfg.vidrift)
+            VIDOUT -> vidout?.resolveAll(t.type, t.tmdbId, t.season, t.episode, budgetMs = cfg.vidout.budgetMs, cfg = cfg.vidout)
+            else -> null
+        }
+        return com.chitram.app.engine.HandOverAnswer(rows.orEmpty(), partial = rows.orEmpty().any { it.incomplete })
+    }
 
     /** The served engine record [name] runs, or null for a built-in resolver (or none served). */
     private fun engineRecord(name: String): com.chitram.app.engine.EngineRecord? = engineOn()?.let { engineFor(name, com.chitram.app.engine.EngineRecords.device()) }
@@ -299,7 +327,7 @@ class OnDeviceResolver(
                                       later: MappleResolver.Later?): List<Source> {
         // Play after a details-page prewarm: continue from that work, never a second fetch.
         if (!fresh && kotlin.coroutines.coroutineContext[Prewarming] == null) claimWarm(name, type, id, season, episode, preferred)?.let { w -> return awaitWarm(name, w, later) }
-        engineRecord(name)?.let { return resolveEngine(it, type, id, season, episode, codecs, fresh, title) }
+        engineRecord(name)?.let { return resolveEngine(it, type, id, season, episode, codecs, fresh, title, preferred) }
         if (name == MULTIMOVIES) return resolveMultiMovies(type, id, season, episode, codecs, fresh, originalLang, preferred)
         if (name == VIDRIFT) return resolveVidrift(type, id, season, episode, codecs, fresh, originalLang)
         if (name == VIDOUT || name == HUBCLOUD) return resolveTagged(name, type, id, season, episode, codecs, fresh)
@@ -371,11 +399,11 @@ class OnDeviceResolver(
      * rows (StreamCache.putDevice), never dropping one; [keepHealed] lifts the partial
      * mark once every unheard server answered. Not kept under a replaced config.
      */
-    private fun keepLate(type: String, id: Long, season: Int, episode: Int, preferred: String, rows: List<Source>, lease: ResolveConfigStore.Lease?) {
+    private fun keepLate(type: String, id: Long, season: Int, episode: Int, preferred: String, rows: List<Source>, lease: ResolveConfigStore.Lease?, name: String = MULTIMOVIES) {
         val c = cache ?: return
         if (rows.isEmpty()) return
         val key = StreamCache.key(type, id, season, episode)
-        val put = { c.putDevice(key, MULTIMOVIES, preferred, rows, lease?.fingerprint); android.util.Log.i("Chitram", "[cache] $MULTIMOVIES $type/$id late rows kept: ${rows.size}") }
+        val put = { c.putDevice(key, name, preferred, rows, lease?.fingerprint); android.util.Log.i("Chitram", "[cache] $name $type/$id late rows kept: ${rows.size}") }
         if (lease == null) put() else config.ifCurrent(lease) { put() }
     }
 
@@ -386,12 +414,12 @@ class OnDeviceResolver(
      * expiry stay (StreamCache.healDevice). A 429, timeout, 5xx or failed master never
      * calls this, so those answers stay partial. Not applied under a replaced config.
      */
-    private fun keepHealed(type: String, id: Long, season: Int, episode: Int, preferred: String, anchors: List<String>, rows: List<Source>, lease: ResolveConfigStore.Lease?) {
+    private fun keepHealed(type: String, id: Long, season: Int, episode: Int, preferred: String, anchors: List<String>, rows: List<Source>, lease: ResolveConfigStore.Lease?, name: String = MULTIMOVIES) {
         val c = cache ?: return
         val key = StreamCache.key(type, id, season, episode)
         val heal = {
-            val healed = c.healDevice(key, MULTIMOVIES, preferred, anchors.toSet(), rows, lease?.fingerprint)
-            android.util.Log.i("Chitram", "[cache] $MULTIMOVIES $type/$id ${if (healed) "partial-healed: kept answer complete" else "heal not applied: no partial slot with its rows"}")
+            val healed = c.healDevice(key, name, preferred, anchors.toSet(), rows, lease?.fingerprint)
+            android.util.Log.i("Chitram", "[cache] $name $type/$id ${if (healed) "partial-healed: kept answer complete" else "heal not applied: no partial slot with its rows"}")
         }
         if (lease == null) heal() else config.ifCurrent(lease) { heal() }
     }
@@ -445,14 +473,18 @@ class OnDeviceResolver(
      * step limits. "Not listed" and "wrong film" are clean empties (the breaker closes);
      * a rate limit is skipped for its Retry-After with no miss; any other failure counts.
      */
-    private suspend fun resolveEngine(rec: com.chitram.app.engine.EngineRecord, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, screenTitle: String? = null): List<Source> {
+    private suspend fun resolveEngine(rec: com.chitram.app.engine.EngineRecord, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, screenTitle: String? = null, preferred: String = PREFERRED_DEFAULT): List<Source> {
         val e = engineOn() ?: return emptyList()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(rec.id, titleKey)) return emptyList()
         if (!cfgNow().enabled(rec.id)) return emptyList()
         val title = com.chitram.app.engine.EngineTitle(if (type == "movie") "movie" else "tv", id, season, episode)
+        val lease = kotlin.coroutines.coroutineContext[ResolveLeaseContext]?.value
         return guarded(rec.id, titleKey) {
-            when (val r = kotlinx.coroutines.withContext(ScreenTitle(screenTitle)) { e.resolve(rec, title) }) {
+            // A phased record's late rows and healed answer for this call are kept as the compiled resolver's are.
+            when (val r = kotlinx.coroutines.withContext(ScreenTitle(screenTitle)) { e.resolve(rec, title,
+                onLate = { rows -> keepLate(type, id, season, episode, preferred, rows.map { toSource(it, codecs).copy(incomplete = true) }, lease, rec.id) },
+                onHealed = { anchors, rows -> keepHealed(type, id, season, episode, preferred, anchors, rows.map { toSource(it, codecs) }, lease, rec.id) }) }) {
                 // ENGINE 3: late rows (a later preferred-language row joins here, as mapple's Later does).
                 is com.chitram.app.engine.EngineResult.Rows -> r.rows.map { toSource(it, codecs) }
                 is com.chitram.app.engine.EngineResult.NotListed -> emptyList()
@@ -1134,7 +1166,7 @@ class OnDeviceResolver(
          * engine, or the record skipped as invalid) the compiled resolver runs, as before.
          * Installed apps without this set keep their compiled resolver whatever is served.
          */
-        private val ENGINE_MAY_TAKE = setOf(VIDOUT, VIDRIFT, HUBCLOUD, SHOWSST, ONETOUCH, CASTLE)
+        private val ENGINE_MAY_TAKE = setOf(VIDOUT, VIDRIFT, HUBCLOUD, SHOWSST, ONETOUCH, CASTLE, MULTIMOVIES)
 
         /** The served engine record that runs [name], or null for its built-in resolver (or none served). */
         internal fun engineFor(name: String, served: List<com.chitram.app.engine.EngineRecord>): com.chitram.app.engine.EngineRecord? {

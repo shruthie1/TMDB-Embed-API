@@ -38,9 +38,27 @@ class OldAppRuleTest {
         assertTrue(why, why.contains("secrets") || why.contains("needs engine"))
     }
 
+    /** VidBolt as served (phased parts): 1.2.112 skips it, so its compiled VidBolt resolver runs as before. */
+    @Test fun oldAppStillSkipsMultimovies() {
+        val why = oldSkips("multimovies")
+        assertTrue(why, why.contains("needs engine") || why.contains("source.") || why.contains("secrets"))
+    }
+
     @Test fun oldAppStillSkipsCastletv() {
         val why = oldSkips("castletv")
         assertTrue(why, why.contains("secrets") || why.contains("needs engine"))
+    }
+
+    // GD mirror and Cineverse are served to apps from configVersion 19 (engine 3 hand-over):
+    // 1.2.112 knows no engine 3 and must skip both before any field check.
+    @Test fun oldAppStillSkipsGdmirror() {
+        val why = oldSkips("gdmirror")
+        assertTrue(why, why.contains("needs engine"))
+    }
+
+    @Test fun oldAppStillSkipsCineverse() {
+        val why = oldSkips("cineverse")
+        assertTrue(why, why.contains("needs engine"))
     }
 
 }

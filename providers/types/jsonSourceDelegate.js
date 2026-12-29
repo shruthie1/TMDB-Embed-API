@@ -2,8 +2,9 @@
 /**
  * Engine 3 wave 3 steps: a record whose embed page lists other services, each one
  * resolved by that service's own code. General and opt-in per record; no server name
- * belongs here. Server only: a record that sets them is resolveOn server, and its
- * source is never served.
+ * belongs here. Served to the app, which runs the same steps itself (Android
+ * engine/HandOverRun.kt); handTo and directoryOf say which services and table entry it uses,
+ * directoryPlayer the directory's player origin when its page names none.
  *
  *   delegate.url { movie, tv }  the embed page address, a template of {base} {tmdb} {imdb}
  *                               {season} {episode} {key} (providers/types/template.js).
@@ -28,10 +29,12 @@ const template = require('./template');
 
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
-const DELEGATE_KEYS = Object.freeze(['url', 'on']);
-const LINK_KEYS = Object.freeze(['page', 'server', 'keyParam']);
+const DELEGATE_KEYS = Object.freeze(['url', 'on', 'handTo', 'directoryOf', 'directoryPlayer']);
+const LINK_KEYS = Object.freeze(['page', 'server', 'keyParam', 'settings']);
 const MARKER_KEYS = Object.freeze(['pattern']);
+const SERVICE_ID = /^[a-z][a-z0-9_-]{0,39}$/;
 const KEY_PARAM = /^[A-Za-z0-9_]{1,20}$/;
+const DIRECTORY_PLAYER = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const SERVER_MAX = 200;
 const MARKER_MAX = 300;
 
@@ -45,7 +48,10 @@ function viewOf(rec) {
     const marker = isObj(s.pageProof) && isObj(s.pageProof.listedMarker) ? s.pageProof.listedMarker : null;
     const flat = { base: s.base, directUrls: s.delegate.url, linkFinderServer: link.server,
         ...(link.keyParam !== undefined ? { keyParam: link.keyParam } : {}), cataloguePage: link.page,
-        ...(marker ? { listedPattern: marker.pattern } : {}) };
+        ...(marker ? { listedPattern: marker.pattern } : {}),
+        ...(Array.isArray(s.delegate.handTo) ? { handTo: s.delegate.handTo } : {}),
+        ...(typeof s.delegate.directoryOf === 'string' ? { directoryOf: s.delegate.directoryOf } : {}),
+        ...(typeof s.delegate.directoryPlayer === 'string' ? { directoryPlayer: s.delegate.directoryPlayer } : {}) };
     return { ...rec, type: 'linked', source: flat };
 }
 
@@ -102,6 +108,13 @@ function checkKeys(source, c, { partial = false } = {}) {
                 if (isObj(source.accepts) && source.accepts.tv && typeof u.tv !== 'string') c.err(`${uf}.tv`, 'required: accepts.tv is true');
             }
             if (!partial && !isObj(link)) c.err(f('delegate'), 'needs find.catalogueLink');
+            // The app runs a page's listed services itself (HandOverRun): handTo names the services a listed
+            // link may go to, directoryOf the table entry whose hosts may hold a directory page.
+            if (d.handTo !== undefined && (!Array.isArray(d.handTo) || d.handTo.length < 1 || d.handTo.length > 8
+                || d.handTo.some((x) => typeof x !== 'string' || !SERVICE_ID.test(x)))) c.err(f('delegate.handTo'), '1 to 8 service ids');
+            if (d.directoryOf !== undefined && (typeof d.directoryOf !== 'string' || !SERVICE_ID.test(d.directoryOf))) c.err(f('delegate.directoryOf'), 'a service id');
+            // directoryPlayer: the directory's player origin when its page names none (an https origin, no path).
+            if (d.directoryPlayer !== undefined && (typeof d.directoryPlayer !== 'string' || !DIRECTORY_PLAYER.test(d.directoryPlayer))) c.err(f('delegate.directoryPlayer'), 'an https origin');
         }
     }
     if (link !== undefined && !(link === null && partial)) {
@@ -115,6 +128,8 @@ function checkKeys(source, c, { partial = false } = {}) {
             else { try { new RegExp(link.server, 'i'); } catch (e) { c.err(`${lf}.server`, e.message); } }
             if (link.keyParam !== undefined && (typeof link.keyParam !== 'string' || !KEY_PARAM.test(link.keyParam))) c.err(`${lf}.keyParam`, 'a query field name');
             if (usesKey && link.keyParam === undefined) c.err(`${lf}.keyParam`, 'required: delegate.url uses {key}');
+            // settings: the served config section with the page's settings (the app reads the page from it).
+            if (link.settings !== undefined && NAMES.includes(link.page) && link.settings !== require('../../lib/media/cataloguePage').cataloguePage(link.page).settings) c.err(`${lf}.settings`, `the section of page ${link.page}`);
             if (!partial && !delegated) c.err(lf, 'only with delegate');
         }
     } else if (usesKey && !partial) c.err(f('find.catalogueLink.keyParam'), 'required: delegate.url uses {key}');

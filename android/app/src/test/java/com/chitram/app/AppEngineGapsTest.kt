@@ -54,13 +54,15 @@ class AppEngineGapsTest {
         assertTrue("showsst asIs OK", out.contains("showsst\tasIs\tOK\n"))
         // GAPS step 11: castletv runs on the app engine as served (catalogue parts, CatalogueRun).
         assertTrue("castletv asIs OK", out.contains("castletv\tasIs\tOK\n"))
+        // VidBolt (multimovies) runs on the app engine as served (phased parts, PhasedRun).
+        assertTrue("multimovies asIs OK", out.contains("multimovies\tasIs\tOK\n"))
     }
 
     /** Servers moved to the app engine run their served record as is (no secrets dropped). */
     @Test fun movedServersPassAsServed() {
         val f = listOf(File("../lib/providers/records.json"), File("../../lib/providers/records.json")).first { it.exists() }
         val list = Json.parseToJsonElement(f.readText()).jsonObject.getValue("providers").jsonArray.map { it.jsonObject }
-        for (id in listOf("hubcloud", "vidrock", "onetouchtv", "castletv")) {
+        for (id in listOf("hubcloud", "vidrock", "onetouchtv", "castletv", "multimovies")) {
             val r = list.first { (it["id"] as JsonPrimitive).content == id }
             val res = SourceSpec.check(variant(r, false))
             org.junit.Assert.assertTrue("$id: $res", res is Checked.Ok)

@@ -28,7 +28,14 @@ test('wave 3: the shipped GD mirror and Cineverse records pass the engine check 
         assert.equal(rec.type, 'json-source');
         assert.equal(errorOf(rec), null, id);
         const old = require(`../providers/legacy/${id}.linked.json`).source;
-        assert.deepEqual(D.viewOf(rec).source, Object.fromEntries(['base', 'directUrls', 'linkFinderServer', 'keyParam', 'cataloguePage', 'listedPattern']
+        // handTo and directoryOf name what the old linked source took as fixed: the three child
+        // extractors and the GD mirror table entry (lib/mmhub/linkedResolver.js defaults).
+        const { handTo, directoryOf, directoryPlayer, ...view } = D.viewOf(rec).source;
+        assert.deepEqual(handTo, ['multimovies', 'vidrift', 'vidout'], `${id}: handTo is the old child list`);
+        assert.equal(directoryOf, 'gdmirror', `${id}: directoryOf is the old directory entry`);
+        // directoryPlayer: the GD directory player origin the code once held fixed (gdDirectory.js), now in the record.
+        assert.equal(directoryPlayer, id === 'gdmirror' ? 'https://pro.iqsmartgames.com' : undefined, `${id}: directoryPlayer`);
+        assert.deepEqual(view, Object.fromEntries(['base', 'directUrls', 'linkFinderServer', 'keyParam', 'cataloguePage', 'listedPattern']
             .filter((k) => old[k] !== undefined).map((k) => [k, old[k]])), `${id}: the view equals the old linked source`);
     }
 });
@@ -112,4 +119,39 @@ test('wave 3: the switch back runs the code live before the move on the frozen l
     process.env.PROVIDER_ENGINE_LEGACY = 'gdmirror';
     try { assert.equal(registry.engineOf('gdmirror'), 'legacy'); } finally { if (prev === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = prev; }
     assert.equal(registry.providerInfo('gdmirror').file, 'custom:gdmirror');
+});
+
+// The GD directory player address is a record field (R6, R7): the engine reads it from the record,
+// a changed record address is used, and a record without it skips that helper step without a throw.
+const gd = require('../lib/mmhub/gdDirectory');
+const gdPage = 'https://dir.example/embed/movie/tt0000001';
+const gdCtx = { tmdbId: '1', type: 'movie', imdbId: 'tt0000001' };
+const gdHtml = 'let FinalID="tt0000001";let idType="imdbid";let myKey="k";let api_url="dir.example";';
+const gdRead = (calls) => async (url, opts = {}) => { calls.push(url); return url.includes('/mymovieapi')
+    ? { status: 200, text: '[{"fileslug":"f1"}]' }
+    : { status: 200, text: JSON.stringify({ sources: { a: 'https://vidout.example/embed/' }, mresult: { a: 'tt0000001' } }) }; };
+
+test('directoryPlayer: the record address is handed to the walk; a changed address is used', async () => {
+    linked._reset();
+    const seen = [];
+    const delegate = { read: listedPage('https://embed.link.example/m/tt0000001?key=k1'), imdbOf: async () => 'tt0000001',
+        resolveLinked: async (url, ctx, opts) => { seen.push(opts.directoryPlayer); return [{ url: 'https://cdn.link.example/a.m3u8', provider: 'demolink' }]; } };
+    const rec = delegateRecord({}, { delegate: { ...delegateRecord().source.delegate, directoryPlayer: 'https://player.changed.example' } });
+    assert.equal(errorOf(rec), null);
+    await jsonSource.create(rec, { deps: { delegate } }).resolve(ctxFor(null, { type: 'movie', tmdbId: '1' }));
+    assert.deepEqual(seen, ['https://player.changed.example']);
+    linked._reset();
+    const calls = [];
+    const links = await gd.links(gdHtml, gdPage, gdCtx, { read: gdRead(calls), player: 'https://player.changed.example' });
+    assert.equal(calls[1], 'https://player.changed.example/embedhelper2.php');
+    assert.equal(links[0].url, 'https://vidout.example/embed/tt0000001');
+    assert.match(errorOf(delegateRecord({}, { delegate: { ...delegateRecord().source.delegate, directoryPlayer: 'http://x.example/p' } })), /source\.delegate\.directoryPlayer: an https origin/);
+});
+
+test('directoryPlayer: absent in the record and on the page, the helper step is skipped, no throw', async () => {
+    const calls = [];
+    const links = await gd.links(gdHtml, gdPage, gdCtx, { read: gdRead(calls) });
+    assert.deepEqual(calls.map((u) => new URL(u).pathname), ['/mymovieapi']);
+    assert.equal(links.length, 0);
+    assert.equal(links.upstreamError, 'GD directory discovery incomplete');
 });

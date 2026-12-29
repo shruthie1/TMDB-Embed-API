@@ -94,18 +94,20 @@ class DeviceFirstTest {
 
     /** (c) VM-required providers are still asked of the VM: VM up sends the call, and its rows are kept. */
     @Test fun vmRequiredProviderStillAskedOfVm() = runBlocking {
+        // App gdcine: every shipped server now runs on the phone (cineverse was the example); "vmonlyfx"
+        // stands for a server only the VM serves, which the phone cannot resolve.
         assertEquals("[route] vm-required: VM asked for providers the phone cannot resolve", StartRace.routeLines(emptyList(), vmAsked = true).single())
         // Device has nothing good: the race takes the VM's answer.
-        val vm = async { delay(200); listOf(row("v", "cineverse", "Telugu", device = false)) }
+        val vm = async { delay(200); listOf(row("v", "vmonlyfx", "Telugu", device = false)) }
         val dev = async { delay(50); listOf(row("h", "mapple", "Hindi")) }
         val first = StartRace().firstMany(vm, listOf(dev), "Telugu")
         assertFalse(first.backendPending)
         assertEquals(listOf("v"), first.backend.map { it.id })
         // A late VM row of a provider the phone cannot resolve always joins.
-        val (kept, dropped) = StartRace.dropVmDupes(listOf(row("t", "CastleTV", "Telugu")), listOf(row("v", "cineverse", "Telugu", device = false)))
+        val (kept, dropped) = StartRace.dropVmDupes(listOf(row("t", "CastleTV", "Telugu")), listOf(row("v", "vmonlyfx", "Telugu", device = false)))
         assertEquals(listOf("v"), kept.map { it.id })
         assertTrue(dropped.isEmpty())
-        assertEquals(listOf("[route] cineverse vm-required rows=1"), StartRace.vmRequiredLines(kept + row("c2", "CastleTV", "Telugu", device = false)))
+        assertEquals(listOf("[route] vmonlyfx vm-required rows=1"), StartRace.vmRequiredLines(kept + row("c2", "CastleTV", "Telugu", device = false)))
         // The start path still sends the VM call when its breaker is closed.
         val src = vmSource()
         assertTrue(src.contains("val vm = if (vmDown) null else viewModelScope.async {"))

@@ -418,11 +418,10 @@ class AppEngineDeviceTest {
      * Served records this app is told to run but refuses. Each runs its compiled resolver instead.
      * showsst passes since the step parts (StepParts, StepPartsRun; REPLAY-showsst.md 0 lost).
      * onetouchtv passes since the wave 3 search keys (SearchSteps; REPLAY-onetouchtv.md 0 lost).
-     * multimovies (VidBolt, an engine record on the server since e7d28ab) uses step fields this app engine
-     * lacks (session, stepRedirects, exactHeaders): refused, so the compiled VidBolt resolver runs as before
-     * (MULTIMOVIES is not in OnDevice.ENGINE_MAY_TAKE either).
+     * multimovies (VidBolt) passes since the phased parts (PhasedParts, PhasedRun; REPLAY-multimovies.md 0 lost)
+     * and runs on the engine on the device (MULTIMOVIES in OnDevice.ENGINE_MAY_TAKE).
      */
-    private val knownRefused = setOf("multimovies")
+    private val knownRefused = emptySet<String>()
 
     @Test fun step4EveryRecordTheAppIsToldToRunPassesTheCheck() {
         val toRun = servedList().filter { e ->
@@ -629,5 +628,46 @@ class AppEngineDeviceTest {
         assertTrue("the site was asked by the on-screen title: ${rp.requests.take(5)}", rp.requests.any { r -> java.net.URLDecoder.decode(r, "UTF-8").contains(onScreen!!, ignoreCase = true) })
         assertTrue("rows found: ${rows.size} misses=${rp.misses.take(3)}", rows.isNotEmpty() && rows.all { it.onDevice == "onetouchtv" })
         assertTrue("only refused attempts reached our hosts", rp.requests.none { r -> ourHostNames.any { r.contains(it) } })
+    }
+
+    // ---- VidBolt (multimovies): phased parts, shipped record, our server and the static copy refused ----
+
+    /**
+     * Owner rule R1: nothing saved, both config fetches refused, so the record is the one shipped in the APK; no TMDB
+     * key and no title facts are given to the engine. The engine runs the shipped record against the recorded RRR case
+     * (~/.chitram-fixtures/w4-multimovies/cases/base-rrr, read at test time) and finds rows; nothing reaches our hosts.
+     */
+    @Test fun ownerRuleMultimoviesFindsRowsFromTheShippedRecordWithBothOurHostsRefused() = runBlocking {
+        val c = PhasedCassette.case("w4-multimovies/cases/base-rrr")
+        org.junit.Assume.assumeTrue("no multimovies cassette", c != null)
+        com.chitram.app.engine.PhasedRun.clearState()
+        EngineRecords.use(null)
+        com.chitram.app.engine.ServedConfig.use("{}")
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val client = refusingOurHosts(c!!.client, seen)
+        val store = ResolveConfigStore(client, com.chitram.app.data.Api.VM + ResolveConfigStore.PATH, MemoryKeyValue(),
+            remoteUrl = com.chitram.app.data.Api.BASE + ResolveConfigStore.REMOTE_PATH)
+        store.refresh()
+        assertEquals("both config fetches refused", 2, seen.size)
+        assertEquals("settings are the shipped ones", ResolveConfigStore.FROM_BUILTIN, store.source())
+        assertTrue("multimovies ships and runs: ${EngineRecords.skipped()}", "multimovies" in deviceIds())
+        assertTrue("multimovies runs on the engine", OnDeviceResolver.engineFor("multimovies", EngineRecords.device()) != null)
+        seen.clear()
+        val rec = EngineRecords.device().first { it.id == "multimovies" }
+        // The device path: OnDeviceResolver hands multimovies to the engine (no title given, no TMDB key).
+        val od = OnDeviceResolver(com.chitram.app.data.Api(client), store, MemoryKeyValue().let { kv -> MappleResolver(client, HostBook(kv), kv) }, VaplayerResolver(client, HostBook(MemoryKeyValue())) { null }, { _, _ -> null })
+        val deviceRows = od.resolveAll("multimovies", "movie", 579974, 0, 0, noCodecs, fresh = true)
+        assertTrue("device rows from the engine: ${deviceRows.size}", deviceRows.isNotEmpty() && deviceRows.all { it.onDevice == "multimovies" })
+        assertTrue("device: nothing reached our hosts: $seen", seen.isEmpty())
+        com.chitram.app.engine.PhasedRun.clearState()
+        // No title facts: no imdb id, no runtime, no title (first start, empty settings).
+        val engine = JsonSourceEngine(client, EngineDeps(imdbOf = { _, _ -> null }, runtimeMinutes = { null }))
+        val out = engine.resolve(rec, com.chitram.app.engine.EngineTitle("movie", 579974))
+        assertTrue("rows: $out misses=${c.misses.take(5)}", out is com.chitram.app.engine.EngineResult.Rows && out.rows.isNotEmpty())
+        val rows = (out as com.chitram.app.engine.EngineResult.Rows).rows
+        println("[multimovies] ${rows.size} rows: " + rows.joinToString(" | ") { "${it.audio.mapNotNull { a -> a.language }}${if (it.progressive) " file" else ""}${if (it.segmentRefused) " refused" else ""}" })
+        assertTrue("Telugu found", rows.any { r -> r.audio.any { it.language == "Telugu" } })
+        assertTrue("nothing reached our hosts: $seen", seen.isEmpty())
+        assertTrue("only the site and its file hosts were asked", c.requests.none { r -> ourHostNames.any { r.contains(it) } })
     }
 }

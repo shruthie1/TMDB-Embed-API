@@ -177,4 +177,7 @@ object ServedConfig {
 
     /** Field [field] of record [id]'s section (served, else shipped), or null. */
     fun field(id: String, field: String): JsonElement? = (doc[id] as? JsonObject)?.get(field) ?: (shipped[id] as? JsonObject)?.get(field)
+
+    /** Field [field] of record [id]'s section as this APK ships it, or null. */
+    fun shippedField(id: String, field: String): JsonElement? = (shipped[id] as? JsonObject)?.get(field)
 }

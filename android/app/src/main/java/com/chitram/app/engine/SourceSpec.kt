@@ -139,6 +139,10 @@ object SourceSpec {
         val err: (String, String) -> Unit = { f, e -> errors.add("$f: $e") }
         // Catalogue parts (engine 3): their own whitelist (CatalogueParts.check).
         if (engine != null && engine >= 3 && CatalogueParts.runs(source)) CatalogueParts.check(source, err)
+        // Hand-over parts (engine 3): their own whitelist (HandOverParts.check).
+        else if (engine != null && engine >= 3 && HandOverParts.runs(source)) HandOverParts.check(source, err)
+        // Phased parts (engine 3): a page session and phased asks, their own whitelist (PhasedParts.check).
+        else if (engine != null && engine >= 3 && PhasedParts.runs(source)) PhasedParts.check(source, err)
         else if (engine != null && engine >= 2) { checkSourceV2(source, engine.toInt(), err); checkRecordV2(entry, source, err) }
         else checkSource(source, err)
         if (errors.isNotEmpty()) return Checked.Invalid(id, errors)

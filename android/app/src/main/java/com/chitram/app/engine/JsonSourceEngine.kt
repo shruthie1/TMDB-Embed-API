@@ -61,6 +61,8 @@ class EngineDeps(
      * the same values the compiled resolvers read. Default: the served document (ServedConfig).
      */
     val config: (id: String, field: String) -> JsonElement? = { id, field -> ServedConfig.field(id, field) },
+    /** The sections this APK ships (the built-in values), read where a step matches built-in entries first. */
+    val builtInConfig: (id: String, field: String) -> JsonElement? = { id, field -> ServedConfig.shippedField(id, field) },
     /**
      * Wave 3 pageProof.idCrossCheck: the TMDB id of a catalogue row's own title and year (kind "movie" or
      * "tv"), or null when unknown. Null passes the row (inconclusive never rejects, as Node's check).
@@ -70,6 +72,11 @@ class EngineDeps(
     val otherTitle: suspend (type: String, tmdbId: Long) -> String? = { _, _ -> null },
     /** Catalogue sources (CatalogueRun): the title facts to search by, or null when unknown. */
     val titleFacts: suspend (type: String, tmdbId: Long) -> TitleFacts? = { _, _ -> null },
+    /**
+     * Hand-over sources (HandOverRun): the rows of service [id] for the title, from the app's own
+     * resolver for it (its engine record, else its built-in resolver). Default: none.
+     */
+    val handOver: suspend (id: String, title: EngineTitle) -> HandOverAnswer = { _, _ -> HandOverAnswer(emptyList()) },
 )
 
 /** One engine run's answer. Only [Failed] is a provider failure; the rest never count toward a breaker. */
@@ -340,20 +347,25 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         var host: String? = null
     }
 
-    /** Never throws but for cancellation. */
-    suspend fun resolve(rec: EngineRecord, title: EngineTitle): EngineResult {
+    /**
+     * Never throws but for cancellation. [onLate] and [onHealed]: a phased record's late rows and
+     * healed partial answer for this call, delivered after it returned (other kinds never call them).
+     */
+    suspend fun resolve(rec: EngineRecord, title: EngineTitle, onLate: ((List<Resolved>) -> Unit)? = null,
+                        onHealed: ((List<String>, List<Resolved>) -> Unit)? = null): EngineResult {
         // Wave 3 late.lastGood: around the whole title; off = one plain run.
         val lg = (if (versionOf(rec.source) >= 3) SearchSteps.settingsOf(Capabilities.deviceView(rec.source))?.lastGood else null)
-            ?: return resolveOnce(rec, title)
+            ?: return resolveOnce(rec, title, onLate, onHealed)
         val t = title.copy(type = if (title.type == "movie") "movie" else "tv")
         val secrets = ((rec.source["decode"] as? JsonObject)?.get("secrets") as? JsonArray).orEmpty().mapNotNull { it.str() }
             .map { EngineSecrets.secretValue(rec, it, deps.config) }
         val key = SearchSteps.cacheKey(rec.id, (rec.source["base"].str() ?: "") + " ${t.type}:${t.tmdbId}:${t.season}:${t.episode}", secrets)
         val lastStep = (rec.source["requests"] as? JsonArray)?.lastOrNull()?.let { (it as? JsonObject)?.get("name").str() }
-        return lastGood.around(key, lg, lastStep, deps.now, { m -> android.util.Log.i("Chitram", "[${rec.id}] $m") }) { resolveOnce(rec, title) }
+        return lastGood.around(key, lg, lastStep, deps.now, { m -> android.util.Log.i("Chitram", "[${rec.id}] $m") }) { resolveOnce(rec, title, onLate, onHealed) }
     }
 
-    private suspend fun resolveOnce(rec: EngineRecord, title: EngineTitle): EngineResult {
+    private suspend fun resolveOnce(rec: EngineRecord, title: EngineTitle, onLate: ((List<Resolved>) -> Unit)? = null,
+                                    onHealed: ((List<String>, List<Resolved>) -> Unit)? = null): EngineResult {
         val source = rec.source
         val type = if (title.type == "movie") "movie" else "tv"
         val t = title.copy(type = type)
@@ -364,8 +376,12 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             val required = (source["gate"] as? JsonObject)?.containsKey("episodeRequired") == true && versionOf(source) >= 3
             return if (required) EngineResult.Rows(emptyList()) else EngineResult.NotListed()
         }
+        // Hand-over parts: an embed page whose listed services build the rows runs whole in HandOverRun.
+        if (versionOf(source) >= 3 && HandOverParts.runs(source)) return HandOverRun(client, deps).resolve(rec, t)
         // Catalogue parts: a session plus a catalogue search runs whole in CatalogueRun.
         if (versionOf(source) >= 3 && CatalogueParts.runs(source)) return CatalogueRun(client, deps).resolve(rec, t)
+        // Phased parts: a page session plus phased asks runs whole in PhasedRun.
+        if (versionOf(source) >= 3 && PhasedParts.runs(source)) return PhasedRun.of(client, deps).resolve(rec, t, onLate, onHealed)
         // Step parts: a source whose rows are built from its answer runs whole in StepPartsRun.
         if (versionOf(source) >= 3 && StepParts.runs(source)) return StepPartsRun(client, deps).resolve(rec, t)
         // Engine defaults, then source.budgetMs / stepTimeoutMs, then record limits (SourceSpec.limits).
@@ -2445,6 +2461,39 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
         /** Body size rule per request: cut (bytes) or refuse (text over the cap). */
         internal class Limit(val max: Int, val cut: Boolean)
+        /** Refuses a plain-http or private-IP address, on every call and every hop OkHttp follows (Node fetchPublic). */
+        private val PUBLIC_ONLY = Interceptor { chain ->
+            val u = chain.request().url
+            if (!u.isHttps) throw IOException("refused address: https only")
+            if ((IPV4.matches(u.host) || ':' in u.host) && !publicAddress(java.net.InetAddress.getByName(u.host)))
+                throw IOException("refused address: private address")
+            chain.proceed(chain.request())
+        }
+
+        /**
+         * The engine's guard for a sub-run's own reads (HandOverRun, CatalogueRun, PhasedRun, StepPartsRun), as
+         * Node fetchPublic: https only and public addresses on every hop (IP literal checked, names through a
+         * DNS guard), and every body bounded at [Grammar.TEXT_MAX] unless the request sets its own Limit.
+         * [cutBodies]: a longer body is cut at the bound (media reads); otherwise it is an error (pages, JSON).
+         */
+        internal fun guarded(client: OkHttpClient, cutBodies: Boolean = false): OkHttpClient {
+            val defaultLimit = Interceptor { chain ->
+                val r = chain.request()
+                chain.proceed(if (r.tag(Limit::class.java) != null) r else r.newBuilder().tag(Limit::class.java, Limit(Grammar.TEXT_MAX, cut = cutBodies)).build())
+            }
+            return client.newBuilder()
+                .dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<java.net.InetAddress> {
+                        val all = client.dns.lookup(hostname)
+                        if (all.any { !publicAddress(it) }) throw UnknownHostException("engine private address rejected")
+                        return all
+                    }
+                })
+                .apply { interceptors().add(0, BOUND); interceptors().add(0, defaultLimit); interceptors().add(0, PUBLIC_ONLY) }
+                .addNetworkInterceptor(PUBLIC_ONLY)
+                .build()
+        }
+
         private val BOUND = Interceptor { chain ->
             val limit = chain.request().tag(Limit::class.java)
             val response = chain.proceed(chain.request())

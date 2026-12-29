@@ -32,7 +32,8 @@ import java.util.concurrent.TimeUnit
  * only the first ask's failure is the run's failure.
  */
 class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
-    private val base = client
+    /** The engine guard (https, public address); media reads cut at the bound, not refused. */
+    private val base = JsonSourceEngine.guarded(client, cutBodies = true)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private class Host(val origin: String, val front: String?)

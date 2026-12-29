@@ -173,11 +173,15 @@ class Engine3Step1Test {
         // Engine 3 section 2: the built blocks are checked by their own rules; a block not built
         // is an unknown field, as any other key (wave 0 fault 8: no hand-kept not-built list).
         // Wave 2: "languages" is built (keys.md W4, W14, W15, W22).
-        val notBuilt = setOf("session", "delegate", "throttle", "playback")
-        assertEquals(blocks.toSet(), com.chitram.app.engine.Capabilities.BUILT + notBuilt)
+        val notBuilt = setOf("session", "throttle", "playback")
+        // App gdcine: "delegate" is built as hand-over parts, checked whole by their own rules (HandOverParts.check).
+        val handOver = setOf("delegate")
+        assertEquals(blocks.toSet(), com.chitram.app.engine.Capabilities.BUILT + notBuilt + handOver)
         for (k in blocks) {
             val got = SourceSpec.check(withSourceKey(base3, k, JsonObject(emptyMap())))
             if (k in notBuilt) assertEquals(Checked.Invalid("fx3", listOf("source.$k: unknown field")), got)
+            else if (k in handOver) assertTrue("$k: $got", got is Checked.Invalid && "source.$k: unknown field" !in got.errors &&
+                got.errors.any { it.startsWith("source.$k.") })
             else assertTrue("$k: $got", got is Checked.Ok || (got is Checked.Invalid && "source.$k: unknown field" !in got.errors))
             // Engine 2 is unchanged: the same key is unknown there.
             assertEquals(Checked.Invalid("fx3", listOf("source.$k: unknown field")),

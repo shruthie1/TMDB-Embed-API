@@ -148,11 +148,13 @@ test('the derivation is not empty-handed: a made-up change shows up as a gap', (
   assert.ok(!('multimovies' in appGaps(recs, sets)));
   assert.match(appGaps(recs, fewer, none).multimovies, /not shipped/);
   assert.equal('multimovies' in appGaps(recs, fewer, shipped), false, 'the shipped multimovies record runs on the device');
-  // A record moved to the device and shipped (the VidBolt, GD Mirror, Cineverse work) leaves the list by itself.
-  const moved = recs.map((r) => (r.id === 'gdmirror' ? { ...r, resolveOn: 'both' } : r));
-  assert.match(appGaps(moved, sets, shipped).gdmirror || '', /not shipped/);
-  const gdShipped = { records: new Map([...shipped.records, ['gdmirror', moved.find((r) => r.id === 'gdmirror')]]), sections: shipped.sections };
-  assert.equal('gdmirror' in appGaps(moved, sets, gdShipped), false);
+  // A record moved to the device and shipped (the GD Mirror, Cineverse work) leaves the list by itself;
+  // the same record without its shipped copy is a gap again.
+  const gd = recs.find((r) => r.id === 'gdmirror');
+  assert.ok(gd && gd.resolveOn !== 'server' && shipped.records.has('gdmirror'), 'GD Mirror is moved to the device and shipped');
+  assert.equal('gdmirror' in appGaps(recs, sets, shipped), false);
+  const gdNotShipped = { records: new Map([...shipped.records].filter(([id]) => id !== 'gdmirror')), sections: shipped.sections };
+  assert.match(appGaps(recs, sets, gdNotShipped).gdmirror || '', /not shipped/);
   // Shipped rules: a secret the shipped section lacks, a server-only secret, a private field with no compiled value.
   const vr = shipped.records.get('vidrock');
   assert.ok(vr && vr.source.secrets, 'vidrock ships with a public secret');

@@ -1,5 +1,5 @@
 {
-  "configVersion": 18,
+  "configVersion": 19,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",
@@ -1924,7 +1924,7 @@
         "web": true,
         "apk": true
       },
-      "resolveOn": "server",
+      "resolveOn": "both",
       "needsProxy": {
         "web": true,
         "apk": false
@@ -1997,14 +1997,22 @@
           "catalogueLink": {
             "page": "multimovies",
             "server": "^gd mirror$",
-            "keyParam": "key"
+            "keyParam": "key",
+            "settings": "mmhub"
           }
         },
         "delegate": {
           "url": {
             "movie": "{base}/embed/movie/{imdb}?key={key}",
             "tv": "{base}/embed/tv/{tmdb}/{season}/{episode}?key={key}"
-          }
+          },
+          "handTo": [
+            "multimovies",
+            "vidrift",
+            "vidout"
+          ],
+          "directoryOf": "gdmirror",
+          "directoryPlayer": "https://pro.iqsmartgames.com"
         }
       }
     },
@@ -2021,7 +2029,7 @@
         "web": true,
         "apk": true
       },
-      "resolveOn": "server",
+      "resolveOn": "both",
       "needsProxy": {
         "web": true,
         "apk": false
@@ -2086,7 +2094,8 @@
         "find": {
           "catalogueLink": {
             "page": "multimovies",
-            "server": "^cineverse$"
+            "server": "^cineverse$",
+            "settings": "mmhub"
           }
         },
         "pageProof": {
@@ -2098,7 +2107,13 @@
           "url": {
             "movie": "{base}/embed/tmdb/movie?id={tmdb}",
             "tv": "{base}/embed/tmdb/tv?id={tmdb}&s={season}&e={episode}"
-          }
+          },
+          "handTo": [
+            "multimovies",
+            "vidrift",
+            "vidout"
+          ],
+          "directoryOf": "gdmirror"
         }
       }
     },

@@ -177,7 +177,7 @@ data class DeviceRepairConfig(
 }
 
 data class ResolveConfig(
-    val version: Int = 18,
+    val version: Int = 19,
     val ttlSec: Long = 300L,
     val mapple: MappleConfig = MappleConfig(),
     val vaplayer: VaplayerConfig = VaplayerConfig(),

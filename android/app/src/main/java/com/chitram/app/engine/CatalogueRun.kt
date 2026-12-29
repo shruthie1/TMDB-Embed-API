@@ -63,7 +63,8 @@ class TitleFacts(
  * Values never logged: the session value, the key part, private fields. No server names here.
  */
 class CatalogueRun(client: OkHttpClient, private val deps: EngineDeps) {
-    private val base = client
+    /** Catalogue and title pages: read only through the engine guard (https, public address, bounded body). */
+    private val base = JsonSourceEngine.guarded(client)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** A failed ask: [status] when the host answered, else null. */
