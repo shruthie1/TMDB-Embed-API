@@ -71,11 +71,12 @@ class OneTouchEngineReplayTest {
         } catch (e: Throwable) { Ran("failed", (e.message ?: e.javaClass.simpleName).take(120), emptyList(), rp.requests) }
     }
 
-    private fun engine(c: Wave1Replay.Cassette, rec: EngineRecord, t: EngineTitle, wrap: (okhttp3.OkHttpClient) -> okhttp3.OkHttpClient = { it }): Ran {
+    private fun engine(c: Wave1Replay.Cassette, rec: EngineRecord, t: EngineTitle, wrap: (okhttp3.OkHttpClient) -> okhttp3.OkHttpClient = { it },
+                       idOf: (suspend (String, Int?, String) -> Long?)? = null): Ran {
         val rp = Wave1Replay.Replay(c)
         val client = wrap(rp.client)
         val deps = EngineDeps(imdbOf = { _, _ -> c.imdb }, runtimeMinutes = { c.runtime }, now = { c.startMs }, titleInfo = { _, _ -> c.titleYear },
-            config = { id, f -> AppServersReplay.section(id)[f] }, titleIdOf = titleIdOf(c))
+            config = { id, f -> AppServersReplay.section(id)[f] }, titleIdOf = idOf ?: titleIdOf(c))
         val r = try { runBlocking { JsonSourceEngine(client, deps).resolve(rec, t) } } catch (e: Throwable) { return Ran("threw", e.toString().take(120), emptyList(), rp.requests) }
         return when (r) {
             is EngineResult.Rows -> Ran("rows", null, r.rows.map { row(it, it.quality ?: "Auto", it.progressive) }, rp.requests)
@@ -103,6 +104,29 @@ class OneTouchEngineReplayTest {
     @Test fun servedRecordPassesTheAppCheck() {
         val c = SourceSpec.check(served())
         assertTrue("onetouchtv: $c", c is Checked.Ok)
+    }
+
+    /** App risk 4 and 5 (AppRiskTest): engine rows carry only the User-Agent; a row whose own title gives another TMDB id is not taken and no detail is read. */
+    @Test fun appRiskHeadersAndOtherTmdbId() {
+        val root = File(System.getProperty("user.home"), ".chitram-fixtures/wave3-onetouch")
+        assumeTrue("no onetouchtv cassettes", root.isDirectory)
+        val rec = (SourceSpec.check(served()) as Checked.Ok).record
+        var rows = 0; var checked = 0
+        val bad = ArrayList<String>()
+        for (d in listOf("cases", "cases-h")) for (dir in File(root, d).listFiles().orEmpty().filter { File(it, "cassette.json.gz").isFile }.sortedBy { it.name }) {
+            val c = Wave1Replay.Cassette(File(dir, "cassette.json.gz"))
+            val base = engine(c, rec, c.title)
+            for (x in base.rows) { rows++; if (x.headers != mapOf("User-Agent" to "Mozilla/5.0")) bad += "$d/${dir.name} ${x.headers}" }
+            if (base.rows.isEmpty()) continue
+            val other = engine(c, rec, c.title, idOf = { _, _, _ -> c.title.tmdbId + 1 })
+            println("RISK5 onetouch $d/${dir.name}: rows ${base.rows.size}, other id -> ${other.outcome} rows ${other.rows.size}, detail reads ${other.requests.count { "/detail" in it }}")
+            assertTrue("$d/${dir.name}: ${other.outcome}", other.rows.isEmpty() && other.outcome == "notListed")
+            assertEquals("$d/${dir.name}: no detail read", 0, other.requests.count { "/detail" in it })
+            checked++
+        }
+        println("RISK4 onetouch rows=$rows bad=$bad checked=$checked")
+        assertTrue("rows seen", rows > 0 && checked > 0)
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
     }
 
     @Test fun engineEqualsCompiledOnEveryCase() {
