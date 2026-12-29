@@ -77,6 +77,7 @@ object FileTags {
         synchronized(planned) { planned[fileKey(url)] = languages }
         planChanges.update { it + 1 }
     }
+    fun forgetPlan(url: String) = synchronized(planned) { planned.remove(fileKey(url)) }
     fun planned(url: String): List<String>? = synchronized(planned) { planned[fileKey(url)] }
 
     /**
