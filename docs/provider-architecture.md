@@ -1,14 +1,15 @@
 # Provider architecture
 
 Status: APPROVED by the owner 2026-12-25, with weighted ordering (section 6). Written on commit c48d117.
-Checked against the code on commit 490c4af (2026-12-29): sections 3, 5, 6 and 10 now say what the code does.
+Checked against the code on commit f7a139e (2026-12-29): sections 3, 4, 5, 10, 11 and 12 say what the code does.
 Evidence is static reading unless a line says measured.
 
 ## Decision in short
 
 - Each provider has one record. Server, web, APK and admin read that record.
 - Each provider has one entry point, `resolve(ctx)`, and returns one kind of answer.
-- Working stream-finding code stays. It moves behind the new entry point, one provider at a time.
+- Working stream-finding code stayed until its server moved to the engine, one server at a time. On f7a139e every
+  server but NetMirror, Mapple and VaPlayer is a `json-source` record, on the server, the web host and the app.
 - Old APKs keep today's `/api/resolve-config` format.
 
 ## 1. Provider record
@@ -89,22 +90,24 @@ Health, quarantine, plays and repair tables stay as they are, keyed by the same 
 | `embed-hls` | data | none shipped (insertunit, its first user, was deleted 2026-12-26) |
 | `catalogue-hls` | data | none shipped (vidout moved to `json-source`) |
 | `linked` | data | none shipped (cineverse and gdmirror moved to `json-source`) |
-| `json-source` | data, run by the shared engine | 11: castletv, hubcloud, vidrift, vidrock, vidout, gdmirror, cineverse, onetouchtv, showsst, atlantic, silverline |
-| `code` | one module per provider | 4: netmirror, multimovies (VidBolt), mapple, vaplayer |
+| `json-source` | data, run by the shared engine | 12: castletv, hubcloud, multimovies (VidBolt), vidrift, vidrock, vidout, gdmirror, cineverse, onetouchtv, showsst, atlantic, silverline |
+| `code` | one module per provider | 3: netmirror, mapple, vaplayer |
 
 The admin form can create the four data types. A new `code` provider needs a code change.
-VidBolt (`multimovies`) still runs its old code; its move to the engine is in progress. NetMirror stays separate
-on purpose. Mapple and VaPlayer run on the device only (`resolveOn: device`).
+NetMirror stays separate on purpose (R8). Mapple and VaPlayer run on the device only (`resolveOn: device`) and keep
+their own code: a gap against R5.
 `linked` rows keep the name of the provider that really failed, so its fault is not charged to the wrong one.
 
 ### json-source (owner decision 2026-12-26)
 
 A site whose answer is JSON, or JSON inside a page, is a record only: `type: "json-source"`
-and a `source`. `entry` is null, or the old function name of a server that moved from code.
-Code: `providers/types/jsonSourceFlow.js` (the one flow for every engine version),
-`providers/types/json-source.js` (engine 1 validation and steps), `jsonSource2.js` (engine 2 validation),
-`jsonSource3.js` and `jsonSource3Check.js` (engine 3 capability blocks), `jsonSourceSteps.js` (the step part
-registry, see "Engine steps" below) and `jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
+and a `source`. `entry` is null.
+Code (one engine since 2026-12-29, split into parts): `providers/types/jsonSourceFlow.js` (the one flow for every
+engine version) with its parts `jsonSourceFind.js`, `jsonSourceRead.js`, `jsonSourceOneRequest.js` (engine 1),
+`jsonSourceTitleSteps.js` and `jsonSourceFlowShared.js`; `providers/types/json-source.js` (engine 1 validation),
+`jsonSourceRequestsCheck.js` (engine 2 validation), `jsonSourceBlocks*.js` (engine 3 capability blocks and their
+checks), `jsonSourceSteps.js` with `jsonSourceStepsLoad.js` and `jsonSourceStepsCall.js` (the step parts, see
+"Engine steps" below) and `jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
 `custom:<id>` for shipped and admin records alike.
 
 The record states, as data:
@@ -156,7 +159,9 @@ registry is empty; Atlantic and Silverline use the defaults.
 `jsonSourceFlow.js`. A step part is one numbered file in `steps/`. It names the record keys it owns, checks
 them, gives their settings and runs at those call points. `jsonSourceSteps.js` reads the keys from the part,
 so a new part needs no edit to a shared file. A part does nothing for a record that writes none of its keys.
-Parts run on the server only today. That is a gap: the app and the web must run them too (R1, R2 in `CLAUDE.md`). Step code names no server (owner rule 2026-12-26: generic steps, opt-in per record).
+The web's own host runs the same Node parts (`lib/web/ownStreams.js`). The app runs its own copy
+(`android/.../engine/StepParts.kt`, `StepPartsRun.kt`). Step code names no server (owner rule 2026-12-26: generic
+steps, opt-in per record).
 
 | Part | Job |
 |---|---|
@@ -167,7 +172,7 @@ Parts run on the server only today. That is a gap: the app and the web must run 
 
 Files without a number are helpers of a part: `asks*.js`, `catalogue*.js`, `lateRows.js`, `lateSteps.js`,
 `proof*.js`, `rows*.js` and `itemPath.js`. Decode hooks sit in `providers/types/hooks/`: `decrypt.aesCbc`,
-`decrypt.aesCbcSessionKey`, `decrypt.aesGcm` and `sealedPage`. Keys and rules in full:
+`decrypt.aesCbcSessionKey`, `decrypt.aesGcm` and `sealedPage`. The app has the same four (`engine/hooks/DecodeHooks.kt`). Keys and rules in full:
 [provider-engine-spec.md](provider-engine-spec.md).
 
 **Wrong film.** A runtime mismatch returns an empty list with a drop account: status
@@ -207,26 +212,28 @@ At the deadline the server stops waiting and the work goes on, as today. A late 
 - All existing row fields stay, with the same names. New fields are only added.
 - NetMirror keeps `masterMatchesTitle`.
 
-The APK gets the same shape as a Kotlin interface, `ProviderResolver`. Its 11 resolvers keep their code.
+The app runs engine records in `engine/JsonSourceEngine.kt` (`resolve/OnDevice.kt` picks the record). Its old
+resolvers were deleted on 2026-12-29. NetMirror, Mapple and VaPlayer keep their own resolvers.
 
 ## 5. Data flow
 
 The plan splits the all-providers route (`GET /api/streams/:type/:tmdbId` in `apiServer.js`, 712 lines on c48d117)
-into 10 stages, in today's order. On 490c4af two stages are moved out to `lib/pipeline/`. The other eight still
-run inside the route in `apiServer.js`.
+into 10 stages, in today's order. On f7a139e the whole route is out of `apiServer.js`: `lib/pipeline/streamsRoutes.js`
+holds the route and `lib/pipeline/engineCore.js` the provider runs, caches and memo. The web's own host calls the
+same module in process (`lib/web/ownStreams.js`, switch `WEB_OWN_STREAMS`).
 
-| Stage | Job | Where on 490c4af |
+| Stage | Job | Where on f7a139e |
 |---|---|---|
 | 1 request | Read type, id, season, episode, client | `lib/pipeline/request.js` (checks shared by both streams routes) |
-| 2 cache | Return a stored answer, ranked again | `apiServer.js` |
-| 3 title | Start IMDb id and film identity lookups | `apiServer.js` |
-| 4 plan | Choose providers from the records | `apiServer.js`, list from `providers/registry.js` |
-| 5 run | Call `resolve`, apply budget, breaker and per-provider cache | `apiServer.js` and `providers/registry.js` |
-| 6 collect | Castle gate, Telugu wait, late answers, retry | `apiServer.js` |
-| 7 enrich | Castle languages for VidRock, link expiry, demux rows, last known good | `apiServer.js` |
-| 8 judge | Dead hosts, wrong length, byte checks | `apiServer.js` |
+| 2 cache | Return a stored answer, ranked again | `streamsRoutes.js`, `engineCore.js` |
+| 3 title | Start IMDb id and film identity lookups | `streamsRoutes.js` |
+| 4 plan | Choose providers from the records | `streamsRoutes.js`, list from `providers/registry.js` |
+| 5 run | Call `resolve`, apply budget, breaker and per-provider cache | `engineCore.js` and `providers/registry.js` |
+| 6 collect | Castle gate, Telugu wait, late answers, retry | `streamsRoutes.js` |
+| 7 enrich | Castle languages for VidRock, link expiry, demux rows, last known good | `streamsRoutes.js`, `engineCore.js` |
+| 8 judge | Dead hosts, wrong length, byte checks | `engineCore.js` |
 | 9 rank | Today's ranking, then admin lift (section 6) | `lib/pipeline/rank.js` |
-| 10 deliver | Direct or proxy addresses, flags, cache headers | `apiServer.js` |
+| 10 deliver | Direct or proxy addresses, flags, cache headers | `engineCore.js`, `streamsRoutes.js` |
 
 Play results feed back into health, repair and the caches, outside the request.
 The 24 cross-provider rules keep their order. A rule with no test gets one before it moves.
@@ -266,7 +273,7 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   Each row carries a new `rankFacts` field (health, score, quality step, needs proxy), so both use the same costs.
 - The server last played for the same title still opens first, inside the Telugu group, as today.
 - A failed favourite falls through to the next row.
-- Points of change (490c4af): server `lib/pipeline/rank.js` `weightedOrder` (line 147) with `lib/ordering/lift.js`,
+- Points of change (490c4af, line numbers of that commit): server `lib/pipeline/rank.js` `weightedOrder` (line 147) with `lib/ordering/lift.js`,
   `web/lib/backend.js:462`, `web/lib/player/menuOrder.js:14`, `Ranking.kt` `rank` (line 506) and `lifted` (line 548),
   plus both failover lists. Web and APK ship together, with shared test cases.
 
@@ -330,23 +337,31 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 ```text
 lib/providers/          records.json  records.js (load, merge)  schema.js  contract.js  clientDoc.js
                         admin.js  adminTest.js  testChild.js  configFields.js  safeFetch.js  store.js
-lib/pipeline/           request.js  rank.js (stages 1 and 9; the rest is still in apiServer.js)
+                        contentVersion.js (stream stamp)  privateConfig.js  throttles.js
+lib/pipeline/           request.js  rank.js  streamsRoutes.js  engineCore.js  callRoute.js (the streams route)
 lib/ordering/           lift.js  defaults.json
 lib/linkfinder/         multimovies.js
-providers/types/        embed-hls.js  catalogue-hls.js  linked.js  json-source.js  jsonSource2.js
-                        jsonSource3.js  jsonSource3Check.js  jsonSourceFlow.js  jsonSourceSteps.js
+providers/types/        embed-hls.js  catalogue-hls.js  linked.js  json-source.js  jsonSourceFlow.js
+                        (flow parts jsonSourceFind, Read, OneRequest, TitleSteps, FlowShared)
+                        jsonSourceRequestsCheck.js  jsonSourceBlocks*.js  jsonSourceSteps*.js
                         jsonSourceHooks.js  template.js  and other jsonSource*.js helpers
 providers/types/steps/  engine step parts (1asks, 2catalogue, 3proof, 4rows) and their helpers
 providers/types/hooks/  decode hooks (aesCbc, aesCbcSessionKey, aesGcm, sealedPage)
 providers/<id>.js       code providers (netmirror, mapple, vaplayer), and the heal facts (UPSTREAM,
-                        keyHeal, exploreVariants) and private config of moved servers; rows come from the engine
+                        keyHeal, exploreVariants) and private config of moved servers; rows come from the engine.
+                        vidrift.js still holds its old finder: its host heal uses it to prove a new address
 providers/registry.js   runs a provider, holds no names
 ```
 
-There is no `providers/code/` folder: code providers sit at the top of `providers/`.
+There is no `providers/code/` or `providers/legacy/` folder: code providers sit at the top of `providers/`.
+The old server copies in `providers/legacy/` and the switch back to them were deleted on 2026-12-29.
+
+Server names: `test/sharedCodeNoServerNames.test.js` fails when shared code (`lib/`, `routes/`, `apiServer.js`,
+`web/lib`) names a server outside its allow list. Each allowed name says why it stays. Settings that named a
+server in code moved into the records (`heal.titlePageOffers`, `heal.deviceNames`, `heal.deviceRepair`).
 
 Aim: `providers/` may import `lib/`, and `lib/` never imports `providers/`, to end the import cycles.
-Not met on 490c4af: 21 files under `lib/` still import from `providers/` (for example `lib/providers/schema.js`
+Not met on f7a139e: 26 files under `lib/` still import from `providers/` (for example `lib/providers/schema.js`
 reads `providers/types/` for its checks).
 
 ## 11. Migration and rollback
@@ -357,7 +372,7 @@ reads `providers/types/` for its checks).
 | 3 | Fixtures of 15 providers | Files exist, cleaned | Not needed |
 | 4 | Delete dead providers, Showbox alone | Suites pass | Revert commit |
 | 5 | Records plus readers | Every old list equals the list built from records | Revert commit |
-| 6 | One provider per commit | Fixture match, then a real play | Revert commit. The switch back and the old copies were deleted on 2026-12-29 (one engine) |
+| 6 | One provider per commit | Fixture match, then a real play | Done for all but NetMirror, Mapple and VaPlayer. The switch back and the old copies were deleted on 2026-12-29 (one engine): see "Rollback now" |
 | 7 | MultiMovies split | Same rows, only label and group differ | Revert commit |
 | 8 | Ordering, favourites, no proxy retry. Retry removed on web and APK (owner 2026-12-26): a failed direct play goes to the next server. An APK certificate failure (device clock) does too | Empty settings give today's order; the cases in section 6; `useHlsDirect.test.jsx`, `DirectRouteTest.noProxyRetryOfADirectRow` | Clear the order; revert the retry commit |
 | 9 | Tables and admin | Full create to undo run | Ignore the tables, use shipped records |
@@ -366,14 +381,36 @@ reads `providers/types/` for its checks).
 provider, languages, subtitles, quality, codec, header names, route, host pattern.
 NetMirror's server path fails today (202 of 202 calls, measured), so its fixture comes from existing recorded
 test data and one request on a device. `mapple` and `vaplayer` are recorded through the APK resolver code.
-A site can change by itself, so a mismatch is checked against the old engine at the same moment.
+A site can change by itself, so a mismatch was checked against the old engine at the same moment (history: the old
+engine is gone).
 
-**Old engine removal:** a provider's old path is deleted after its new path has played on VM, web and APK routes.
+**Old engine removal (done 2026-12-29):** server copies and the `PROVIDER_ENGINE_LEGACY` switch are gone, and the
+app's old resolvers are gone.
+
+**Rollback now.** There is no per-server switch.
+- Server: swap back the previous release folder on the VM (`scripts/deploy-vm.sh` keeps it), plus a git revert.
+- App: ship a new, higher version. A pushed version can never be replaced.
+- Web: promote the previous build.
 
 ## 12. Not part of this work
 
 Found in the review, left unchanged so nothing shifts during the move. Each needs its own decision.
-- VidBolt and VidRift do not check for the right film.
+
+Known gaps on f7a139e (2026-12-29):
+- The server has no late-header pass. Only the app re-plans rows on a late file header
+  (`languages.oneClaimWins.evidence.lateHeaderMs`, `PhasedRun.replanLate`).
+- ShowSST heal does not start when every address fails DNS.
+- HubCloud starts no pause on a 429 from a moved address, and ignores the admin time limit.
+- VidBolt's healed player path is not used.
+- The app sends no Vidrift page-change report.
+- On the app, the old per-server settings in `ResolveConfig.kt` (`enabled`) still decide on or off.
+- Mapple and VaPlayer use their own code, not the engine.
+- Per-server heal modules stay in `lib/selfheal/` (vidbolt, vidrift, onetouchtv, titlePage), listed as gaps in
+  the server-name guard.
+
+Older items:
+- VidBolt and VidRift prove the film only by the id in the address (`pageProof.idInAddress`). `checks.runtime` is
+  false for both.
 - Late checks can run past the 12 s budget, to about 30 s in the worst case (not measured).
 - A good play reported by the APK does not clear a dead-host mark.
 - `/api/restart` accepts a deleted user's login for up to 12 hours.

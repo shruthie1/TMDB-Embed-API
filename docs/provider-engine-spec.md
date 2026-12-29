@@ -1,6 +1,6 @@
 # json-source engine 2
 
-Engine 2 is built. Node runs engine 1, 2 and 3 in one flow, `providers/types/jsonSourceFlow.js`: `profileOf(source.engine)` picks the settings, and `resolveTitle` is the one title start. Validation: `providers/types/json-source.js` (engine 1), `providers/types/jsonSource2.js` (engine 2), `providers/types/jsonSource3Check.js` (engine 3 blocks). The app runs the same flow in `android/app/src/main/java/com/chitram/app/engine/JsonSourceEngine.kt`. Both follow this file. Engine 3 blocks: [provider-engine3-spec.md](provider-engine3-spec.md). Shared test vectors: `test/fixtures/engine-shared/`. Overview: [provider-framework.md](provider-framework.md), section 10.
+Engine 2 is built. Node runs engine 1, 2 and 3 in one flow, `providers/types/jsonSourceFlow.js`: `profileOf(source.engine)` picks the settings, and `resolveTitle` is the one title start. Since 2026-12-29 the flow is split into parts: `jsonSourceFind.js`, `jsonSourceRead.js`, `jsonSourceOneRequest.js`, `jsonSourceTitleSteps.js`, `jsonSourceFlowShared.js`. Validation: `providers/types/json-source.js` (engine 1), `providers/types/jsonSourceRequestsCheck.js` (engine 2), `providers/types/jsonSourceBlocksCheck.js` with `jsonSourceBlocksRules.js` (engine 3 blocks). The web's own host runs the same Node code. The app runs the same flow in `android/app/src/main/java/com/chitram/app/engine/JsonSourceEngine.kt`. Both follow this file. Engine 3 blocks: [provider-engine3-spec.md](provider-engine3-spec.md). Shared test vectors: `test/fixtures/engine-shared/`. Overview: [provider-framework.md](provider-framework.md), section 10.
 
 ## 0. Rules that hold everywhere
 
@@ -103,7 +103,7 @@ Engine 1 meaning. v2 additions:
 v1 keys + **v2** `request`, `urlBase`.
 - `request`: one step (2.1 shape without `name`, `choose`, `take`), run after `pick` succeeds. Its root is where `subtitles.list` is read. Placeholders: built-ins and `{v.*}`.
 - Failure of the subtitle request (any status, timeout, bad JSON) keeps every row, with no subtitles from it, and logs `<tag> subtitles failed: <reason>`. It never counts against the server.
-- Subtitles found in the main answer and in the request are both kept, main first, de-duplicated by URL.
+- Subtitles found in the main answer and in the request are both kept, main first, de-duplicated by URL. Node and the app join the two lists the same way (2026-12-29).
 
 ### 2.6 statuses (v2 rules; v1 records keep their stored values)
 
@@ -186,7 +186,7 @@ Point hooks are removed. None ever shipped. Node and the app keep the six point 
 - The flow calls no point hook. `hooks.describe()` returns `{}`, so the admin hook lists are empty.
 - The `not with hooks.find`, `not with hooks.pick` and `not with hooks.extract` rules stay, so their saved texts hold.
 
-Block hooks remain. An engine 3 block names one: today only `decode.hook` (Node registry `jsonSourceHooks.getBlock('decode', name)`, one hook, `sealedPage`; the app has none). Contract: [provider-engine3-spec.md](provider-engine3-spec.md), section 2.8.
+Block hooks remain. An engine 3 block names one: today only `decode.hook`. Node registry `jsonSourceHooks.getBlock('decode', name)`: `sealedPage`, `decrypt.aesGcm`, `decrypt.aesCbc`, and the step part hook `decrypt.aesCbcSessionKey`. The app has the same four (`engine/hooks/DecodeHooks.kt`). Contract: [provider-engine3-spec.md](provider-engine3-spec.md), section 2.8.
 
 `ctx` for a block hook = `{ source, title: { type, season, episode, tmdbId }, ids: { tmdb, imdb, title, year }, values (taken v.*), now, label, request, secret, runPattern }` plus `deadline`, `signal`, `maxIterations`, `secretNames`.
 - `ctx.request({ method, url, headers, body })` -> `{ status, text, url }`. The engine applies https, address guard, the step timeout, the budget, 1 MB text cap, statuses for throttle. At most 6 calls per title. Hooks never open connections.
@@ -206,7 +206,7 @@ Block hooks remain. An engine 3 block names one: today only `decode.hook` (Node 
   - Below that: wrong film. Every row is a `policy` drop (`runtime`).
   - Length unknown: rows kept, no mark.
   - The rule is one function with a per-record setting, `lengthRule` (`lib/media/masterRow.js` `lengthVerdict`, `lengthRuleOf`; app `engine/parts/MasterRow.kt`): `twoLevel` for engine 2 and 3, `oneLevel` for engine 1, catalogue-hls, linked and embed-hls. It is resolved from the record, never stored.
-  - Engine 1 keeps one level (0.82). The server's code resolvers also drop under 0.82 today; the app's resolvers keep 0.6 to 0.82. Engine 2 keeps and marks, so no row is lost while the two differ.
+  - Engine 1 keeps one level (0.82). Engine 2 and 3 keep and mark. The old code resolvers on the server and the app are gone (2026-12-29); NetMirror, Mapple and VaPlayer keep their own rules.
 
 ## 7. Admin contract (server <-> web form)
 
@@ -218,7 +218,7 @@ Block hooks remain. An engine 3 block names one: today only `decode.hook` (Node 
 
 ## 8. What engine 2 does not do (engine 3)
 
-Engine 2 has no capability blocks. Engine 3 adds the built blocks in [provider-engine3-spec.md](provider-engine3-spec.md): in-turn and hedged sources, relay hosts, followed moves, title search, page proof, the decode block and `heal.redirectMove`. Not built in any engine: `session`, `rowKey`, racing or phased sources, late rows, `delegate`, the other heal modes. Shapes 5 (iframe embeds of other servers) and 8 (raced mirrors, inline playlist) stay "cannot".
+Engine 2 has no capability blocks. Engine 3 adds the built blocks (section 10) and the step parts in `providers/types/steps/` (`session`, `throttle`, phased sources, late rows and more; [provider-architecture.md](provider-architecture.md), section 3). Not built in any engine: `rowKey`, racing sources. Shapes 5 (iframe embeds of other servers) and 8 (raced mirrors, inline playlist) stay "cannot" as first written; the inline playlist has a helper now (`providers/types/jsonSourceInline.js`).
 
 ## 9. Details both engines follow
 
@@ -258,23 +258,30 @@ Rows and requests:
 
 Engine 3 runs the general flow in [provider-framework.md](provider-framework.md), section 11. The contract as built is [provider-engine3-spec.md](provider-engine3-spec.md). A record turns a capability on by writing its block inside `source`, with `source.engine: 3`.
 
-Built keys (Node `jsonSource3Check.BUILT`, app `Capabilities.KEYS`). Each block also takes `on`: `server`, `device` or `both`; every block that sets `on` must set the same value.
+Built keys (Node `jsonSourceBlocksRules.BUILT`, app `Capabilities.KEYS`). Each block also takes `on`: `server`, `device` or `both`; every block that sets `on` must set the same value. Step parts (`providers/types/steps/1asks.js` to `4rows.js`, app `StepParts.kt`) own more keys of their own; each part lists them in `owns`.
 
 | Block | Built keys |
 |---|---|
-| `gate` | `coolDown` {maxSec} |
-| `ids` | `imdb` {required, optional, fallback, waitMs} |
-| `hosts` | `followMove` {}, `relays` {from, max} or {list}, `badHostMs` |
-| `find` | `retry` {on, times, delayMs}, `titleSearch` {step, list, title, year, spellings {withYear}} |
-| `decode` | `hook`, `into`, `secrets`, `maxIterations` |
-| `pageProof` | `idOnPage` {path, required, whenPresent}, `episodeOnPage` {season, episode, kind, filmKind}, `sameTitle` {yearSlack} |
-| `sources` | `mode` (`all`, `inTurn`, `hedge`), `afterMs`, `askEach` {as, list, fromStep} |
-| `lengthProof` | `pageRuntime`, `perSource` |
-| `heal` | `redirectMove` {} |
-| `media` | `readHeaders` |
-| inside engine 2 keys | `pick.answerOk`, `fields.thumbs` {vtt, sprite}, `requests[i].extract` {from: `script`, names} |
+| `gate` | `coolDown`, `throttle`, `episodeRequired` |
+| `ids` | `imdb` {required, optional, fallback, waitMs}, `absoluteEpisode` |
+| `hosts` | `followMove` {}, `relays` {from, max} or {list}, `badHostMs`, `timeoutMarksBad`, `walk` {list} (the find steps on each host in turn; VidBolt uses it) |
+| `find` | `retry` {on, times, delayMs}, `titleSearch` {step, list, title, year, spellings {withYear}}, `catalogueLink`, `cacheMs` |
+| `decode` | `hook`, `into`, `secrets`, `maxIterations`, `field`, `body`, `keyPart` |
+| `pageProof` | `idOnPage`, `episodeOnPage`, `sameTitle` {yearSlack}, `idInAddress`, `mismatch`, `otherEpisodeInPath`, `listedMarker`, `idCrossCheck`, `seasonName` |
+| `sources` | `mode` (`all`, `inTurn`, `hedge`, or a step part's mode such as `phased`), `afterMs`, `askEach`, `firstErrorStops`, `failedError`, `partialOn`, `noRowsError` |
+| `lengthProof` | `pageRuntime`, `perSource`, `rule`, `onDevice`, `waitInBudget`, `seriesRuntime`, `wrongFilm`, `fromAnswerOnly` |
+| `heal` | `redirectMove` {}, `fields`, `startHost` |
+| `media` | `readHeaders`, `retry`, `mediaPlaylistRow`, `timeoutMs`, `noRead` |
+| `languages` | `stated`, `trackName`, `statedText`, `aliases`, `oneClaimWins` |
+| `verify` | `firstSegment` |
+| `finish` | `fileLanguages`, `subtitles` |
+| `delegate` | `url`, `handTo`, `directoryOf`, `directoryPlayer` |
+| `late` | `lastGood` |
+| inside engine 2 keys | `pick.answerOk`, `pick.dropWhen`, `pick.notHereWhen`, `pick.answerHasOne`, `fields.thumbs` {vtt, sprite}, `requests[i].extract` {from: `script`, names} |
 
-Not built: `session`, `languages`, `verify`, `finish`, `late`, `delegate`, `throttle`, `playback`, and every other key of a built block. Each is refused as `<path>: unknown field`. Two texts stay `not built yet` because saved cases check them: `source.find.mode` and `source.sources.mode` `race` or `phased`. There is no `lengthProof.runtime` key: record `checks.runtime` is the switch.
+Not built: every other key of a built block, unless a step part owns it. Each is refused as `<path>: unknown field`. Two texts stay `not built yet` because saved cases check them: `source.find.mode`, and `source.sources.mode` `race` (or `phased` with no step part that runs it). There is no `lengthProof.runtime` key: record `checks.runtime` is the switch.
+
+`languages.oneClaimWins.evidence.lateHeaderMs` (step part C): the app reads a file header on past `timeoutMs` to this time and re-plans the rows it gave (`PhasedRun.replanLate`). The server checks the key but has no late-header pass: a gap.
 
 Rules that hold whatever a record writes:
 
@@ -287,4 +294,4 @@ Rules that hold whatever a record writes:
 | `sources` | With a `sources` block on: one source failing is partial, and named |
 | `lengthProof` | Two levels on Node and the app (`lengthRule: twoLevel`): under 0.6 or 40 min is wrong film, dropped; 0.6 to 0.82 is a shorter copy, kept with `durationSec` |
 
-The design also names "always" rules for `media` (a row keeps the headers that worked), `languages`, `verify`, `finish`, `late`, `delegate` and `throttle` ([provider-framework.md](provider-framework.md), section 11). Those blocks are not built, so the rules are not engine rules yet.
+The design also names "always" rules for `media` (a row keeps the headers that worked), `languages`, `verify`, `finish`, `late`, `delegate` and `throttle` ([provider-framework.md](provider-framework.md), section 11). Those blocks are built now (table above). This file does not check each design rule against the code.

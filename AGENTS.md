@@ -748,7 +748,8 @@ matrix: only implemented discovery contracts are marked automatic.
 
 ## HubCloud is asked directly (2026-12-25)
 
-- `providers/hubcloud.js` and `HubcloudResolver.kt` build the HDPlay4u address from ids:
+- The `hubcloud` record (`source.requests`, `ids.imdb.fallback`) builds the HDPlay4u address from ids
+  (the code files `providers/hubcloud.js` and `HubcloudResolver.kt` were deleted 2026-12-29):
   `/watch/tt...`, `/watch/tmdb-<id>` (302 to the IMDb page), `/series/tmdb-tv-<id>/s-S/ep-E`.
   MultiMovies is not asked: its HubCloud link opens the same page.
 - Measured: 4 of 10 titles HubCloud missed that day were on HDPlay4u. 375 of 375 Telugu films
@@ -781,13 +782,13 @@ matrix: only implemented discovery contracts are marked automatic.
   would run their own InsertUnit resolver. The MultiMovies page still lists Nexus: it stays a
   known server with no extractor, so it is not logged as new. GD mirror's InsertUnit embed now
   gives no rows. Shared code stays: `lib/mmhub/publishedSources.js`, the bcdnt host route,
-  `lib/media/mp4AudioProbe.js`, `lib/media/taggedHlsRow.js`.
+  `lib/media/mp4AudioProbe.js`, `lib/media/masterRow.js` (was `taggedHlsRow.js`).
 
 ## Atlantic and Silverline (2026-12-26)
 
 Both resolve on the server and play direct on web and APK. Measured 2026-12-26 from the laptop
 and VM1 (one request per step). Both are records only (`type: "json-source"`, no code file):
-the engine is `providers/types/json-source.js`, the contract is in
+the engine is `providers/types/jsonSourceFlow.js` and its parts, the contract is in
 `docs/provider-architecture.md` section 3. A new JSON site is a new record, through admin.
 
 - **Atlantic** (record `atlantic`): `GET https://stream.hls.lol/mbox?tmdbId=&type=movie|tv
@@ -821,10 +822,35 @@ the engine is `providers/types/json-source.js`, the contract is in
   `lib/providers/records.js`. Do not write a provider list in server code again.
 - On/off: a provider runs on the server only when its record `state` is `on` AND its
   `enable<Name>Provider` and `enabled` config flags are not false (`providers/registry.js`).
+  The app still reads the old per-server `enabled` settings in `ResolveConfig.kt`: a gap.
 - Run order is the old `providers/` file scan, by name (`records.serverOrder()`). Order can decide ties.
 - Route measurements moved with the values: each host entry's `why`, and `limits.why`.
 - Guards: `test/providerRecords.test.js` (each list equals `test/fixtures/provider-tables-before.json`),
-  `test/providerRecordOff.test.js` (a record set `off` stops the provider on every server route).
+  `test/providerRecordOff.test.js` (a record set `off` stops the provider on every server route),
+  `test/sharedCodeNoServerNames.test.js` (shared code names no server outside its allow list).
 - Accepted change: the MultiMovies canary name is `VidBolt` (was `Vidbolt`).
 - Still code, by design: Castle gate, VidRock languages from Castle, demux, the linked-resolver
-  host map, `lib/events/ingest.js` `OFFER_TO`, and labels a provider writes on its own rows.
+  host map, and labels a provider writes on its own rows. `OFFER_TO` in `lib/events/ingest.js`
+  became the record setting `heal.titlePageOffers` (2026-12-29).
+
+## One engine (2026-12-29, main f7a139e)
+
+- Every server but NetMirror, Mapple and VaPlayer is a `json-source` record (12 of 15). The server
+  and the app run them on the shared engine. The web's own host runs the same Node engine
+  (`lib/web/ownStreams.js`, build switch `WEB_OWN_STREAMS`) for each record it can find with nothing lost. Details:
+  `docs/provider-architecture.md` sections 3 and 10, `docs/provider-engine-spec.md`.
+- Deleted: the old server copies (`providers/legacy/`), the `PROVIDER_ENGINE_LEGACY` switch, and the
+  app's old resolvers (`CastleResolver.kt`, `HubcloudResolver.kt`, `MultiMoviesResolver.kt` and the rest).
+- Config version 20 (`routes/resolve-config.json`, `web/public/resolve-config.json`,
+  `ResolveConfig.kt` default, `records.json` `configVersion`).
+- App: `engine/GoodHosts.kt` keeps the host that last gave rows over an app start. VidBolt walks its
+  two addresses in turn (`hosts.walk`); one address's token is never sent to the other. A late file
+  header re-plans the label (`lateHeaderMs`, app only). Both subtitle lists are joined, no duplicates.
+- The stream stamp has a version (`lib/providers/contentVersion.js` `STAMP_VERSION`, now `v3:`). A
+  format change alone keeps saved backup rows and their change times.
+- Rollback: no per-server switch. Server: the previous release folder on the VM plus git. App: a new,
+  higher version. Web: the previous build.
+- Known gaps: the server has no late-header pass; ShowSST heal does not start when every address
+  fails DNS; HubCloud starts no pause on a 429 from a moved address and ignores the admin time limit;
+  VidBolt's healed player path is not used; the app sends no Vidrift page-change report; old
+  per-server settings in `ResolveConfig.kt` still decide on or off; Mapple and VaPlayer use their own code.
