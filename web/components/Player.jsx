@@ -41,7 +41,7 @@ import { lengthVerdict, confirmVerdict, judgeBeforeFrame, shorterNote } from '..
 import { strictLength, shorterExit } from '../lib/player/lengthFacts';
 import { playRuntime, useEpisodeRuntime } from '../lib/player/episodeRuntime';
 import {
-  SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, tickSourceSwitch,
+  SWITCH_HARD_MS, SWITCH_TICK_MS, advanceNotice, advanceTarget, beginSourceSwitch, hasLife, sameServerNext, tickSourceSwitch,
 } from '../lib/player/switchFlow';
 import { noByteLimitMs } from '../lib/player/segmentLimit';
 import { createWarmScheduler } from '../lib/player/warmSources';
@@ -2086,6 +2086,17 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       markDead(deadSources.current, { id: failed.id ?? null, provider: failed.provider ?? null });
       const { lateFrom: _from, lateTo: _to, ...ctx } = m.ctx;
       switchSourceRef.current?.(back, null, { at: m.at, ctx });
+      return true;
+    }
+    // 1322273: a hand pick that failed plays its own server's next row first (switchFlow.sameServerNext).
+    const own = pickedIdRef.current === failed.id && !m.ctx.strictLanguage
+      ? sameServerNext(sourceListRef.current, deadSources.current, failed,
+        { ...m.ctx, lang: wantedLanguage({ picked: m.ctx.picked, from: failed, ctx: m.ctx }) }) : null;
+    if (own) {
+      markDead(deadSources.current, { id: failed.id ?? null, provider: failed.provider ?? null });
+      pickedIdRef.current = own.id ?? null;
+      if (framedOnceRef.current) setNotice(advanceNotice(m.label, rowLabel(own.id, own.provider), false, false, null));
+      switchSourceRef.current?.(own, null, { at: m.at, ctx: m.ctx });
       return true;
     }
     let alt = advanceTarget(sourceListRef.current, deadSources.current, failed, m.ctx);

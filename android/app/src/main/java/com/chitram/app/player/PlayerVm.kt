@@ -1789,6 +1789,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             tried += failed.id
             report(failed, ok = false, reason = reason)
         }
+        // A hand pick that failed before a way back existed: its own server's next row first.
+        if (failed != null && toSameServer(failed, pos, reason, why, "did not play", closed = true)) return
         // Review 1.2.110: a late move whose target fails goes back to the head it left, not down the list.
         val back = lateMove.failed(failed?.id, sources, tried, framedThisPlay, handPick = manualPickId != null || viewerChose)
         if (back != null) {
@@ -2175,6 +2177,28 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * 1322273 (2026-12-29): a row picked by hand failed before its frame (refused segments, bad
+     * segments, any failure that would go back or down the list): the picked server's own next
+     * live row plays at the same position (PlayPolicy.sameServerNext), and stays a hand pick, so
+     * the way back to the row before ([manualFallback]) is kept. [closed]: the attempt is already
+     * ended, marked tried and reported (failover). False when the server has no such row.
+     */
+    private fun toSameServer(s: Source, pos: Long, reason: String, why: String, verb: String, closed: Boolean = false): Boolean {
+        if (s.id != manualPickId || framedThisPlay || pairedAudio != null || languageTrial != null) return false
+        val next = PlayPolicy.sameServerNext(s, sources, tried + s.id, want(s), ctxHeight) ?: return false
+        if (!closed) {
+            endAttempt(LoadingModel.RowState.FAILED, why)
+            tried += s.id
+            report(s, ok = false, reason = reason)
+        }
+        android.util.Log.i("Chitram", "[switch] ${s.provider} picked by hand failed ($reason); same server next: ${next.provider}")
+        manualPickId = next.id
+        play(next, pos)
+        notice = "${label(s)} $verb. Trying ${label(next)}…"
+        return true
+    }
+
+    /**
      * 1.2.83 (FailPolicy.backToPrevious): a row picked by hand that failed before its
      * frame goes back to the row that was playing, at its position, with a notice.
      * 1.2.82 sent a generic error or a no-frame verdict of a pick into REFRESH, the
@@ -2183,6 +2207,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun backFromPick(s: Source, action: FailPolicy.Action, reason: String, why: String): Boolean {
         val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id && pairedAudio == null }
         if (back == null || !FailPolicy.backToPrevious(action, pickedByHand = s.id == manualPickId, hasPrevious = true)) return false
+        if (toSameServer(s, player.currentPosition.coerceAtLeast(0), reason, why, "did not play")) return true
         // No answer at all: a second pick of this row asks the device for a fresh URL first (repickFresh).
         if (why == LoadingModel.Reason.NO_ANSWER && s.onDevice != null) silentPicks[s.id] = s
         manualFallback = null
@@ -2215,6 +2240,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         dropKept(s)
         // R11: a device row's VM backup of another file plays next; the same file is refused the same way.
         if (pairedAudio == null && toBackup(s, pos, reason, why)) return
+        if (toSameServer(s, pos, reason, why, "refused to play")) return
         val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id }
         manualFallback = null
         if (back != null && pairedAudio == null) {
@@ -2244,6 +2270,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         dropKept(s)
         val reason = "${s.provider}: bad segments $label"
         val pos = player.currentPosition.coerceAtLeast(0)
+        if (toSameServer(s, pos, reason, LoadingModel.Reason.NO_PICTURE, "sent no video")) return
         val back = manualFallback?.takeIf { s.id == manualPickId && it.first.id != s.id }
         manualFallback = null
         if (back != null && pairedAudio == null) {

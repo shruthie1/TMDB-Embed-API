@@ -1,6 +1,8 @@
 import { languageCandidates } from './languageSources';
 import { PREFERRED_LANGUAGE } from '../backend';
-import { markDead, nextAlive } from './deadSources';
+import { fileKey, markDead, nextAlive } from './deadSources';
+import { languageKey } from '../subtitles';
+import { providerGroup, providerLabel } from '../providers';
 import { PROVEN_NO_FRAME_MS } from './startRace';
 import { noByteLimitMs } from './segmentLimit';
 
@@ -128,6 +130,34 @@ export function advanceTarget(sources, dead, failed, ctx = {}) {
     lang: ctx.lang || PREFERRED_LANGUAGE,
     height: ctx.height || null,
   });
+}
+
+/** The Server menu's group of a row (VideoMenu providerName): record group, row group, record label, provider. */
+export function rowGroup(s) {
+  return providerGroup(s?.provider) || s?.providerGroup || providerLabel(s?.provider) || s?.provider || null;
+}
+
+/**
+ * A hand pick of `failed` was refused or failed before its frame: the picked server's own
+ * next row (same menu group), alive, not refused, not unsupported, not the same file, in
+ * the wanted language or untagged (never another language). Null when there is none.
+ * 1322273 (2026-12-29): VidBolt and GD mirror Telugu rows refused every segment while the
+ * same server's untagged 2160p row played. APK twin: PlayPolicy.sameServerNext.
+ */
+export function sameServerNext(sources, dead, failed, ctx = {}, groupOf = rowGroup) {
+  if (!failed) return null;
+  const group = groupOf(failed);
+  const want = languageKey(ctx.lang || PREFERRED_LANGUAGE);
+  const file = fileKey(failed);
+  const pool = (sources || []).filter((s) => {
+    if (!s || s === failed || (s.id != null && s.id === failed.id) || groupOf(s) !== group) return false;
+    if (s.bytesRefused || s.race === 'refused' || s.unsupported || (file && fileKey(s) === file)) return false;
+    const langs = (Array.isArray(s.languages) ? s.languages : []).filter(Boolean);
+    return !langs.length || langs.some((l) => languageKey(l) === want);
+  });
+  const dead2 = new Set(dead || []);
+  markDead(dead2, { id: failed.id ?? null, provider: failed.provider ?? null });
+  return nextAlive(pool, dead2, { lang: ctx.lang || PREFERRED_LANGUAGE, height: ctx.height || null });
 }
 
 // The advance copy lives in loadingModel.js, shared with the APK's

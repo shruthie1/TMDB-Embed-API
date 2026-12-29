@@ -470,12 +470,15 @@ object PlayPolicy {
 
     /**
      * A live row plays. A row whose bytes were already refused (server byteCheck,
-     * pre-check or an earlier play) is not played again: with a picture on screen
+     * pre-check or an earlier play) is not played again: the picked server's next live
+     * row plays when it has one ([sameServerNext]); else with a picture on screen
      * that picture stays; with none, the best row not refused in [lang] plays. When
      * every other row is refused too, the pick plays as asked.
      */
     fun manualPick(picked: Source, current: Source?, framed: Boolean, sources: List<Source>, tried: Set<String>, lang: String?, height: Int?): Pick {
         if (!picked.bytesRefused) return Pick.Play(picked)
+        // 1322273 (2026-12-29): the picked server's own next live row first (sameServerNext).
+        sameServerNext(picked, sources, tried, lang, height)?.let { return if (it.id == current?.id) Pick.KeepCurrent else Pick.Instead(it) }
         if (current != null && framed && current.id != picked.id) return Pick.KeepCurrent
         val other = ordered(sources, tried + picked.id, lang, height).firstOrNull { !it.bytesRefused && !it.unsupported }
         return when {
@@ -484,6 +487,21 @@ object PlayPolicy {
             other.id == current?.id -> Pick.KeepCurrent
             else -> Pick.Instead(other)
         }
+    }
+
+    /**
+     * A hand pick of [picked] was refused, or failed before its frame: the picked server's own
+     * next row (same menu group, ProviderFamilies.group), not in [dead], not refused, not
+     * unsupported, not the same file, in [lang] or with no language tag (never another
+     * language). Null when there is none. 1322273 (2026-12-29): VidBolt and GD mirror Telugu
+     * rows refused every segment while the same server's untagged 2160p row played.
+     * Web twin: switchFlow.sameServerNext.
+     */
+    fun sameServerNext(picked: Source, sources: List<Source>, dead: Set<String>, lang: String?, height: Int?): Source? {
+        val group = com.chitram.app.data.ProviderFamilies.group(picked)
+        val file = fileKey(picked)
+        val pool = sources.filter { it.id != picked.id && com.chitram.app.data.ProviderFamilies.group(it).equals(group, true) && (file == null || fileKey(it) != file) }
+        return ordered(pool, dead + picked.id, lang, height).firstOrNull { !it.bytesRefused && !it.unsupported && langRank(it, lang) < 2 }
     }
 
     /**
