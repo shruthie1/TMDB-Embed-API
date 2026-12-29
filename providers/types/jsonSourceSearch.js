@@ -6,7 +6,7 @@
  * these; the checks and settings live in jsonSourceSearchCheck.js (`w3`).
  *
  *   decode.body            the decode hook reads each find answer's whole body
- *   find.retry.on [list]   'reset', 'network', '5xx': the try again rule per find request
+ *   find.retry.on [list]   'reset', 'network', '5xx', 'empty' (an HTTP 200 with an empty body): the try again rule per find request
  *   find.cacheMs           good answers of the named steps are kept per address
  *   find.titleSearch.match 'closest': one search per spelling, the closest row of the
  *                          wanted kinds; a miss moves to the next spelling
@@ -83,6 +83,11 @@ function bodyDecoded(s, st, res) {
     return { ...res, text: JSON.stringify(value) };
 }
 
+/** find.retry.on 'empty': an HTTP 200 answer whose body is empty or only white space. */
+function emptyAnswer(res) {
+    return Boolean(res && res.status === 200 && !String(res.text == null ? '' : res.text).trim());
+}
+
 function retryable(r, e) {
     if (!e || e.notCiphertext || e.keyError || e.hookCrash) return false;
     if (e.code === 'ECONNRESET' || (e.cause && e.cause.code === 'ECONNRESET')) return r.on.includes('reset') || r.on.includes('network');
@@ -113,12 +118,14 @@ async function stepAnswer(s, st, step, req, readOnce) {
     const r = w.retry;
     for (let n = 0; ; n++) {
         let res = null; let err = null;
+        let empty = false;
         try {
             res = await readOnce();
-            if (res && res.status === 200 && w.bodyDecode) res = bodyDecoded(s, st, res);
+            empty = Boolean(r && r.on.includes('empty') && n < r.times && emptyAnswer(res));
+            if (!empty && res && res.status === 200 && w.bodyDecode) res = bodyDecoded(s, st, res);
         } catch (e) { err = e; }
         const again = r && n < r.times && !(s.signal && s.signal.aborted)
-            && (err ? retryable(r, err) : Boolean(res && res.status >= 500 && r.on.includes('5xx')));
+            && (err ? retryable(r, err) : empty || Boolean(res && res.status >= 500 && r.on.includes('5xx')));
         if (!again) {
             if (err) throw err;
             if (key && res.status === 200) {
@@ -127,7 +134,7 @@ async function stepAnswer(s, st, step, req, readOnce) {
             }
             return res;
         }
-        console.warn(`${s.tag} ${step.name} try ${n + 1} failed: ${err ? P.clean(s.rec, String(err.message), s.d).slice(0, 80) : `HTTP ${res.status}`}`);
+        console.warn(`${s.tag} ${step.name} try ${n + 1} failed: ${err ? P.clean(s.rec, String(err.message), s.d).slice(0, 80) : empty ? 'empty answer' : `HTTP ${res.status}`}`);
         await sleep(r.delayMs * (r.growth === 'linear' ? n + 1 : 1), s.signal);
     }
 }

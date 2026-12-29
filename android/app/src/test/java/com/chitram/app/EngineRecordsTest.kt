@@ -78,10 +78,12 @@ class EngineRecordsTest {
     }
 
     @Test fun noServedRecordsMeansNothingRuns() {
-        // Today's documents: no json-source record runs on the device.
+        // No served list: the records the APK ships run (data/ShippedEngineRecords.kt).
         EngineRecords.use(null)
-        assertEquals(emptyList<String>(), ids())
-        EngineRecords.use(EngineRecords.providersOf("""{"version":11,"providers":[{"id":"mapple","state":"on"}]}"""))
+        assertTrue(ids().containsAll(listOf("vidrift", "vidout")))
+        // A current served list with no json-source record: none runs on the device.
+        val v = com.chitram.app.data.ShippedEngineRecords.VERSION
+        EngineRecords.use(EngineRecords.providersOf("""{"version":$v,"providers":[{"id":"mapple","state":"on"}]}"""), v)
         assertEquals(emptyList<String>(), ids())
         assertEquals(null, EngineRecords.providersOf("not json"))
     }

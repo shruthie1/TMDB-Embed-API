@@ -116,6 +116,7 @@ class App : Application(), ImageLoaderFactory {
         resolveConfig = ResolveConfigStore(
             api.client, Api.BASE + ResolveConfigStore.PATH, kv,
             remoteUrl = Api.BASE + ResolveConfigStore.REMOTE_PATH, vmUp = { api.vmUp },
+            builtTmdb = BuildConfig.TMDB_BUILD_KEY,
         )
         // Centralised routes: proxy-only hosts come from the served `routes`, else the baked table.
         com.chitram.app.player.DirectRoute.table = { resolveConfig.current().routeTable }

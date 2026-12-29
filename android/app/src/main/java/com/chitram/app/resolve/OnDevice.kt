@@ -36,15 +36,26 @@ class OnDeviceResolver(
         tmdb = api?.let { TmdbClient(it.client) },
         key = { config.current().tmdb.apiKey },
     ).let { l -> { t, i -> l.lookup(t, i) } },
-    /** Search title, year and original title for Castle; default asks /api/title/:type/:id/full (cached 1 h). */
-    private val titleFor: suspend (type: String, id: Long) -> Triple<String, Int?, String?>? = { t, i -> api?.titleFull(if (t == "tv") "tv" else "movie", i)?.let { Triple(it.title, it.year, it.originalTitle) } },
+    /**
+     * Title facts (title, year, original title, runtime, countries, original language, the
+     * OneTouchTV cross-check id): our hosts first, TMDB direct with the config's key when they
+     * fail (TitleLookup). Null: no lookups (tests without an Api).
+     */
+    private val titleLookup: TitleLookup? = api?.let { a ->
+        TitleLookup(
+            server = { t, i -> a.titleFull(t, i) }, serverCached = { t, i -> a.titleFullCached(t, i) },
+            search = { q -> a.search(q, emptyList()) },
+            tmdb = TmdbClient(a.client), key = { config.current().tmdb.apiKey },
+        )
+    },
+    /** Search title, year and original title for Castle; default [titleLookup] (/api/title/:type/:id/full, then TMDB). */
+    private val titleFor: suspend (type: String, id: Long) -> Triple<String, Int?, String?>? = { t, i -> titleLookup?.title(t, i) },
     /**
      * Our film's TMDB facts for Castle's same-title scoring (FilmIdentity.Want): the
-     * /full answer [titleFor] already fetched, read from the HTTP cache only (no request).
+     * /full answer [titleFor] already fetched, read from the HTTP cache only (no request);
+     * when our host failed, the TMDB answer (TitleLookup.want).
      */
-    private val wantFor: suspend (type: String, id: Long) -> FilmIdentity.Want? = { t, i ->
-        api?.titleFullCached(if (t == "tv") "tv" else "movie", i)?.let { FilmIdentity.Want(it.runtimeMin, it.country, it.originalLang) }
-    },
+    private val wantFor: suspend (type: String, id: Long) -> FilmIdentity.Want? = { t, i -> titleLookup?.want(t, i) },
     /**
      * The title's TMDB names (TMDB title, the server's main title, and its other names),
      * asked only after a title search found nothing: one TMDB request per title with the
@@ -69,12 +80,7 @@ class OnDeviceResolver(
      * utils/tmdbTitleToImdb.js, on TMDB ids). Default asks /api/search; null
      * (no answer, no confident match) passes, as on the server.
      */
-    private val tmdbIdFor: suspend (title: String, year: Int?, series: Boolean) -> Long? = { t, y, series ->
-        api?.search(t, emptyList())?.filter { (it.mediaType == "tv") == series }?.let { rows ->
-            val same = if (y == null) rows else rows.filter { it.year == null || it.year == y }
-            TitleMatch.find(same.ifEmpty { rows }, t) { it.title }?.tmdbId
-        }
-    },
+    private val tmdbIdFor: suspend (title: String, year: Int?, series: Boolean) -> Long? = { t, y, series -> titleLookup?.tmdbId(t, y, series) },
     /** Rows kept 30 min on the device (StreamCache); null keeps no rows (tests). */
     private val cache: StreamCache? = null,
     /** Playlist bodies kept with the rows (PlaylistCache); dropped with them. */
@@ -149,11 +155,17 @@ class OnDeviceResolver(
     /** The engine that runs served device records: the one given, else one on the app's client. */
     private val engineDefault: com.chitram.app.engine.JsonSourceEngine? by lazy {
         engine ?: api?.let { a -> com.chitram.app.engine.JsonSourceEngine(a.client, com.chitram.app.engine.EngineDeps(
-            imdbOf = { t, i -> imdbFor(t, i) },
-            runtimeMinutes = { i -> runtimes.entries.firstOrNull { it.key.startsWith("movie:$i:") }?.value ?: wantFor("movie", i)?.runtimeMin },
+            imdbOf = { t, i -> imdbOrScreen(t, i) },
+            runtimeMinutes = { i -> runtimes.entries.firstOrNull { it.key.startsWith("movie:$i:") }?.value ?: wantFor("movie", i)?.runtimeMin ?: screenOf("movie", i)?.runtimeMin },
             now = now,
-            // Engine 2 {title}/{year}: the app's own TMDB detail answer (asked only when a template uses them).
-            titleInfo = { t, i -> titleFor(t, i)?.let { it.first to it.second?.toString() } },
+            // Engine 2 {title}/{year}: the app's own TMDB detail answer (asked only when a template uses them),
+            // else the title on screen with no year, as the compiled resolvers search (titleOrScreen).
+            titleInfo = { t, i -> titleOrScreen(t, i)?.let { it.first to it.second?.toString() } },
+            // Wave 3 id cross-check and second title, as the compiled OneTouchTV resolver: tmdbIdFor, names().
+            titleIdOf = { title, year, t -> tmdbIdFor(title, year, t == "tv") },
+            otherTitle = { t, i -> names(t, i)?.title },
+            // Catalogue sources: title facts as the compiled catalogue resolver gets them (catalogueFacts).
+            titleFacts = { t, i -> catalogueFacts(t, i) },
         )) }
     }
     private fun engineOn(): com.chitram.app.engine.JsonSourceEngine? = engineDefault
@@ -287,7 +299,7 @@ class OnDeviceResolver(
                                       later: MappleResolver.Later?): List<Source> {
         // Play after a details-page prewarm: continue from that work, never a second fetch.
         if (!fresh && kotlin.coroutines.coroutineContext[Prewarming] == null) claimWarm(name, type, id, season, episode, preferred)?.let { w -> return awaitWarm(name, w, later) }
-        engineRecord(name)?.let { return resolveEngine(it, type, id, season, episode, codecs, fresh) }
+        engineRecord(name)?.let { return resolveEngine(it, type, id, season, episode, codecs, fresh, title) }
         if (name == MULTIMOVIES) return resolveMultiMovies(type, id, season, episode, codecs, fresh, originalLang, preferred)
         if (name == VIDRIFT) return resolveVidrift(type, id, season, episode, codecs, fresh, originalLang)
         if (name == VIDOUT || name == HUBCLOUD) return resolveTagged(name, type, id, season, episode, codecs, fresh)
@@ -411,12 +423,12 @@ class OnDeviceResolver(
             val r = withTimeoutOrNull(budget + 2_000) {
                 val out = if (name == HUBCLOUD) {
                     // The id only saves a redirect here: a slow lookup must not hold the title.
-                    val imdb = if (type == "tv" || type == "series") null else withTimeoutOrNull(HUBCLOUD_IMDB_WAIT_MS) {
+                    val imdb = if (type == "tv" || type == "series") null else (withTimeoutOrNull(HUBCLOUD_IMDB_WAIT_MS) {
                         try { imdbFor(type, id) } catch (error: Exception) {
                             if (error is kotlinx.coroutines.CancellationException) throw error
                             null
                         }
-                    }
+                    } ?: screenOf(type, id)?.imdbId)
                     hubcloud!!.resolveAll(type, id, imdb, season, episode, budgetMs = budget,
                         base = cfg.hubcloud.base, userAgent = cfg.hubcloud.userAgent, sealSecrets = cfg.hubcloud.sealSecrets)
                 } else vidout!!.resolveAll(type, id, season, episode, budgetMs = budget, cfg = cfg.vidout)
@@ -433,14 +445,14 @@ class OnDeviceResolver(
      * step limits. "Not listed" and "wrong film" are clean empties (the breaker closes);
      * a rate limit is skipped for its Retry-After with no miss; any other failure counts.
      */
-    private suspend fun resolveEngine(rec: com.chitram.app.engine.EngineRecord, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean): List<Source> {
+    private suspend fun resolveEngine(rec: com.chitram.app.engine.EngineRecord, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, fresh: Boolean, screenTitle: String? = null): List<Source> {
         val e = engineOn() ?: return emptyList()
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(rec.id, titleKey)) return emptyList()
         if (!cfgNow().enabled(rec.id)) return emptyList()
         val title = com.chitram.app.engine.EngineTitle(if (type == "movie") "movie" else "tv", id, season, episode)
         return guarded(rec.id, titleKey) {
-            when (val r = e.resolve(rec, title)) {
+            when (val r = kotlinx.coroutines.withContext(ScreenTitle(screenTitle)) { e.resolve(rec, title) }) {
                 // ENGINE 3: late rows (a later preferred-language row joins here, as mapple's Later does).
                 is com.chitram.app.engine.EngineResult.Rows -> r.rows.map { toSource(it, codecs) }
                 is com.chitram.app.engine.EngineResult.NotListed -> emptyList()
@@ -469,8 +481,8 @@ class OnDeviceResolver(
             val rows = withTimeoutOrNull(budget) {
                 val out = if (name == SHOWSST) showsst?.resolveAll(type, id, season, episode, cfgNow().showsst).orEmpty() else {
                     val t = withTimeoutOrNull(TITLE_WAIT_MS) { runCatching { titleFor(type, id) }.getOrNull() }
-                        ?.takeIf { it.first.isNotBlank() } ?: title?.let { Triple(it, null, null) }
-                    val imdb = if (type == "tv") withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() }?.takeIf { it.startsWith("tt") } else null
+                        ?.takeIf { it.first.isNotBlank() } ?: screenTriple(type, id, title)
+                    val imdb = if (type == "tv") (withTimeoutOrNull(IMDB_WAIT_MS) { runCatching { imdbFor(type, id) }.getOrNull() } ?: screenOf(type, id)?.imdbId)?.takeIf { it.startsWith("tt") } else null
                     val ot = onetouch
                     if (t == null || ot == null) emptyList() else ot.resolveAll(type, id, t.first, t.second, imdb, season, episode, cfgNow().onetouchtv, tmdbIdFor).ifEmpty {
                         // Not found by the catalog title: the server searches by TMDB's title (onetouchtv.js).
@@ -484,6 +496,85 @@ class OnDeviceResolver(
             if (timedOut) throw StepException(name, 0, "budget ${budget}ms spent")
             rows.orEmpty().map { toSource(it.resolved, codecs).copy(progressive = it.progressive, quality = it.quality) }
         }.orEmpty()
+    }
+
+    /** The title on screen for one engine run: what the compiled resolvers search by when [titleFor] has nothing. */
+    private class ScreenTitle(val title: String?) : kotlin.coroutines.AbstractCoroutineContextElement(ScreenTitle) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<ScreenTitle>
+    }
+
+    /**
+     * Title, year and original title for an engine run, as the compiled catalogue resolvers get them:
+     * [titleFor] (our host, else TMDB direct) within TITLE_WAIT_MS, else the title on screen with the year
+     * and original title the screen holds ([noteTitleFacts]; null when it holds none). Null when no title is known.
+     */
+    internal suspend fun titleOrScreen(type: String, id: Long): Triple<String, Int?, String?>? =
+        withTimeoutOrNull(TITLE_WAIT_MS) {
+            try { titleFor(type, id) } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                null
+            }
+        }?.takeIf { it.first.isNotBlank() }
+            ?: screenTriple(type, id, kotlin.coroutines.coroutineContext[ScreenTitle]?.title)
+
+    /** The title on screen with the year and original title the screen holds; null without a title. */
+    private fun screenTriple(type: String, id: Long, title: String?): Triple<String, Int?, String?>? {
+        val t = title?.takeIf { it.isNotBlank() } ?: return null
+        val f = screenOf(type, id)
+        return Triple(t, f?.year, f?.originalTitle?.takeIf { it.isNotBlank() })
+    }
+
+    /** Engine imdb id: [imdbFor] (device cache, our host, TMDB direct), else the id the screen holds. */
+    private suspend fun imdbOrScreen(type: String, id: Long): String? {
+        val got = try { imdbFor(type, id) } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            null
+        }
+        return got?.takeIf { it.isNotBlank() } ?: screenOf(type, id)?.imdbId
+    }
+
+    /**
+     * Title facts the screen already holds (the details page's /full answer, from our host or its disk cache):
+     * used only when our host and TMDB give none, so a same-name film is told apart by year, original title,
+     * runtime, countries and language the way the server engine does. Never guessed: a fact the screen lacks stays null.
+     */
+    data class ScreenFacts(
+        val year: Int? = null,
+        val originalTitle: String? = null,
+        val runtimeMin: Int? = null,
+        val countries: List<String> = emptyList(),
+        val originalLang: String? = null,
+        val imdbId: String? = null,
+    )
+
+    private val screenFacts = java.util.concurrent.ConcurrentHashMap<String, ScreenFacts>()
+    private fun screenKey(type: String, id: Long) = "${if (type == "tv") "tv" else "movie"}:$id"
+    private fun screenOf(type: String, id: Long): ScreenFacts? = screenFacts[screenKey(type, id)]
+
+    /** Notes the facts the screen holds for a title (details page, player start). Null forgets them. */
+    fun noteTitleFacts(type: String, id: Long, facts: ScreenFacts?) {
+        val k = screenKey(type, id)
+        if (facts == null) { screenFacts.remove(k); return }
+        if (screenFacts.size >= RUNTIMES_MAX) screenFacts.clear()
+        screenFacts[k] = facts
+    }
+
+    /**
+     * Title facts for a catalogue source, as the compiled catalogue resolver gets them: [titleOrScreen]
+     * (our host, else TMDB direct, else the title on screen), [wantFor] for films, [names] when the title
+     * finds no row. Null when no title is known.
+     */
+    private suspend fun catalogueFacts(type: String, id: Long): com.chitram.app.engine.TitleFacts? {
+        val t = titleOrScreen(type, id) ?: return null
+        val want = if (type == "tv") null else runCatching { wantFor(type, id) }.getOrNull() ?: screenWant(type, id)
+        return com.chitram.app.engine.TitleFacts(t.first, t.second, listOfNotNull(t.third), want) { names(type, id) }
+    }
+
+    /** Castle's same-title facts from the screen: null when it holds none of runtime, countries or language. */
+    private fun screenWant(type: String, id: Long): FilmIdentity.Want? {
+        val f = screenOf(type, id) ?: return null
+        if (f.runtimeMin == null && f.countries.isEmpty() && f.originalLang.isNullOrBlank()) return null
+        return FilmIdentity.Want(f.runtimeMin?.takeIf { it > 0 }, f.countries, f.originalLang?.takeIf { it.isNotBlank() })
     }
 
     /** [namesFor] capped at [NAMES_WAIT_MS]; null on a failure or no answer. */
@@ -565,7 +656,7 @@ class OnDeviceResolver(
                     if (!cfg.enabled) return@guarded null
                     var timedOut = true
                     val r = withTimeoutOrNull(cfg.budgetMs) {
-                        val imdb = withTimeoutOrNull(IMDB_WAIT_MS) { imdbFor(type, id) }?.takeIf { Regex("^tt\\d{6,}$").matches(it) }
+                        val imdb = (withTimeoutOrNull(IMDB_WAIT_MS) { imdbFor(type, id) } ?: screenOf(type, id)?.imdbId)?.takeIf { Regex("^tt\\d{6,}$").matches(it) }
                         val out = if (imdb == null) null else vaplayer.resolve(cfg, imdb, type, season, episode)
                         timedOut = false
                         out
@@ -1043,7 +1134,7 @@ class OnDeviceResolver(
          * engine, or the record skipped as invalid) the compiled resolver runs, as before.
          * Installed apps without this set keep their compiled resolver whatever is served.
          */
-        private val ENGINE_MAY_TAKE = setOf(VIDOUT, VIDRIFT)
+        private val ENGINE_MAY_TAKE = setOf(VIDOUT, VIDRIFT, HUBCLOUD, SHOWSST, ONETOUCH, CASTLE)
 
         /** The served engine record that runs [name], or null for its built-in resolver (or none served). */
         internal fun engineFor(name: String, served: List<com.chitram.app.engine.EngineRecord>): com.chitram.app.engine.EngineRecord? {
@@ -1120,7 +1211,7 @@ class OnDeviceResolver(
                 label = r.label,
                 url = r.url,
                 progressive = r.progressive,
-                quality = r.levels.maxByOrNull { it.height }?.quality ?: if (top > 0) "${top}p" else "Auto",
+                quality = r.quality ?: r.levels.maxByOrNull { it.height }?.quality ?: if (top > 0) "${top}p" else "Auto",
                 levels = r.levels,
                 // From the master's EXT-X-MEDIA renditions, in master order: the
                 // language ranking needs them (never drop a language tag).

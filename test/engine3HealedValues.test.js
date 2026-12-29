@@ -98,3 +98,27 @@ test('title lookup: TMDB answering with no title is not listed', async () => {
     assert.equal(out.rows.notListed, true);
     assert.equal(out.rows.why, 'no title');
 });
+
+// Review rev-app 4 (R9): one empty HTTP 200 answer is asked again (record find.retry.on 'empty', as the app engine).
+async function runEmptyFirst(r) {
+    require('../providers/types/jsonSourceSearch')._reset();
+    let searches = 0;
+    const read = async (url) => {
+        if (/\/vod\/search/.test(url) && searches++ === 0) return { status: 200, url, text: '' };
+        return { status: 200, url, text: sealed({ result: [] }) };
+    };
+    const deps = { read, titleInfo: async () => ({ title: 'RRR', year: '2022' }), imdbOf: async () => null, now: () => Date.now() };
+    const out = await quiet(() => J.create(r, { deps }).resolveTitle('579974', 'movie').then((rows) => ({ rows }), (e) => ({ e })));
+    return { ...out, searches };
+}
+test('find.retry.on empty: the record asks again after one empty answer; without it the title fails', async () => {
+    assert.ok(rec().source.find.retry.on.includes('empty'));
+    const on = await runEmptyFirst(rec());
+    assert.equal(on.e, undefined, on.e && on.e.message);
+    assert.equal(on.rows.why, 'no search results');
+    assert.ok(on.searches >= 2, `searches ${on.searches}`);
+    const off = rec(); off.source.find.retry.on = off.source.find.retry.on.filter((v) => v !== 'empty');
+    const out = await runEmptyFirst(off);
+    assert.ok(out.e, 'one empty answer fails the title without the opt-in');
+    assert.match(out.e.message, /not ciphertext/);
+});

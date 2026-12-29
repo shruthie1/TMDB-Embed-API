@@ -17,6 +17,326 @@
   "client": {
    "race": true,
    "muxedTs": true
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://api.hlowb.com",
+   "heal": {
+    "startHost": {
+     "seedField": "bases"
+    }
+   },
+   "privateFields": [
+    "apkSignKey"
+   ],
+   "configFields": {
+    "apiVersions": {
+     "search": {
+      "rule": "^v[0-9.]+$",
+      "fallback": "v1.1.0"
+     },
+     "details": {
+      "rule": "^v[0-9.]+$",
+      "fallback": "v1.9.9"
+     },
+     "video": {
+      "rule": "^v[0-9.]+$",
+      "fallback": "v2.0.1"
+     }
+    }
+   },
+   "session": {
+    "request": {
+     "url": "{base}/v0.1/system/getSecurityKey/1?channel=IndiaA&clientType=1&lang=en-US",
+     "read": "json",
+     "headers": {
+      "User-Agent": "okhttp/4.9.3",
+      "Accept": "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Referer": "{base}"
+     },
+     "value": {
+      "session": "data"
+     },
+     "okPath": "code",
+     "okValue": 200,
+     "markerWithoutValue": {
+      "pattern": "\"code\"\\s*:\\s*200\\b",
+      "status": 502
+     },
+     "badAnswer": "noStatus"
+    }
+   },
+   "statuses": {
+    "notListed": [],
+    "throttled": []
+   },
+   "requests": [
+    {
+     "name": "search",
+     "url": "{base}/film-api/{config.apiVersions.search}/movie/searchByKeyword?channel=IndiaA&clientType=1{v.keyword?}&lang=en-US&mode=1&packageName=com.external.castle&page=1&size=30",
+     "headers": {
+      "User-Agent": "okhttp/4.9.3",
+      "Accept": "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Referer": "{base}"
+     },
+     "take": {
+      "rowTitle": "title"
+     }
+    },
+    {
+     "name": "details",
+     "url": "{base}/film-api/{config.apiVersions.details}/movie?channel=IndiaA&clientType=1&lang=en-US&movieId={v.item}&packageName=com.external.castle",
+     "headers": {
+      "User-Agent": "okhttp/4.9.3",
+      "Accept": "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Referer": "{base}"
+     },
+     "take": {
+      "answerCode": "code"
+     }
+    },
+    {
+     "name": "video",
+     "method": "POST",
+     "url": "{base}/film-api/{config.apiVersions.video}/movie/getVideo2?clientType=1&packageName=com.external.castle&channel=IndiaA&lang=en-US",
+     "headers": {
+      "User-Agent": "okhttp/4.9.3",
+      "Accept": "application/json",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Referer": "{base}"
+     },
+     "body": {
+      "type": "json",
+      "fields": {
+       "mode": "1",
+       "appMarket": "GuanWang",
+       "clientType": "1",
+       "woolUser": "false",
+       "apkSignKey": "{private.apkSignKey}",
+       "androidVersion": "13",
+       "movieId": "{v.item}",
+       "episodeId": "{v.episode}",
+       "languageId": "{v.track}",
+       "isNewUser": "true",
+       "resolution": "{v.res}",
+       "packageName": "com.external.castle"
+      }
+     }
+    }
+   ],
+   "decode": {
+    "hook": "decrypt.aesCbcSessionKey",
+    "body": {
+     "dataField": "data",
+     "bigIds": true
+    },
+    "keyPart": {
+     "field": "keySuffix",
+     "bytes": 16
+    }
+   },
+   "find": {
+    "titleSearch": {
+     "step": "search",
+     "list": "rows",
+     "title": "title",
+     "catalogue": {
+      "keyword": "keyword",
+      "details": "details",
+      "yearPath": "publishTime",
+      "yearSlack": 1,
+      "unwrap": "data",
+      "idPaths": [
+       "id",
+       "redirectId",
+       "redirectIdStr"
+      ]
+     },
+     "otherNames": {
+      "movieOnly": true
+     }
+    },
+    "seasonAsItem": {
+     "list": "seasons",
+     "number": "number",
+     "itemField": "movieId",
+     "episodes": {
+      "list": "episodes",
+      "number": "number",
+      "id": "id"
+     }
+    }
+   },
+   "pageProof": {
+    "sameTitle": {},
+    "tieBreak": {
+     "max": 4,
+     "durationPath": "episodes.0.duration",
+     "countriesPath": "countries",
+     "languagePath": "firstLanguage",
+     "movieOnly": true
+    }
+   },
+   "lengthProof": {
+    "catalogueLanguage": {
+     "path": "firstLanguage",
+     "movieOnly": true
+    }
+   },
+   "sources": {
+    "mode": "all",
+    "noRowsError": "countLast",
+    "untilDeadline": true,
+    "partialText": {
+     "itemAllFailed": "track(s) {list} failed: {why}"
+    },
+    "askEach": {
+     "as": "track",
+     "fromStep": "video",
+     "listPath": {
+      "from": "step",
+      "path": "data.episodes[id={v.episode}].tracks",
+      "idPath": [
+       "languageId",
+       "id"
+      ],
+      "label": [
+       "languageName",
+       "name",
+       "abbreviate"
+      ]
+     },
+     "times": {
+      "as": "res",
+      "list": [
+       "3",
+       "2",
+       "1"
+      ]
+     },
+     "fallbackWithout": {
+      "field": "languageId",
+      "when": "noRows",
+      "label": "shared"
+     }
+    }
+   },
+   "languages": {
+    "fromItems": {
+     "path": "data.episodes[id={v.episode}].tracks",
+     "id": [
+      "languageId",
+      "id"
+     ],
+     "label": [
+      "languageName",
+      "name",
+      "abbreviate"
+     ],
+     "defaultFlag": "isDefault",
+     "unmarked": true
+    }
+   },
+   "pick": {
+    "item": "data",
+    "gated": {
+     "flags": [
+      "permissionDenied",
+      "isPreview"
+     ],
+     "urlPattern": "/index_preview_\\d+\\.m3u8",
+     "urls": [
+      "videoUrl",
+      "videos[].url"
+     ],
+     "notListedWhenAll": true,
+     "noUrl": "empty"
+    },
+    "sameFile": {
+     "key": "pathNoQuery",
+     "suffixPattern": "(_\\d+)\\.m3u8$",
+     "join": "languages"
+    }
+   },
+   "output": "master",
+   "fields": {
+    "url": [
+     "videoUrl",
+     "videos.0.url"
+    ],
+    "files": {
+     "path": "videos",
+     "url": "url",
+     "else": "videoUrl",
+     "rank": "resolution",
+     "description": "resolutionDescription",
+     "size": "size",
+     "qualityFrom": [
+      "description",
+      "pathHeight",
+      "entryNumber",
+      "urlTokens"
+     ],
+     "qualityDefault": {
+      "value": "res"
+     },
+     "audioEntry": false
+    },
+    "rowText": {
+     "name": "{label}< [{langs/}]> | {quality}",
+     "provider": "{label}",
+     "title": "{film}\n{quality} | {size} | Castle"
+    },
+    "subtitles": {
+     "path": "subtitles",
+     "url": [
+      "url"
+     ],
+     "lang": [
+      "abbreviate",
+      "title"
+     ],
+     "langDefault": "Unknown",
+     "id": [
+      "languageId",
+      "abbreviate"
+     ],
+     "idPrefix": "castle",
+     "urlString": true,
+     "spaces": true,
+     "noneLeavesOut": true
+    }
+   },
+   "finish": {
+    "fileLanguages": {
+     "probe": "ts",
+     "when": "cachedNowElseLater",
+     "defaultTagRule": true
+    }
+   },
+   "playbackHeaders": {},
+   "playback": {
+    "headers": {
+     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+     "Accept": "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5",
+     "Accept-Language": "en-US,en;q=0.9",
+     "Accept-Encoding": "identity",
+     "Sec-Fetch-Dest": "video",
+     "Sec-Fetch-Mode": "no-cors",
+     "Sec-Fetch-Site": "cross-site",
+     "DNT": "1"
+    },
+    "keepAliveConnection": true
+   }
   }
  },
  {
@@ -57,6 +377,187 @@
   "client": {
    "race": true,
    "muxedTs": false
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://hdplay4u.net",
+   "gate": {
+    "coolDown": {
+     "defaultSec": 900,
+     "dailyLimit": true,
+     "quotaSec": 3600,
+     "fromBody": true
+    }
+   },
+   "ids": {
+    "imdb": {
+     "optional": true,
+     "fallback": "tmdb-{tmdb}",
+     "waitMs": 1500
+    }
+   },
+   "hosts": {
+    "followMove": {},
+    "relays": {
+     "from": "decoded.relays",
+     "max": 3
+    },
+    "badHostMs": 43200000,
+    "timeoutMarksBad": true
+   },
+   "requests": [
+    {
+     "name": "page",
+     "url": {
+      "movie": "{base}/watch/{imdb}?embed=1",
+      "tv": "{base}/series/tmdb-tv-{tmdb}/s-{season}/ep-{episode}?embed=1"
+     },
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "Accept": "application/json,text/html,text/plain",
+      "Referer": "{base}/",
+      "Origin": "{base}"
+     },
+     "extract": {
+      "from": "script",
+      "names": {
+       "play": "__PA_PLAY__",
+       "sealKey": "__PA_SEAL_KEY__"
+      }
+     }
+    }
+   ],
+   "find": {
+    "retry": {
+     "on": "reset",
+     "times": 3,
+     "delayMs": 100,
+     "per": "hop"
+    }
+   },
+   "secrets": {
+    "seal0": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 0
+    },
+    "seal1": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 1
+    },
+    "seal2": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 2
+    },
+    "seal3": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 3
+    },
+    "seal4": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 4
+    },
+    "seal5": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 5
+    },
+    "seal6": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 6
+    },
+    "seal7": {
+     "from": "healField",
+     "field": "sealSecrets",
+     "index": 7
+    }
+   },
+   "decode": {
+    "hook": "sealedPage",
+    "secrets": [
+     "seal0",
+     "seal1",
+     "seal2",
+     "seal3",
+     "seal4",
+     "seal5",
+     "seal6",
+     "seal7"
+    ],
+    "into": "decoded"
+   },
+   "pick": {
+    "item": "play",
+    "answerOk": "play.ok"
+   },
+   "pageProof": {
+    "idOnPage": {
+     "path": "item.tmdb_id",
+     "required": true,
+     "whenPresent": [
+      "movie.tmdb_id"
+     ]
+    },
+    "episodeOnPage": {
+     "season": "item.season",
+     "episode": "item.episode",
+     "kind": "item.type_slug",
+     "filmKind": "movie"
+    },
+    "mismatch": "error",
+    "otherEpisodeInPath": "notListed"
+   },
+   "output": "master",
+   "fields": {
+    "list": "decoded.sources",
+    "url": "url",
+    "label": "label",
+    "thumbs": {
+     "vtt": "thumbs.vtt",
+     "sprite": "thumbs.sprite"
+    }
+   },
+   "sources": {
+    "mode": "inTurn",
+    "on": "server",
+    "failedError": "generic"
+   },
+   "lengthProof": {
+    "pageRuntime": [
+     "item.runtime_minutes",
+     "movie.runtime_minutes"
+    ],
+    "perSource": true,
+    "rule": "oneLevel",
+    "waitInBudget": true,
+    "seriesRuntime": "page",
+    "wrongFilm": "notListed"
+   },
+   "playbackHeaders": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Referer": "{base}/",
+    "Origin": "{base}"
+   },
+   "media": {
+    "readHeaders": {
+     "Accept": "application/json,text/html,text/plain"
+    }
+   },
+   "heal": {
+    "redirectMove": {},
+    "on": "server"
+   }
   }
  },
  {
@@ -553,7 +1054,7 @@
    "web": true,
    "apk": true
   },
-  "resolveOn": "server",
+  "resolveOn": "both",
   "needsProxy": {
    "web": true,
    "apk": false
@@ -561,6 +1062,139 @@
   "client": {
    "race": true,
    "muxedTs": true
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://vidrock.net",
+   "secrets": {
+    "key": {
+     "from": "healField",
+     "field": "key"
+    }
+   },
+   "hosts": {
+    "followMove": {}
+   },
+   "heal": {
+    "redirectMove": {}
+   },
+   "requests": [
+    {
+     "name": "api",
+     "url": {
+      "movie": "{base}/api/movie/{tmdb}",
+      "tv": "{base}/api/tv/{tmdb}/{season}/{episode}"
+     },
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+      "Referer": "{base}/",
+      "Origin": "{base}"
+     },
+     "extract": {
+      "from": "json",
+      "unreadable": "dropped"
+     }
+    }
+   ],
+   "decode": {
+    "field": "url",
+    "hook": "decrypt.aesGcm",
+    "secrets": [
+     "key"
+    ]
+   },
+   "statuses": {
+    "notListed": [],
+    "throttled": []
+   },
+   "output": "master",
+   "fields": {
+    "entries": {
+     "keyAs": "server",
+     "noneIs": "dropped"
+    },
+    "url": "url",
+    "language": "language",
+    "label": "server",
+    "qualityRule": "widthOrHeight",
+    "mastersMax": 16
+   },
+   "pageProof": {
+    "idInAddress": {}
+   },
+   "sources": {
+    "mode": "all",
+    "partialOn": "transient"
+   },
+   "languages": {
+    "stated": "hint",
+    "trackName": "raw"
+   },
+   "media": {
+    "retry": {
+     "on": [
+      403
+     ],
+     "times": 1,
+     "delayMs": 500
+    },
+    "mediaPlaylistRow": true,
+    "timeoutMs": 8000
+   },
+   "verify": {
+    "firstSegment": {
+     "short": "drop",
+     "page": "mark",
+     "dead": "mark",
+     "secondLook": true
+    }
+   },
+   "lengthProof": {
+    "perSource": true,
+    "rule": "oneLevel",
+    "fromAnswerOnly": true
+   },
+   "subtitles": {
+    "request": {
+     "url": {
+      "movie": "https://sub.vdrk.site/v1/movie/{tmdb}",
+      "tv": "https://sub.vdrk.site/v1/tv/{tmdb}/{season}/{episode}"
+     }
+    },
+    "rootList": true,
+    "url": [
+     "file",
+     "url"
+    ],
+    "label": [
+     "label",
+     "language"
+    ],
+    "idPrefix": "vr-sub",
+    "filesOnly": true,
+    "bareLabel": true
+   },
+   "finish": {
+    "fileLanguages": {
+     "probe": "ts",
+     "when": "later"
+    },
+    "subtitles": {
+     "waitMs": 500,
+     "keepLate": true
+    }
+   },
+   "playbackHeaders": {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+    "Referer": "{base}/",
+    "Origin": "{base}"
+   }
   }
  },
  {
@@ -815,6 +1449,175 @@
   "client": {
    "race": true,
    "muxedTs": false
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://api3.devcorp.me",
+   "secrets": {
+    "key": {
+     "from": "healField",
+     "field": "key",
+     "bytes": 32
+    },
+    "iv": {
+     "from": "healField",
+     "field": "iv",
+     "bytes": 16
+    }
+   },
+   "hosts": {
+    "followMove": {}
+   },
+   "heal": {
+    "redirectMove": {},
+    "fields": {
+     "front": {
+      "shape": "origin"
+     }
+    }
+   },
+   "find": {
+    "retry": {
+     "on": [
+      "network",
+      "5xx",
+      "empty"
+     ],
+     "times": 2,
+     "delayMs": 400,
+     "growth": "linear"
+    },
+    "cacheMs": {
+     "ms": 300000,
+     "steps": [
+      "search",
+      "detail"
+     ]
+    },
+    "titleSearch": {
+     "step": "search",
+     "list": "result",
+     "title": "title",
+     "year": "year",
+     "spellings": {},
+     "match": {
+      "rule": "closest",
+      "kind": "type",
+      "kinds": {
+       "movie": [
+        "movie"
+       ],
+       "tv": [
+        "drama",
+        "variety",
+        "anime"
+       ]
+      },
+      "emptyOn": [
+       404
+      ]
+     },
+     "seasonWord": "Season"
+    }
+   },
+   "pageProof": {
+    "sameTitle": {
+     "yearSlack": 1
+    },
+    "idCrossCheck": {},
+    "seasonName": {}
+   },
+   "ids": {
+    "absoluteEpisode": {
+     "step": "detail",
+     "list": "result.episodes",
+     "number": "episode"
+    }
+   },
+   "late": {
+    "lastGood": {
+     "ms": 1800000,
+     "max": 500,
+     "retryMs": 1000,
+     "on": [
+      404
+     ]
+    }
+   },
+   "requests": [
+    {
+     "name": "search",
+     "url": "{base}/vod/search?keyword={title}",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Referer": "{heal.front}/"
+     },
+     "take": {
+      "id": "id"
+     }
+    },
+    {
+     "name": "detail",
+     "url": "{base}/vod/{v.id}/detail",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Referer": "{heal.front}/"
+     },
+     "take": {
+      "playId": "playId"
+     }
+    },
+    {
+     "name": "episode",
+     "url": "{base}/vod/{v.id}/episode/{v.playId}",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Referer": "{heal.front}/"
+     }
+    }
+   ],
+   "decode": {
+    "hook": "decrypt.aesCbc",
+    "secrets": [
+     "key",
+     "iv"
+    ],
+    "body": true
+   },
+   "statuses": {
+    "notListed": [],
+    "throttled": []
+   },
+   "output": "files",
+   "fields": {
+    "list": "result.sources",
+    "url": "url",
+    "quality": "quality"
+   },
+   "media": {
+    "noRead": {
+     "label": "name",
+     "kind": "type",
+     "subtitles": {
+      "list": "result.track",
+      "url": "file",
+      "label": "name"
+     }
+    }
+   },
+   "playbackHeaders": {
+    "User-Agent": "Mozilla/5.0"
+   }
+  },
+  "limits": {
+   "budgetMs": 20000,
+   "stepTimeoutMs": 15000
   }
  },
  {
@@ -1119,7 +1922,7 @@
    "web": true,
    "apk": true
   },
-  "resolveOn": "server",
+  "resolveOn": "both",
   "needsProxy": {
    "web": false,
    "apk": false
@@ -1127,6 +1930,77 @@
   "client": {
    "race": true,
    "muxedTs": false
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://stream.hls.lol",
+   "requestUrls": {
+    "movie": "{base}/mbox?tmdbId={tmdb}&type=movie",
+    "tv": "{base}/mbox?tmdbId={tmdb}&type=tv&seasonId={season}&episodeId={episode}"
+   },
+   "requestHeaders": {
+    "Accept": "application/json"
+   },
+   "extract": {
+    "from": "json"
+   },
+   "pick": {
+    "item": ""
+   },
+   "output": "files",
+   "fields": {
+    "list": "tracks",
+    "url": "url",
+    "quality": "quality",
+    "language": "lang",
+    "codec": "codec",
+    "kind": "kind",
+    "mode": "mode"
+   },
+   "fileKind": "mp4",
+   "subtitles": {
+    "list": "subtitles",
+    "url": [
+     "url"
+    ],
+    "languageHint": [
+     "lang"
+    ],
+    "label": [
+     "label",
+     "lang"
+    ],
+    "idPrefix": "atl-sub"
+   },
+   "originalAudio": [
+    "original"
+   ],
+   "playbackHeaders": {},
+   "statuses": {
+    "notListed": [
+     404
+    ],
+    "throttled": [
+     429
+    ],
+    "expired": []
+   },
+   "expiry": {
+    "param": "t",
+    "addSec": 10500
+   },
+   "pageProof": {
+    "idInAddress": {}
+   },
+   "lengthProof": {
+    "rule": "oneLevel"
+   }
   }
  },
  {
@@ -1139,7 +2013,7 @@
    "web": true,
    "apk": true
   },
-  "resolveOn": "server",
+  "resolveOn": "both",
   "needsProxy": {
    "web": false,
    "apk": false
@@ -1147,6 +2021,90 @@
   "client": {
    "race": true,
    "muxedTs": false
+  },
+  "type": "json-source",
+  "source": {
+   "engine": 3,
+   "accepts": {
+    "movie": true,
+    "tv": true,
+    "id": "tmdb"
+   },
+   "base": "https://player.silverlinehub.org",
+   "requestUrls": {
+    "movie": "{base}/?tmdb_id={tmdb}&_={timestamp}",
+    "tv": "{base}/?tmdb_id={tmdb}&type=series&_={timestamp}"
+   },
+   "requestHeaders": {
+    "Accept": "text/html",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache"
+   },
+   "extract": {
+    "from": "next-rsc",
+    "startKey": {
+     "movie": "playback",
+     "tv": "initialData"
+    }
+   },
+   "pick": {
+    "item": {
+     "movie": "playback",
+     "tv": "initialData.data"
+    },
+    "titleId": {
+     "movie": "tmdbId",
+     "tv": "series.tmdb_id"
+    },
+    "episodes": {
+     "seasons": "seasons",
+     "seasonNumber": "season_number",
+     "list": "episodes",
+     "episodeNumber": "episode_number",
+     "ready": "is_ready"
+    }
+   },
+   "output": "master",
+   "fields": {
+    "url": {
+     "movie": "hls",
+     "tv": "playback.hls"
+    }
+   },
+   "subtitles": {
+    "list": "subtitles",
+    "url": [
+     "url",
+     "file",
+     "src"
+    ],
+    "language": [
+     "language",
+     "lang"
+    ],
+    "label": [
+     "label"
+    ],
+    "idPrefix": "sl-sub"
+   },
+   "playbackHeaders": {},
+   "statuses": {
+    "notListed": [
+     404
+    ],
+    "throttled": [
+     429
+    ],
+    "expired": [
+     410
+    ]
+   },
+   "pageProof": {
+    "idInAddress": {}
+   },
+   "lengthProof": {
+    "rule": "oneLevel"
+   }
   }
  }
 ]

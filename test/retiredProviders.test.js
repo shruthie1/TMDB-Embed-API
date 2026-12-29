@@ -21,12 +21,13 @@ test('the deleted providers have no record, module or legacy copy', () => {
     }
 });
 
-test('Atlantic and Silverline are on, found on the server and played direct', () => {
+test('Atlantic and Silverline are on, found on the server and the app, and played direct', () => {
     for (const id of ['atlantic', 'silverline']) {
         const r = records.get(id);
         assert.ok(r, id);
         assert.equal(r.state, 'on');
-        assert.equal(r.resolveOn, 'server');
+        // both: the server runs it, and the app runs the same record itself (engine 3; app 1.2.112 has engine 2 and skips it).
+        assert.equal(r.resolveOn, 'both');
         assert.deepEqual(r.needsProxy, { web: false, apk: false });
         // A json-source record: no code file, the engine runs it from the record.
         assert.equal(r.type, 'json-source');
@@ -47,13 +48,13 @@ test('old APKs get each deleted id as a turned-off section, and no providers ent
     }
 });
 
-test('the shipped settings carry version 13 everywhere', () => {
+test('the shipped settings carry version 18 everywhere', () => {
     const root = path.join(__dirname, '..');
-    assert.equal(require('../routes/resolve-config.json').version, 13);
-    assert.equal(require('../web/public/resolve-config.json').version, 13);
-    assert.equal(require('../lib/providers/records.json').configVersion, 13);
+    assert.equal(require('../routes/resolve-config.json').version, 18);
+    assert.equal(require('../web/public/resolve-config.json').version, 18);
+    assert.equal(require('../lib/providers/records.json').configVersion, 18);
     const kt = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/chitram/app/resolve/ResolveConfig.kt'), 'utf8');
-    assert.match(kt, /val version: Int = 13\b/);
+    assert.match(kt, /val version: Int = 18\b/);
 });
 
 test('the MultiMovies page no longer names a Nexus extractor', () => {

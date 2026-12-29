@@ -21,7 +21,11 @@ test('castletv: the record names the private field and never holds its value', (
     assert.equal(v, require('../providers/castletv').PRIVATE_CONFIG.apkSignKey);
     assert.ok(!JSON.stringify(rec).includes(v), 'the record holds the value');
     assert.ok(!JSON.stringify(clientDoc.configDoc()).includes(v), 'the served config holds the value');
-    assert.ok(!clientDoc.publicRecord(rec).source, 'the public record sends the source');
+    // GAPS step 11: the source is sent for the app engine; the field stays a {private.apkSignKey} placeholder.
+    const pub = clientDoc.publicRecord(rec);
+    assert.ok(pub.source, 'the public record sends the source');
+    assert.ok(!JSON.stringify(pub).includes(v), 'the public record holds the value');
+    assert.deepEqual(pub.source.privateFields, ['apkSignKey']);
 });
 
 test('castletv: env overrides the server code value; the test stand-in leaves no value', () => {

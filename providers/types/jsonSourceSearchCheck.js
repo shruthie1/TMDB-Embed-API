@@ -9,7 +9,7 @@ const PATH = /^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$/;
 const pathOk = (v) => typeof v === 'string' && PATH.test(v);
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const SIDES = Object.freeze(['server', 'device', 'both']);
-const RETRY_ON = Object.freeze(['reset', 'network', '5xx']);
+const RETRY_ON = Object.freeze(['reset', 'network', '5xx', 'empty']);
 const KIND_WORD = /^[a-z0-9 _-]{1,20}$/;
 const SEASON_WORD = /^[A-Za-z]{1,20}$/;
 

@@ -145,11 +145,14 @@ object Wave1Replay {
     fun project(r: Resolved) = Row(r.url, (r.languages + r.catalogLanguages).toSet(), r.audio.mapNotNull { it.language }.toSet(),
         r.subtitles.map { "${it.url} ${it.lang} ${it.label}" }.toSet(), r.levels.map { it.height }.toSet(), r.headers, r.durationSec, r.incomplete)
 
-    fun deps(c: Cassette) = EngineDeps(imdbOf = { _, _ -> c.imdb }, runtimeMinutes = { c.runtime }, now = { c.startMs }, titleInfo = { _, _ -> c.titleYear })
+    fun deps(c: Cassette, config: ((String, String) -> kotlinx.serialization.json.JsonElement?)? = null) =
+        if (config == null) EngineDeps(imdbOf = { _, _ -> c.imdb }, runtimeMinutes = { c.runtime }, now = { c.startMs }, titleInfo = { _, _ -> c.titleYear })
+        else EngineDeps(imdbOf = { _, _ -> c.imdb }, runtimeMinutes = { c.runtime }, now = { c.startMs }, titleInfo = { _, _ -> c.titleYear }, config = config)
 
-    fun runEngine(c: Cassette, rec: EngineRecord, t: EngineTitle): Ran {
+    /** [config]: the served resolve-config sections (public secrets); null keeps the app default. */
+    fun runEngine(c: Cassette, rec: EngineRecord, t: EngineTitle, config: ((String, String) -> kotlinx.serialization.json.JsonElement?)? = null): Ran {
         val rp = Replay(c)
-        val r = try { runBlocking { JsonSourceEngine(rp.client, deps(c)).resolve(rec, t) } }
+        val r = try { runBlocking { JsonSourceEngine(rp.client, deps(c, config)).resolve(rec, t) } }
             catch (e: Throwable) { return Ran("threw", e.toString().take(200), emptyList(), rp.requests, rp.misses) }
         return when (r) {
             is EngineResult.Rows -> Ran("rows", null, r.rows.map(::project), rp.requests, rp.misses, r.proof)

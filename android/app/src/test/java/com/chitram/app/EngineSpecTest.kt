@@ -94,7 +94,7 @@ class EngineSpecTest {
         // Every engine 1 key Node knows is in the table at version 1; requests and secrets came with 2.
         val node = listOf("engine", "accepts", "base", "requestUrls", "requestHeaders", "extract", "pick", "output", "fields",
             "fileKind", "subtitles", "originalAudio", "playbackHeaders", "statuses", "expiry", "hooks", "budgetMs", "stepTimeoutMs")
-        assertEquals(node.associateWith { 1 } + mapOf("requests" to 2, "secrets" to 2), SourceSpec.SOURCE_KEYS)
+        assertEquals(node.associateWith { 1 } + mapOf("requests" to 2, "secrets" to 2, "privateFields" to 3), SourceSpec.SOURCE_KEYS)
         assertEquals(mapOf("budgetMs" to 1, "stepTimeoutMs" to 1), SourceSpec.SOURCE_KEYS_UNTIL)
     }
 

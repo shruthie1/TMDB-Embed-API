@@ -177,7 +177,7 @@ data class DeviceRepairConfig(
 }
 
 data class ResolveConfig(
-    val version: Int = 13,
+    val version: Int = 18,
     val ttlSec: Long = 300L,
     val mapple: MappleConfig = MappleConfig(),
     val vaplayer: VaplayerConfig = VaplayerConfig(),
@@ -498,6 +498,12 @@ class ResolveConfigStore(
     private val kv: KeyValue,
     private val remoteUrl: String? = null,
     private val vmUp: () -> Boolean = { true },
+    /**
+     * The TMDB key compiled into this build (BuildConfig.TMDB_BUILD_KEY, read from the git-ignored
+     * android/local.properties). Used only when no served or saved key exists, so a first start
+     * with our hosts down still has one. Empty: no build key, as before. Never logged.
+     */
+    private val builtTmdb: String = "",
     /** Last, so existing callers keep their trailing-lambda clock. */
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -518,7 +524,14 @@ class ResolveConfigStore(
     }
 
     /** Cached or default config, no network. */
-    fun current(): ResolveConfig = cached()?.cfg ?: ResolveConfig()
+    fun current(): ResolveConfig = cached()?.cfg ?: defaults()
+
+    /** Nothing saved: the built-in config, with the build's TMDB key when it has one. */
+    private fun defaults(): ResolveConfig = withBuiltTmdb(ResolveConfig())
+
+    /** No served or saved key: the build's key (never saved, so a later served key replaces it). */
+    private fun withBuiltTmdb(cfg: ResolveConfig): ResolveConfig =
+        if (cfg.tmdb.present || !ResolveConfig.validTmdbKey(builtTmdb)) cfg else cfg.copy(tmdb = TmdbAuth(builtTmdb))
 
     /** Where [current] came from: `vm`, `remote`, or `builtin` (nothing saved). */
     fun source(): String = cached()?.from ?: FROM_BUILTIN
@@ -539,7 +552,7 @@ class ResolveConfigStore(
         if (c != null && now() - c.at in 0 until lifeMs(c)) return c.cfg
         // A refresh already running (refreshIfDueAsync set lastAttempt) is awaited, not skipped.
         val running = synchronized(this) { inflight?.takeIf { it.isActive } }
-        if (running == null && now() - lastAttempt in 0 until RETRY_MS) return c?.cfg ?: ResolveConfig()
+        if (running == null && now() - lastAttempt in 0 until RETRY_MS) return c?.cfg ?: defaults()
         val job = running ?: synchronized(this) { inflight?.takeIf { it.isActive } ?: scope.async { refresh() }.also { inflight = it } }
         return withTimeoutOrNull(WAIT_MS) { job.await() } ?: current().also {
             android.util.Log.i("Chitram", "resolve-config: no answer in ${WAIT_MS}ms; using ${if (cached() != null) "cached" else "defaults"}, refresh continues")
@@ -573,7 +586,8 @@ class ResolveConfigStore(
             val old = current()
             mem = Copy(cfg, at, from)
             com.chitram.app.data.ProviderRecords.use(cfg.providers, cfg.favourites)
-            com.chitram.app.engine.EngineRecords.use(com.chitram.app.engine.EngineRecords.providersOf(r.body))
+            com.chitram.app.engine.EngineRecords.use(com.chitram.app.engine.EngineRecords.providersOf(r.body), com.chitram.app.engine.EngineRecords.versionOf(r.body))
+            com.chitram.app.engine.ServedConfig.use(r.body)
             com.chitram.app.data.Lift.use(cfg.ordering)
             kv.put(KEY, r.body)
             kv.put(KEY_AT, at.toString())
@@ -598,7 +612,7 @@ class ResolveConfigStore(
         val at = kv.get(KEY_AT)?.toLongOrNull() ?: 0L
         // No source recorded: written by a build that only fetched from the VM.
         val from = kv.get(KEY_FROM) ?: FROM_VM
-        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers, p.cfg.favourites); com.chitram.app.engine.EngineRecords.use(com.chitram.app.engine.EngineRecords.providersOf(raw)); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
+        return runCatching { ResolveConfig.parse(raw) }.getOrNull()?.let { Copy(withSavedTmdb(it), at, from).also { p -> mem = p; com.chitram.app.data.ProviderRecords.use(p.cfg.providers, p.cfg.favourites); com.chitram.app.engine.EngineRecords.use(com.chitram.app.engine.EngineRecords.providersOf(raw), com.chitram.app.engine.EngineRecords.versionOf(raw)); com.chitram.app.engine.ServedConfig.use(raw); com.chitram.app.data.Lift.use(p.cfg.ordering) } }
     }
 
     /**
@@ -611,7 +625,7 @@ class ResolveConfigStore(
             if (kv.get(KEY_TMDB) != cfg.tmdb.apiKey) kv.put(KEY_TMDB, cfg.tmdb.apiKey)
             return cfg
         }
-        val saved = kv.get(KEY_TMDB)?.takeIf { ResolveConfig.validTmdbKey(it) } ?: return cfg
+        val saved = kv.get(KEY_TMDB)?.takeIf { ResolveConfig.validTmdbKey(it) } ?: return withBuiltTmdb(cfg)
         return cfg.copy(tmdb = TmdbAuth(saved))
     }
 

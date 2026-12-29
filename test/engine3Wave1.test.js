@@ -77,9 +77,16 @@ test('K9: secrets run on resolveOn both, never on device only, and the app list 
     assert.equal(hc.resolveOn, 'both');
     assert.doesNotThrow(() => jsonSource.assertRunnable(hc));
     assert.throws(() => jsonSource.assertRunnable({ ...hc, resolveOn: 'device' }), /a record with secrets cannot run on the device only \(resolveOn device\)/);
+    // Public-secret rule: every hubcloud secret reads sealSecrets, already in /api/resolve-config, so the
+    // source is served; installed apps (1.2.112) still skip it ("server only (secrets)").
     const pub = require('../lib/providers/clientDoc').providerList().find((p) => p.id === 'hubcloud');
-    assert.equal(pub.source, undefined);
-    assert.equal(pub.type, undefined);
+    assert.equal(pub.type, 'json-source');
+    // Served without the server's env names (rev-app recheck 1); the server record keeps them.
+    const noEnv = Object.fromEntries(Object.entries(hc.source.secrets).map(([n, { env, ...e }]) => [n, e]));
+    assert.deepEqual(pub.source.secrets, noEnv);
+    assert.equal(hc.source.secrets.seal0.env, 'HUBCLOUD_SEAL');
+    const env = { ...hc, source: { ...hc.source, secrets: { seal0: 'HUBCLOUD_SEAL' } } };
+    assert.equal(require('../lib/providers/clientDoc').publicRecord(env).source, undefined, 'an env-only secret stays server only');
 });
 
 test('the hubcloud record tries every value the heal list can hold (8, the list cap)', () => {

@@ -1323,6 +1323,27 @@ test('P0b D7: the config value never reaches a log line, an error, a served row 
     } finally { await src.close(); }
 });
 
+test('find.retry.on empty (opt-in): one empty HTTP 200 answer is asked again; without it the empty answer stands', async () => {
+    let n = 0;
+    const src = await localSource((host) => (host === 'media.example' ? { status: 200, body: MASTER }
+        : (n++ === 0 ? { status: 200, body: '' } : masterAns([{ url: 'https://media.example/a.m3u8' }]))));
+    const deps = depsOf(src.read);
+    try {
+        const on = cfgRec('fx4-empty-on', { find: { retry: { on: ['network', '5xx', 'empty'], times: 2, delayMs: 1 } } });
+        assert.equal(errorOf(on), null);
+        W3S._reset();
+        const { out: rows, lines } = await allLogs(() => jsonSource.create(on, { deps }).resolveTitle('9041', 'movie'));
+        assert.ok(Array.isArray(rows) && rows.length === 1, String(rows && rows.message));
+        assert.equal(n, 2, 'asked twice');
+        assert.ok(lines.some((l) => l.includes('try 1 failed: empty answer')), lines.join('\n'));
+        n = 0; W3S._reset();
+        const { out: e } = await allLogs(() => jsonSource.create(cfgRec('fx4-empty-off', { find: { retry: { on: ['5xx'], times: 2, delayMs: 1 } } }), { deps }).resolveTitle('9041', 'movie'));
+        assert.equal(n, 1, 'not listed: asked once');
+        assert.ok(!Array.isArray(e) || e.length === 0, 'the empty answer gives no rows');
+        assert.match(String(errorOf(cfgRec('fx4-empty-bad', { find: { retry: { on: ['blank'], times: 1, delayMs: 1 } } }))), /find\.retry\.on/);
+    } finally { await src.close(); }
+});
+
 test('P0b B2, C3: link.entry and found.item never reach the find cache, a served row or a log line (also on a cache hit)', async () => {
     const seen = [];
     const part = { name: 'cacheProbe', owns: ['playback'], checkKeys() {}, settingsOf: (src) => (src.playback ? {} : null),

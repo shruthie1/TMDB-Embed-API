@@ -85,7 +85,8 @@ class EngineOnDeviceTest {
     private val builtIns = listOf("mapple", "vaplayer", "castletv", "multimovies", "netmirror", "showsst", "onetouchtv", "vidrift", "vidout", "hubcloud")
 
     @Test fun noDeviceEngineRecordLeavesNamesAndBuiltInsUnchanged() {
-        EngineRecords.use(null)
+        // A current served list without engine records (no list at all runs the shipped ones).
+        EngineRecords.use(JsonArray(emptyList()))
         val before = resolver(null).names()
         assertEquals(listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER), before)
         // An engine present but nothing served: the same list, the same name lookups.
@@ -166,7 +167,7 @@ class EngineOnDeviceTest {
     /** Brief (engine 2 fixes): an edited engine record drops the rows the app kept from the old record. */
     @Test fun anEditedRecordDropsTheRowsKeptFromTheOldOne() = runBlocking {
         val base = record("master-tagged-audio").jsonObject
-        fun doc(r: JsonElement) = JsonObject(mapOf("version" to JsonPrimitive(11), "mapple" to JsonObject(emptyMap()), "providers" to JsonArray(listOf(r)))).toString()
+        fun doc(r: JsonElement) = JsonObject(mapOf("version" to JsonPrimitive(com.chitram.app.data.ShippedEngineRecords.VERSION), "mapple" to JsonObject(emptyMap()), "providers" to JsonArray(listOf(r)))).toString()
         val edited = JsonObject(base + ("source" to JsonObject(base.getValue("source").jsonObject + ("playbackHeaders" to Json.parseToJsonElement("""{"Referer":"https://player2.example/"}""")))))
         var served = doc(base)
         val vm = OkHttpClient.Builder().addInterceptor { chain ->

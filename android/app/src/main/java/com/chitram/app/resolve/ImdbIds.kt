@@ -13,6 +13,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import com.chitram.app.data.UdpDns
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -75,6 +76,33 @@ class TmdbClient(
         val r = http.fetch(req)
         if (!r.ok) return null
         return runCatching { json.parseToJsonElement(r.body) as? JsonObject }.getOrNull()
+    }
+
+    /**
+     * `/3/search/{movie|tv}?query=` with the year filter, the first page (the server's
+     * cross-check search, utils/tmdbTitleToImdb.js). Null on an HTTP error or a bad body;
+     * throws on a network failure. Rows carry only what TMDB sent: no year stays null.
+     */
+    suspend fun search(type: String, query: String, year: Int?, key: String): List<com.chitram.app.data.Title>? {
+        val tv = type == "tv" || type == "series"
+        val v4 = key.startsWith("eyJ")
+        val url = "$base/3/search/${if (tv) "tv" else "movie"}".toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("query", query)?.addQueryParameter("page", "1")
+            ?.apply { if (year != null) addQueryParameter(if (tv) "first_air_date_year" else "year", year.toString()) }
+            ?.apply { if (!v4) addQueryParameter("api_key", key) }?.build() ?: return null
+        val req = Request.Builder().url(url).header("Accept", "application/json")
+            .apply { if (v4) header("Authorization", "Bearer $key") }.build()
+        val r = http.fetch(req)
+        if (!r.ok) return null
+        val o = runCatching { json.parseToJsonElement(r.body) as? JsonObject }.getOrNull() ?: return null
+        val results = o["results"] as? JsonArray ?: return null
+        return results.take(10).mapNotNull { e ->
+            val m = e as? JsonObject ?: return@mapNotNull null
+            val id = (m["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
+            val name = ((m["title"] ?: m["name"]) as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val date = ((m["release_date"] ?: m["first_air_date"]) as? JsonPrimitive)?.contentOrNull.orEmpty()
+            com.chitram.app.data.Title(tmdbId = id, mediaType = if (tv) "tv" else "movie", title = name, year = date.take(4).toIntOrNull())
+        }
     }
 
     companion object {

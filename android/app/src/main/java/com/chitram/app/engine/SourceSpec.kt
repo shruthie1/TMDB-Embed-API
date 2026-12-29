@@ -25,6 +25,8 @@ data class EngineRecord(
     val source: JsonObject,
     /** Record `group` (engine 3 row providerGroup), when written. */
     val group: String? = null,
+    /** Record `config` (served config fields: hosts.pairs.fromConfig reads it), when written. */
+    val config: JsonObject? = null,
 )
 
 sealed class Checked {
@@ -52,6 +54,8 @@ object SourceSpec {
         "pick" to 1, "output" to 1, "fields" to 1, "fileKind" to 1, "subtitles" to 1, "originalAudio" to 1,
         "playbackHeaders" to 1, "statuses" to 1, "expiry" to 1, "hooks" to 1, "budgetMs" to 1, "stepTimeoutMs" to 1,
         "requests" to 2, "secrets" to 2,
+        // Private config fields ({private.<name>}): the app reads each value from a compiled constant (EngineSecrets).
+        "privateFields" to 3,
     )
     /** Keys a later engine dropped: key -> last engine that has it. */
     val SOURCE_KEYS_UNTIL: Map<String, Int> = mapOf("budgetMs" to 1, "stepTimeoutMs" to 1)
@@ -61,7 +65,9 @@ object SourceSpec {
             "each" to 2, "parent" to 2, "languageValue" to 2, "urlBase" to 2),
         "master" to linkedMapOf("url" to 1, "list" to 2, "language" to 2, "label" to 2, "urlBase" to 2, "languageValue" to 2,
             // Wave 2 W16, W24, W25.
-            "codec" to 3, "kind" to 3, "alsoLink" to 3),
+            "codec" to 3, "kind" to 3, "alsoLink" to 3,
+            // Wave 2 W1, W20, W23 (MasterKeys).
+            "entries" to 3, "qualityRule" to 3, "mastersMax" to 3),
     )
     /** `subtitles` keys with the engine that brought each. */
     val SUBTITLE_KEYS: Map<String, Int> = linkedMapOf("list" to 1, "url" to 1, "language" to 1, "languageHint" to 1, "label" to 1,
@@ -131,14 +137,16 @@ object SourceSpec {
         if (engine != null && engine > appEngine) return Checked.Newer(id, if (engine > Int.MAX_VALUE) Int.MAX_VALUE else engine.toInt())
         val errors = ArrayList<String>()
         val err: (String, String) -> Unit = { f, e -> errors.add("$f: $e") }
-        if (engine != null && engine >= 2) { checkSourceV2(source, engine.toInt(), err); checkRecordV2(entry, source, err) }
+        // Catalogue parts (engine 3): their own whitelist (CatalogueParts.check).
+        if (engine != null && engine >= 3 && CatalogueParts.runs(source)) CatalogueParts.check(source, err)
+        else if (engine != null && engine >= 2) { checkSourceV2(source, engine.toInt(), err); checkRecordV2(entry, source, err) }
         else checkSource(source, err)
         if (errors.isNotEmpty()) return Checked.Invalid(id, errors)
         val label = (entry["label"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() } ?: id
         val resolveOn = (entry["resolveOn"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "server"
         val hostRoutes = (entry["hostRoutes"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
         val group = (entry["group"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
-        return Checked.Ok(EngineRecord(id, label, resolveOn, hostRoutes, !runtimeOff(entry), limits(entry, source), source, group))
+        return Checked.Ok(EngineRecord(id, label, resolveOn, hostRoutes, !runtimeOff(entry), limits(entry, source), source, group, entry["config"] as? JsonObject))
     }
 
     private fun runtimeOff(entry: JsonObject) =
@@ -386,11 +394,26 @@ object SourceSpec {
                 for ((k, x) in v) if (k == "movie" || k == "tv") fieldPath("$field.$k", x)
             } else fieldPath(field, v)
         }
-        // Secrets never run on the device: a {secret.*} is refused here whatever source.secrets says.
+        // Secrets never run on the device as text: a {secret.*} is refused here whatever source.secrets says
+        // (a public secret is read by a decode hook only). Engine 3 request templates may use {heal.<field>}
+        // (heal.fields), and headers and body fields {private.<name>} (source.privateFields).
+        val healExtra = if (engine >= 3) EngineSecrets.healNames(source).map { "heal.$it" } else emptyList()
+        val privateExtra = if (engine >= 3) EngineSecrets.privateNames(source).map { "private.$it" } else emptyList()
         fun tpl(field: String, v: JsonElement?, builtins: List<String> = Grammar.BUILTINS_V2, values: List<String> = emptyList(), url: Boolean = false) {
-            val s = str(v)
+            var s = str(v)
             if (s.isNullOrEmpty() || s.length > 300 || CONTROL.containsMatchIn(s)) { err(field, "must be text up to 300 characters"); return }
-            try { Grammar.scanTemplate(s, builtins, values, emptyList()) } catch (e: IllegalArgumentException) {
+            // Step parts (Node jsonSource2 P0b): {v.<name>?} is query text a part gives, in a request address only.
+            if (engine >= 3 && s.contains("?}")) {
+                val q = Regex("\\{v\\.([^{}?]*)\\?\\}")
+                if (q.findAll(s).any { m -> !url || m.groupValues[1] !in StepParts.queryValues(source) || m.groupValues[1] !in values }) {
+                    err(field, "{v.<name>?}: only query text a step part gives, in a request address"); return
+                }
+                s = q.replace(s, "")
+                if (s.contains("?}")) { err(field, "unknown placeholder"); return }
+                if (s.isEmpty()) return
+            }
+            val names = if (builtins === Grammar.BUILTINS_V2) builtins + healExtra + (if (url) emptyList() else privateExtra) else builtins
+            try { Grammar.scanTemplate(s, names, values, emptyList()) } catch (e: IllegalArgumentException) {
                 err(field, if (TOKEN.findAll(s).any { it.groupValues[1].startsWith("secret.") }) "secrets are server only: {secret.*} is not run on the device" else e.message ?: "bad template")
                 return
             }
@@ -407,16 +430,16 @@ object SourceSpec {
             if (v !is JsonObject || (!truthy(v["movie"]) && !truthy(v["tv"]))) { err(field, "a template, or { movie, tv } templates"); return }
             for ((k, x) in v) if (k != "movie" && k != "tv") err("$field.$k", "unknown field") else tpl("$field.$k", x, values = values, url = true)
         }
-        fun headerSet(field: String, v: JsonElement?, builtins: List<String> = Grammar.BUILTINS_V2, values: List<String> = emptyList()) {
+        fun headerSet(field: String, v: JsonElement?, builtins: List<String> = Grammar.BUILTINS_V2, values: List<String> = emptyList(), headersMax: Int = StepParts.HEADERS_MAX) {
             if (v !is JsonObject) { err(field, "must be an object of header names and values"); return }
-            if (v.size > 10) { err(field, "at most 10 headers"); return }
+            if (v.size > headersMax) { err(field, "at most $headersMax headers"); return }
             for ((k, x) in v) {
                 val hf = "$field.$k"
                 if (!Regex("^[A-Za-z0-9-]{1,40}$").matches(k)) { err(hf, "bad header name"); continue }
                 if (BAD_HEADER.matches(k)) { err(hf, "this header is set by the engine or refused (Cookie, Authorization, Host, Content-Length, Content-Type, Transfer-Encoding, Connection, Range)"); continue }
                 val s = str(x)
                 if (s == null || s.length > 300 || Regex("[\\r\\n\\u2028\\u2029\\u0000-\\u001f\\u007f]").containsMatchIn(s)) { err(hf, "value must be one line up to 300 characters"); continue }
-                val viaSecret = s.contains("{secret.")
+                val viaSecret = s.contains("{secret.") || s.contains("{private.")
                 if (!viaSecret && (SECRET_NAME.containsMatchIn(k) || looksSecret(s))) { err(hf, "looks like a secret: name it in source.secrets and use {secret.<name>}"); continue }
                 if (s.contains('{') || s.contains('}')) tpl(hf, x, builtins, values)
             }
@@ -428,7 +451,8 @@ object SourceSpec {
             if (script && v.containsKey("unreadable")) {
                 val fo = v["from"]
                 val json = from == "json" || (fo as? JsonObject)?.values?.any { str(it) == "json" } == true
-                if (str(v["unreadable"]) != "notListed" || !json) err("$field.unreadable", "'notListed', only with from 'json' or { movie, tv } with a 'json'")
+                // Wave 2 C5: 'dropped' reads an unreadable answer as a parse drop (Node stepAt).
+                if (str(v["unreadable"]) !in listOf("notListed", "dropped") || !json) err("$field.unreadable", "'notListed' or 'dropped', only with from 'json' or { movie, tv } with a 'json'")
             }
             val also = if (script) listOf("unreadable") else emptyList()
             // Engine 3 (SPEC 2.7): a request step may read values a page script sets.
@@ -469,7 +493,7 @@ object SourceSpec {
             val method = if (s.containsKey("method")) str(s["method"]) else "GET"
             if (method !in listOf("GET", "POST")) err("$sf.method", "'GET' or 'POST'")
             if (!s.containsKey("url")) err("$sf.url", "required") else urlSpec("$sf.url", s["url"], values)
-            if (s.containsKey("headers")) headerSet("$sf.headers", s["headers"], values = values)
+            if (s.containsKey("headers")) headerSet("$sf.headers", s["headers"], values = values, headersMax = if (engine >= 3) StepParts.requestHeadersMax(source) else StepParts.HEADERS_MAX)
             if (method == "POST" && !s.containsKey("body")) err("$sf.body", "required for POST")
             if (method != "POST" && s.containsKey("body")) err("$sf.body", "only with POST")
             if (s.containsKey("body")) bodySpec("$sf.body", s["body"], values)
@@ -477,17 +501,22 @@ object SourceSpec {
         }
 
         val taken = ArrayList<String>()
+        // Step parts: values given before step 0 (query text, the host's front).
+        if (engine >= 3) taken.addAll(StepParts.valuesBefore(source))
         val hasRequests = source.containsKey("requests")
         // Engine 3 sources.askEach: {v.<as>} exists from its fromStep on (SPEC 2.11).
         val askEach = if (engine >= 3) Capabilities.askEachOf(source) else null
         for ((k, v) in source) {
             val field = f(k)
+            // Engine 3 public-secret rule (EngineSecrets): a secret read from a served config field runs here.
+            if (k in SERVER_ONLY && engine >= 3) { EngineSecrets.checkSecrets(source, err); continue }
             if (k in SERVER_ONLY) { err(field, "server only (secrets)"); continue }
+            if (k == "privateFields" && engine >= 3) { EngineSecrets.checkPrivate(source, err); continue }
             val until = SOURCE_KEYS_UNTIL[k]
             if (until != null && engine > until) { err(field, "not with engine $engine: set limits.$k (clamped)"); continue }
             // Engine 3: built blocks are checked by Capabilities.check (below); any other block is an
             // unknown field (fault 8). pick keeps its engine 2 meaning and gains answerOk.
-            if (engine >= 3 && k in Capabilities.BUILT) continue
+            if (engine >= 3 && (k in Capabilities.BUILT || k in StepParts.SOURCE_KEYS)) continue
             val since = SOURCE_KEYS[k]
             if (since == null) { err(field, "unknown field"); continue }
             if (since > engine) { err(field, "needs engine $since"); continue }
@@ -548,7 +577,7 @@ object SourceSpec {
                     if (engine >= 3) {
                         // Engine 3 key answerOk is checked by Capabilities.check; pick.on is unknown (lead decision L1).
                         for (pk in v.keys) when {
-                            pk in listOf("item", "titleId", "episodes") || pk in Capabilities.PICK_KEYS_V3 -> {}
+                            pk in listOf("item", "titleId", "episodes") || pk in Capabilities.PICK_KEYS_V3 || pk in StepParts.PICK_KEYS -> {}
                             else -> err("$field.$pk", "unknown field")
                         }
                     } else keysOnly(err, field, v, listOf("item", "titleId", "episodes"))
@@ -571,7 +600,7 @@ object SourceSpec {
                     val allowed = FIELD_KEYS.getValue(out).filterValues { it <= engine }.keys
                     // Engine 3 fields.thumbs (SPEC 2.12): checked on its own, with its own error.
                     if (engine >= 3 && v.containsKey("thumbs")) Capabilities.checkThumbs(v["thumbs"], out == "master", v.containsKey("list"), err)
-                    keysOnly(err, field, v, if (engine >= 3) allowed + "thumbs" else allowed)
+                    keysOnly(err, field, v, if (engine >= 3) allowed + "thumbs" + StepParts.FIELD_KEYS else allowed)
                     for ((fk, fv) in v) {
                         if (fk !in allowed) continue
                         when (fk) {
@@ -591,6 +620,8 @@ object SourceSpec {
                                 if (a.containsKey("label") && str(a["label"])?.let { it.isNotBlank() && it.length <= 20 } != true) err("$field.alsoLink.label", "text of 1 to 20 characters")
                                 if (!v.containsKey("list")) err("$field.alsoLink", "only with output master and fields.list")
                             }
+                            // Wave 2 W1, W20, W23: values checked by MasterKeys.check.
+                            "entries", "qualityRule", "mastersMax" -> {}
                             "urlBase" -> if (str(fv) != "answer") tpl("$field.$fk", fv, values = taken, url = true)
                             "parent" -> {
                                 val po = fv as? JsonObject
@@ -604,12 +635,12 @@ object SourceSpec {
                     if (!v.containsKey("url")) err("$field.url", "required")
                     if (out == "files" && !v.containsKey("list")) err("$field.list", "required")
                     if (out == "files" && v.containsKey("parent") && !v.containsKey("each")) err("$field.parent", "only with each")
-                    if (out == "master" && v.containsKey("label") && !v.containsKey("list")) err("$field.label", "only with list")
+                    if (out == "master" && v.containsKey("label") && !v.containsKey("list") && !v.containsKey("entries")) err("$field.label", "only with list")
                 }
                 "fileKind" -> if (str(v)?.let { Regex("^[a-z0-9]{1,10}$").matches(it) } != true) err(field, "a short word, like mp4")
                 "subtitles" -> {
                     if (v !is JsonObject) { err(field, "an object"); continue }
-                    keysOnly(err, field, v, SUBTITLE_KEYS.filterValues { it <= engine }.keys)
+                    keysOnly(err, field, v, SUBTITLE_KEYS.filterValues { it <= engine }.keys + if (engine >= 3) StepParts.SUBTITLE_KEYS else emptySet())
                     for (fk in SUBTITLE_FLAGS) if (v.containsKey(fk) && v[fk] != JsonPrimitive(true)) err("$field.$fk", "true or absent")
                     val rootList = v["rootList"] == JsonPrimitive(true)
                     if (rootList && v.containsKey("list")) err("$field.rootList", "not with list")
@@ -667,12 +698,8 @@ object SourceSpec {
         }
         if (engine >= 3) {
             Capabilities.check(source, err)
-            // The app's own refusal: these values are built on the server only (keys.md W4, W22).
-            (source["languages"] as? JsonObject)?.let { l ->
-                if (str(l["stated"]) == "hint") err("source.languages.stated", "'hint' is not run on the device")
-                if (str(l["trackName"]) == "raw") err("source.languages.trackName", "'raw' is not run on the device")
-            }
-            if ((source["subtitles"] as? JsonObject)?.containsKey("rootList") == true) err("source.subtitles.rootList", "is not run on the device")
+            // Wave 2 master keys (stated 'hint', trackName 'raw' and subtitles.rootList now run on the device: MasterKeys).
+            MasterKeys.check(source, err)
             // Wave 1 K6: each source's header set is checked as source.playbackHeaders.
             val ph = ((source["sources"] as? JsonObject)?.get("askEach") as? JsonObject)?.get("playbackHeaders") as? JsonObject
             ph?.forEach { (w, h) -> headerSet("source.sources.askEach.playbackHeaders.$w", h, builtins = Grammar.PLAYBACK_BUILTINS) }

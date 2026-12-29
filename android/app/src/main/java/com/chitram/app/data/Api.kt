@@ -275,6 +275,8 @@ class Api(
 
         /** Uncached client for the player, Coil and streams. */
         fun buildClient(dns: okhttp3.Dns = okhttp3.Dns.SYSTEM): OkHttpClient = OkHttpClient.Builder()
+            // Engine media.route.inlinePlaylist: playlists an answer gave as text, served from memory on the device.
+            .addInterceptor(com.chitram.app.engine.InlinePlaylists.Interceptor)
             .dns(dns)
             // 2026-12-26: a host with many addresses leaves a dead one in 1.5 s (ConnectBook).
             .apply { (dns as? HedgedDns)?.let { socketFactory(it.connects.socketFactory) } }

@@ -133,8 +133,16 @@ test('wave 2: the app back path: env and record legacy leave the served vidrift 
         const p = providerList().find((x) => x.id === 'vidrift');
         assert.equal(p.source, undefined); assert.equal(p.type, undefined);
     } finally { records.all = realAll; }
-    // vidrock is server only (secrets): never sent either way.
-    await withEnv(null, () => assert.equal(providerList().find((p) => p.id === 'vidrock').source, undefined));
+    // vidrock (resolveOn both, its key read from the served config field): sent, and the env switch leaves it as it is.
+    const rock = () => JSON.stringify(providerList().find((p) => p.id === 'vidrock'));
+    let rockBefore;
+    await withEnv(null, () => {
+        rockBefore = rock();
+        const src = JSON.parse(rockBefore).source;
+        assert.equal(src.decode.hook, 'decrypt.aesGcm');
+        assert.equal((src.heal || {}).startHost, undefined);
+    });
+    await withEnv('vidrock', () => assert.equal(rock(), rockBefore));
 });
 
 test('wave 2: the moved vidrock record keeps its key heal and upstream facts from the kept file', () => {

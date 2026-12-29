@@ -52,7 +52,7 @@ test('ids are permanent keys, and a proxy always has a reason', () => {
 test('the public list carries no config, note or key', () => {
     // Wave 1: a json-source record the app may run (resolveOn device or both, no secrets) also
     // carries type and source for the Kotlin engine (clientDoc.publicRecord); VIDOUT is the first.
-    const appRuns = (id) => { const r = records.get(id); return r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets && !r.source.privateFields; };
+    const appRuns = (id) => { const r = records.get(id); return r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && require('../lib/providers/clientDoc').secretsPublic(r.source); };
     for (const p of providerList()) {
         // F5: a record whose client opts in with engineLimits also carries its own limits for the app engine.
         const extra = appRuns(p.id) ? ['source', 'type', ...(records.get(p.id).client?.engineLimits === true ? ['limits'] : [])] : [];

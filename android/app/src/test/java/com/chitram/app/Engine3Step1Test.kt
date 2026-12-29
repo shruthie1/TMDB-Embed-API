@@ -173,7 +173,7 @@ class Engine3Step1Test {
         // Engine 3 section 2: the built blocks are checked by their own rules; a block not built
         // is an unknown field, as any other key (wave 0 fault 8: no hand-kept not-built list).
         // Wave 2: "languages" is built (keys.md W4, W14, W15, W22).
-        val notBuilt = setOf("session", "verify", "finish", "delegate", "throttle", "playback")
+        val notBuilt = setOf("session", "delegate", "throttle", "playback")
         assertEquals(blocks.toSet(), com.chitram.app.engine.Capabilities.BUILT + notBuilt)
         for (k in blocks) {
             val got = SourceSpec.check(withSourceKey(base3, k, JsonObject(emptyMap())))

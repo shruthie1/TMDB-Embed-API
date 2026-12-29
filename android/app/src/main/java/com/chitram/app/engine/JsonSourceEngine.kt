@@ -2,6 +2,7 @@ package com.chitram.app.engine
 
 import com.chitram.app.data.Level
 import com.chitram.app.data.SubtitleRef
+import com.chitram.app.engine.parts.FirstSegment
 import com.chitram.app.engine.parts.LengthRule
 import com.chitram.app.engine.parts.lengthRuleOf
 import com.chitram.app.engine.parts.lengthVerdict
@@ -14,6 +15,7 @@ import com.chitram.app.resolve.resolveAgainst
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -54,6 +56,20 @@ class EngineDeps(
      * year, as text. Called only when a template uses one of them (Node d.titleInfo).
      */
     val titleInfo: suspend (type: String, tmdbId: Long) -> Pair<String?, String?>? = { _, _ -> null },
+    /**
+     * A field of record id's served resolve-config section (public secrets, {heal.<field>}):
+     * the same values the compiled resolvers read. Default: the served document (ServedConfig).
+     */
+    val config: (id: String, field: String) -> JsonElement? = { id, field -> ServedConfig.field(id, field) },
+    /**
+     * Wave 3 pageProof.idCrossCheck: the TMDB id of a catalogue row's own title and year (kind "movie" or
+     * "tv"), or null when unknown. Null passes the row (inconclusive never rejects, as Node's check).
+     */
+    val titleIdOf: suspend (title: String, year: Int?, type: String) -> Long? = { _, _, _ -> null },
+    /** Wave 3 closest title search: a second title to search by when the first finds nothing (the app's TMDB title), or null. */
+    val otherTitle: suspend (type: String, tmdbId: Long) -> String? = { _, _ -> null },
+    /** Catalogue sources (CatalogueRun): the title facts to search by, or null when unknown. */
+    val titleFacts: suspend (type: String, tmdbId: Long) -> TitleFacts? = { _, _ -> null },
 )
 
 /** One engine run's answer. Only [Failed] is a provider failure; the rest never count toward a breaker. */
@@ -128,7 +144,9 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
     /** [proof] and [answerUrl]: engine 2 only (spec 6; the final URL of the last request). */
     private class Found(val kind: String, val links: List<Link>, var subtitles: List<SubtitleRef>, var proof: String? = null, val answerUrl: String? = null,
                         /** Engine 3: the last root (hosts.relays from) and the page runtime (lengthProof.pageRuntime). */
-                        val root: JsonElement? = null, val pageRuntime: Int? = null)
+                        val root: JsonElement? = null, val pageRuntime: Int? = null,
+                        /** Wave 3 media.noRead: the title shown on the rows; non-null = the links are the rows (no read). */
+                        val listed: String? = null)
     /** [label]: engine 2 several-masters label (fields.label). */
     private class Link(val url: String, val quality: JsonElement? = null, val language: JsonElement? = null, val codec: JsonElement? = null,
                        val mode: JsonElement? = null, val kind: JsonElement? = null, val label: String? = null,
@@ -144,11 +162,15 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
     /** One resolve's state: the record, its limits, and the guarded reader. */
     private inner class Run(val rec: EngineRecord, val title: EngineTitle, stepMs: Long) {
+        /** A root decode hook said some sources could not be read: the rows are incomplete (Node run.partial). */
+        @Volatile var decodePartial = false
         val profile: Profile = profileOf(versionOf(rec.source), Capabilities.lengthRuleOf(rec.source))
         /** The source as this side runs it: engine 3 drops blocks whose `on` is "server" (SPEC 0.6). */
         val source: JsonObject = if (profile.blocks) Capabilities.deviceView(rec.source) else rec.source
         /** Engine 3 settings; null for engine 1 and 2, and for an engine 3 source with no built setting on here (lead decision L4). */
         val caps: Capabilities.Settings? = if (profile.blocks) Capabilities.Settings(source).takeIf { it.anyOn } else null
+        /** Wave 3 search steps (SearchSteps) on this side; null when none is written. */
+        val w3: SearchSteps.Settings? = if (profile.blocks) SearchSteps.settingsOf(source) else null
         val state: Capabilities.State? = if (caps != null) stateFor(rec) else null
         val baseOrigin: String? = source["base"].str()?.let(RelayHosts::originOf)
         /** Origin this title started on: the record's base, or a proven move (drift 13b, Node startBase). */
@@ -184,6 +206,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 }
             })
             .apply { interceptors().add(0, BOUND) }
+            // Rev-app recheck 3: a private value goes only to a host the shipped record names (each hop is a new call here).
+            .apply { interceptors().add(0, EngineSecrets.privateGuard(rec)) }
             .build()
 
         fun said(status: Int, what: String) = statuses[what].orEmpty().contains(status)
@@ -301,6 +325,9 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
     /** Engine 3 state per record id (SPEC 0.9): one per engine instance; a changed source starts it again. */
     private val states = HashMap<String, Capabilities.State>()
+    /** Wave 3 find.cacheMs answers and late.lastGood rows: one store each per engine instance. */
+    private val answers = SearchSteps.Answers<Pair<Answer, String?>>()
+    private val lastGood = SearchSteps.LastGoodStore()
 
     private fun stateFor(rec: EngineRecord): Capabilities.State = synchronized(states) {
         val text = rec.source.toString()
@@ -315,6 +342,18 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
 
     /** Never throws but for cancellation. */
     suspend fun resolve(rec: EngineRecord, title: EngineTitle): EngineResult {
+        // Wave 3 late.lastGood: around the whole title; off = one plain run.
+        val lg = (if (versionOf(rec.source) >= 3) SearchSteps.settingsOf(Capabilities.deviceView(rec.source))?.lastGood else null)
+            ?: return resolveOnce(rec, title)
+        val t = title.copy(type = if (title.type == "movie") "movie" else "tv")
+        val secrets = ((rec.source["decode"] as? JsonObject)?.get("secrets") as? JsonArray).orEmpty().mapNotNull { it.str() }
+            .map { EngineSecrets.secretValue(rec, it, deps.config) }
+        val key = SearchSteps.cacheKey(rec.id, (rec.source["base"].str() ?: "") + " ${t.type}:${t.tmdbId}:${t.season}:${t.episode}", secrets)
+        val lastStep = (rec.source["requests"] as? JsonArray)?.lastOrNull()?.let { (it as? JsonObject)?.get("name").str() }
+        return lastGood.around(key, lg, lastStep, deps.now, { m -> android.util.Log.i("Chitram", "[${rec.id}] $m") }) { resolveOnce(rec, title) }
+    }
+
+    private suspend fun resolveOnce(rec: EngineRecord, title: EngineTitle): EngineResult {
         val source = rec.source
         val type = if (title.type == "movie") "movie" else "tv"
         val t = title.copy(type = type)
@@ -325,6 +364,10 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             val required = (source["gate"] as? JsonObject)?.containsKey("episodeRequired") == true && versionOf(source) >= 3
             return if (required) EngineResult.Rows(emptyList()) else EngineResult.NotListed()
         }
+        // Catalogue parts: a session plus a catalogue search runs whole in CatalogueRun.
+        if (versionOf(source) >= 3 && CatalogueParts.runs(source)) return CatalogueRun(client, deps).resolve(rec, t)
+        // Step parts: a source whose rows are built from its answer runs whole in StepPartsRun.
+        if (versionOf(source) >= 3 && StepParts.runs(source)) return StepPartsRun(client, deps).resolve(rec, t)
         // Engine defaults, then source.budgetMs / stepTimeoutMs, then record limits (SourceSpec.limits).
         val budget = rec.limits.budgetMs
         val step = rec.limits.stepTimeoutMs
@@ -568,7 +611,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             }
         }
         // ENGINE 3: late rows. Node probes "Original" files for their audio tags later
-        // (languagesLater); this app reads file tags from the VM (FileTags) instead.
+        // (languagesLater); this app reads them after the first frame (FileTags.wants, Capabilities.readsFileTags).
         android.util.Log.i("Chitram", "${s.tag} ${s.desc}: ${rows.size} file(s)")
         return EngineResult.Rows(rows)
     }
@@ -674,6 +717,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val values = LinkedHashMap<String, String>()
         /** Engine 3 titleSearch: the spelling asked as {title} for this request. */
         var titleNow: String? = null
+        /** Wave 3: the catalogue row the closest title search chose (seasonName, noRead's shown title). */
+        @Volatile var searchItem: JsonElement? = null
         /** Engine 3 followMove: a candidate origin reached by the last find request, adopted once pick passes. */
         var pending: String? = null
         /** This source's proof (R6-a); a copy starts with none. */
@@ -681,11 +726,14 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         /** Wave 1 K11: links this source dropped (pick.dropWhen then "drop"). */
         var dropped = 0
         /** A copy for one source (askEach): the values so far, and the same move. */
-        fun copy(): TitleState = TitleState(s, ids, move).also { it.values.putAll(values) }
+        fun copy(): TitleState = TitleState(s, ids, move).also { it.values.putAll(values); it.searchItem = searchItem }
         fun lookup(name: String): String? = when {
             name.startsWith("v.") -> values[name.substring(2)]
-            // Secrets are server only: SourceSpec refuses such a record on the app, so none is here.
+            // Secrets never fill text on the app (SourceSpec refuses {secret.*}); hooks read them through [hookCtx].
             name.startsWith("secret.") -> throw EngineError("${s.label} missing secret ${name.substring(7)}")
+            name.startsWith("heal.") -> EngineSecrets.healValue(s.rec, name.substring(5), deps.config)
+            name.startsWith("private.") -> EngineSecrets.privateValue(s.rec, name.substring(8))
+                ?: throw EngineError("${s.label} private field ${name.substring(8)} has no value in this app")
             else -> when (name) {
                 "base" -> move.base ?: s.source["base"].str()
                 "tmdb" -> ids["tmdb"]
@@ -945,7 +993,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             } ?: rowH
             rowH to readH
         }
-        val r = if (found.kind == "master") readMasters(s, found, headers, refind, readHeaders, st.ev, sourceIndex = at, perHost = perHost, pageHost = st.move.base)
+        val r = if (found.listed != null) listedRows(s, found, headers)
+            else if (found.kind == "master") readMasters(s, found, headers, refind, readHeaders, st.ev, sourceIndex = at, perHost = perHost, pageHost = st.move.base)
             else readFiles(s, found, labels(s, found.links), headers, pageRuntime = found.pageRuntime, ev = st.ev, sourceIndex = at)
         if (r is EngineResult.Rows) { st.ev.id = found.proof == "id"; s.evidence.add(st.ev) }
         return if (r is EngineResult.Rows) r.copy(proof = found.proof) else r
@@ -986,8 +1035,22 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         suspend fun readAt(l: Link, u: String): Pair<Answer?, Throwable?> {
             val host = u.toHttpUrlOrNull()?.host
             if (hosts.isNotEmpty() && host !in hosts) android.util.Log.i("Chitram", "${s.tag} master on a new host $host for ${s.desc}")
+            val k2 = c?.keys2
+            // Wave 2 C7 media.timeoutMs: the master read's own time limit.
+            suspend fun once(): Answer = k2?.mediaTimeoutMs?.let { ms ->
+                kotlinx.coroutines.withTimeoutOrNull(ms) { s.read(u, readHeaders) } ?: throw EngineError("${s.label} master timeout after ${ms}ms")
+            } ?: s.read(u, readHeaders)
             return try {
-                (if (direct(l)) s.read(u, readHeaders) else readRelayed(s, s.state!!, u, relays, relayCfg!!.badHostMs, readHeaders, perHost?.let { f -> { h: String -> f(h).second } }))
+                (if (direct(l)) {
+                    var a = once()
+                    // Wave 2 W5 media.retry: a listed status is read again after delayMs, up to times.
+                    var n = 0
+                    while (k2?.retry != null && a.status in k2.retry.on && n < k2.retry.times) {
+                        android.util.Log.i("Chitram", "${s.tag} master ${a.status}, read again")
+                        kotlinx.coroutines.delay(k2.retry.delayMs); a = once(); n++
+                    }
+                    a
+                } else readRelayed(s, s.state!!, u, relays, relayCfg!!.badHostMs, readHeaders, perHost?.let { f -> { h: String -> f(h).second } }))
                     .also { it.asked = u } to null
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null to e }
         }
@@ -1044,6 +1107,9 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 // Wave 2 W26: a relay read keeps the headers of the host that answered.
                 val rowHeaders = a!!.host?.let { h -> perHost?.invoke(h)?.first } ?: headers
                 row = masterRow(a.text, at, s, rowHeaders, found.subtitles, display)
+                // Wave 2 W18 mediaPlaylistRow: a media playlist is one Auto row.
+                if (row == null && c?.keys2?.mediaPlaylistRow == true && MasterKeys.isMediaPlaylist(a.text))
+                    row = MasterKeys.mediaRow(at, s.rec.id, display, rowHeaders).copy(subtitles = found.subtitles.filter { it.url.isNotEmpty() })
                 if (row == null) err = EngineError("${s.label} master has no variants")
             }
             if (err != null) {
@@ -1069,7 +1135,32 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             throw EngineError("${s.label} has no verified playable source")
         }
         if (rows.isEmpty()) throw (if (c != null) failures.firstOrNull { (it as? EngineError)?.throttled == true } else null) ?: failures[0]
-        if (lengthHere) {
+        val k2 = c?.keys2
+        // Wave 2 W19 lengthProof.fromAnswerOnly and W6 verify.firstSegment (Node readMasters `one`): per master,
+        // the length from its own finished playlist, then the byte check unless the length says another film.
+        if (c != null && k2 != null && (k2.fromAnswerOnly && lengthHere && c.perSource || k2.firstSegment != null)) {
+            val checked = checkMasters(s, k2, rows, texts, headers, lengthHere && c.perSource && k2.fromAnswerOnly) { tmdbRuntime() }
+            val good = checked.filter { !it.placeholder }
+            if (good.isEmpty()) {
+                android.util.Log.i("Chitram", "${s.tag} ${s.desc}: every master is placeholder bytes - dropped")
+                return EngineResult.Rows(emptyList(), droppedOnly = true)
+            }
+            if (k2.fromAnswerOnly && lengthHere && c.perSource) {
+                val kept = good.filter { !it.mismatch }
+                if (kept.isEmpty() && failures.isEmpty() && good.size == found.links.size) return EngineResult.NotListed("every master is another length")
+                if (kept.isEmpty()) {
+                    if (failures.isNotEmpty() && c.wrongFilmNotListed) {
+                        failures.lastOrNull { (it as? EngineError)?.hostThrottle == true }?.let { throw it }
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        throw EngineError("${s.label} has no verified playable source")
+                    }
+                    return wrongFilm(s, sourceIndex, failed = failures.isNotEmpty())
+                }
+                if (kept.any { it.lengthOk }) ev?.lengthOk = true
+                rows.clear(); rows.addAll(kept.map { it.row })
+            } else { rows.clear(); rows.addAll(good.map { it.row }) }
+        }
+        if (lengthHere && !(k2?.fromAnswerOnly == true && c?.perSource == true)) {
             val want = if (series) found.pageRuntime else tmdbRuntime() ?: found.pageRuntime
             if (c?.perSource == true) {
                 // SPEC 2.12: every master by the two-level rule; a wrong one dropped, a shorter one marked.
@@ -1115,10 +1206,90 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 }
             }
         }
-        val partial = partialOn && failures.isNotEmpty()
+        // Wave 2 W21 sources.partialOn 'transient': only a 5xx, timeout or network error makes the answer partial.
+        val counted = if (k2?.partialTransient == true) failures.filter { e ->
+            MasterKeys.isTransient((e as? EngineError)?.status, e.message?.endsWith("has no variants") == true)
+        } else failures
+        val partial = (partialOn && counted.isNotEmpty()) || s.decodePartial
         if (partial) android.util.Log.i("Chitram", "${s.tag} ${s.label}: some sources were unavailable")
         android.util.Log.i("Chitram", "${s.tag} ${s.desc}: ${rows.size} master(s)")
         return EngineResult.Rows(if (partial) rows.map { it.copy(incomplete = true) } else rows)
+    }
+
+    private class MasterCheck(val row: Resolved, val mismatch: Boolean, val lengthOk: Boolean, val placeholder: Boolean)
+
+    /**
+     * Wave 2 W19 + W6, one master each, at once (Node readMasters `one`): [fromAnswer] = the film's length
+     * from the master's own finished playlist (TMDB asked only when one needs it; another film below 0.82 is
+     * a mismatch); then verify.firstSegment unless a mismatch: 'drop' = placeholder, 'mark' = kept and sinks.
+     */
+    private suspend fun checkMasters(s: Run, k2: MasterKeys.Opts, rows: List<Resolved>, texts: List<Pair<String, String>>, headers: Map<String, String>,
+                                     fromAnswer: Boolean, want: suspend () -> Int?): List<MasterCheck> = coroutineScope {
+        val wantOnce = kotlinx.coroutines.sync.Mutex()
+        var wantAsked = false
+        var wanted: Int? = null
+        suspend fun wantMin(): Int? = wantOnce.withLock { if (!wantAsked) { wanted = want(); wantAsked = true }; wanted }
+        rows.indices.map { i ->
+            async {
+                var row = rows[i]
+                val (text, url) = texts[i]
+                var mismatch = false
+                var ok = false
+                if (fromAnswer && s.title.type == "movie") MasterKeys.answerSeconds(text)?.let { sec ->
+                    val w = wantMin()
+                    val v = com.chitram.app.player.PlayPolicy.runtimeVerdict(w, (sec * 1000).toLong())
+                    if (v == com.chitram.app.player.PlayPolicy.Runtime.MISMATCH) {
+                        mismatch = true
+                        android.util.Log.i("Chitram", "${s.tag} runtime mismatch ${s.title.tmdbId}: ${Math.round(sec / 60)}m vs ${w}m - row dropped")
+                    } else if (v == com.chitram.app.player.PlayPolicy.Runtime.OK) ok = true
+                }
+                var placeholder = false
+                val fs = k2.firstSegment
+                if (fs != null && !mismatch) {
+                    var v = segmentVerdict(s, url, headers)
+                    if (k2.secondLook && FirstSegment.inconclusive(v)) {
+                        val first = v.reason
+                        v = segmentVerdict(s, url, headers)
+                        android.util.Log.i("Chitram", "${s.tag} byte check $first, second look: ${if (v.ok) "ok" else v.reason}")
+                    }
+                    when (FirstSegment.kindOf(v)?.let { fs[it] }) {
+                        "drop" -> { placeholder = true; android.util.Log.i("Chitram", "${s.tag} placeholder bytes (${v.reason}), dropped") }
+                        "mark" -> { row = row.copy(segmentRefused = true); android.util.Log.i("Chitram", "${s.tag} ${v.reason}, kept and sinks") }
+                    }
+                }
+                MasterCheck(row, mismatch, ok, placeholder)
+            }
+        }.awaitAll()
+    }
+
+    /** One verify.firstSegment attempt on a master already read: its lowest variant when it has variants, else itself. */
+    private suspend fun segmentVerdict(s: Run, url: String, headers: Map<String, String>): FirstSegment.Verdict {
+        suspend fun get(u: String, range: Boolean): FirstSegment.Got = try {
+            val a = s.read(u, if (range) headers + ("Range" to "bytes=0-${FirstSegment.RANGE_BYTES - 1}") else headers, bytes = range, maxBytes = if (range) FirstSegment.RANGE_BYTES else Grammar.TEXT_MAX)
+            FirstSegment.Got(a.status, a.bytes ?: a.text.toByteArray(Charsets.ISO_8859_1), "")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            FirstSegment.Got(-1, ByteArray(0), "", if (e is java.io.InterruptedIOException) "timeout" else (e.message ?: e.javaClass.simpleName))
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(FirstSegment.ATTEMPT_MS) {
+            // segmentVerify.attempt reads the master again on its own (beside the row's read), as Node does.
+            val first = get(url, range = false)
+            if (first.error != null) return@withTimeoutOrNull FirstSegment.Verdict(false, if (first.error == "timeout") "timeout" else "network ${first.error.take(80)}")
+            if (!first.ok) return@withTimeoutOrNull FirstSegment.Verdict(false, "http ${first.status}")
+            val text = String(first.bytes, Charsets.UTF_8)
+            if (!text.trimStart().startsWith("#EXTM3U")) return@withTimeoutOrNull FirstSegment.Verdict(false, "not-m3u8")
+            var mediaText = text
+            var mediaUrl = url
+            val lowest = nodeLevels(text, url).lastOrNull()
+            if (text.contains("#EXT-X-STREAM-INF")) {
+                val lu = lowest?.url ?: return@withTimeoutOrNull FirstSegment.Verdict(false, "empty-master")
+                val v = get(lu, range = false)
+                if (v.error != null) return@withTimeoutOrNull FirstSegment.Verdict(false, if (v.error == "timeout") "timeout" else "network ${v.error.take(80)}")
+                if (!v.ok) return@withTimeoutOrNull FirstSegment.Verdict(false, "variant http ${v.status}")
+                mediaText = String(v.bytes, Charsets.UTF_8); mediaUrl = lu
+                if (!mediaText.trimStart().startsWith("#EXTM3U")) return@withTimeoutOrNull FirstSegment.Verdict(false, "variant not-m3u8")
+            }
+            FirstSegment.attempt(mediaText, mediaUrl) { u -> get(u, range = true) }
+        } ?: FirstSegment.Verdict(false, "timeout")
     }
 
     /**
@@ -1230,7 +1401,10 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             answerUrl = r.url
             if (r.moved != null) st.pending = r.moved
         }
-        val found = pickSteps(s, st, root ?: return EngineResult.NotListed(), answerUrl)
+        val decoded = decodeRoot(s, st, root ?: return EngineResult.NotListed())
+        // Wave 3 media.noRead: the listed links are the rows; no pick, no read.
+        val nr = s.w3?.noRead
+        val found = if (nr != null) listedFound(s, st, nr, decoded, answerUrl) else pickSteps(s, st, decoded, answerUrl)
         if (found !is Found) return found
         // Engine 3 followMove (SPEC 2.4): the candidate is {base} for the rest of the title once pick passed there.
         st.pending?.let { st.move.base = it; st.ev.moved = it; st.pending = null }
@@ -1239,7 +1413,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val usable = found.links.filter { Grammar.httpsUrl(it.url) != null }
         if (usable.isEmpty()) throw shapeError(s)
         val proof = found.proof ?: if (chooseProves(s.source)) "id" else null
-        return Found(found.kind, usable, found.subtitles, proof, answerUrl, root, found.pageRuntime)
+        return Found(found.kind, usable, found.subtitles, proof, answerUrl, root, found.pageRuntime, found.listed)
     }
 
     /** One request step's answer: its root, final URL, and (engine 3 followMove) the candidate origin it reached. */
@@ -1286,13 +1460,22 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         // Wave 1 K16 (review fault 4, Node stepAt): with extract.unreadable "notListed" (blocks on), a JSON
         // answer that does not parse, or is not an object or list, is "not listed" at this step.
         val ex = step["extract"] as? JsonObject
-        val unreadable = s.caps != null && ex?.get("unreadable").str() == "notListed" && (pathFor(ex?.get("from"), type).str() ?: "json") !in listOf("text", "script")
-        val root = try { extract(s, res.text, ex) } catch (e: EngineError) {
-            if (unreadable && e.message?.endsWith("answer shape changed") == true) return EngineResult.NotListed("$name answer unreadable") else throw e
+        val unreadableAs = ex?.get("unreadable").str()?.takeIf { it == "notListed" || it == "dropped" }
+        val unreadable = s.caps != null && unreadableAs != null && (pathFor(ex?.get("from"), type).str() ?: "json") !in listOf("text", "script")
+        val root = try { extract(s, if (find) decodeBody(s, st, res.text) else res.text, ex) } catch (e: EngineError) {
+            // Wave 2 C5 'dropped': a parse drop (no rows, no error, not "not listed").
+            if (unreadable && e.message?.endsWith("answer shape changed") == true) return if (unreadableAs == "dropped") EngineResult.Rows(emptyList(), droppedOnly = true)
+                else EngineResult.NotListed("$name answer unreadable") else throw e
         } ?: return EngineResult.NotListed(if (last) null else "$name has no data")
         var from: JsonElement? = root
         val choose = step["choose"] as? JsonObject
-        if (choose != null) {
+        val episodeAt = s.w3?.absoluteEpisode?.takeIf { find && it.step == name }
+        if (episodeAt != null) {
+            // Wave 3 ids.absoluteEpisode: the episode item of this step's list.
+            val picked = pickEpisode(s, st, episodeAt, root)
+            if (picked is EngineResult) return picked
+            from = picked as JsonElement
+        } else if (choose != null) {
             val list = Grammar.at(root, choose["list"].str())
             if (list !is JsonArray) throw shapeError(s)
             val want = (choose["where"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -1314,6 +1497,26 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
     private suspend fun findRead(s: Run, st: TitleState, url: String, name: String, method: String, body: ByteArray?, contentType: String?,
                                  headersFor: (String?) -> Map<String, String>): Pair<Answer, String?> {
         val c = s.caps!!
+        // Wave 3 find.retry with a list in `on`, and find.cacheMs (Node jsonSourceSearch.stepAnswer).
+        val w3 = s.w3
+        if (w3 != null && (w3.retry != null || w3.cacheMs != null)) {
+            val keep = w3.cacheMs?.takeIf { name in it.steps && method == "GET" }
+            val key = keep?.let {
+                val secrets = ((s.source["decode"] as? JsonObject)?.get("secrets") as? JsonArray).orEmpty().mapNotNull { n -> n.str() }
+                    .takeIf { w3.bodyDecode }.orEmpty().map { n -> EngineSecrets.secretValue(s.rec, n, deps.config) }
+                SearchSteps.cacheKey(s.rec.id, url, secrets)
+            }
+            if (key != null) answers.get(key, deps.now(), keep.ms)?.let { return it }
+            val base = st.lookup("base")
+            val read: suspend () -> Pair<Answer, String?> = {
+                if (c.followMove && base != null && sameOrigin(url, base)) s.readFollowingMove(url, headersFor, name, method, body, contentType)
+                else s.read(url, headersFor(null), method = method, body = body, contentType = contentType) to null
+            }
+            val res = w3.retry?.let { r -> SearchSteps.retrying(r, { it.first.status }, { m -> android.util.Log.w("Chitram", "${s.tag} $name $m") }, { it.first.text.isBlank() }, read) } ?: read()
+            // Only an answer that decodes is kept.
+            if (key != null && res.first.status == 200 && runCatching { decodeBody(s, st, res.first.text) }.isSuccess) answers.put(key, deps.now(), res)
+            return res
+        }
         suspend fun <T> tried(f: suspend () -> T): T {
             var left = c.retry?.times ?: 0
             while (true) {
@@ -1340,6 +1543,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
      * chosen item for take. Not listed when no spelling finds rows or none names the title.
      */
     private suspend fun titleSearchStep(s: Run, st: TitleState, step: JsonObject, ts: Capabilities.TitleSearch, urlT: String, method: String): Any {
+        // Wave 3 find.titleSearch.match 'closest'.
+        s.w3?.match?.let { return closestSearchStep(s, st, step, ts, urlT, method, it) }
         val name = step["name"].str() ?: "request"
         val title = st.ids["title"] ?: return EngineResult.NotListed("no title")
         val year = st.ids["year"]?.toIntOrNull()
@@ -1357,7 +1562,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             throttleError(s, name, res)?.let { throw it }
             if (s.said(res.status, "notListed")) continue
             if (res.status != 200) throw EngineError("${s.label} $name HTTP ${res.status}", status = res.status)
-            val root = extract(s, res.text, step["extract"] as? JsonObject) ?: continue
+            val root = extract(s, decodeBody(s, st, res.text), step["extract"] as? JsonObject) ?: continue
             val list = Grammar.at(root, ts.list)
             if (list != null && list !is JsonNull && list !is JsonArray) throw shapeError(s)
             if (list is JsonArray && list.isNotEmpty()) { found = Triple(list, StepOut(root, res.url, moved), root); break }
@@ -1373,6 +1578,157 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             st.values[n] = Grammar.str(Grammar.at(item, p.str())) ?: return EngineResult.NotListed("$name has no $n")
         }
         return out
+    }
+
+    /**
+     * Wave 3 find.titleSearch.match 'closest' (Node jsonSourceSearch.titleSearch): the step once per
+     * spelling (seasonWord first for season n > 1); a spelling whose answer has no close row, or whose
+     * status is in emptyOn, moves to the next one. Then pageProof.idCrossCheck.
+     */
+    private suspend fun closestSearchStep(s: Run, st: TitleState, step: JsonObject, ts: Capabilities.TitleSearch, urlT: String, method: String, m: SearchSteps.Match): Any {
+        val name = step["name"].str() ?: "request"
+        val first = st.ids["title"] ?: return EngineResult.NotListed("no title")
+        val out = closestSearchFor(s, st, step, ts, urlT, method, m, first)
+        if (out !is EngineResult.NotListed) return out
+        // Not found by the first title: once more by the other title the app knows (TMDB's own), when it differs.
+        val other = orNull { deps.otherTitle(s.title.type, s.title.tmdbId) }?.takeIf { it.isNotBlank() && com.chitram.app.resolve.TitleMatch.normalize(it) != com.chitram.app.resolve.TitleMatch.normalize(first) } ?: return out
+        android.util.Log.i("Chitram", "${s.tag} ${out.why ?: "not listed"} for \"${first.take(60)}\"; asking by \"${other.take(60)}\"")
+        return closestSearchFor(s, st, step, ts, urlT, method, m, other)
+    }
+
+    private suspend fun closestSearchFor(s: Run, st: TitleState, step: JsonObject, ts: Capabilities.TitleSearch, urlT: String, method: String, m: SearchSteps.Match, title: String): Any {
+        val name = step["name"].str() ?: "request"
+        val year = st.ids["year"]?.toIntOrNull()
+        val season = if (s.title.type == "tv") s.title.season.coerceAtLeast(1) else 1
+        for (sp in SearchSteps.spellings(title, year, ts.spellings, ts.withYear, s.w3?.seasonWord, s.title.type, season)) {
+            val kwYear = if (sp != title && season > 1) null else year
+            st.titleNow = sp
+            val (res, moved) = try {
+                val headers = fillHeaders(s, st, step["headers"])
+                val url = Grammar.fillTemplate(urlT, "url", st::lookup)
+                findRead(s, st, url, name, method, null, null) { base -> if (base == null) headers else fillHeaders(s, st, step["headers"], base = base) }
+            } finally { st.titleNow = null }
+            if (moved != null && s.said(res.status, "notListed")) throw EngineError("${s.label} $name HTTP ${res.status}", status = res.status)
+            throttleError(s, name, res)?.let { throw it }
+            if (s.said(res.status, "notListed")) return EngineResult.NotListed("$name HTTP ${res.status}")
+            if (res.status != 200) {
+                if (res.status in m.emptyOn) continue
+                throw EngineError("${s.label} $name HTTP ${res.status}", status = res.status)
+            }
+            val root = extract(s, decodeBody(s, st, res.text), step["extract"] as? JsonObject) ?: return EngineResult.NotListed("$name has no data")
+            val list = (Grammar.at(root, ts.list) as? JsonArray).orEmpty()
+            val item = SearchSteps.closest(list, m, s.title.type, ts.title, ts.year, sp, kwYear, ts.yearSlack) ?: continue
+            for ((n, p) in (step["take"] as? JsonObject).orEmpty()) {
+                st.values[n] = Grammar.str(Grammar.at(item, p.str())) ?: return EngineResult.NotListed("$name has no $n")
+            }
+            st.searchItem = item
+            android.util.Log.i("Chitram", "${s.tag} closest title \"${Grammar.str(Grammar.at(item, ts.title)).orEmpty().take(60)}\" for \"${sp.take(60)}\"")
+            if (s.w3?.idCrossCheck == true) {
+                val (rowTitle, titleYear) = SearchSteps.splitTitleYear(Grammar.at(item, ts.title)?.let { jsString(it) }.orEmpty())
+                val rowYear = ts.year?.let { SearchSteps.parseIntOf(Grammar.at(item, it)) }?.takeIf { it != 0 } ?: titleYear
+                val resolved = orNull { deps.titleIdOf(rowTitle, rowYear, s.title.type) }
+                if (resolved != null && resolved != s.title.tmdbId) return EngineResult.NotListed("id cross-check: the row is $resolved, not ${s.title.tmdbId}")
+            }
+            return StepOut(root, res.url, moved)
+        }
+        return EngineResult.NotListed("no search results")
+    }
+
+    /** Wave 3 ids.absoluteEpisode (Node pickEpisode): the episode item of the step's list, or NotListed. A film takes the first item. */
+    private suspend fun pickEpisode(s: Run, st: TitleState, a: SearchSteps.AbsoluteEpisode, root: JsonElement): Any {
+        val list = Grammar.at(root, a.list) as? JsonArray
+        if (list == null || list.isEmpty()) return EngineResult.NotListed("no episodes in ${a.step}")
+        if (s.title.type == "movie") return list[0].takeIf { it !is JsonNull } ?: EngineResult.NotListed("no episode")
+        val season = s.title.season.coerceAtLeast(1)
+        val episode = s.title.episode.coerceAtLeast(1)
+        val ts = s.caps?.titleSearch
+        val rowTitle = st.searchItem?.let { item -> ts?.let { Grammar.at(item, it.title)?.let { v -> jsString(v) } } }.orEmpty()
+        val (forSeason, why) = SearchSteps.seasonVerdict(rowTitle, s.w3?.seasonName == true, s.w3?.seasonWord, season)
+        if (why != null) return EngineResult.NotListed(why)
+        val item = if (forSeason) SearchSteps.episodeOf(list, a, episode) else {
+            val imdb = st.ids["imdb"]?.takeIf { it.startsWith("tt") } ?: orNull { deps.imdbOf(s.title.type, s.title.tmdbId) }?.takeIf { it.startsWith("tt") }
+            val counts = if (imdb == null || season <= 1) null else orNull {
+                val r = s.read(SearchSteps.EPISODE_COUNTS + imdb + ".json", mapOf("User-Agent" to SearchSteps.EPISODE_COUNTS_UA))
+                if (r.status == 200) SearchSteps.episodeCounts(r.text) else null
+            }
+            val abs = if (imdb == null) null else SearchSteps.absoluteNumber(counts, season, episode)
+            abs?.let { SearchSteps.episodeOf(list, a, it) }
+        }
+        return item ?: EngineResult.NotListed("episode not found (S${season}E$episode)")
+    }
+
+    /**
+     * Wave 3 media.noRead (Node listedFound): the found answer as rows, no read. Each listed item with
+     * a url is a row (first of a url kept); the subtitles are the listed items with both url and label.
+     * The title proof is the closest search (with pageProof.idCrossCheck, SearchSteps.idProves).
+     */
+    private fun listedFound(s: Run, st: TitleState, nr: SearchSteps.NoRead, root: JsonElement, answerUrl: String?): Any {
+        val type = s.title.type
+        val fields = s.source["fields"] as? JsonObject
+        val (links, subs) = SearchSteps.listed(root, nr, pathFor(fields?.get("list"), type).str(), pathFor(fields?.get("url"), type).str(), pathFor(fields?.get("quality"), type).str())
+        if (links.isEmpty()) return EngineResult.NotListed()
+        val ts = s.caps?.titleSearch
+        val shown = st.searchItem?.takeIf { ts != null }?.let { Grammar.at(it, ts!!.title)?.let { v -> jsString(v) } } ?: s.label
+        return Found("files", links.map { Link(it.url, JsonPrimitive(it.quality), kind = it.kind?.let(::JsonPrimitive), label = it.label) }, subs,
+            proof = "title", answerUrl = answerUrl, root = root, listed = shown)
+    }
+
+    /** The rows of a [listedFound] answer: playbackHeaders, the listed quality and kind, no language claimed. */
+    private fun listedRows(s: Run, found: Found, headers: Map<String, String>): EngineResult {
+        val rows = found.links.mapIndexed { i, l ->
+            val quality = l.quality?.let { jsString(it) } ?: "Auto"
+            val kind = l.kind?.let { jsString(it) }
+            Resolved(
+                provider = s.rec.id, label = "${found.listed}\n$quality · ${(kind ?: "HLS").uppercase()}", url = l.url,
+                headers = headers, segmentToken = null, audio = emptyList(), levels = emptyList(), codecs = null,
+                key = "${s.rec.id}-$i", subtitles = found.subtitles, languages = emptyList(),
+                progressive = (kind ?: "hls").lowercase() != "hls", quality = quality,
+            )
+        }
+        android.util.Log.i("Chitram", "${s.tag} ${s.desc}: ${rows.size} listed row(s)")
+        return EngineResult.Rows(rows)
+    }
+
+    // ---- decode hooks (engine3 SPEC 2.8; Node jsonSource3.decodeRoot, jsonSourceSearch.bodyDecoded) ----
+
+    /** What a decode hook gets: only the names decode.secrets lists, each read from the served config. */
+    private fun hookCtx(s: Run, st: TitleState, spec: JsonObject): com.chitram.app.engine.hooks.HookCtx {
+        val names = (spec["secrets"] as? JsonArray).orEmpty().mapNotNull { it.str() }
+        return com.chitram.app.engine.hooks.HookCtx(s.label, names,
+            secret = { n -> if (n in names) EngineSecrets.secretValue(s.rec, n, deps.config) else null },
+            maxIterations = Grammar.int(spec["maxIterations"]), values = HashMap(st.values))
+    }
+
+    /** decode.body: the hook turns each find answer's body into JSON; the answer then reads as that JSON. */
+    private fun decodeBody(s: Run, st: TitleState, text: String): String {
+        val spec = s.source["decode"] as? JsonObject ?: return text
+        if (!spec.containsKey("body") || versionOf(s.source) < 3) return text
+        val hook = com.chitram.app.engine.hooks.DecodeHooks.of(spec["hook"].str()) as? com.chitram.app.engine.hooks.BodyHook
+            ?: throw EngineError("${s.rec.id}: decode hook \"${spec["hook"].str()}\" is not registered")
+        return try { hook.decode(text, hookCtx(s, st, spec)).toString() } catch (e: com.chitram.app.engine.hooks.HookError) {
+            throw EngineError("${s.rec.id}: ${e.message.orEmpty().take(120)}")
+        }
+    }
+
+    /** decode with a root hook: its value goes into root[decode.into]; partial marks the rows incomplete. */
+    /** SPEC 7.2: a fields.list path whose first segment is decode.into is read on the root. */
+    private fun listRoot(s: Run, root: JsonElement, item: JsonElement?, path: String?): JsonElement? {
+        val into = (s.source["decode"] as? JsonObject)?.takeIf { versionOf(s.source) >= 3 && !it.containsKey("body") && !it.containsKey("field") }?.let { it["into"].str() ?: "decoded" }
+        return if (into != null && path?.substringBefore('.') == into) root else item
+    }
+
+    private suspend fun decodeRoot(s: Run, st: TitleState, root: JsonElement): JsonElement {
+        val spec = s.source["decode"] as? JsonObject ?: return root
+        if (spec.containsKey("body") || spec.containsKey("field") || versionOf(s.source) < 3) return root
+        val hook = com.chitram.app.engine.hooks.DecodeHooks.of(spec["hook"].str()) as? com.chitram.app.engine.hooks.RootHook
+            ?: throw EngineError("${s.rec.id}: decode hook \"${spec["hook"].str()}\" is not registered")
+        val into = spec["into"].str() ?: "decoded"
+        if (root !is JsonObject || root.containsKey(into)) throw shapeError(s)
+        val out = try { hook.decode(root, hookCtx(s, st, spec)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            throw EngineError("${s.label} hook decode \"${spec["hook"].str()}\" failed: ${e.message.orEmpty().take(80)}")
+        }
+        if (out.partial) s.decodePartial = true
+        return JsonObject(root + (into to out.value))
     }
 
     private fun fillHeaders(s: Run, st: TitleState, h: JsonElement?, builtinsOnly: Boolean = false, base: String? = null): Map<String, String> {
@@ -1518,12 +1874,22 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 pickV("codec"), pickV("mode"), if (fields["kind"] != null) own("kind") else null, own("label"), th)
         }
         if (src["output"].str() == "master") {
+            val ent = c?.keys2?.entries
             val links: List<PickedLink> = if (fields.containsKey("list")) {
-                val list = Grammar.at(item, fp("list"))
+                val list = Grammar.at(listRoot(s, root, item, fp("list")), fp("list"))
                 if (list != null && list !is JsonNull && list !is JsonArray) throw shapeError(s)
                 (list as? JsonArray).orEmpty().filter { it is JsonObject || it is JsonArray }.map { linkOf(it, null) }
+            } else if (ent != null) {
+                // Wave 2 W1 fields.entries: each object under a key is a link; the key is a field.
+                // noneIs 'dropped' (C5): no keyed object, or no entry at all, is a parse drop.
+                val ents = MasterKeys.entriesOf(if (ent.at != null) Grammar.at(item, ent.at) else item, ent.keyAs)
+                if (ents == null && ent.noneDropped) return EngineResult.Rows(emptyList(), droppedOnly = true)
+                if (ents == null) throw shapeError(s)
+                if (ents.isEmpty() && ent.noneDropped) return EngineResult.Rows(emptyList(), droppedOnly = true)
+                ents.map { linkOf(it, null) }
             } else listOf(linkOf(item, null))
-            val present = keepAfterDrops(s, st, links.filter { !blank(it.raw) })
+            val links2 = decodeLinks(s, st, links, base)
+            val present = keepAfterDrops(s, st, links2.filter { !blank(it.raw) })
             // Wave 2 W25: with fields.kind a link of another kind is not read (a blank kind counts as wanted).
             val kindWanted = (src["fileKind"].str() ?: "mp4").lowercase()
             val wanted = if (c != null && fields["kind"] != null) present.filter { (if (truthy(it.kind)) jsString(it.kind) else kindWanted).lowercase() == kindWanted } else present
@@ -1545,7 +1911,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 }
             }
             // Spec 4: at most MASTERS_MAX; Telugu first, then one per language, as for files (Node keepFiles).
-            val kept = keepFiles(s, mapped, MASTERS_MAX, s.tag, "masters")
+            val kept = keepFiles(s, mapped, c?.keys2?.mastersMax ?: MASTERS_MAX, s.tag, "masters")
             // Wave 2 W24: one more master from scalar fields of the picked item, after the list.
             val also = (fields["alsoLink"] as? JsonObject)?.takeIf { c != null }?.let { a -> alsoLinkOf(s, st, a, item, kept, subSpec, answerUrl) }
             val ok = if (also != null) kept + also else kept
@@ -1554,7 +1920,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             if (ok.isEmpty()) throw shapeError(s)
             return Found("master", ok, subtitles, proof, pageRuntime = pageRuntime)
         }
-        val list = Grammar.at(item, fp("list"))
+        val list = Grammar.at(listRoot(s, root, item, fp("list")), fp("list"))
         if (list != null && list !is JsonNull && list !is JsonArray) throw shapeError(s)
         val entries = ArrayList<PickedLink>()
         for (t in (list as? JsonArray).orEmpty()) {
@@ -1658,7 +2024,9 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             val r = runStep(s, st, JsonObject(req + ("name" to JsonPrimitive("subtitles"))), last = true, find = false)
             if (r is EngineResult) throw EngineError((r as? EngineResult.NotListed)?.why ?: "not listed")
             r as StepOut
-            subtitlesOf(Grammar.at(r.root, pathFor(spec["list"], s.title.type).str()), spec, urlBaseOf(st, spec["urlBase"], r.url), found.subtitles)
+            // Wave 2 W9 rootList: the answer root is the list.
+            val list = if (spec["rootList"] == JsonPrimitive(true)) r.root else Grammar.at(r.root, pathFor(spec["list"], s.title.type).str())
+            subtitlesOf(list, spec, urlBaseOf(st, spec["urlBase"], r.url), found.subtitles)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             android.util.Log.i("Chitram", "${s.tag} subtitles failed: ${e.message.toString().take(80)}")
             found.subtitles
@@ -1706,10 +2074,15 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         // W22 languageOnly: an untagged rendition whose NAME is only a language gets it.
         var audio = if (c.trackName == "languageOnly") row.audio.map { a ->
             if (named(a.language)) a else com.chitram.app.data.Ranking.trackNameLanguage(a.name)?.let { a.copy(language = it) } ?: a
-        } else row.audio
+        } else if (c.trackName == "raw") MasterKeys.rawAudio(text, url) else row.audio
         val stated = if (link.statedSet) link.stated else Grammar.knownLanguage(link.language) ?: fixed
         var languages: List<String>
-        if (c.stated == "oneRendition") {
+        // W22 raw: an untagged rendition keeps its NAME as its language (Node masterRow raw).
+        fun langsOf(a: List<AudioTrack>) = a.mapNotNull { t -> t.language?.let { Grammar.canonicalLanguage(it) ?: if (c.trackName == "raw") it else null } }.distinct()
+        if (c.stated == "hint") {
+            // W4 hint: the link's language only when a rendition names it (Node jsonSourceKeys.statedHint).
+            row = MasterKeys.statedHint(row.copy(audio = audio, languages = langsOf(audio)), Grammar.str(link.language))
+        } else if (c.stated == "oneRendition") {
             if (audio.size == 1 && stated != null) {
                 val own = audio[0].language
                 if (!named(own)) audio = listOf(audio[0].copy(language = stated))
@@ -1735,6 +2108,27 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             row = row.copy(videoCodec = codecOf(row.codecs, url, if (truthy(link.codec)) jsString(link.codec) else null))
         }
         return row
+    }
+
+    /** Wave 2 W2 decode.field: each link value through the record's value hook (hooks.FieldDecode). */
+    private fun decodeLinks(s: Run, st: TitleState, links: List<PickedLink>, base: String?): List<PickedLink> {
+        val spec = s.source["decode"] as? JsonObject ?: return links
+        if (!spec.containsKey("field") || versionOf(s.source) < 3) return links
+        val hook = com.chitram.app.engine.hooks.DecodeHooks.of(spec["hook"].str()) as? com.chitram.app.engine.hooks.ValueHook
+            ?: throw EngineError("${s.rec.id}: decode hook \"${spec["hook"].str()}\" is not registered")
+        val raws = links.map { l -> (l.raw as? JsonPrimitive)?.takeIf { it.isString }?.content ?: l.raw?.takeIf { !blank(it) }?.let(::jsString) }
+        val out = try {
+            com.chitram.app.engine.hooks.FieldDecode.run(hook, raws, hookCtx(s, st, spec)) { resolveLink(it, base) }
+        } catch (e: com.chitram.app.engine.hooks.HookError) {
+            throw EngineError("${s.label} hook decode \"${spec["hook"].str()}\" ${e.message.orEmpty().take(120)}")
+        }
+        out.notes.forEach { android.util.Log.i("Chitram", "${s.tag} $it") }
+        return links.mapIndexed { i, l ->
+            if (blank(l.raw)) l else {
+                val v = out.values[i]
+                PickedLink(v?.let(::JsonPrimitive), v?.let { resolveLink(it, base) }, l.quality, l.language, l.codec, l.mode, l.kind, l.label, l.thumbs)
+            }
+        }
     }
 
     /** W27: master SUBTITLES renditions whose URI is a file, not a playlist. */

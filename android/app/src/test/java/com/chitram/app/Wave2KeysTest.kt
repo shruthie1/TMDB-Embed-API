@@ -63,10 +63,13 @@ class Wave2KeysTest {
             "source.requests")
     }
 
-    @Test fun serverOnlyValuesAreRefusedHere() {
-        refused("languages.stated", JsonPrimitive("hint"), "source.languages.stated")
-        refused("languages.trackName", JsonPrimitive("raw"), "source.languages.trackName")
-        refused("subtitles.rootList", JsonPrimitive(true), "source.subtitles")
+    // Once server only; the app engine reads them now (MasterKeys, VidRock record). A bad value is still refused.
+    @Test fun formerServerOnlyValuesRunHere() {
+        for ((path, v) in listOf("languages.stated" to JsonPrimitive("hint"), "languages.trackName" to JsonPrimitive("raw"))) {
+            val e = errors(with(served(), path, v))
+            assertTrue("$path=$v: $e", e.none { it.startsWith("source.${path.substringBefore('.')}") })
+        }
+        refused("languages.stated", JsonPrimitive("maybe"), "source.languages.stated")
     }
 
     @Test fun assignAnyReadsAVarValue() {

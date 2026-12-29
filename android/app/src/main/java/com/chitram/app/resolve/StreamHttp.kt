@@ -54,6 +54,8 @@ data class Resolved(
     val durationSec: Double? = null,
     /** A local path repair this row was resolved with (client self-heal): its play proves the repair. */
     val repairId: String? = null,
+    /** The quality the answer names when no ladder was read (engine fields.files); null = from [levels]. */
+    val quality: String? = null,
 )
 
 /**

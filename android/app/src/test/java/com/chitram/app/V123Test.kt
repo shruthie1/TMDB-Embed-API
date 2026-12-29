@@ -188,7 +188,7 @@ class V123Test {
         assertEquals(FailPolicy.Action.DEVICE, FailPolicy.onError(vmCastle, 404, refreshedOnce = false))
         assertEquals(FailPolicy.Action.DEVICE, FailPolicy.onError(src("mm", "multimovies"), null, refreshedOnce = false))
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onError(vmCastle, 404, refreshedOnce = false, twinTried = true))
-        assertEquals(FailPolicy.Action.REFRESH, FailPolicy.onError(src("v", "vidrock"), 403, refreshedOnce = false))
+        assertEquals(FailPolicy.Action.REFRESH, FailPolicy.onError(src("n", "netmirror"), 403, refreshedOnce = false))
     }
 
     // ---- Castle muxed Telugu: TS PID swap (port of web/lib/player/tsAudio.js) --

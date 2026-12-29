@@ -125,7 +125,7 @@ class Wave1KeysTest {
         val e1 = (SourceSpec.check(rec("silverline", "old")) as Checked.Ok).record
         assertNull("an engine 1 record never takes a built-in id", OnDeviceResolver.engineFor("vidout", listOf(e1.copy(id = "vidout"))))
         assertNull("no record served: compiled resolver", OnDeviceResolver.engineFor("vidout", emptyList<EngineRecord>()))
-        assertNull("other built-ins stay compiled", OnDeviceResolver.engineFor("hubcloud", listOf(e3.copy(id = "hubcloud"))))
+        assertNull("other built-ins stay compiled", OnDeviceResolver.engineFor("netmirror", listOf(e3.copy(id = "netmirror"))))
         assertSame("a non built-in id runs its record", e1, OnDeviceResolver.engineFor("silverline", listOf(e1)))
     }
 

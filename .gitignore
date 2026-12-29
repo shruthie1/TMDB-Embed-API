@@ -39,3 +39,6 @@ __pycache__/
 
 # Private config values (lib/providers/privateConfig.js): server only, never committed.
 lib/providers/private-config.json
+
+# Written by the Android replay tests; they list real stream addresses.
+/REPLAY-*

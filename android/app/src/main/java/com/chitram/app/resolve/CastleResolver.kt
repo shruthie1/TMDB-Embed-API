@@ -265,14 +265,22 @@ class CastleResolver(
     private suspend fun details(sec: Session, id: String): String =
         open(sec, cipher(req(sec.base, "${sec.base}/film-api/${sec.versions.details}/movie?channel=$CHANNEL&clientType=$CLIENT&lang=$LANG&movieId=$id&packageName=$PKG").build(), "details"))
 
-    private suspend fun video(sec: Session, movieId: String, episodeId: String, languageId: String?, resolution: Int): JsonObject {
-        val body = buildJsonObject {
+    /**
+     * The getVideo2 body. The engine reads the record's private field apkSignKey from here
+     * (PrivateConstants, EngineSecrets.privateValues); it is never served or logged.
+     */
+    internal object VideoBody {
+        fun of(movieId: String, episodeId: String, languageId: String?, resolution: Int): JsonObject = buildJsonObject {
             put("mode", "1"); put("appMarket", "GuanWang"); put("clientType", CLIENT); put("woolUser", "false")
             put("apkSignKey", "ED0955EB04E67A1D9F3305B95454FED485261475"); put("androidVersion", "13")
             put("movieId", movieId); put("episodeId", episodeId)
             if (languageId != null) put("languageId", languageId)
             put("isNewUser", "true"); put("resolution", resolution.toString()); put("packageName", PKG)
-        }.toString().toRequestBody("application/json".toMediaType())
+        }
+    }
+
+    private suspend fun video(sec: Session, movieId: String, episodeId: String, languageId: String?, resolution: Int): JsonObject {
+        val body = VideoBody.of(movieId, episodeId, languageId, resolution).toString().toRequestBody("application/json".toMediaType())
         val url = "${sec.base}/film-api/${sec.versions.video}/movie/getVideo2?clientType=$CLIENT&packageName=$PKG&channel=$CHANNEL&lang=$LANG"
         return unwrap(parse(open(sec, cipher(req(sec.base, url).post(body).build(), "video"))))
     }

@@ -22,7 +22,7 @@ internal object ShippedProviders {
         ProviderRecord(id = "hubcloud", label = "HubCloud", group = "HubCloud", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "multimovies", label = "VidBolt", group = "VidBolt", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "vidrift", label = "Vidrift", group = "Vidrift", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "vidrock", label = "VidRock", group = null, order = null, on = true, resolveOn = "server", needsProxy = false, race = true, muxedTs = true),
+        ProviderRecord(id = "vidrock", label = "VidRock", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = true),
         ProviderRecord(id = "vidout", label = "VIDOUT", group = "VIDOUT", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "gdmirror", label = "GD mirror", group = "GD mirror", order = null, on = true, resolveOn = "server", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "cineverse", label = "Cineverse", group = "Cineverse", order = null, on = true, resolveOn = "server", needsProxy = false, race = true, muxedTs = false),
@@ -30,7 +30,7 @@ internal object ShippedProviders {
         ProviderRecord(id = "showsst", label = "ShowsSt", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "mapple", label = "Mapple", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = true, muxedTs = false),
         ProviderRecord(id = "vaplayer", label = "VaPlayer", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = false, muxedTs = false),
-        ProviderRecord(id = "atlantic", label = "Atlantic", group = "Atlantic", order = null, on = true, resolveOn = "server", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "silverline", label = "Silverline", group = "Silverline", order = null, on = true, resolveOn = "server", needsProxy = false, race = true, muxedTs = false),
+        ProviderRecord(id = "atlantic", label = "Atlantic", group = "Atlantic", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
+        ProviderRecord(id = "silverline", label = "Silverline", group = "Silverline", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
     )
 }

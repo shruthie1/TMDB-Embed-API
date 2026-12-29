@@ -84,6 +84,10 @@ data class PlayRequest(
     val originalLang: String? = null,
     /** TMDB title logo path from the same details: the player shows it in place of the title text. */
     val logo: String? = null,
+    /** TMDB year, original title and countries from the same details: a same-name film is told apart when our hosts and TMDB give none. */
+    val year: Int? = null,
+    val originalTitle: String? = null,
+    val country: List<String> = emptyList(),
 )
 
 /** [group]: a sheet sub-heading ("In this stream" / "Other servers"); rows with the same group sit under one label. */
@@ -447,7 +451,26 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     /** The phase a main-thread freeze is tagged with (FreezeMeter). */
     private val phaseTag: () -> String? = { phase.javaClass.simpleName }
 
+    /**
+     * A row's own subtitle list that landed after its start (finish.subtitles.keepLate, LateSubtitles):
+     * the rows get it, and the row on screen shows it through the same path as a late OpenSubtitles
+     * list (lateSubs). The media item is not touched, so playback goes on.
+     */
+    private val lateRowSubs: (Set<String>, List<com.chitram.app.data.SubtitleRef>) -> Unit = { urls, list ->
+        viewModelScope.launch {
+            sources = sources.map { if (it.url in urls && it.subtitles.isEmpty()) it.copy(subtitles = list) else it }
+            val c = current
+            if (c != null && c.url in urls && c.subtitles.isEmpty()) {
+                val withSubs = c.copy(subtitles = list)
+                current = withSubs
+                android.util.Log.i("Chitram", "[subs] ${c.provider}: ${list.size} row subtitle(s) landed after the start")
+                if (phase == Phase.Playing) lateSubs(withSubs, subs)
+            }
+        }
+    }
+
     init {
+        com.chitram.app.engine.LateSubtitles.listen(lateRowSubs)
         FreezeWatch.meter.phase = phaseTag
         // Client self-heal: no path search downloads beside a playing film (review finding 4).
         g.repairRunner.playerOpened()
@@ -863,6 +886,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         // mapple drops a bumper front (ENDLIST under 82% of this runtime); null keeps the old behaviour.
         g.onDevice.noteRuntime(r.type, r.id, r.season, r.episode, r.runtimeMin)
+        g.onDevice.noteTitleFacts(r.type, r.id, com.chitram.app.resolve.OnDeviceResolver.ScreenFacts(r.year, r.originalTitle,
+            if (r.type == "movie") r.runtimeMin else null, r.country, r.originalLang, r.imdbId))
         resolveJob = viewModelScope.launch {
             // A remembered provider leads only inside the viewer's language unless it was picked by hand (A8).
             val saved = g.lastProvider.get(r.type, r.id, r.season, r.episode)
@@ -1110,7 +1135,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /**
      * 1.2.65 (j2-lang-latency.md APK 3-5): after the first frame, the device rows of
-     * ShowsSt, CastleTV, mapple and VaPlayer get their languages from their own file
+     * ShowsSt, CastleTV, mapple, VaPlayer, and an engine record's Original rows
+     * (FileTags.wants) get their languages from their own file
      * tags (FileTags: MP4 mdhd/elng, TS PMT, fMP4 init), one row at a time, each read
      * bounded and kept per file. An untagged file leaves the row as it was (unknown
      * beats wrong). The playing row is never switched; the list re-ranks in place.
@@ -1194,7 +1220,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         stopHedgeUnless(row)
         // The same row again (a retry): a failure held for the older play is dropped (play() resets judged).
         raceRun?.takeIf { it.head.id == row.id }?.release()
-        val s = DirectRoute.forPlay(row)
+        // A subtitle list that landed after an earlier start of this row (LateSubtitles) joins it now.
+        val s = com.chitram.app.engine.LateSubtitles.join(DirectRoute.forPlay(row))
         if (row.directUrl != null) android.util.Log.i("Chitram", DirectRoute.logLine(if (DirectRoute.isDirect(s)) "direct" else "proxy", s,
             "reason=" + when {
                 DirectRoute.isDirect(s) -> "config-direct"
@@ -1228,6 +1255,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         endAttempt(LoadingModel.RowState.WAITING, null)
         attempts = attempts + LoadingModel.Attempt(s.id, System.currentTimeMillis())
         current = s
+        // The device playlists of this row stay while it plays or is paused (InlinePlaylists.hold).
+        com.chitram.app.engine.InlinePlaylists.hold(listOf(s.url, pairAudio?.url))
         // Checks to the host this row plays from wait for its first frame (HostHold); a proxied row's host is the VM, never held.
         if (DirectRoute.isDirect(s) || s.onDevice != null) HostHold.hold(runCatching { java.net.URI(s.url).host }.getOrNull()) else HostHold.release()
         muxSwap = null
@@ -2642,6 +2671,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         switching = false
         player.stop()
         player.clearMediaItems()
+        com.chitram.app.engine.InlinePlaylists.hold(emptyList())
         request = null
         current = null
         sources = emptyList()
@@ -2901,7 +2931,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             android.util.Log.w("Chitram", "[lanproxy] start failed: ${e.javaClass.simpleName}: ${e.message}"); null
         }
         if (s.onDevice == null) CastProxy.stop(app)
-        CastLaunch(s, WvcCast.spec(s, r, lan), if (lan != null) "lan" else "direct", if (lan != null) ({ CastProxy.seen }) else null)
+        val spec = WvcCast.spec(s, r, lan)
+        // A device playlist opens only inside this app: with no LAN route there is no cast (as a DASH row with no route).
+        if (!WvcCast.sendable(spec)) {
+            android.util.Log.w("Chitram", "[lanproxy] no Wi-Fi address, cannot cast ${s.provider}: its playlist is on this phone only")
+            return@withContext null
+        }
+        CastLaunch(s, spec, if (lan != null) "lan" else "direct", if (lan != null) ({ CastProxy.seen }) else null)
     }
 
     /** The VM route's master answers 200 (it also warms the VM's MPD and init cache). */
@@ -3377,6 +3413,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         try { cm?.unregisterNetworkCallback(netCallback) } catch (_: Exception) {}
         session.release()
         player.release()
+        com.chitram.app.engine.LateSubtitles.unlisten(lateRowSubs)
+        com.chitram.app.engine.InlinePlaylists.hold(emptyList())
     }
 
     companion object {

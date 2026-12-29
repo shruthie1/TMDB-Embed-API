@@ -188,7 +188,8 @@ object Grammar {
                 !name.contains('.') -> name in builtins
                 name.startsWith("v.") -> VALUE_NAME.matches(name.substring(2)) && name.substring(2) in values
                 name.startsWith("secret.") -> VALUE_NAME.matches(name.substring(7)) && name.substring(7) in secrets
-                else -> false
+                // A dotted name the caller allows outright (engine 3 {heal.<field>}, {private.<name>}).
+                else -> name in builtins
             }
             if (!ok) {
                 val why = when {

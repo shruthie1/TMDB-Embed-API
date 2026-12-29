@@ -37,7 +37,10 @@ object FileTags {
     const val TS_SOURCE = "ts-pmt"
     /** Language sources that are the file's own tags. */
     val FILE_SOURCES = setOf(MP4_SOURCE, TS_SOURCE)
-    /** Device providers whose files carry tags (OneTouchTV and vidrift files are untagged: left out). */
+    /**
+     * Built-in resolvers whose files carry tags (OneTouchTV and vidrift files are untagged: left out).
+     * An engine record asks for itself ([recordAsks]); this list covers compiled resolvers only.
+     */
     private val TAGGED = setOf("showsst", "castletv", "mapple", "vaplayer")
     private const val HEAD_BYTES = 256 * 1024
     private const val TS_BYTES = 188 * 512
@@ -106,8 +109,20 @@ object FileTags {
      */
     fun wants(s: Source): Boolean =
         s.onDevice != null && !s.dash && s.languageSource !in FILE_SOURCES &&
-            (s.onDevice.lowercase() in TAGGED ||
+            (s.onDevice.lowercase() in TAGGED || recordAsks(s) ||
                 (s.onDevice.equals(MultiMoviesResolver.NAME, true) && s.progressive && cached(s.url)?.languages?.isNotEmpty() == true))
+
+    /**
+     * A row with no language from a device engine record that says its unlabelled rows read the
+     * file's tags (Capabilities.readsFileTags: `originalAudio`). A labelled row (a dub) keeps its
+     * label, as on the server, which probes only the Original files.
+     */
+    private fun recordAsks(s: Source): Boolean {
+        if (s.languages.isNotEmpty()) return false
+        val id = s.onDevice?.lowercase() ?: return false
+        val r = com.chitram.app.engine.EngineRecords.device().firstOrNull { it.id == id } ?: return false
+        return com.chitram.app.engine.Capabilities.readsFileTags(r.source)
+    }
 
     /**
      * One file, whatever url signs it: the inner url of a `?url=` proxy wrapper, then

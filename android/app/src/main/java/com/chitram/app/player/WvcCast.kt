@@ -46,6 +46,9 @@ object WvcCast {
         data class Store(val uri: String) : Launch
     }
 
+    /** False for a spec a cast device cannot open: a device playlist url (InlinePlaylists) is never sent. */
+    fun sendable(spec: Spec): Boolean = !com.chitram.app.engine.InlinePlaylists.isInline(spec.url)
+
     /**
      * `lanUrl` (C5): the phone's LAN proxy URL for an on-device row. The phone
      * then adds the headers and vaplayer's token itself, so the TV needs neither

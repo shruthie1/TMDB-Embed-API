@@ -158,7 +158,7 @@ test('the server-only `source` never reaches the client documents', () => {
     const list = providerList();
     // Wave 1: a json-source record the app may run (resolveOn device or both, no secrets) sends its
     // source in the provider list only (clientDoc.publicRecord), never in /api/resolve-config.
-    const appRuns = (r) => r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && !r.source.secrets && !r.source.privateFields;
+    const appRuns = (r) => r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && require('../lib/providers/clientDoc').secretsPublic(r.source);
     for (const r of records.all()) {
         const section = doc[r.id] || {};
         for (const k of Object.keys(r.source || {})) {
@@ -167,7 +167,11 @@ test('the server-only `source` never reaches the client documents', () => {
         }
         // heal.startHost is where the server starts a title: never sent (installed apps refuse an unknown key).
         const sent = JSON.parse(JSON.stringify(r.source || {}));
-        if (sent.heal) { delete sent.heal.startHost; if (!Object.keys(sent.heal).length) delete sent.heal; }
+        // A catalogue source (session + catalogue search) keeps it: the app engine reads its seed hosts there (GAPS step 11).
+        const catalogue = sent.session && sent.find && sent.find.titleSearch && sent.find.titleSearch.catalogue;
+        if (sent.heal && !catalogue) { delete sent.heal.startHost; if (!Object.keys(sent.heal).length) delete sent.heal; }
+        // A secret's env name stays on the server (rev-app recheck 1).
+        for (const e of Object.values(sent.secrets || {})) if (e && typeof e === 'object') delete e.env;
         if (appRuns(r)) assert.deepEqual(list.find((x) => x.id === r.id).source, sent);
         else assert.equal(list.find((x) => x.id === r.id).source, undefined);
     }

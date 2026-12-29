@@ -58,7 +58,12 @@ test('new keys refuse bad values', () => {
     }
 });
 
-test('the served record carries no source, so installed apps keep their built-in reader', () => {
-    const served = publicRecord(rec());
-    assert.equal(served.source, undefined);
+test('public-secret rule: the served record carries its source; its secrets read served config fields only', () => {
+    // Installed apps (1.2.112) skip any served source with secrets (EngineRecords "server only (secrets)").
+    const r = rec();
+    const served = publicRecord(r);
+    assert.ok(served.source && served.source.secrets, 'source and its secret references are served');
+    for (const e of Object.values(served.source.secrets)) assert.equal(e.from, 'healField');
+    const doc = require('../lib/providers/clientDoc').configDoc();
+    for (const e of Object.values(r.source.secrets)) assert.ok(doc[r.id] && e.field in doc[r.id], `${e.field} is already in /api/resolve-config`);
 });

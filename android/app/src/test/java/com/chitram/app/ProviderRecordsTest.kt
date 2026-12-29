@@ -58,7 +58,9 @@ class ProviderRecordsTest {
     }
 
     @Test fun deviceTwinsAndMuxedTsMatchTheOldSets() {
-        val oldTwins = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "vidout", "hubcloud")
+        com.chitram.app.engine.EngineRecords.use(null)
+        // atlantic, silverline and vidrock: resolveOn both, run from the shipped engine records (AppEngineDeviceTest).
+        val oldTwins = setOf("castletv", "multimovies", "showsst", "onetouchtv", "vidrift", "vidout", "hubcloud", "atlantic", "silverline", "vidrock")
         for (p in ShippedProviders.LIST.map { it.id }) {
             assertEquals(p, p in oldTwins, FailPolicy.hasDeviceTwin(p))
             assertEquals(p, p in setOf("castletv", "vidrock"), TsAudioSwap.wanted(row(p, langs = listOf("Telugu", "Tamil"))!!))

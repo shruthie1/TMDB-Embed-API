@@ -22,7 +22,9 @@ object Capabilities {
      * Blocks built this round (SPEC 2). `pick` is an engine 2 key that gains `answerOk`.
      * Fault 8: no hand-kept "not built" lists. A key or block that is not built is an unknown field.
      */
-    val BUILT = setOf("gate", "ids", "hosts", "find", "decode", "pageProof", "sources", "lengthProof", "heal", "media", "languages", "late")
+    val BUILT = setOf("gate", "ids", "hosts", "find", "decode", "pageProof", "sources", "lengthProof", "heal", "media", "languages", "late",
+        // Wave 2 W6, W7, W8 (MasterKeys).
+        "verify", "finish")
     /** The one unbuilt key whose "not built yet" text a saved case checks (records3 e3-unknown-block-key). */
     private val SAVED_NOT_BUILT = mapOf("find" to setOf("mode"))
     private val KEYS: Map<String, Set<String>> = mapOf(
@@ -32,12 +34,15 @@ object Capabilities {
         // Wave 3: catalogueLink and listedMarker are known keys. They come only with the server-only `delegate` block,
         // which stays unknown here, so the app refuses such a record (it cannot run a page's listed services).
         "find" to setOf("retry", "titleSearch", "catalogueLink", "cacheMs", "on"),
-        "decode" to setOf("hook", "into", "secrets", "maxIterations", "body", "on"),
+        "decode" to setOf("hook", "into", "secrets", "maxIterations", "body", "on", "field"),
         "pageProof" to setOf("idOnPage", "episodeOnPage", "sameTitle", "idInAddress", "mismatch", "otherEpisodeInPath", "listedMarker", "idCrossCheck", "seasonName", "on"),
-        "sources" to setOf("mode", "afterMs", "askEach", "firstErrorStops", "failedError", "on"),
-        "lengthProof" to setOf("pageRuntime", "perSource", "rule", "onDevice", "waitInBudget", "seriesRuntime", "wrongFilm", "on"),
+        "sources" to setOf("mode", "afterMs", "askEach", "firstErrorStops", "failedError", "on", "partialOn"),
+        "lengthProof" to setOf("pageRuntime", "perSource", "rule", "onDevice", "waitInBudget", "seriesRuntime", "wrongFilm", "on", "fromAnswerOnly"),
         "heal" to setOf("redirectMove", "fields", "on"),
-        "media" to setOf("readHeaders", "noRead", "on"),
+        "media" to setOf("readHeaders", "noRead", "on", "retry", "mediaPlaylistRow", "timeoutMs"),
+        // Wave 2 W6, W7, W8: values checked by MasterKeys.check.
+        "verify" to setOf("firstSegment", "on"),
+        "finish" to setOf("fileLanguages", "subtitles", "on"),
         // Wave 2 W4, W14, W15, W22.
         "languages" to setOf("stated", "trackName", "statedText", "aliases", "oneClaimWins", "on"),
         // Wave 3 (Node jsonSourceSearchCheck): validator keys only; the app does not run them (server-only records).
@@ -45,8 +50,8 @@ object Capabilities {
     )
     /** Engine 3 keys inside `pick` (the engine 2 keys stay item, titleId, episodes). */
     val PICK_KEYS_V3 = setOf("answerOk", "dropWhen", "notHereWhen", "answerHasOne")
-    /** Decode block hooks this app has (SPEC 2.8: empty on the app this round). */
-    val DECODE_HOOKS: Set<String> = emptySet()
+    /** Decode block hooks this app has (SPEC 2.8): the registry in engine/hooks. */
+    val DECODE_HOOKS: Set<String> get() = com.chitram.app.engine.hooks.DecodeHooks.ALL.keys
 
     private val SIDES = setOf("server", "device", "both")
     private val VALUE_NAME = Regex("^[a-z][a-zA-Z0-9]{0,19}$")
@@ -85,7 +90,9 @@ object Capabilities {
     fun idOnPageProves(source: JsonObject): Boolean = obj(obj(source["pageProof"])?.get("idOnPage")) != null
 
     /** Wave 1 K1: `pageProof.idInAddress` is proof for the spec 6 rules, the same way as idOnPage. */
-    fun idInAddressProves(source: JsonObject): Boolean = obj(obj(source["pageProof"])?.get("idInAddress")) != null
+    fun idInAddressProves(source: JsonObject): Boolean = obj(obj(source["pageProof"])?.get("idInAddress")) != null ||
+        // Wave 3 (Node addressProves): pageProof.idCrossCheck with a closest title search proves the title by id too.
+        SearchSteps.idProves(source)
 
     /** Wave 1 K2: the record's `lengthProof.rule` on this side (a block whose `on` is "server" is not here), or null. */
     fun lengthRuleOf(source: JsonObject): String? {
@@ -102,6 +109,13 @@ object Capabilities {
      */
     fun lengthOnDevice(source: JsonObject): Boolean = obj(source["lengthProof"])?.get("onDevice") != JsonPrimitive(false)
 
+    /**
+     * True when the record names `originalAudio` values: its "Original" rows carry no language
+     * until the file's own tags are read (Node: probeCold, lib/media/languagesLater.js). The app
+     * reads them after the first frame (FileTags.wants). A label is never turned into a language.
+     */
+    fun readsFileTags(source: JsonObject): Boolean = (source["originalAudio"] as? kotlinx.serialization.json.JsonArray)?.isNotEmpty() == true
+
     // ---- validation (SPEC 2, 4) --------------------------------------------------------------
 
     /**
@@ -114,13 +128,15 @@ object Capabilities {
         val master = str(source["output"]) == "master"
         val stepList = steps(source)
         val stepNames = stepList.map { str(it["name"]) }
+        // Wave 3 search keys (Node jsonSourceSearchCheck.checkKeys).
+        SearchSteps.check(source, err)
         for (k in BUILT) {
             val v = source[k] ?: continue
             val f = "source.$k"
             if (v !is JsonObject) { err(f, "an object"); continue }
             for (key in v.keys) {
                 when {
-                    key in KEYS.getValue(k) -> {}
+                    key in KEYS.getValue(k) || key in StepParts.blockKeys(k) -> {}
                     key in SAVED_NOT_BUILT[k].orEmpty() -> err("$f.$key", "not built yet")
                     else -> err("$f.$key", "unknown field")
                 }
@@ -161,6 +177,8 @@ object Capabilities {
             for ((b, k) in listOf("pick" to "answerOk", "pick" to "notHereWhen", "pick" to "answerHasOne", "pageProof" to "idOnPage", "pageProof" to "episodeOnPage", "pageProof" to "idInAddress", "fields" to "thumbs", "lengthProof" to "pageRuntime"))
                 if (obj(source[b])?.containsKey(k) == true) err("source.$b.$k", "not with hooks.pick")
         }
+        // Step parts (Node steps/*): their own keys and rules.
+        StepParts.check(source, err)
         // SPEC 10 R2: an extract hook and a script extract never both read one step.
         if (hooks?.containsKey("extract") == true) stepList.forEachIndexed { i, st ->
             if (str(obj(st["extract"])?.get("from")) == "script") err("source.requests.$i.extract", "not with hooks.extract")
@@ -251,7 +269,7 @@ object Capabilities {
         // Wave 2 W12.
         if (h.containsKey("walk")) {
             val w = h["walk"] as? JsonObject
-            if (w == null || w.keys.any { it != "list" }) err("source.hosts.walk", "an object { list }")
+            if (w == null || w.keys.any { it != "list" && it !in StepParts.WALK_KEYS }) err("source.hosts.walk", "an object { list }")
             else {
                 val l = w["list"] as? JsonArray
                 val ok = l != null && l.size in 1..4 && l.all { v -> str(v)?.let { s -> RelayHosts.publicOrigin(s) == s } == true }
@@ -282,7 +300,7 @@ object Capabilities {
             if (r == null) err(f, "an object { on, times, delayMs }")
             else {
                 for (key in r.keys) if (key !in setOf("on", "times", "delayMs", "per", "growth")) err("$f.$key", "unknown field")
-                // Wave 3: a list in on ('reset', 'network', '5xx') is a server key (Node jsonSourceSearchCheck).
+                // Wave 3: a list in on ('reset', 'network', '5xx', 'empty') is a server key (Node jsonSourceSearchCheck).
                 if (str(r["on"]) != "reset" && r["on"] !is JsonArray) err("$f.on", "only 'reset'")
                 if (whole(r["times"])?.let { it in 1..3 } != true) err("$f.times", "1 to 3")
                 if (r.containsKey("delayMs") && whole(r["delayMs"])?.let { it in 0..1000 } != true) err("$f.delayMs", "whole milliseconds 0 to 1000")
@@ -333,6 +351,15 @@ object Capabilities {
     private fun checkDecode(d: JsonObject, source: JsonObject, err: (String, String) -> Unit) {
         val f = "source.decode"
         if (str(d["hook"])?.let { it in DECODE_HOOKS } != true) err("$f.hook", "unknown hook; registered: ${DECODE_HOOKS.joinToString(", ").ifEmpty { "none" }}")
+        else {
+            // The block says what the hook reads: decode.body a body hook, else the root (Node jsonSourceHooks blockTakes).
+            val takes = com.chitram.app.engine.hooks.DecodeHooks.of(str(d["hook"]))!!.takes
+            val body = d.containsKey("body")
+            if (body && takes != "body") err("$f.body", "this hook does not read a body")
+            if (!body && takes == "body") err("$f.hook", "this hook reads a body: set decode.body")
+            if (takes == "value" && !d.containsKey("field")) err("$f.hook", "this hook reads one link value")
+            if (takes == "body" && d["body"] != JsonPrimitive(true) && d["body"] !is JsonObject) err("$f.body", "true")
+        }
         if (d.containsKey("into") && str(d["into"])?.let { FIELD_NAME.matches(it) && it !in FORBIDDEN } != true) err("$f.into", "one field name")
         if (d.containsKey("secrets")) {
             val named = obj(source["secrets"])?.keys.orEmpty()
@@ -447,6 +474,7 @@ object Capabilities {
             else {
                 for (key in a.keys) when (key) {
                     "as", "list", "fromStep", "playbackHeaders" -> {}
+                    in StepParts.ASK_EACH_KEYS -> {}
                     else -> err("$f.askEach.$key", "unknown field")
                 }
                 val taken = stepList.flatMap { obj(it["take"])?.keys.orEmpty() }
@@ -671,6 +699,8 @@ object Capabilities {
         private val lengthProof = o(src["lengthProof"])
         private val media = o(src["media"])
         private val languages = o(src["languages"])
+        /** Wave 2 master keys (MasterKeys). */
+        val keys2 = MasterKeys.Opts(src)
 
         val coolDownMaxSec: Long? = o(gate?.get("coolDown"))?.let { n(it["maxSec"]) ?: COOL_DEFAULT_SEC }
         /** Wave 1 K15: seconds a throttle with no Retry-After waits (gate.coolDown.defaultSec, else 60). */
@@ -793,7 +823,8 @@ object Capabilities {
             sourcesBlock != null || thumbs != null || pageRuntime.isNotEmpty() || perSource || decode || redirectMove || scripts ||
             readHeaders != null || idInAddress || dropWhen.isNotEmpty() || textExtract || fieldTokens || unreadable || waitInBudget || seriesRuntimePage ||
             plainThrottle || wrongFilmNotListed || otherEpisodeInPath ||
-            episodeRequired || walk != null || notHere != null || answerHasOne.isNotEmpty() || languages != null || wave2Fields
+            episodeRequired || walk != null || notHere != null || answerHasOne.isNotEmpty() || languages != null || wave2Fields || keys2.anyOn ||
+            SearchSteps.settingsOf(src) != null
     }
 
     // ---- the device view (SPEC 0.6) ----------------------------------------------------------

@@ -160,6 +160,13 @@ test('the served config is read through the shared data cache, never no-store', 
 const NEW_BASE = 'https://player.silverline-moved.example';
 const adminRow = (id, changes) => ({ id, changes: { schemaVersion: records.SCHEMA_VERSION, ...changes }, isCustom: false,
     revision: 1, updatedBy: 'admin', updatedAt: 1, deletedAt: null });
+// App stand-alone (refs/chitram-snap/app-servers-2, R1/R6): `providers` carries the source of each
+// record the app runs itself, an admin change included (clientDoc.publicRecord, secretsPublic). That
+// list is the app's, not the web host's: these checks read the rest of the document, and check that
+// `providers` carries such a source exactly as publicRecord gives it.
+const withoutApp = (doc) => JSON.stringify({ ...doc, providers: undefined });
+const appEntry = (doc, id) => doc.providers.find((p) => p.id === id);
+
 function vmServes(rows) {
     const { _servedDoc } = require('../routes/resolveConfig');
     records.setOverlay(rows);
@@ -182,8 +189,11 @@ test('an admin address, hostRoutes or limits change reaches the web host; a priv
     assert.deepEqual(Object.keys(doc.recordChanges).sort(), ['atlantic', 'silverline']);
     assert.deepEqual(Object.keys(doc.recordChanges.silverline).sort(), ['hostRoutes', 'source']);
     assert.deepEqual(Object.keys(doc.recordChanges.atlantic), ['limits']);
-    assert.equal(JSON.stringify(doc).includes('castle-moved'), false);
+    assert.equal(withoutApp(doc).includes('castle-moved'), false);
     assert.equal(JSON.stringify(doc.recordChanges).includes('privateFields'), false);
+    // The app list carries the moved address with the private field as its placeholder only.
+    const castle = appEntry(doc, 'castletv');
+    if (castle.source) assert.equal(JSON.stringify(castle.source).includes('{private.'), true);
 
     applyServedConfig(doc);
     assert.equal(records.get('silverline').source.base, NEW_BASE);
@@ -211,7 +221,7 @@ test('N11: a changed record with secrets is listed as changed only, and the web 
         adminRow('onetouchtv', { hostRoutes: [{ host: 'otv-moved.example', needsProxy: { web: false, apk: false }, why: 'moved' }] }),
     ]);
     assert.deepEqual(doc.recordChanges, { hubcloud: { changed: true }, onetouchtv: { changed: true }, vidrock: { changed: true } });
-    const text = JSON.stringify(doc);
+    const text = withoutApp(doc);
     assert.equal(text.includes('hub-moved'), false);
     // Host routes are public in `routes` already (parent 7647b6b too); recordChanges adds none.
     assert.equal(JSON.stringify(doc.recordChanges).includes('otv-moved'), false);

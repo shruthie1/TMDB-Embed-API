@@ -163,7 +163,7 @@ class Wave1ReviewFixTest {
         "sources":{"mode":"$mode",${if (mode == "hedge") "\"afterMs\":10000," else ""}"firstErrorStops":true,"askEach":{"as":"folder","list":["hls","orion"],"fromStep":"cat"}}"""
 
     @Test fun fault4UnreadableValidation() {
-        val text = "source.requests.0.extract.unreadable: 'notListed', only with from 'json' or { movie, tv } with a 'json'"
+        val text = "source.requests.0.extract.unreadable: 'notListed' or 'dropped', only with from 'json' or { movie, tv } with a 'json'"
         assertTrue(errors(folders("""{"from":{"movie":"text","tv":"json"},"unreadable":"skip"}"""), tv = true).toString(),
             text in errors(folders("""{"from":{"movie":"text","tv":"json"},"unreadable":"skip"}"""), tv = true))
         assertTrue(text in errors(folders("""{"from":"text","unreadable":"notListed"}"""), tv = true))

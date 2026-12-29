@@ -282,7 +282,9 @@ test('private config field: every public builder leaves it out (resolve-config f
     records.get = (id) => (id === rec.id ? rec : keep.get(id));
     try {
         const pub = clientDoc.publicRecord(rec);
-        assert.equal(pub.source, undefined, 'a record with private fields sends no source');
+        // GAPS step 11: the source is sent with the private field as a placeholder; the value never.
+        assert.ok(pub.source, 'a record with private fields sends its source for the app engine');
+        assert.ok(!JSON.stringify(pub).includes(PRIVATE), 'the public record holds the private value');
         const sectionDoc = clientDoc.configDoc();
         assert.deepEqual(Object.keys(sectionDoc['gx-pub']), ['bases']);
         // A remote layer that holds the field (an admin typo, a stale cloud copy) is cut from the served document.

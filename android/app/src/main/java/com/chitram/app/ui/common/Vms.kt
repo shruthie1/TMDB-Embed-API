@@ -531,6 +531,8 @@ class DetailVm : ViewModel() {
             val first = g.lastProvider.get(t.mediaType, t.tmdbId, season, episode)?.provider
             // A film's runtime for mapple's bumper check; an episode's runtime is noted at Play (PlayRequest.runtimeMin).
             if (t.mediaType == "movie") g.onDevice.noteRuntime(t.mediaType, t.tmdbId, season, episode, t.runtimeMin)
+            g.onDevice.noteTitleFacts(t.mediaType, t.tmdbId, com.chitram.app.resolve.OnDeviceResolver.ScreenFacts(t.year, t.originalTitle,
+                if (t.mediaType == "movie") t.runtimeMin else null, t.country, t.originalLang, t.imdbId))
             runCatching { g.onDevice.prewarm(t.mediaType, t.tmdbId, season, episode, g.codecs, g.prefs.preferredAudio(), t.title, t.originalLang, first = first) }
                 .onFailure { android.util.Log.i("Chitram", "prewarm: skipped: ${it.javaClass.simpleName}") }
             warmVm(t.mediaType, t.tmdbId, season, episode)
@@ -681,12 +683,14 @@ class DetailVm : ViewModel() {
         val t = full ?: return null
         if (t.mediaType != "tv") {
             warmForPlay(0 to 0)
-            return PlayRequest("movie", t.tmdbId, t.title, poster = t.poster, backdrop = t.backdrop, overview = t.overview, fromStart = fromStart, imdbId = t.imdbId, runtimeMin = t.runtimeMin, originalLang = t.originalLang, logo = t.logo)
+            return PlayRequest("movie", t.tmdbId, t.title, poster = t.poster, backdrop = t.backdrop, overview = t.overview, fromStart = fromStart, imdbId = t.imdbId, runtimeMin = t.runtimeMin, originalLang = t.originalLang,
+                year = t.year, originalTitle = t.originalTitle, country = t.country, logo = t.logo)
         }
         val e = ep ?: resume?.let { r -> Episode(r.episode, r.season, r.epTitle ?: episodes.firstOrNull { it.season == r.season && it.episode == r.episode }?.title ?: "") }
             ?: episodes.firstOrNull() ?: Episode(1, season)
         warmForPlay(e.season to e.episode)
-        return PlayRequest("tv", t.tmdbId, t.title, e.season, e.episode, t.poster, t.backdrop, e.title.ifEmpty { null }, t.seasonList, t.overview, fromStart = fromStart, imdbId = t.imdbId, runtimeMin = e.runtimeMin ?: t.runtimeMin, originalLang = t.originalLang, logo = t.logo)
+        return PlayRequest("tv", t.tmdbId, t.title, e.season, e.episode, t.poster, t.backdrop, e.title.ifEmpty { null }, t.seasonList, t.overview, fromStart = fromStart, imdbId = t.imdbId, runtimeMin = e.runtimeMin ?: t.runtimeMin, originalLang = t.originalLang,
+            year = t.year, originalTitle = t.originalTitle, country = t.country, logo = t.logo)
     }
 }
 

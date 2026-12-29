@@ -1,0 +1,394 @@
+{
+ "about": "Decode hook vectors: inputs and the Node hooks' answers (providers/types/hooks). The app runs the same inputs (DecodeHookVectorsTest); test/engineHookVectors.test.js keeps this file equal to Node. Secrets here are test values.",
+ "label": "Vec",
+ "cases": [
+  {
+   "name": "sealed-plain",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 120
+     },
+     "streams": [
+      {
+       "m3u8_url": "https://cdn.example/a/master.m3u8",
+       "label": "Main"
+      }
+     ],
+     "k": {
+      "v": 2
+     }
+    }
+   },
+   "secretNames": [
+    "seal0"
+   ],
+   "secrets": {
+    "seal0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expect": {
+    "value": {
+     "sources": [
+      {
+       "url": "https://cdn.example/a/master.m3u8",
+       "label": "Main",
+       "thumbs": null
+      }
+     ],
+     "relays": [],
+     "runtimeMinutes": 120
+    },
+    "partial": false
+   }
+  },
+  {
+   "name": "sealed-v2-relays-labels-thumbs",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 120
+     },
+     "streams": [
+      {
+       "m3u8_url": "",
+       "label": "Own"
+      },
+      {
+       "m3u8_url": ""
+      }
+     ],
+     "k": {
+      "v": 2,
+      "s": "vec01",
+      "c": "9ce126a26aff3bf031ea8f34f955b3dd463b946a542e45195e5bd38a5a795c71",
+      "m": 100,
+      "b": "AUp1Ly/JA9THMwVz7spTPKSa47AgW05awgqbFx1jt6nz3Wf9UUs24+EJpRsQcLk8wpH01KMl64XHwh27kTOIweRq4bNex//Cxa93N8BX4z+hr+PyXOJuc+iY+omk9YnUJXxb/TWG/FGnjYdhm1pVRdJ4Abw6Gcu+3+6gABLRx7+bJU/Im9sj606aPq8mQpW6ay/JnPfa7BhMf2JHSRYinFyYk7Ewjccka7OSalUY5mzxu6n4uNr6B7SOiSGeyAVOW9SB1c4iSzv1xKFWTOoTWrqoryPuvADYSjXtRIA1+4W1mS3o1kw6CrCzPghN81qIHJmX0nbJUV9o3FclS4ftePoX9Yd1Uf7k99xfBeXj3USzndoLc1e6XRwcJoJRBEK+PiVVpPhJYOkDu3kLJfC6bRn0GU+QQIykME2O6HjHZ7jc2Hq+q+akh7IZ1J533MqreHRoJD+vebCJ/IoC4ICTjHjkuzHu6luN2Dmul4Pf662JOspy0p3TRNqyuvmjLiPTQ2aR7DxF6gU="
+     }
+    }
+   },
+   "secretNames": [
+    "seal0",
+    "seal1"
+   ],
+   "secrets": {
+    "seal1": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expect": {
+    "value": {
+     "sources": [
+      {
+       "url": "https://cdn.example/s/0.m3u8",
+       "label": "Own",
+       "thumbs": {
+        "vtt": "https://cdn.example/t/0.vtt"
+       }
+      },
+      {
+       "url": "https://cdn.example/s/1.m3u8",
+       "label": "Telugu",
+       "thumbs": {
+        "vtt": "https://cdn.example/t/item.vtt"
+       }
+      }
+     ],
+     "relays": [
+      "https://r1.example",
+      "https://r2.example"
+     ],
+     "runtimeMinutes": 120
+    },
+    "partial": false
+   }
+  },
+  {
+   "name": "sealed-page-key",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 120
+     },
+     "streams": [
+      {
+       "m3u8_url": "pa!~GBUTFRhfVgJTVR5PAh0KCAlBVR4ATgoEGBEcXx5cQxRf",
+       "label": "Keyed"
+      },
+      {
+       "m3u8_url": "https://cdn.example/p/master.m3u8"
+      }
+     ]
+    },
+    "sealKey": "pagekey-01"
+   },
+   "secretNames": [],
+   "secrets": {},
+   "expect": {
+    "value": {
+     "sources": [
+      {
+       "url": "https://cdn.example/p/master.m3u8",
+       "label": "Keyed",
+       "thumbs": null
+      }
+     ],
+     "relays": [],
+     "runtimeMinutes": 120
+    },
+    "partial": false
+   }
+  },
+  {
+   "name": "sealed-wrong-secret",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 120
+     },
+     "streams": [
+      {
+       "m3u8_url": ""
+      }
+     ],
+     "k": {
+      "v": 2,
+      "s": "vec02",
+      "c": "d660062765a0ffcf65568f8803942d5749e7574a65e6eac4561821fe1c9624d7",
+      "m": 100,
+      "b": "ddEn73F3/Y4bnumXPykO6e/kWPi+++Sf4V6cYmLn+h7fe9CaHnmpCa/OvEGdGSUINO7BRchc/b6jiZ+NcMKTP/L/Euk="
+     }
+    }
+   },
+   "secretNames": [
+    "seal0"
+   ],
+   "secrets": {
+    "seal0": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   },
+   "expect": {
+    "error": "Vec seal secret rejected"
+   }
+  },
+  {
+   "name": "sealed-work-cap",
+   "hook": "sealedPage",
+   "maxIterations": 100,
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 120
+     },
+     "streams": [
+      {
+       "m3u8_url": ""
+      }
+     ],
+     "k": {
+      "v": 2,
+      "s": "vec03",
+      "c": "e519292b00969f5bea0cd7956fad17fcf632213b94f9d09ca442ca3da134d088",
+      "m": 1000,
+      "b": "DHClIgBNXaReHyxqBMEJqBXBB9pQVJOpO0qg+dbYxN6ItOzRll/69xDimF8qwFW87wq0WmV+vnU6LvsmkOSXcqAtaVc="
+     }
+    }
+   },
+   "secretNames": [
+    "seal0"
+   ],
+   "secrets": {
+    "seal0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expect": {
+    "error": "Vec proof of work not found"
+   }
+  },
+  {
+   "name": "sealed-error-keeps-plain",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 120
+     },
+     "streams": [
+      {
+       "m3u8_url": "https://cdn.example/k/a.m3u8"
+      },
+      {
+       "m3u8_url": ""
+      }
+     ],
+     "k": {
+      "v": 2,
+      "s": "vec04",
+      "c": "668a688c1b3bf3d64f20a3be016ab9a56b08976c2ba261f835975c43436b0aab",
+      "m": 100,
+      "b": "LF87IYuUA2wW+ELeoaPmQhOdX2etWr6kEGfaBEPPVOrwFsc2KBWjvXsnbFmi77Ir1wf0ZM1Lq2hC1FYsbtW2"
+     }
+    }
+   },
+   "secretNames": [
+    "seal0"
+   ],
+   "secrets": {},
+   "expect": {
+    "value": {
+     "sources": [
+      {
+       "url": "https://cdn.example/k/a.m3u8",
+       "label": null,
+       "thumbs": null
+      }
+     ],
+     "relays": [],
+     "runtimeMinutes": 120
+    },
+    "partial": true
+   }
+  },
+  {
+   "name": "sealed-no-item",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "streams": []
+    }
+   },
+   "secretNames": [],
+   "secrets": {},
+   "expect": {
+    "error": "player data unavailable"
+   }
+  },
+  {
+   "name": "sealed-private-host-dropped",
+   "hook": "sealedPage",
+   "root": {
+    "play": {
+     "ok": true,
+     "item": {
+      "tmdb_id": "1",
+      "runtime_minutes": 5000
+     },
+     "streams": [
+      {
+       "m3u8_url": "https://127.0.0.1/a.m3u8"
+      },
+      {
+       "m3u8_url": "https://cdn.example/ok.m3u8",
+       "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+     ]
+    }
+   },
+   "secretNames": [],
+   "secrets": {},
+   "expect": {
+    "value": {
+     "sources": [
+      {
+       "url": "https://cdn.example/ok.m3u8",
+       "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "thumbs": null
+      }
+     ],
+     "relays": [],
+     "runtimeMinutes": null
+    },
+    "partial": true
+   }
+  },
+  {
+   "name": "aescbc-ok",
+   "hook": "decrypt.aesCbc",
+   "body": "ySKYJea91YlevAMpZVzhVpYWRRrVDTXzBM4dUDO4DNyMaQmOPiJmMsFnk2BEOhBX3tXUSvo9ey7ikHpdY53Zkc485Yej72yVh7p8JxbniOQDW3t@Tzm6q77eDLQrHjOV",
+   "secretNames": [
+    "key",
+    "iv"
+   ],
+   "secrets": {
+    "key": "KKKKKKKKKKKKKKKKkkkkkkkkkkkkkkkk",
+    "iv": "VVVVVVVVVVVVVVVV"
+   },
+   "expect": {
+    "value": {
+     "result": {
+      "sources": [
+       {
+        "url": "https://cdn.example/v.m3u8",
+        "quality": "1080p"
+       }
+      ],
+      "track": []
+     }
+    }
+   }
+  },
+  {
+   "name": "aescbc-html",
+   "hook": "decrypt.aesCbc",
+   "body": "<html>blocked</html>",
+   "secretNames": [
+    "key",
+    "iv"
+   ],
+   "secrets": {
+    "key": "KKKKKKKKKKKKKKKKkkkkkkkkkkkkkkkk",
+    "iv": "VVVVVVVVVVVVVVVV"
+   },
+   "expect": {
+    "error": "upstream body is not ciphertext (html, 20 chars)",
+    "notCiphertext": true
+   }
+  },
+  {
+   "name": "aescbc-wrong-key",
+   "hook": "decrypt.aesCbc",
+   "body": "LkmapGcNzhsDSA4AyGdL@A",
+   "secretNames": [
+    "key",
+    "iv"
+   ],
+   "secrets": {
+    "key": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+    "iv": "VVVVVVVVVVVVVVVV"
+   },
+   "expect": {
+    "error": "decrypt to JSON failed: error:1C800064:Provider routines::bad decrypt",
+    "keyError": true
+   }
+  },
+  {
+   "name": "aescbc-short-key",
+   "hook": "decrypt.aesCbc",
+   "body": "LkmapGcNzhsDSA4AyGdL@A",
+   "secretNames": [
+    "key",
+    "iv"
+   ],
+   "secrets": {
+    "key": "short",
+    "iv": "VVVVVVVVVVVVVVVV"
+   },
+   "expect": {
+    "error": "decrypt to JSON failed: key is not 32 bytes or iv is not 16 bytes",
+    "keyError": true
+   }
+  }
+ ]
+}

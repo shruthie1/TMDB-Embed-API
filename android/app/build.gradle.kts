@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -36,6 +37,13 @@ android {
         // Start weights of the weighted order (docs/provider-architecture.md section 6).
         // The live resolve-config `ordering` replaces them (data/Lift.kt).
         buildConfigField("String", "ORDER_DEFAULTS", jsonField("../lib/ordering/defaults.json"))
+        // TMDB key for a first start with our hosts down (ResolveConfigStore builtTmdb). Read from
+        // the git-ignored android/local.properties key `chitram.tmdbKey`; absent: empty, as before.
+        // A served or saved key wins. Never print or log it.
+        val tmdbKey = rootProject.file("local.properties").takeIf { it.isFile }?.let { f ->
+            Properties().also { p -> f.inputStream().use { p.load(it) } }.getProperty("chitram.tmdbKey")
+        }?.trim().orEmpty()
+        buildConfigField("String", "TMDB_BUILD_KEY", "\"" + tmdbKey.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
         // Only ship the locales and densities we use.
         resourceConfigurations += listOf("en")
     }

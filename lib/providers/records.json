@@ -1,5 +1,5 @@
 {
-  "configVersion": 13,
+  "configVersion": 18,
   "ttlSec": 300,
   "linkFinder": {
     "id": "mmhub",
@@ -1444,7 +1444,7 @@
         "web": true,
         "apk": true
       },
-      "resolveOn": "server",
+      "resolveOn": "both",
       "needsProxy": {
         "web": true,
         "apk": false
@@ -2133,7 +2133,8 @@
       },
       "client": {
         "race": true,
-        "muxedTs": false
+        "muxedTs": false,
+        "engineLimits": true
       },
       "languages": {
         "from": "stream",
@@ -2203,7 +2204,8 @@
           "retry": {
             "on": [
               "network",
-              "5xx"
+              "5xx",
+              "empty"
             ],
             "times": 2,
             "delayMs": 400,
@@ -2815,7 +2817,7 @@
         "web": true,
         "apk": true
       },
-      "resolveOn": "server",
+      "resolveOn": "both",
       "needsProxy": {
         "web": false,
         "apk": false
@@ -2940,7 +2942,7 @@
         "web": true,
         "apk": true
       },
-      "resolveOn": "server",
+      "resolveOn": "both",
       "needsProxy": {
         "web": false,
         "apk": false
