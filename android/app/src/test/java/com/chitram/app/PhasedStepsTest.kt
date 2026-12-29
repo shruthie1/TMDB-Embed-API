@@ -14,7 +14,6 @@ import com.chitram.app.engine.parts.AskCoolDown
 import com.chitram.app.engine.parts.ClaimPlan
 import com.chitram.app.engine.parts.SessionStep
 import com.chitram.app.resolve.AudioTrack
-import com.chitram.app.resolve.MultiMoviesResolver
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -86,9 +85,7 @@ class PhasedStepsTest {
         assertEquals(mapOf("token" to "a\"b"), SessionStep.valuesOf("""<script>window.__vbTok = "a\"b";</script>""", pageSet))
         assertTrue(SessionStep.valuesOf("""window.__vbTok = "a\u0001b"""", pageSet).isEmpty())
         assertTrue(SessionStep.valuesOf("window.__vbTok = \"" + "x".repeat(5000) + "\"", pageSet).isEmpty())
-        // The compiled resolver reads the same token.
-        val page = """x window.__vbTok="tok-123" y"""
-        assertEquals(com.chitram.app.resolve.VidboltProtocol.token(page), SessionStep.valuesOf(page, pageSet)["token"])
+        assertEquals("tok-123", SessionStep.valuesOf("""x window.__vbTok="tok-123" y""", pageSet)["token"])
     }
 
     @Test fun sessionMarkerWithoutValueAndFailOn() {
@@ -104,7 +101,6 @@ class PhasedStepsTest {
         val lp = src().getValue("sources").jsonObject.getValue("askEach").jsonObject.getValue("listPath").jsonObject
         val page = """cfg = {"servers":[{"id":"orion","name":"O"},{"id":"BAD ID"},{"id":"luna"},{"id":"orion"}]};"""
         assertEquals(listOf("orion", "luna"), SessionStep.listFrom(page, lp))
-        assertEquals(MultiMoviesResolver.parseServerIds(page), SessionStep.listFrom(page, lp))
         assertNull(SessionStep.listFrom("no list", lp))
         val answer = Json.parseToJsonElement("""{"stream":{"server":"atlas","sources":[]}}""")
         assertEquals("atlas", SessionStep.namedIn(answer, lp))
@@ -151,46 +147,8 @@ class PhasedStepsTest {
         )
     }
 
-    @Test fun claimPlanStatedTextAndStampMatchTheCompiledResolver() {
-        for (raw in listOf("Telugu", "telugu", "Original", "Hindi sub", "Tamil subtitles", "Hindi dubbed", "Dual Audio", "", null, "English", "te"))
-            assertEquals("stated $raw", MultiMoviesResolver.sourceLanguage(raw), plan.statedLanguage(raw))
-        val tracks = listOf(listOf(AudioTrack(null, "Audio", true)), listOf(AudioTrack("und", "Track 1", true)), listOf(AudioTrack("hin", "Hindi", true)),
-            listOf(AudioTrack(null, "Hindi", true)), listOf(AudioTrack(null, "Audio", true), AudioTrack(null, "Audio 2", false)), listOf(AudioTrack(null, null, true)))
-        for (a in tracks) for (lang in listOf("Telugu", null))
-            assertEquals("$a $lang", MultiMoviesResolver.withSourceLanguage(a, lang), plan.stamp(a, lang))
-    }
 
-    @Test fun claimPlanGivesTheCompiledPlan() {
-        val a = "https://x.example/a.m3u8"; val b = "https://x.example/b.m3u8"; val c = "https://x.example/c.mp4"; val d = "https://x.example/d.mp4"
-        val cases = listOf(
-            listOf(listOf(a to "Telugu", b to "Telugu"), listOf(c to "Hindi")),
-            listOf(listOf(a to "Telugu"), listOf(b to "Telugu")),
-            listOf(listOf(c to "Telugu", d to "Telugu", a to "English")),
-            listOf(listOf(a to "Original", b to "Tamil")),
-        )
-        val ev = mapOf(MultiMoviesResolver.masterKey(b) to ("tam" to null), MultiMoviesResolver.masterKey(d) to ("tel" to "mp4"))
-        for (lists in cases) for (withEv in listOf(false, true)) {
-            val files = mapOf(MultiMoviesResolver.masterKey(c) to "1080p", MultiMoviesResolver.masterKey(d) to "480p")
-            val mine = plan.plan(lists, if (withEv) ev.mapValues { ClaimPlan.Evidence(true, it.value.first, header = it.value.second) } else emptyMap(), files)
-            val old = MultiMoviesResolver.mpdLanguagePlan(lists, if (withEv) ev.mapValues { MultiMoviesResolver.Companion.MpdResult(true, it.value.first, header = it.value.second) } else emptyMap(), files)
-            assertEquals("$lists $withEv fallback", old.fallback, mine.fallback)
-            assertEquals("$lists $withEv winner", old.winner, mine.winner)
-            assertEquals("$lists $withEv", old.sources.mapValues { it.value.language to it.value.drop }, mine.sources.mapValues { it.value.language to it.value.drop })
-        }
-    }
 
-    @Test fun claimPlanMpdAddressAndInfoMatchTheCompiledResolver() {
-        val wrapped = "https://dash-hls-bridge.example.workers.dev/m.m3u8?url=" + java.net.URLEncoder.encode(
-            "https://sacdn.hakunaymatata.com/dash/abc/720.mpd?Policy=p1&Signature=s~1&Key-Pair-Id=k", "UTF-8")
-        assertEquals(MultiMoviesResolver.mpdUrlOf(wrapped), plan.mpdUrlOf(wrapped))
-        assertTrue(plan.mpdUrlOf(wrapped)!!.endsWith("/dash/abc/index.mpd?Policy=p1&Signature=s~1&Key-Pair-Id=k"))
-        assertNull(plan.mpdUrlOf("https://other.example/dash/abc/x.mpd?Policy=1&Signature=2&Key-Pair-Id=3"))
-        val mpd = """<MPD mediaPresentationDuration="PT2H1M"><AdaptationSet contentType="audio" lang="tel"><Representation id="a" codecs="mp4a.40.2"/></AdaptationSet>
-            <AdaptationSet contentType="video"><Representation id="v" height="720" bandwidth="9" codecs="hev1"/></AdaptationSet></MPD>"""
-        val old = MultiMoviesResolver.mpdInfo(mpd)
-        val mine = ClaimPlan.mpdInfo(mpd)
-        assertEquals(old.lang, mine.lang); assertEquals(old.codecs, mine.codecs); assertEquals(old.durationSec, mine.durationSec); assertEquals(old.levels, mine.levels)
-    }
 
     // ---- PhasedRun: session, asks, rows ----------------------------------------------------
 

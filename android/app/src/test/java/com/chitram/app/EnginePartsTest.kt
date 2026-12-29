@@ -3,9 +3,7 @@ package com.chitram.app
 import com.chitram.app.resolve.shared.ClaimWinner
 import com.chitram.app.engine.parts.MasterRow
 import com.chitram.app.resolve.shared.SourceKey
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.TaggedHls
-import com.chitram.app.resolve.VidriftResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -18,18 +16,20 @@ class EnginePartsTest {
     @Test fun sourceKeyIsTheOldMasterKey() {
         val wrapped = "https://bridge.example/hls?url=" + java.net.URLEncoder.encode("https://cdn.example/x/master.m3u8?sig=1", "UTF-8")
         assertEquals("5820588283537016992", SourceKey.of(a))
-        assertEquals(MultiMoviesResolver.masterKey(wrapped), SourceKey.of(wrapped))
         assertEquals(SourceKey.of(wrapped), SourceKey.of("https://cdn.example/x/master.m3u8?sig=2"))
         assertEquals("https://cdn.example/x/master.m3u8?sig=1", SourceKey.unwrap(wrapped))
-        assertEquals(MultiMoviesResolver.unwrap(wrapped), SourceKey.unwrap(wrapped))
     }
 
     @Test fun lastClaimWinsMatchesBothOldCopies() {
-        assertEquals("5355663801620775816", MultiMoviesResolver.teluguClaimWinner(listOf(listOf(a to "Telugu", b to "Telugu"))))
-        assertEquals("", MultiMoviesResolver.teluguClaimWinner(listOf(listOf(a to "Telugu"), listOf(b to "Telugu"))))
-        assertNull(MultiMoviesResolver.teluguClaimWinner(listOf(listOf(a to "Telugu", b to "Hindi"))))
-        assertEquals(2, VidriftResolver.teluguClaimWinner(listOf("Telugu", "Tamil", "Telugu")))
-        assertNull(VidriftResolver.teluguClaimWinner(listOf("Telugu", "Tamil")))
+        // The compiled copies' answers, pinned (their code is gone): the shared rule gives them.
+        val te = { p: Pair<String, String> -> p.second == "Telugu" }
+        val key = { p: Pair<String, String>, _: Int -> SourceKey.of(p.first) }
+        assertEquals("5355663801620775816", ClaimWinner.lastClaimWins(listOf(listOf(a to "Telugu", b to "Telugu")), te, key, ""))
+        assertEquals("", ClaimWinner.lastClaimWins(listOf(listOf(a to "Telugu"), listOf(b to "Telugu")), te, key, ""))
+        assertNull(ClaimWinner.lastClaimWins(listOf(listOf(a to "Telugu", b to "Hindi")), te, key, ""))
+        val one = { l: String -> l == "Telugu" }
+        assertEquals(2, ClaimWinner.lastClaimWins(listOf(listOf("Telugu", "Tamil", "Telugu")), one, { _, i -> i }, null))
+        assertNull(ClaimWinner.lastClaimWins(listOf(listOf("Telugu", "Tamil")), one, { _, i -> i }, null))
         assertEquals(2, ClaimWinner.lastClaimWins(listOf(listOf("ml" to 1, "ml" to 2)), { it.first == "ml" }, { p, _ -> p.second }, null))
     }
 

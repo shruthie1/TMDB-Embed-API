@@ -9,10 +9,8 @@ import com.chitram.app.data.RawStream
 import com.chitram.app.data.Source
 import com.chitram.app.data.StreamsResponse
 import com.chitram.app.data.SubtitleRef
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.NetmirrorResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ResolveConfigStore
@@ -51,9 +49,10 @@ class ClientCacheTest {
     private val codecs = CodecSupport { _, _ -> null }
     private var clock = 1_800_000_000_000L
     private val client = OkHttpClient.Builder().addInterceptor(Interceptor { ch ->
-        val u = ch.request().url
-        hits += "${u.host}${u.encodedPath}"
-        if (u.host == "127.0.0.1" || u.host == "localhost") ch.proceed(ch.request())
+        val u = MockVidbolt.toMock(ch.request(), server).url
+        // A plain VidBolt ask (no `only`): one per whole resolve, however many servers the engine has learnt to ask.
+        hits += "${u.host}${u.encodedPath}" + if (u.encodedPath == "/api/resolve" && u.queryParameter("only") == null) "#plain" else ""
+        if (u.host == "127.0.0.1" || u.host == "localhost") MockVidbolt.proceed(ch, server)
         else Response.Builder().request(ch.request()).protocol(Protocol.HTTP_1_1).code(404).message("fake").body("".toResponseBody()).build()
     }).build()
 
@@ -64,15 +63,16 @@ class ClientCacheTest {
     private lateinit var mm: String
 
     @Before fun setup() {
-        MultiMoviesResolver.resetServerState()
-        // These tests drive the compiled VidBolt resolver (mock origin); with MULTIMOVIES in ENGINE_MAY_TAKE the shipped
-        // engine record would take over, so no engine records are served here. The engine path: VidboltEngineReplayTest.
-        com.chitram.app.engine.EngineRecords.use(kotlinx.serialization.json.JsonArray(emptyList()))
+        com.chitram.app.engine.PhasedRun.clearState()
+        // The shipped records run on the engine; VidBolt's host is the mock (MockVidbolt), every other host 404s.
+        com.chitram.app.engine.EngineRecords.use(null)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
+                if (MockVidbolt.isPage(path)) return MockResponse().setBody(MockVidbolt.PAGE)
+                if (path.startsWith("/api/resolve") && path.contains("only=")) return MockResponse().setBody(MockVidbolt.EMPTY)
                 if (path.startsWith("/api/resolve")) return MockResponse().setBody(
-                    """{"stream":{"server":"x","sources":[{"url":"$mm/hi.m3u8","kind":"hls","quality":"1080p","language":"Hindi"},{"url":"$mm/te.m3u8","kind":"hls","quality":"1080p","language":"Telugu"}]}}""")
+                    """{"stream":{"server":"x","sources":[{"url":"${MockVidbolt.ORIGIN}/hi.m3u8","kind":"hls","quality":"1080p","language":"Hindi"},{"url":"${MockVidbolt.ORIGIN}/te.m3u8","kind":"hls","quality":"1080p","language":"Telugu"}]}}""")
                 if (path == "/hi.m3u8" || path == "/te.m3u8") return MockResponse().setBody(Fixtures.read("multimovies/rrr-bridge-telugu.m3u8"))
                 if (path.startsWith("/api/streams/")) return MockResponse().setBody(
                     """{"success":true,"count":1,"streams":[{"url":"$mm/vm/te.m3u8","provider":"castletv","name":"Castle","quality":"1080p",
@@ -89,8 +89,6 @@ class ClientCacheTest {
         val hosts = HostBook(kv)
         od = OnDeviceResolver(
             Api(client, base = "https://catalog.test", vmBase = "https://vm.test"), store, MappleResolver(client, hosts, kv), VaplayerResolver(client, hosts) { null },
-            castle = CastleResolver(client, hosts = hosts),
-            multimovies = MultiMoviesResolver(client, origin = mm),
             netmirror = NetmirrorResolver(client, now = { clock }),
             cache = cache,
         ) { clock }
@@ -98,11 +96,11 @@ class ClientCacheTest {
 
     @After fun stop() { server.shutdown(); com.chitram.app.engine.EngineRecords.use(null) }
 
-    /** MultiMovies /api/resolve calls (one resolve asks every server: [perResolve] calls). */
-    private fun mmCalls() = hits.count { it.endsWith("/api/resolve") }
-    private var perResolve = 0
-    /** Whole MultiMovies resolves so far. */
-    private fun mmResolves(): Int { if (perResolve == 0) perResolve = mmCalls(); return if (perResolve == 0) 0 else mmCalls().also { assertEquals("whole resolves only", 0, it % perResolve) } / perResolve }
+    /**
+     * Whole MultiMovies resolves so far: the plain asks. The per-server asks are not a fixed number per resolve
+     * (the record keeps the servers it has heard of, askEach.listPath withKept and addNamed).
+     */
+    private fun mmResolves(): Int = hits.count { it.endsWith("/api/resolve#plain") }
     private fun vmCalls() = hits.count { it.contains("/api/streams/") }
     private fun mmRows(fresh: Boolean = false) = runBlocking {
         withTimeout(30_000) { od.resolveAll(OnDeviceResolver.MULTIMOVIES, "movie", 579974, 0, 0, codecs, "Telugu", fresh = fresh, originalLang = "te") }

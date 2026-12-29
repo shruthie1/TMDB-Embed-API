@@ -71,7 +71,7 @@ class Wave1ReplayTest {
                     pool.submit<One> {
                         val c = Wave1Replay.Cassette(file)
                         val a0 = System.nanoTime()
-                        val old = if (server == "vidout") Wave1Replay.runVidout(c, oldEntry["config"] as? JsonObject, c.title)
+                        val old = if (server == "vidout") Wave1Replay.savedVidout(dir.name, case.name)
                             else Wave1Replay.runEngine(c, assertNotNullR(oldRec, "$server old"), c.title)
                         val a1 = System.nanoTime()
                         val new = Wave1Replay.runEngine(c, newRec!!, c.title)

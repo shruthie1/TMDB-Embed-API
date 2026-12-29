@@ -11,7 +11,6 @@ import com.chitram.app.player.SourceJoin
 import com.chitram.app.resolve.FileTags
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.PlaylistCache
 import com.chitram.app.resolve.PlaylistInterceptor
@@ -54,7 +53,7 @@ class Review110GapsTest {
     private val codecs = CodecSupport { _, _ -> null }
     private val vm get() = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
 
-    @Before fun fresh() { MultiMoviesResolver.resetServerState(); FileTags.clearCache() }
+    @Before fun fresh() { FileTags.clearCache() }
     @After fun stop() { server.shutdown(); FileTags.clearCache() }
 
     private fun fileOf(lang: String) = TestMp4.build("vide" to "und", "soun" to lang, pad = 100_000)
@@ -94,17 +93,7 @@ class Review110GapsTest {
         fun resume() { paused = false; while (true) pool.execute(held.poll() ?: break) }
     }
 
-    private fun wide(lateScope: CoroutineScope? = null) = OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 64; maxRequests = 64 }).build().let { c ->
-        if (lateScope == null) MultiMoviesResolver(c, origin = base, segmentCheckMs = 10_000)
-        else MultiMoviesResolver(c, origin = base, segmentCheckMs = 10_000, lateScope = lateScope)
-    }
 
-    private fun device(mm: MultiMoviesResolver, cache: StreamCache? = null): OnDeviceResolver {
-        val client = OkHttpClient()
-        val kv = MemoryKeyValue()
-        return OnDeviceResolver(null, ResolveConfigStore(client, "http://127.0.0.1:9/config", kv), MappleResolver(client, HostBook(kv), kv),
-            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null }, multimovies = mm, cache = cache)
-    }
 
     private fun tel(s: Source) = s.languages.any { it.equals("Telugu", true) }
     private val hlsC get() = """{"url":"$base/m/teC?f=.m3u8","kind":"hls","quality":"720p","language":"Telugu"}"""
@@ -112,71 +101,9 @@ class Review110GapsTest {
 
     // ---- Gap 1: a late header relabel is never lost ----
 
-    /**
-     * Review fault 1: A's tam header lands at 0.3 s, after the plan, while C's master is still
-     * being built (1.2 s). The rows must leave the device resolver with it: A loses Telugu, C
-     * gets it, at return and on the kept copy. The later relabel work is held (Gate) until the
-     * rows are back, so only a relabel done before return can pass. The rows never wait for it.
-     */
-    @Test fun `1 a header that lands while masters build is on the rows when they return`() = runBlocking {
-        val gate = Gate()
-        // The header read starts with C's master; its answer is in by 0.6 s, the master at 1.2 s.
-        serve("$hlsC,$fileA", mapOf("/d/teA.mp4" to fileOf("tam")), headDelayMs = 300, masterMs = 1_200,
-            onHeaderRead = { Thread { Thread.sleep(700); gate.paused = true }.start() })
-        val mm = wide(CoroutineScope(SupervisorJob() + gate))
-        val od = device(mm, StreamCache(MemoryKeyValue()))
-        val t0 = System.currentTimeMillis()
-        val rows = od.resolveAll(OnDeviceResolver.MULTIMOVIES, "movie", 990101, 0, 0, codecs, "Telugu")
-        val ms = System.currentTimeMillis() - t0
-        try {
-            assertTrue("held work never ran before return: paused=${gate.paused} after ${ms}ms", gate.paused)
-            // Masters 1.2 s, then the first-segment checks: the 0.3 s header is never waited on.
-            assertTrue("rows waited: ${ms}ms", ms < 4_000)
-            val a = rows.first { "/d/teA" in it.url }
-            val c = rows.first { "/m/teC" in it.url }
-            assertFalse("A's own header says tam: ${rows.map { it.url.substringAfterLast('/') to it.languages }}", tel(a))
-            assertTrue("C gets Telugu", tel(c))
-            assertEquals(FileTags.PLAN_SOURCE, a.languageSource)
-            // The kept copy (cache hit) carries it too.
-            val again = od.resolveAll(OnDeviceResolver.MULTIMOVIES, "movie", 990101, 0, 0, codecs, "Telugu")
-            assertFalse(tel(again.first { "/d/teA" in it.url }))
-            assertTrue(tel(again.first { "/m/teC" in it.url }))
-        } finally { gate.resume() }
-    }
 
-    private fun row(id: String, provider: String, langs: List<String>, device: String? = null) = Source(
-        id = id, provider = provider, label = provider, url = "https://h-$id.example/$id.mp4", progressive = true, quality = "1080p",
-        levels = emptyList(), languages = langs, selectableAudio = false, hybrid = false, subtitles = emptyList(),
-        videoCodec = null, codecString = null, unsupported = false, onDevice = device)
 
-    /** Review fault 1, player side: a plan that landed before a row joined is applied as the list is put on screen, and re-ranks it. */
-    @Test fun `1 every list put on screen takes a plan that landed before its rows joined`() {
-        val a = row("mm-a", "multimovies", listOf("Telugu"), device = MultiMoviesResolver.NAME)
-        val b = row("castle-b", "castletv", listOf("Telugu"), device = "castletv")
-        FileTags.replan(a.url, listOf("Tamil"))
-        val p = SourceJoin.prepare(listOf(a, b), SourceJoin.Snap(emptyList(), emptyMap(), emptyMap(), emptySet(), Triple("Telugu", null, false)))
-        assertEquals(listOf("castle-b", "mm-a"), p.sources.map { it.id })
-        assertEquals(listOf("Tamil"), p.sources.first { it.id == "mm-a" }.languages)
-        assertEquals(FileTags.PLAN_SOURCE, p.sources.first { it.id == "mm-a" }.languageSource)
-        // Languages the player found in the tracks win over a plan.
-        val found = SourceJoin.prepare(listOf(a, b), SourceJoin.Snap(emptyList(), emptyMap(), mapOf("mm-a" to listOf("Telugu")), emptySet(), Triple("Telugu", null, false)))
-        assertEquals(listOf("Telugu"), found.sources.first { it.id == "mm-a" }.languages)
-        // Every put and every join goes through prepare with the running rank; a plan change re-puts.
-        assertTrue(vm.contains("applyPrepared(SourceJoin.prepare(list, snap()), loadedFor)"))
-        assertTrue(vm.contains("compute = { s -> val (list, extra) = change(s.sources); SourceJoin.prepare(list, s) to extra }"))
-        assertTrue(vm.contains("SourceJoin.Snap(sources, labels, HashMap(discoveredAudio), HashSet(muxedIds), rankCtx ?: "))
-        assertTrue(vm.contains("FileTags.planVersion.collect { applyPlan() }"))
-    }
 
-    @Test fun `1 a late plan removes a label only on contrary proof of its own`() {
-        fun mpd(lang: String?) = lang?.let { MultiMoviesResolver.Companion.MpdResult(true, it, header = "mp4") }
-        assertFalse(MultiMoviesResolver.mayRelabel(listOf("Telugu"), emptyList(), null))
-        assertTrue(MultiMoviesResolver.mayRelabel(listOf("Telugu"), listOf("Tamil"), mpd("tam")))
-        assertFalse("eng is no evidence", MultiMoviesResolver.mayRelabel(listOf("Telugu"), emptyList(), mpd("eng")))
-        assertFalse("a Hindi label goes only on proof too", MultiMoviesResolver.mayRelabel(listOf("Hindi"), emptyList(), null))
-        assertTrue(MultiMoviesResolver.mayRelabel(listOf("Hindi"), listOf("Telugu"), mpd("tel")))
-        assertTrue("gaining a label needs no proof", MultiMoviesResolver.mayRelabel(emptyList(), listOf("Telugu"), null))
-    }
 
     // ---- Gap 2: call sites the review found untested ----
 
@@ -230,50 +157,10 @@ class Review110GapsTest {
 
     // ---- Gap 3: the late move ends once its target lands ----
 
-    @Test fun `3 a late move ends when its target shows a frame`() {
-        val head = row("atl-0", "atlantic", listOf("Telugu"))
-        val move = LateMove()
-        move.moved(head, "nm-0")
-        assertSame(head, move.failed("nm-0", listOf(head), emptySet(), framed = false, handPick = false))
-        move.moved(head, "nm-0")
-        move.landed("other-0")
-        assertTrue("another row's frame leaves it", move.move != null)
-        move.landed("nm-0")
-        assertNull(move.move)
-        assertNull("landed, then failed: the normal failover", move.failed("nm-0", listOf(head), emptySet(), framed = false, handPick = false))
-        val frame = vm.substringAfter("override fun onRenderedFirstFrame() {").substringBefore("\n            }\n")
-        assertTrue(frame.contains("lateMove.landed(current?.id)"))
-        val go = vm.substringAfter("    private fun lateGo(r: PlayRequest) {").substringBefore("\n    }\n")
-        assertTrue(go.contains("lateMove.moved(head, direct.id)"))
-    }
 
     // ---- Gap 4: the header memo key ----
 
-    @Test fun `4 the header memo keeps a re-signed file and parts files named by their query`() {
-        assertEquals(MultiMoviesResolver.headerKey("https://cdn.test/d/te.mp4?sign=a&t=1"), MultiMoviesResolver.headerKey("https://cdn.test/d/te.mp4?sign=b&t=2"))
-        val x = MultiMoviesResolver.headerKey("https://cdn.test/api/file?d=AAA&token=1")
-        assertTrue(x != MultiMoviesResolver.headerKey("https://cdn.test/api/file?d=BBB&token=1"))
-        assertEquals(x, MultiMoviesResolver.headerKey("https://cdn.test/api/file?d=AAA&token=1"))
-    }
 
-    /** Two titles served by one dot-less endpoint: the second file's header is its own, not the first's memo. */
-    @Test fun `4 a file named by its query never takes another file's header`() = runBlocking {
-        val first = """{"url":"$base/api/file?d=AAA","kind":"mp4","quality":"1080p","language":"Telugu"}"""
-        val second = """{"url":"$base/api/file?d=BBB","kind":"mp4","quality":"1080p","language":"Telugu"}"""
-        val files = mapOf("/api/file?d=AAA" to fileOf("tam"), "/api/file?d=BBB" to fileOf("tel"))
-        serve(first, files, headDelayMs = 0)
-        val mm = wide()
-        mm.resolveAll("movie", 990201, 0, 0)
-        Thread.sleep(500) // AAA's tam header is in the memo
-        // The second title lists an HLS claim, then BBB (tel header): BBB keeps Telugu; AAA's tam would give it to C.
-        serve("$hlsC,$second", files, headDelayMs = 0)
-        val rows = mm.resolveAll("movie", 990202, 0, 0)
-        Thread.sleep(500) // a late relabel, if any, is in
-        val b = FileTags.applyPlan(OnDeviceResolver.toSource(rows.first { "d=BBB" in it.url }, codecs))
-        val c = FileTags.applyPlan(OnDeviceResolver.toSource(rows.first { "/m/teC" in it.url }, codecs))
-        assertTrue("BBB keeps its Telugu: B ${b.languages}, C ${c.languages}", tel(b))
-        assertFalse(tel(c))
-    }
 
     // ---- Gap 5: a prefetch that finishes as it is joined ----
 
@@ -299,4 +186,43 @@ class Review110GapsTest {
         val t0 = System.currentTimeMillis()
         assertNull(PlaylistInterceptor.joinPrefetch(hung, { t0 - PlaylistInterceptor.WAIT_MS }))
     }
+
+    /** Review fault 1, player side: a plan that landed before a row joined is applied as the list is put on screen, and re-ranks it. */
+    @Test fun `1 every list put on screen takes a plan that landed before its rows joined`() {
+        val a = row("mm-a", "multimovies", listOf("Telugu"), device = "multimovies")
+        val b = row("castle-b", "castletv", listOf("Telugu"), device = "castletv")
+        FileTags.replan(a.url, listOf("Tamil"))
+        val p = SourceJoin.prepare(listOf(a, b), SourceJoin.Snap(emptyList(), emptyMap(), emptyMap(), emptySet(), Triple("Telugu", null, false)))
+        assertEquals(listOf("castle-b", "mm-a"), p.sources.map { it.id })
+        assertEquals(listOf("Tamil"), p.sources.first { it.id == "mm-a" }.languages)
+        assertEquals(FileTags.PLAN_SOURCE, p.sources.first { it.id == "mm-a" }.languageSource)
+        // Languages the player found in the tracks win over a plan.
+        val found = SourceJoin.prepare(listOf(a, b), SourceJoin.Snap(emptyList(), emptyMap(), mapOf("mm-a" to listOf("Telugu")), emptySet(), Triple("Telugu", null, false)))
+        assertEquals(listOf("Telugu"), found.sources.first { it.id == "mm-a" }.languages)
+        // Every put and every join goes through prepare with the running rank; a plan change re-puts.
+        assertTrue(vm.contains("applyPrepared(SourceJoin.prepare(list, snap()), loadedFor)"))
+        assertTrue(vm.contains("compute = { s -> val (list, extra) = change(s.sources); SourceJoin.prepare(list, s) to extra }"))
+        assertTrue(vm.contains("SourceJoin.Snap(sources, labels, HashMap(discoveredAudio), HashSet(muxedIds), rankCtx ?: "))
+        assertTrue(vm.contains("FileTags.planVersion.collect { applyPlan() }"))
+    }
+    @Test fun `3 a late move ends when its target shows a frame`() {
+        val head = row("atl-0", "atlantic", listOf("Telugu"))
+        val move = LateMove()
+        move.moved(head, "nm-0")
+        assertSame(head, move.failed("nm-0", listOf(head), emptySet(), framed = false, handPick = false))
+        move.moved(head, "nm-0")
+        move.landed("other-0")
+        assertTrue("another row's frame leaves it", move.move != null)
+        move.landed("nm-0")
+        assertNull(move.move)
+        assertNull("landed, then failed: the normal failover", move.failed("nm-0", listOf(head), emptySet(), framed = false, handPick = false))
+        val frame = vm.substringAfter("override fun onRenderedFirstFrame() {").substringBefore("\n            }\n")
+        assertTrue(frame.contains("lateMove.landed(current?.id)"))
+        val go = vm.substringAfter("    private fun lateGo(r: PlayRequest) {").substringBefore("\n    }\n")
+        assertTrue(go.contains("lateMove.moved(head, direct.id)"))
+    }
+    private fun row(id: String, provider: String, langs: List<String>, device: String? = null) = Source(
+        id = id, provider = provider, label = provider, url = "https://h-$id.example/$id.mp4", progressive = true, quality = "1080p",
+        levels = emptyList(), languages = langs, selectableAudio = false, hybrid = false, subtitles = emptyList(),
+        videoCodec = null, codecString = null, unsupported = false, onDevice = device)
 }

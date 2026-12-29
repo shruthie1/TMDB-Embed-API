@@ -48,7 +48,6 @@ object VidboltReplay {
         Isolated(urls, VidboltReplay::class.java.classLoader).use { cl ->
             val k = cl.loadClass("com.chitram.app.VidboltCaseRun")
             check(k.classLoader === cl) { "isolation failed: VidboltCaseRun came from ${k.classLoader}" }
-            check(cl.loadClass("com.chitram.app.resolve.MultiMoviesResolver").classLoader === cl) { "isolation failed: MultiMoviesResolver shared" }
             check(cl.loadClass("com.chitram.app.engine.PhasedRun").classLoader === cl) { "isolation failed: PhasedRun shared" }
             val m = k.getMethod("run", String::class.java, JsonObject::class.java, JsonObject::class.java, JsonObject::class.java)
             return try { m.invoke(null, side, cassette, spec, record) as JsonObject }

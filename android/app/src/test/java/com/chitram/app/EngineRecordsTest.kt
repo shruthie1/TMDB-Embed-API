@@ -90,9 +90,9 @@ class EngineRecordsTest {
 
     // ---- fingerprint (brief: an edited engine record clears the rows the app kept) ----------
 
-    private fun cfg(providers: List<JsonElement>?): com.chitram.app.resolve.ResolveConfig {
+    private fun cfg(providers: List<JsonElement>?, version: Int = 11): com.chitram.app.resolve.ResolveConfig {
         val doc = buildMap<String, JsonElement> {
-            put("version", JsonPrimitive(11)); put("mapple", JsonObject(emptyMap()))
+            put("version", JsonPrimitive(version)); put("mapple", JsonObject(emptyMap()))
             if (providers != null) put("providers", JsonArray(providers))
         }
         return com.chitram.app.resolve.ResolveConfig.parse(JsonObject(doc).toString())
@@ -113,15 +113,34 @@ class EngineRecordsTest {
             assertEquals(p, a.fingerprint(p), b.fingerprint(p))
     }
 
-    @Test fun withNoEngineRecordServedEveryFingerprintIsAsToday() {
-        // 86b1840 formula: sha256("$provider|${enabled}|${route}|$section"), "builtin" for any id without a section.
-        fun old(c: com.chitram.app.resolve.ResolveConfig, p: String, section: Any) = java.security.MessageDigest.getInstance("SHA-256")
+    /**
+     * The engine record the app runs for an id is part of that id's fingerprint, so an edited record
+     * clears the rows kept for it. With no `providers` list served, the record run is the shipped one.
+     */
+    @Test fun theRecordTheAppRunsIsInTheFingerprint() {
+        // 86b1840 formula: sha256("$provider|${enabled}|${route}|$section").
+        fun hash(c: com.chitram.app.resolve.ResolveConfig, p: String, section: Any) = java.security.MessageDigest.getInstance("SHA-256")
             .digest("$p|${c.enabled(p)}|${c.routes[p]}|$section".toByteArray()).joinToString("") { "%02x".format(it) }
-        for (c in listOf(cfg(null), cfg(listOf(Json.parseToJsonElement("""{"id":"mapple","state":"on"}"""))))) {
-            assertEquals(old(c, "mapple", c.mapple), c.fingerprint("mapple"))
-            assertEquals(old(c, "vidrift", c.vidrift), c.fingerprint("vidrift"))
-            assertEquals(old(c, "fx-files", "builtin"), c.fingerprint("fx-files"))
-            assertEquals(emptyMap<String, String>(), c.engineEntries)
-        }
+        val shipped = cfg(null)
+        // An id with no record: as before (its typed section, or "builtin").
+        assertEquals(hash(shipped, "mapple", shipped.mapple), shipped.fingerprint("mapple"))
+        assertEquals(hash(shipped, "fx-files", "builtin"), shipped.fingerprint("fx-files"))
+        // No providers served: the shipped records run, and the record's text joins the typed section.
+        assertEquals(com.chitram.app.resolve.ResolveConfig.engineEntries(null, null), shipped.engineEntries)
+        val entry = shipped.engineEntries.getValue("vidrift")
+        assertEquals(hash(shipped, "vidrift", "${shipped.vidrift}|engine:$entry"), shipped.fingerprint("vidrift"))
+        assertTrue("the old typed-only fingerprint is gone", hash(shipped, "vidrift", shipped.vidrift) != shipped.fingerprint("vidrift"))
+
+        val vidrift = Json.parseToJsonElement(com.chitram.app.data.ShippedEngineRecords.LIST.first { "\"id\":\"vidrift\"" in it }).jsonObject
+        // Served at a version newer than the shipped records, so the served record is the one run.
+        val newer = com.chitram.app.data.ShippedEngineRecords.VERSION + 1
+        // Direction 1: the shipped record served unchanged keeps the fingerprint, so kept rows stay.
+        val served = cfg(listOf(vidrift), newer)
+        assertEquals(shipped.fingerprint("vidrift"), served.fingerprint("vidrift"))
+        // Direction 2: an edited record changes it, so kept rows are cleared; an id with no record keeps its own.
+        val edited = cfg(listOf(setSource(vidrift, "base", JsonPrimitive("https://embed.vidrift.example"))), newer)
+        assertTrue("the edited record is the one run", "embed.vidrift.example" in edited.engineEntries.getValue("vidrift"))
+        assertTrue("edit changes vidrift", edited.fingerprint("vidrift") != served.fingerprint("vidrift"))
+        assertEquals(served.fingerprint("mapple"), edited.fingerprint("mapple"))
     }
 }

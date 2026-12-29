@@ -8,7 +8,6 @@ import com.chitram.app.player.StallMeter
 import com.chitram.app.player.launchOutcome
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.ShapeDrift
@@ -43,8 +42,8 @@ class AuditFixes1219Test {
     private val base = server.url("").toString().trimEnd('/')
     private val codecs = CodecSupport { _, _ -> null }
 
-    @Before fun fresh() = MultiMoviesResolver.resetServerState()
-    @After fun stop() { runCatching { server.shutdown() } }
+    @Before fun fresh() { com.chitram.app.engine.PhasedRun.clearState(); com.chitram.app.engine.EngineRecords.use(null) }
+    @After fun stop() { runCatching { server.shutdown() }; com.chitram.app.engine.PhasedRun.clearState(); com.chitram.app.engine.EngineRecords.use(null) }
 
     // ---- 1: drift reaches the Play `provider` event -------------------------------
 
@@ -61,28 +60,22 @@ class AuditFixes1219Test {
         assertEquals("error" to "drift: unparsed stream field (orionNext)", launchOutcome(out, Result.failure<List<Any>>(IllegalStateException("x"))))
     }
 
-    private fun od(cache: StreamCache? = null, mm: MultiMoviesResolver? = null): OnDeviceResolver {
-        val kv = MemoryKeyValue()
-        val client = OkHttpClient()
-        return OnDeviceResolver(null, ResolveConfigStore(client, "$base/config", kv), MappleResolver(client, HostBook(kv), kv),
-            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null },
-            multimovies = mm, cache = cache)
-    }
 
-    /** mapple and vaplayer off, so launchAll asks only MultiMovies (the mock). */
-    private val config = """{"version":7,"mapple":{"enabled":false},"vaplayer":{"enabled":false},"routes":{"mapple":{"apk":"off"},"vaplayer":{"apk":"off"}}}"""
-
+    /**
+     * Engine path: every provider launchAll starts gets its own Outcome, and the multimovies record's
+     * failure (VidBolt answers 403; every other host 404s) is on it with a reason, so Play reports an error.
+     */
     @Test fun launchAllHandsEachProviderItsResolverOutcome() = runBlocking {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.path!!.startsWith("/config")) MockResponse().setBody(config) else MockResponse().setResponseCode(403)
+            override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setResponseCode(403)
         }
-        val o = od(mm = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 1_000, resolveStepMs = 300, lateAskMs = null))
+        val o = MockVidbolt.od(MockVidbolt.client(server))
+        assertTrue(OnDeviceResolver.MULTIMOVIES in o.names())
         val outcomes = java.util.concurrent.ConcurrentHashMap<String, OnDeviceResolver.Outcome>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val jobs = o.launchAll(scope, "movie", 5, 0, 0, codecs, outcomes = outcomes)
-            withTimeout(20_000) { jobs.awaitAll() }
+            withTimeout(30_000) { jobs.awaitAll() }
             assertEquals(o.names().toSet(), outcomes.keys)
             val mm = outcomes.getValue(OnDeviceResolver.MULTIMOVIES)
             assertTrue("the failure is on the Outcome launchAll handed out", mm.failed)
@@ -91,44 +84,50 @@ class AuditFixes1219Test {
         } finally { scope.cancel() }
     }
 
-    // ---- 2: a late MultiMovies answer is cached when it lands ---------------------
 
-    private fun sources(vararg s: Pair<String, String?>) =
-        """{"stream":{"server":"x","sources":[${s.joinToString(",") { (p, l) -> """{"url":"$base$p","kind":"hls"${l?.let { ",\"language\":\"$it\"" } ?: ""}}""" }}]}}"""
+    // ---- 2: a late MultiMovies answer is cached when it lands ---------------------
 
     private val genericMaster = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Audio\",DEFAULT=YES,URI=\"a.m3u8\"\n" +
         "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1280x720,AUDIO=\"a\"\nv720.m3u8\n"
 
+
+    /**
+     * Engine path (multimovies record, 300 ms phase, 3 s late window): luna answers after 700 ms, so the
+     * first answer lacks its Telugu row; the late row reaches the kept rows with no second resolve.
+     */
     @Test fun aLateMultiMoviesAnswerReachesTheCacheWithoutAnotherPlay() = runBlocking {
+        com.chitram.app.engine.EngineRecords.use(MockVidbolt.records(stepMs = 300, lateMs = 3_000), com.chitram.app.data.ShippedEngineRecords.VERSION)
         val asks = java.util.concurrent.atomic.AtomicInteger()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
                 if (path.startsWith("/api/resolve")) asks.incrementAndGet()
                 return when {
-                    path.startsWith("/config") -> MockResponse().setBody(config)
-                    path.startsWith("/api/resolve") && "only=slow" in path ->
-                        MockResponse().setHeadersDelay(700, TimeUnit.MILLISECONDS).setBody(sources("/late.m3u8" to "Telugu"))
-                    path.startsWith("/api/resolve") && "only=" in path -> MockResponse().setBody(sources())
-                    path.startsWith("/api/resolve") -> MockResponse().setBody(sources("/a.m3u8" to "English"))
-                    path.startsWith("/movie/") -> MockResponse().setBody("""<script>var c={"servers":[{"id":"slow"}]}</script>""")
+                    path.startsWith("/api/resolve") && "only=luna" in path ->
+                        MockResponse().setHeadersDelay(700, TimeUnit.MILLISECONDS).setBody(MockVidbolt.sources("/late.m3u8" to "Telugu"))
+                    path.startsWith("/api/resolve") && "only=" in path -> MockResponse().setBody(MockVidbolt.EMPTY)
+                    path.startsWith("/api/resolve") -> MockResponse().setBody(MockVidbolt.sources("/a.m3u8" to "English"))
+                    MockVidbolt.isPage(path) -> MockResponse().setBody(MockVidbolt.PAGE)
                     path == "/a.m3u8" || path == "/late.m3u8" -> MockResponse().setBody(genericMaster)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
         }
         val cache = StreamCache(MemoryKeyValue())
-        val o = od(cache, MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 300, lateAskMs = 3_000))
-        val first = o.resolveAll(OnDeviceResolver.MULTIMOVIES, "movie", 3, 0, 0, codecs, "Telugu")
+        val o = MockVidbolt.od(MockVidbolt.client(server), cache)
+        val mm = OnDeviceResolver.MULTIMOVIES
+        val first = o.resolveAll(mm, "movie", 3, 0, 0, codecs, "Telugu")
+        assertTrue("the first answer has the plain row", first.any { "/a.m3u8" in it.url })
         assertTrue("the first answer lacks the slow server's row", first.none { "late.m3u8" in it.url })
         val key = StreamCache.key("movie", 3, 0, 0)
         val asked = asks.get()
-        withTimeout(5_000) { while (cache.device(key, OnDeviceResolver.MULTIMOVIES, "Telugu").orEmpty().none { "late.m3u8" in it.url }) delay(25) }
-        val kept = cache.device(key, OnDeviceResolver.MULTIMOVIES, "Telugu")!!
+        withTimeout(5_000) { while (cache.device(key, mm, "Telugu").orEmpty().none { "late.m3u8" in it.url }) delay(25) }
+        val kept = cache.device(key, mm, "Telugu")!!
         assertTrue("the first rows stay", kept.any { "/a.m3u8" in it.url })
-        // Every unheard server answered and its master built: the slot is then complete (MmHealCacheTest).
-        withTimeout(5_000) { while (cache.devicePartial(key, OnDeviceResolver.MULTIMOVIES, "Telugu")) delay(25) }
-        assertEquals(2, cache.device(key, OnDeviceResolver.MULTIMOVIES, "Telugu")!!.size)
+        assertTrue("the late row keeps its Telugu label", kept.single { "late.m3u8" in it.url }.languages.contains("Telugu"))
+        // Every unheard server answered: the slot is then complete (MmHealCacheTest).
+        withTimeout(5_000) { while (cache.devicePartial(key, mm, "Telugu")) delay(25) }
+        assertEquals(2, cache.device(key, mm, "Telugu")!!.size)
         assertEquals("kept with no second resolve", asked, asks.get())
     }
 

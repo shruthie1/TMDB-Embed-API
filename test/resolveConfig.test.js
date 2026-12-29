@@ -40,6 +40,7 @@ function literal(src) {
   if (s === 'DEFAULT_PREWARM') return null; // per-section `prewarm`, checked on its own
   if (/Lift\.DEFAULTS$/.test(s)) return null; // `ordering` weights, android WeightedOrderTest.defaultsAreTheServersFile
   if (/RouteTable\.BAKED$/.test(s)) return null; // `routes` table, test/routesTable.test.js
+  if (s === 'SHIPPED_ENGINE_ENTRIES') return null; // the shipped engine records' text, android EngineRecords tests
   if (/^listOf\(/.test(s)) return [...s.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   if (/^mapOf\(/.test(s)) {
     return Object.fromEntries([...s.matchAll(/"([^"]+)" to ([\d_]+)L?/g)].map((m) => [m[1], Number(m[2].replace(/_/g, ''))]));

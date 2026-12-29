@@ -6,14 +6,9 @@ import com.chitram.app.data.VmHealth
 import com.chitram.app.player.StartRace
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
-import com.chitram.app.resolve.OneTouchTvResolver
 import com.chitram.app.resolve.ResolveConfigStore
-import com.chitram.app.resolve.ShowsstResolver
 import com.chitram.app.resolve.VaplayerResolver
-import com.chitram.app.resolve.VidoutResolver
-import com.chitram.app.resolve.VidriftResolver
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -33,10 +28,6 @@ import java.io.File
 class DeviceFirstTest {
     private val client = OkHttpClient()
     private val kv = MemoryKeyValue()
-    private val od = OnDeviceResolver(null, ResolveConfigStore(client, "http://127.0.0.1:9/config", kv), MappleResolver(client, HostBook(kv), kv),
-        VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null },
-        multimovies = MultiMoviesResolver(client, origin = "http://127.0.0.1:9"), showsst = ShowsstResolver(client), onetouch = OneTouchTvResolver(client),
-        vidrift = VidriftResolver(client), vidout = VidoutResolver(client))
 
     private fun row(id: String, provider: String, lang: String, device: Boolean = true, url: String = "https://x/$id.m3u8") =
         Source(id, provider, provider, url, false, "1080p", emptyList(), listOf(lang), false, false, emptyList(), null, null, false,
@@ -44,13 +35,20 @@ class DeviceFirstTest {
 
     private fun vmSource() = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
 
+    /** Every device provider starts on Play with no VM gate: the built-in three and every shipped device record. */
     @Test fun everyDeviceProviderStartsWithNoVmGate() {
-        assertEquals(listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER, OnDeviceResolver.MULTIMOVIES, OnDeviceResolver.SHOWSST, OnDeviceResolver.ONETOUCH,
-            OnDeviceResolver.VIDRIFT, OnDeviceResolver.VIDOUT), od.names())
+        com.chitram.app.engine.EngineRecords.use(null)
+        val od = MockVidbolt.od(client)
+        val records = com.chitram.app.engine.EngineRecords.device().map { it.id }.distinct()
+        assertEquals(listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER) + records.filter { it !in setOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER, OnDeviceResolver.NETMIRROR) }, od.names())
+        // The servers the compiled resolvers ran before are all there, now as records.
+        for (id in listOf(OnDeviceResolver.CASTLE, OnDeviceResolver.MULTIMOVIES, "showsst", "onetouchtv", "vidrift", "vidout", "hubcloud"))
+            assertTrue("$id starts on the device", id in od.names())
         val src = vmSource()
         assertFalse("no VM-down-only launcher left", src.contains("launchVmDownOnly") || src.contains("vmDownExtras"))
         assertTrue(src.contains("g.onDevice.names()"))
     }
+
 
     /** (a) VM down (no VM call): the device Telugu row is the first list at once. */
     @Test fun vmDownDeviceRowsPlayWithNoVmWait() = runBlocking {

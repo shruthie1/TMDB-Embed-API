@@ -2,6 +2,7 @@ package com.chitram.app
 
 import com.chitram.app.engine.Checked
 import com.chitram.app.engine.EngineRecord
+import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
 import com.chitram.app.resolve.OnDeviceResolver
 import kotlinx.serialization.json.Json
@@ -123,8 +124,10 @@ class Wave1KeysTest {
         val e3 = (SourceSpec.check(rec("vidout")) as Checked.Ok).record
         assertSame(e3, OnDeviceResolver.engineFor("vidout", listOf(e3)))
         val e1 = (SourceSpec.check(rec("silverline", "old")) as Checked.Ok).record
-        assertNull("an engine 1 record never takes a built-in id", OnDeviceResolver.engineFor("vidout", listOf(e1.copy(id = "vidout"))))
-        assertNull("no record served: compiled resolver", OnDeviceResolver.engineFor("vidout", emptyList<EngineRecord>()))
+        // An engine 1 record served for vidout is not run: the record shipped in the app (engine 3) runs instead.
+        val fallback = OnDeviceResolver.engineFor("vidout", listOf(e1.copy(id = "vidout")))
+        assertTrue("an engine 1 record falls back to the shipped engine 3 record", fallback != null && fallback !== e1 && JsonSourceEngine.versionOf(fallback.source) >= 3)
+        assertNull("no record served: no device rows (our server is the fallback)", OnDeviceResolver.engineFor("vidout", emptyList<EngineRecord>()))
         assertNull("other built-ins stay compiled", OnDeviceResolver.engineFor("netmirror", listOf(e3.copy(id = "netmirror"))))
         assertSame("a non built-in id runs its record", e1, OnDeviceResolver.engineFor("silverline", listOf(e1)))
     }

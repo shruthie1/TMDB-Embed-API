@@ -7,7 +7,6 @@ import com.chitram.app.resolve.MappleResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.VaplayerResolver
-import com.chitram.app.resolve.VidriftResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
@@ -38,28 +37,22 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class ResolveOffMainTest {
     private val server = MockWebServer()
-    private val base = server.url("").toString().trimEnd('/')
     private val codecs = CodecSupport { _, _ -> null }
     private val pages = AtomicInteger()
-    private val config = """{"version":7,"mapple":{"enabled":false},"vaplayer":{"enabled":false},"routes":{"mapple":{"apk":"off"},"vaplayer":{"apk":"off"}}}"""
 
+    /** Engine path: the multimovies record on MockVidbolt; a title page request proves the resolver ran. */
     @Before fun fresh() {
-        VidriftResolver.resetHeal()
+        com.chitram.app.engine.PhasedRun.clearState()
+        com.chitram.app.engine.EngineRecords.use(null)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.path!!.startsWith("/config")) MockResponse().setBody(config)
-                else { pages.incrementAndGet(); MockResponse().setBody("""<script>window.embedMeta = {"title":"x"};</script>""") }
+                if (MockVidbolt.isPage(request.path!!)) { pages.incrementAndGet(); MockResponse().setBody(MockVidbolt.PAGE) }
+                else MockResponse().setResponseCode(404)
         }
     }
-    @After fun stop() { VidriftResolver.resetHeal(); runCatching { server.shutdown() } }
+    @After fun stop() { runCatching { server.shutdown() }; com.chitram.app.engine.PhasedRun.clearState() }
 
-    private fun od(): OnDeviceResolver {
-        val kv = MemoryKeyValue()
-        val client = OkHttpClient()
-        return OnDeviceResolver(null, ResolveConfigStore(client, "$base/config", kv), MappleResolver(client, HostBook(kv), kv),
-            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null },
-            vidrift = VidriftResolver(client, bases = listOf(base)))
-    }
+    private fun od(): OnDeviceResolver = MockVidbolt.od(MockVidbolt.client(server))
 
     private fun waitForPage(ms: Long = 10_000): Boolean {
         val until = System.currentTimeMillis() + ms
@@ -82,7 +75,7 @@ class ResolveOffMainTest {
     @Test fun refreshAllRunsWhileTheCallerThreadIsBusy() = runBlocking {
         val o = od()
         // Enter refreshAll on this thread, then hold this thread (runBlocking's loop) busy.
-        val job = async(start = CoroutineStart.UNDISPATCHED) { o.refreshAll(listOf(OnDeviceResolver.VIDRIFT), "movie", 702L, 0, 0, codecs) }
+        val job = async(start = CoroutineStart.UNDISPATCHED) { o.refreshAll(listOf(OnDeviceResolver.MULTIMOVIES), "movie", 702L, 0, 0, codecs) }
         val reached = waitForPage()
         job.cancel()
         assertTrue("refresh resolver waited for the caller's thread", reached)

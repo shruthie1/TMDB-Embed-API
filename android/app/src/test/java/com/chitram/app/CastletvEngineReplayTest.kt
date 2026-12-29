@@ -6,8 +6,6 @@ import com.chitram.app.engine.EngineResult
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
 import com.chitram.app.engine.TitleFacts
-import com.chitram.app.resolve.CastleConfig
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.FilmIdentity
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.Resolved
@@ -114,21 +112,8 @@ class CastletvEngineReplayTest {
         // Castle names its languages as audio tracks (muxed file): every audio name counts, the default first in the table.
         (r.languages + r.catalogLanguages + r.audio.map { (if (it.isDefault) "*" else "") + it.name }).toSet(), r.subtitles.map { "${it.url} ${it.lang} ${it.id}" }.toSet(), r.headers)
 
-    private fun config(): CastleConfig {
-        val cfg = entry["config"] as JsonObject
-        val bases = (cfg["bases"] as JsonArray).map { (it as JsonPrimitive).content }
-        return CastleConfig(bases = bases, keySuffix = (cfg["keySuffix"] as JsonPrimitive).content)
-    }
-
-    private fun compiled(c: StepPartsReplay.Cassette, f: TitleFacts?): StepPartsReplay.Ran {
-        if (f == null) return StepPartsReplay.Ran("notListed", "no title", emptyList())
-        val rp = BodyReplay(c)
-        val t = c.title
-        return try {
-            val r = runBlocking { CastleResolver(rp.client, config = ::config).resolve(t.type, f.title, f.year, t.season, t.episode, OnDeviceResolver.PREFERRED_DEFAULT, f.alternates, f.want, f.names) }
-            StepPartsReplay.Ran(if (r == null) "notListed" else "rows", null, listOfNotNull(r).map(::row))
-        } catch (e: Throwable) { StepPartsReplay.Ran("failed", (e.message ?: e.javaClass.simpleName).take(120), emptyList()) }
-    }
+    /** The saved answer of the app's former compiled CastleTV resolver for [case] (SavedRows), projected as the engine side is. */
+    private fun compiled(case: String): StepPartsReplay.Ran = SavedRows.load("wave4-castletv", case).let { s -> StepPartsReplay.Ran(s.outcome, s.message, s.rows.map { row(it.r) }) }
 
     private fun engine(c: StepPartsReplay.Cassette, f: TitleFacts?, rec: com.chitram.app.engine.EngineRecord): StepPartsReplay.Ran {
         val rp = BodyReplay(c)
@@ -157,7 +142,7 @@ class CastletvEngineReplayTest {
             pool.submit<Array<Any>> {
                 val c = StepPartsReplay.Cassette(File(d, "cassette.json.gz"))
                 val f = facts(c)
-                val old = compiled(c, f)
+                val old = compiled(d.relativeTo(base!!).path)
                 val new = engine(c, f, rec)
                 arrayOf(d.relativeTo(base!!).path, old, new, StepPartsReplay.Diff(old, new))
             }

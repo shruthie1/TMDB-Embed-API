@@ -7,7 +7,6 @@ import com.chitram.app.engine.EngineResult
 import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
-import com.chitram.app.resolve.OneTouchTvResolver
 import com.chitram.app.resolve.Resolved
 import com.chitram.app.resolve.TitleMatch
 import kotlinx.coroutines.runBlocking
@@ -56,20 +55,8 @@ class OneTouchEngineReplayTest {
             }
     }
 
-    private fun compiled(c: Wave1Replay.Cassette, t: EngineTitle, wrap: (okhttp3.OkHttpClient) -> okhttp3.OkHttpClient = { it }): Ran {
-        val rp = Wave1Replay.Replay(c)
-        val client = wrap(rp.client)
-        val cfg = com.chitram.app.resolve.ResolveConfig.parse(AppServersReplay.doc.toString()).onetouchtv
-        val ty = c.titleYear
-        val title = ty?.first?.takeIf { it.isNotBlank() } ?: return Ran("notListed", "no title", emptyList(), rp.requests)
-        return try {
-            val rows = runBlocking {
-                OneTouchTvResolver(client).resolveAll(t.type, t.tmdbId, title, ty.second?.toIntOrNull(), if (t.type == "tv") c.imdb else null,
-                    t.season, t.episode, cfg, verify = { a, b, series -> titleIdOf(c)(a, b, if (series) "tv" else "movie") })
-            }
-            Ran(if (rows.isEmpty()) "notListed" else "rows", null, rows.map { row(it.resolved, it.quality, it.progressive) }, rp.requests)
-        } catch (e: Throwable) { Ran("failed", (e.message ?: e.javaClass.simpleName).take(120), emptyList(), rp.requests) }
-    }
+    /** The saved answer of the app's former compiled OneTouchTV resolver for [case] of [suite] (SavedRows), projected as the engine side is. */
+    private fun compiled(suite: String, case: String): Ran = SavedRows.load(suite, case).let { s -> Ran(s.outcome, s.message, s.rows.map { row(it.r, it.quality!!, it.progressive!!) }, s.requests) }
 
     private fun engine(c: Wave1Replay.Cassette, rec: EngineRecord, t: EngineTitle, wrap: (okhttp3.OkHttpClient) -> okhttp3.OkHttpClient = { it },
                        idOf: (suspend (String, Int?, String) -> Long?)? = null): Ran {
@@ -140,7 +127,7 @@ class OneTouchEngineReplayTest {
                 name to pool.submit<Triple<Ran, Ran, Diff>> {
                     val c = Wave1Replay.Cassette(File(dir, "cassette.json.gz"))
                     val t = c.title
-                    val old = compiled(c, t); val new = engine(c, rec, t)
+                    val old = compiled("wave3-onetouch", name); val new = engine(c, rec, t)
                     Triple(old, new, Diff(old, new))
                 }
             }.map { (n, f) -> n to f.get(10, TimeUnit.MINUTES) }
@@ -204,7 +191,7 @@ class OneTouchEngineReplayTest {
                 })
             }.build()
         }
-        val old = compiled(c, c.title, firstEmpty)
+        val old = compiled("wave3-onetouch-first-empty", "vm-20261225_run_onetouchtv-579974")
         val new = engine(c, rec, c.title, firstEmpty)
         assertEquals("compiled after one empty answer: ${old.message}", "rows", old.outcome)
         assertEquals("engine after one empty answer: ${new.message}", "rows", new.outcome)

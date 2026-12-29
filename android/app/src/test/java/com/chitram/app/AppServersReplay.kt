@@ -7,7 +7,6 @@ import com.chitram.app.engine.EngineResult
 import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
-import com.chitram.app.resolve.HubcloudResolver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -54,26 +53,13 @@ object AppServersReplay {
         }
     }
 
-    /** The app's compiled HubcloudResolver, called as OnDevice does, with the served hubcloud section. */
-    fun runHubcloud(c: Wave1Replay.Cassette): Wave1Replay.Ran {
-        val rp = Wave1Replay.Replay(c)
-        val cfg = com.chitram.app.resolve.ResolveConfig.parse(doc.toString()).hubcloud
-        val t = c.title
-        return try {
-            val rows = runBlocking {
-                HubcloudResolver(rp.client).resolveAll(t.type, t.tmdbId, if (t.type == "tv") null else c.imdb, t.season, t.episode,
-                    budgetMs = cfg.budgetMs, base = cfg.base, userAgent = cfg.userAgent, sealSecrets = cfg.sealSecrets)
-            }
-            Wave1Replay.Ran(if (rows.isEmpty()) "notListed" else "rows", null, rows.map(Wave1Replay::project), rp.requests, rp.misses)
-        } catch (e: Throwable) {
-            Wave1Replay.Ran("failed", e.message ?: e.javaClass.simpleName, emptyList(), rp.requests, rp.misses)
-        }
-    }
+    /** The saved answer of the app's former compiled HubcloudResolver for [case] of [suite] (SavedRows), called as OnDevice did. */
+    fun runHubcloud(suite: String, case: String, @Suppress("UNUSED_PARAMETER") c: Wave1Replay.Cassette): Wave1Replay.Ran = Wave1Replay.ran(SavedRows.load(suite, case))
 
     class Table(val markdown: String, val lost: Int, val threw: Boolean, val vmAsked: Int)
 
     /** Every case folder under [dirs] whose name starts with [prefix]: compiled ([old]) against engine. */
-    fun table(server: String, dirs: List<File>, prefix: String, old: (Wave1Replay.Cassette) -> Wave1Replay.Ran): Table {
+    fun table(server: String, dirs: List<File>, prefix: String, old: (suite: String, case: String, c: Wave1Replay.Cassette) -> Wave1Replay.Ran): Table {
         val rec = record(server)
         val out = StringBuilder("# $server: compiled resolver against the served engine record (cassette replay, JVM)\n\n" +
             "| case | compiled outcome | engine outcome | rows compiled/engine | lost rows | lost langs | lost subs | lost qualities | lost headers | gained |\n|---|---|---|---|---|---|---|---|---|---|\n")
@@ -86,7 +72,7 @@ object AppServersReplay {
                 val file = File(case, "cassette.json.gz").takeIf { it.isFile } ?: return@mapNotNull null
                 case.name to pool.submit<Triple<Wave1Replay.Ran, Wave1Replay.Ran, Wave1Replay.Diff>> {
                     val c = Wave1Replay.Cassette(file)
-                    val a = old(c); val b = runEngine(c, rec)
+                    val a = old(case.parentFile.name, case.name, c); val b = runEngine(c, rec)
                     Triple(a, b, Wave1Replay.Diff(a, b))
                 }
             }

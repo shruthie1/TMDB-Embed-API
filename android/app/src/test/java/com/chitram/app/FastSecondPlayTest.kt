@@ -9,11 +9,9 @@ import com.chitram.app.player.LastPlayed
 import com.chitram.app.player.OpenSubs
 import com.chitram.app.player.PlayPolicy
 import com.chitram.app.player.StartCapMeter
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
 import com.chitram.app.resolve.MasterPlaylist
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.NetmirrorResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.PlaylistCache
@@ -237,27 +235,68 @@ class FastSecondPlayTest {
         assertFalse(PlaylistInterceptor.warm(OkHttpClient(), cache, "$base/master.m3u8", emptyMap(), null, listOf("te")))
     }
 
+
+    /**
+     * VidBolt (record multimovies, engine) as a MockWebServer: a Hindi and a Telugu row; the Telugu master
+     * carries a Telugu audio track, the Hindi one a Hindi track only.
+     */
+    private val hindiMaster = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"hi\",NAME=\"Hindi\",DEFAULT=YES,URI=\"a_hi.m3u8\"\n" +
+        "#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720,AUDIO=\"a\"\nv720.m3u8\n"
+
+    private fun vidboltSite() = MockWebServer().apply {
+        dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path!!
+                return when {
+                    MockVidbolt.isPage(path) -> MockResponse().setBody(MockVidbolt.PAGE)
+                    path.startsWith("/api/resolve") && "only=" in path -> MockResponse().setBody(MockVidbolt.EMPTY)
+                    path.startsWith("/api/resolve") -> MockResponse().setBody(MockVidbolt.sources("/hi.m3u8" to "Hindi", "/te.m3u8" to "Telugu"))
+                    path == "/te.m3u8" -> MockResponse().setBody(Fixtures.read("multimovies/rrr-bridge-telugu.m3u8"))
+                    path == "/hi.m3u8" -> MockResponse().setBody(hindiMaster)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        start()
+    }
+
+    /** Engine path: a finished prewarm warms the top-ranked row's playlists only (the Telugu row). */
     @Test fun aFinishedPrewarmWarmsTheTopRankedRowsPlaylistsOnly() {
-        MultiMoviesResolver.resetServerState()
-        val local = OkHttpClient.Builder().addInterceptor(Interceptor { ch ->
-            if (ch.request().url.host == "127.0.0.1" || ch.request().url.host == "localhost") ch.proceed(ch.request())
-            else Response.Builder().request(ch.request()).protocol(Protocol.HTTP_1_1).code(404).message("fake").body("".toResponseBody()).build()
-        }).build()
-        val warmed = CopyOnWriteArrayList<Source>()
-        val kv = MemoryKeyValue()
-        val hosts = HostBook(kv)
-        val od = OnDeviceResolver(
-            null, ResolveConfigStore(fake404, "https://vm.test/cfg", kv), MappleResolver(fake404, hosts, kv), VaplayerResolver(fake404, hosts) { null },
-            imdbFor = { _, _ -> null }, titleFor = { _, _ -> null },
-            castle = CastleResolver(fake404, hosts = hosts), multimovies = MultiMoviesResolver(local, origin = base),
-            netmirror = NetmirrorResolver(fake404, now = { clock }),
-            warmPlaylists = { r, _ -> warmed += r },
-        ) { clock }
-        od.prewarm("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te")
-        runBlocking { withTimeout(60_000) { while (warmed.isEmpty()) kotlinx.coroutines.delay(20) } }
-        assertEquals(1, warmed.size)
-        // The Telugu MultiMovies row ranks first: its playlists are the ones warmed.
-        assertEquals("$base/te.m3u8", warmed.single().url)
+        com.chitram.app.engine.PhasedRun.clearState()
+        com.chitram.app.engine.EngineRecords.use(null)
+        val vb = vidboltSite()
+        try {
+            val warmed = CopyOnWriteArrayList<Source>()
+            val od = MockVidbolt.od(MockVidbolt.client(vb), warmPlaylists = { r, _ -> warmed += r })
+            assertTrue("multimovies prewarms", OnDeviceResolver.MULTIMOVIES in od.prewarmNames())
+            od.prewarm("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te")
+            runBlocking { withTimeout(60_000) { while (warmed.isEmpty()) kotlinx.coroutines.delay(20) } }
+            Thread.sleep(300)
+            assertEquals(1, warmed.size)
+            // The Telugu row ranks first: its playlists are the ones warmed.
+            assertEquals("${MockVidbolt.ORIGIN}/te.m3u8", warmed.single().url)
+        } finally { vb.shutdown(); com.chitram.app.engine.PhasedRun.clearState() }
+    }
+
+    /** Gap 3.8 (owner rule: cut data on browse), engine path: no playlist warm-up on a metered network. */
+    @Test fun noPlaylistWarmUpOnMeteredData() {
+        com.chitram.app.engine.PhasedRun.clearState()
+        com.chitram.app.engine.EngineRecords.use(null)
+        val vb = vidboltSite()
+        try {
+            var metered = true
+            val warmed = CopyOnWriteArrayList<Source>()
+            val od = MockVidbolt.od(MockVidbolt.client(vb), warmPlaylists = { r, _ -> warmed += r }, metered = { metered })
+            od.prewarm("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te")
+            val rows = runBlocking { withTimeout(60_000) { od.prewarmJobs().flatMap { runCatching { it.await() }.getOrDefault(emptyList()) } } }
+            Thread.sleep(300)
+            assertTrue("metered: rows resolved", rows.any { it.url == "${MockVidbolt.ORIGIN}/te.m3u8" })
+            assertEquals("metered: no playlists fetched", 0, warmed.size)
+            metered = false
+            od.prewarm("movie", 579975, 0, 0, codecs, "Telugu", "RRR 2", "te")
+            runBlocking { withTimeout(60_000) { while (warmed.isEmpty()) kotlinx.coroutines.delay(20) } }
+            assertEquals(1, warmed.size)
+        } finally { vb.shutdown(); com.chitram.app.engine.PhasedRun.clearState() }
     }
 
     /** Gap 4.2: a hung prefetch holds the player at most 1.5 s, and is cancelled before the player fetches. */
@@ -290,34 +329,6 @@ class FastSecondPlayTest {
         assertTrue("App.onTrimMemory trims the playlist cache", Regex("""fun onTrimMemory\([^)]*\)[\s\S]{0,300}playlists\.trim\(""").containsMatchIn(app))
     }
 
-    /** Gap 3.8 (owner rule: cut data on browse): no playlist warm-up on a metered network. */
-    @Test fun noPlaylistWarmUpOnMeteredData() {
-        MultiMoviesResolver.resetServerState()
-        val local = OkHttpClient.Builder().addInterceptor(Interceptor { ch ->
-            if (ch.request().url.host == "127.0.0.1" || ch.request().url.host == "localhost") ch.proceed(ch.request())
-            else Response.Builder().request(ch.request()).protocol(Protocol.HTTP_1_1).code(404).message("fake").body("".toResponseBody()).build()
-        }).build()
-        var metered = true
-        val warmed = CopyOnWriteArrayList<Source>()
-        val kv = MemoryKeyValue()
-        val hosts = HostBook(kv)
-        val od = OnDeviceResolver(
-            null, ResolveConfigStore(fake404, "https://vm.test/cfg", kv), MappleResolver(fake404, hosts, kv), VaplayerResolver(fake404, hosts) { null },
-            imdbFor = { _, _ -> null }, titleFor = { _, _ -> null },
-            castle = CastleResolver(fake404, hosts = hosts), multimovies = MultiMoviesResolver(local, origin = base),
-            netmirror = NetmirrorResolver(fake404, now = { clock }),
-            warmPlaylists = { r, _ -> warmed += r },
-            metered = { metered },
-        ) { clock }
-        od.prewarm("movie", 579974, 0, 0, codecs, "Telugu", "RRR", "te")
-        runBlocking { withTimeout(60_000) { od.prewarmJobs().forEach { runCatching { it.await() } } } }
-        Thread.sleep(300)
-        assertEquals("metered: rows resolved, no playlists fetched", 0, warmed.size)
-        metered = false
-        od.prewarm("movie", 579975, 0, 0, codecs, "Telugu", "RRR 2", "te")
-        runBlocking { withTimeout(60_000) { while (warmed.isEmpty()) kotlinx.coroutines.delay(20) } }
-        assertEquals(1, warmed.size)
-    }
 
     // ---- 5. start cap ------------------------------------------------------------
 
@@ -464,11 +475,10 @@ class FastSecondPlayTest {
         return OnDeviceResolver(
             null, store, MappleResolver(fake404, hosts, kv), VaplayerResolver(fake404, hosts) { null },
             imdbFor = { _, _ -> null }, titleFor = { _, _ -> null },
-            castle = CastleResolver(fake404, hosts = hosts),
-            multimovies = MultiMoviesResolver(fake404, origin = "https://mm.test"),
             netmirror = NetmirrorResolver(fake404, now = { clock }),
-            vidrift = com.chitram.app.resolve.VidriftResolver(fake404),
             cache = cache,
+            // The shipped engine records (castletv, multimovies, vidrift ...) run here, as in the app.
+            engine = com.chitram.app.engine.JsonSourceEngine(fake404, com.chitram.app.engine.EngineDeps(imdbOf = { _, _ -> null }, runtimeMinutes = { null }, config = { _, _ -> null })),
         ) { clock }
     }
 

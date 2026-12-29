@@ -112,40 +112,51 @@ data class NetmirrorConfig(
 
 /** CastleTV API host list (VM heal first when the VM served it) and the AES key suffix. */
 data class CastleApiVersions(val search: String = "v1.1.0", val details: String = "v1.9.9", val video: String = "v2.0.1")
-data class VidriftConfig(val bases: List<String> = VidriftResolver.BASES, val moviePath: String = "/embed/movie/{id}", val tvPath: String = "/embed/tv/{id}/{s}/{e}")
-data class OneTouchConfig(val bases: List<String> = listOf(OneTouchTvResolver.BASE), val front: String = "https://onetouchtv.xyz", val key: String = OneTouchTvResolver.DEFAULT_KEY, val iv: String = OneTouchTvResolver.DEFAULT_IV)
+data class VidriftConfig(val bases: List<String> = listOf("https://embed.vidrift.net", "https://embed.vidrift.in"), val moviePath: String = "/embed/movie/{id}", val tvPath: String = "/embed/tv/{id}/{s}/{e}")
+data class OneTouchConfig(val bases: List<String> = listOf("https://api3.devcorp.me"), val front: String = "https://onetouchtv.xyz", val key: String = "im72charPasswordofdInitVectorStm", val iv: String = "im72charPassword")
 
 data class CastleConfig(
-    val bases: List<String> = listOf(CastleResolver.BASE),
-    val keySuffix: String = CastleResolver.KEY_SUFFIX,
+    val bases: List<String> = listOf("https://api.hlowb.com"),
+    val keySuffix: String = "T!BgJB",
     val apiVersions: CastleApiVersions = CastleApiVersions(),
 )
 
 /** VidBolt hosts (VM heal first when the VM served it) and the JSON resolve path. */
 data class MultiMoviesConfig(
-    val bases: List<String> = listOf(MultiMoviesResolver.ORIGIN, "https://vidbolt.pro"),
+    val bases: List<String> = listOf("https://vidbolt.xyz", "https://vidbolt.pro"),
     val resolvePath: String = "/api/resolve",
 )
 
 data class VidoutConfig(
     val enabled: Boolean = true,
-    val base: String = VidoutResolver.ORIGIN,
-    val catalogue: String = VidoutResolver.CATALOGUE,
-    val userAgent: String = VidoutResolver.UA,
+    val base: String = "https://vidout.pages.dev",
+    val catalogue: String = "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
+    val userAgent: String = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     val budgetMs: Long = 12_000,
     val stepTimeoutMs: Long = 6000,
 )
 
 data class HubcloudConfig(
     val enabled: Boolean = true,
-    val base: String = HubcloudResolver.ORIGIN,
-    val userAgent: String = HubcloudResolver.UA,
-    val budgetMs: Long = HubcloudResolver.BUDGET_MS,
+    /** hdplay4u.tv answers 301 to this host since 2026-12-23 (measured from the VM). */
+    val base: String = "https://hdplay4u.net",
+    val userAgent: String = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    val budgetMs: Long = 12_000L,
     /** `sealSecrets`: X for the `__PA_PLAY__.k` v2 blob, 64 lowercase hex each, first is current. Shared with the server. */
-    val sealSecrets: List<String> = HubcloudResolver.SEAL_SECRETS,
+    val sealSecrets: List<String> = listOf("f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"),
 )
 
-data class ShowsstConfig(val mirrors: List<ShowsstResolver.Mirror> = ShowsstResolver.MIRRORS)
+/** One showsst mirror: its API host and its player host. */
+data class ShowsstMirror(val api: String, val player: String)
+
+data class ShowsstConfig(val mirrors: List<ShowsstMirror> = MIRRORS) {
+    companion object {
+        val MIRRORS = listOf(
+            ShowsstMirror("https://q.vidgold.vip", "https://vidqueen.st"),
+            ShowsstMirror("https://m.vidgold.vip", "https://player.vidmario.net"),
+        )
+    }
+}
 
 /**
  * `tmdb.apiKey` (2026-12-19): the key the phone uses to ask TMDB for an IMDb id
@@ -156,6 +167,9 @@ data class TmdbAuth(val apiKey: String = "") {
     val present: Boolean get() = apiKey.isNotEmpty()
     override fun toString(): String = if (present) "TmdbAuth(set)" else "TmdbAuth(none)"
 }
+
+/** The engine entries of a config with no `providers` list: the records the APK ships (ResolveConfig.engineEntries). */
+private val SHIPPED_ENGINE_ENTRIES: Map<String, String> by lazy { ResolveConfig.engineEntries(null, null) }
 
 /**
  * Served `deviceRepair` block (client self-heal spec S5, 7.4): may this device repair a
@@ -212,10 +226,12 @@ data class ResolveConfig(
     val favourites: Set<String> = emptySet(),
     val deviceRepair: DeviceRepairConfig = DeviceRepairConfig(),
     /**
-     * Served json-source entries by id, as their JSON text (engine records). Part of the
-     * fingerprint: an edited record drops the rows and jobs the app kept for it.
+     * Engine records by id, as text: the record the app runs for that id (EngineRecords.select and
+     * OnDeviceResolver.engineFor: served, shipped, or the shipped engine 3 record), else the served
+     * json-source entry it skips. Part of the fingerprint: an edited record drops the rows and jobs
+     * the app kept for it. Default: the records the APK ships.
      */
-    val engineEntries: Map<String, String> = emptyMap(),
+    val engineEntries: Map<String, String> = SHIPPED_ENGINE_ENTRIES,
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -240,12 +256,15 @@ data class ResolveConfig(
         (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
 
     fun fingerprint(provider: String): String {
-        val section: Any = when(provider) {
+        val typed: Any? = when(provider) {
             "mapple" -> mapple; "vaplayer" -> vaplayer; "netmirror" -> netmirror
             "castletv" -> castletv; "multimovies" -> multimovies; "vidout" -> vidout; "hubcloud" -> hubcloud; "showsst" -> showsst; "vidrift" -> vidrift; "onetouchtv" -> onetouchtv
-            // A served engine record: its whole entry, so any edit changes the fingerprint.
-            else -> engineEntries[provider]?.let { "engine:$it" } ?: "builtin"
+            else -> null
         }
+        // The engine record the app runs for this id: its whole text, so any edit changes the fingerprint.
+        // A typed section beside it still counts (the record reads served config fields).
+        val record = engineEntries[provider]?.let { "engine:$it" }
+        val section: Any = if (typed != null && record != null) "$typed|$record" else typed ?: record ?: "builtin"
         return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${routes[provider]}|$section".toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
@@ -309,14 +328,17 @@ data class ResolveConfig(
                 prewarmExplicit = PREWARM_SECTIONS.any { prewarmFlag(root, it) != null },
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
                 providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
-                engineEntries = engineEntries(root["providers"]),
+                engineEntries = engineEntries(root["providers"], root.int("version")),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
                 deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,
             ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
         }
 
-        /** id -> entry JSON text for each `type: json-source` entry of the served `providers` list (first wins). */
-        private fun engineEntries(list: JsonElement?): Map<String, String> {
+        /**
+         * id -> text of the engine record the app runs for it with this `providers` list and config
+         * [version]; an id it runs none for keeps its served `type: json-source` entry (first wins).
+         */
+        internal fun engineEntries(list: JsonElement?, version: Int?): Map<String, String> {
             val out = LinkedHashMap<String, String>()
             for (e in (list as? kotlinx.serialization.json.JsonArray).orEmpty()) {
                 val o = e as? JsonObject ?: continue
@@ -324,6 +346,8 @@ data class ResolveConfig(
                 val id = (o["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
                 out.putIfAbsent(id, o.toString())
             }
+            val runs = com.chitram.app.engine.EngineRecords.select(list, version)
+            for (r in runs) OnDeviceResolver.engineFor(r.id, runs)?.let { out[r.id] = it.toString() }
             return out
         }
 
@@ -361,9 +385,9 @@ data class ResolveConfig(
                 val pair = item as? JsonObject ?: return@mapNotNull null
                 val api = origin(pair.str("api")) ?: return@mapNotNull null
                 val player = origin(pair.str("player")) ?: return@mapNotNull null
-                ShowsstResolver.Mirror(api, player)
+                ShowsstMirror(api, player)
             }.distinctBy { it.api }.take(2)
-            return ShowsstConfig(mirrors.takeIf { it.isNotEmpty() } ?: ShowsstResolver.MIRRORS)
+            return ShowsstConfig(mirrors.takeIf { it.isNotEmpty() } ?: ShowsstConfig.MIRRORS)
         }
 
         private fun endpoint(o: JsonObject, key: String, fallback: String): String = o.str(key)?.takeIf {

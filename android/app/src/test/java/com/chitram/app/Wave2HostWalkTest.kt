@@ -7,7 +7,6 @@ import com.chitram.app.engine.EngineResult
 import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
-import com.chitram.app.resolve.VidriftResolver
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -24,7 +23,7 @@ import org.junit.Test
 
 /**
  * Review 4 F5, F6 and the relay cancel check: the served vidrift record on the app engine against
- * today's VidriftResolver on the same fake hosts. The first page host hangs (answers only when its
+ * the removed VidriftResolver's measured behaviour on the same fake hosts. The first page host hangs (answers only when its
  * call is cancelled); the second host answers.
  */
 class Wave2HostWalkTest {
@@ -67,9 +66,9 @@ class Wave2HostWalkTest {
     /** F5: the served record carries the limits today's resolver uses (15 s budget, 5 s per step). */
     @Test fun servedRecordKeepsTodaysTimeLimits() {
         val l = record().limits
-        assertEquals("budget", VidriftResolver.BUDGET_MS, l.budgetMs)
-        assertEquals("page step", VidriftResolver.PAGE_STEP_MS, l.stepTimeoutMs)
-        assertEquals("master step", VidriftResolver.MASTER_STEP_MS, l.stepTimeoutMs)
+        // The removed resolver's values: BUDGET_MS 15 000, PAGE_STEP_MS and MASTER_STEP_MS 5 000.
+        assertEquals("budget", 15_000L, l.budgetMs)
+        assertEquals("page and master step", 5_000L, l.stepTimeoutMs)
     }
 
     /**
@@ -77,17 +76,7 @@ class Wave2HostWalkTest {
      * the host that worked (today's healed host), so it asks the hung host no more and is quick.
      */
     @Test fun hungFirstHostMatchesTodaysResolver() {
-        val oldRuns = run {
-            VidriftResolver.resetHeal()
-            val asked = mutableListOf<String>()
-            val v = VidriftResolver(client(asked, setOf(net)))
-            (1L..2L).map { id ->
-                asked.clear()
-                val t0 = System.currentTimeMillis()
-                val rows = runBlocking { v.resolveAll("movie", 9500 + id, 0, 0) }
-                Took(rows.size, System.currentTimeMillis() - t0, pageHosts(asked))
-            }.also { VidriftResolver.resetHeal() }
-        }
+        var healed: String? = null
         val newRuns = run {
             val asked = mutableListOf<String>()
             val e = JsonSourceEngine(client(asked, setOf(net)), deps())
@@ -97,15 +86,17 @@ class Wave2HostWalkTest {
                 val t0 = System.currentTimeMillis()
                 val r = runBlocking { e.resolve(rec, EngineTitle("movie", 9500 + id)) }
                 Took((r as? EngineResult.Rows)?.rows?.size ?: -1, System.currentTimeMillis() - t0, pageHosts(asked))
+            }.also {
+                // The host the device healed to (hosts.walk): what PlayerVm.reportHeal sends our server after a good play.
+                healed = e.healedHost(rec)
             }
         }
-        val report = (oldRuns.indices).joinToString("\n") { i ->
-            "title ${i + 1}: old ${oldRuns[i].rows} rows ${oldRuns[i].ms} ms ${oldRuns[i].pages}; new ${newRuns[i].rows} rows ${newRuns[i].ms} ms ${newRuns[i].pages}"
-        }
+        assertEquals("healed host for the heal report", inn, healed)
+        val report = (newRuns.indices).joinToString("\n") { i -> "title ${i + 1}: ${newRuns[i].rows} rows ${newRuns[i].ms} ms ${newRuns[i].pages}" }
         println("[wave2-hostwalk]\n$report")
-        assertEquals("today's resolver: title 1 hung host then .in, title 2 .in only\n$report", listOf(listOf(net, inn), listOf(inn)), oldRuns.map { it.pages })
-        assertEquals("rows\n$report", oldRuns.map { it.rows }, newRuns.map { it.rows })
-        assertEquals("page host order\n$report", oldRuns.map { it.pages }, newRuns.map { it.pages })
+        // The removed resolver's measured order: title 1 hung host then .in, title 2 .in only.
+        assertEquals("page host order\n$report", listOf(listOf(net, inn), listOf(inn)), newRuns.map { it.pages })
+        assertTrue("rows on both titles, the same count\n$report", newRuns.all { it.rows > 0 } && newRuns[0].rows == newRuns[1].rows)
         // Title 1 waits one 5 s step on the hung host, not 10 s.
         assertTrue("title 1 waited ${newRuns[0].ms} ms\n$report", newRuns[0].ms in 4_500..8_000)
         assertTrue("title 2 waited ${newRuns[1].ms} ms\n$report", newRuns[1].ms < 2_000)

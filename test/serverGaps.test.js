@@ -3,8 +3,8 @@
 // the web or in the app is listed, and every listed gap is real. The real gaps are derived here, never copied:
 //   web: lib/web/ownStreams.js vmGapIds on the web host's profile (records + the engine's own rule);
 //   app: the records the app is served, against what the APK holds with our server down on a first start:
-//        - OnDevice.kt BUILT_IN: a compiled resolver (ENGINE_MAY_TAKE lets an engine 3 record run it instead,
-//          the compiled one stays the fallback);
+//        - OnDevice.kt BUILT_IN: the app's own resolvers (mapple, vaplayer, NetMirror); every other server
+//          runs on the device only as an engine record;
 //        - data/ShippedEngineRecords.kt LIST and SECTIONS (EngineRecords.use, ServedConfig.field): the engine
 //          records and config sections the APK ships. A shipped record runs on the device when it is a
 //          json-source record, on for the app, resolveOn device or both, every source.secrets entry reads a
@@ -30,7 +30,7 @@ const read = (f) => fs.readFileSync(f, 'utf8');
 /** `const val NAME = "value"` of a Kotlin file. */
 const constsOf = (src) => Object.fromEntries([...src.matchAll(/const val ([A-Z][A-Z0-9_]*) = "([^"]*)"/g)].map((m) => [m[1], m[2]]));
 
-/** BUILT_IN and ENGINE_MAY_TAKE of OnDevice.kt as ids (each constant resolved). */
+/** BUILT_IN of OnDevice.kt as ids (each constant resolved). */
 function deviceSets(src = read(ON_DEVICE)) {
   const consts = constsOf(src);
   const setOf = (name) => {
@@ -42,7 +42,7 @@ function deviceSets(src = read(ON_DEVICE)) {
       return v;
     }));
   };
-  return { builtIn: setOf('BUILT_IN'), engineMayTake: setOf('ENGINE_MAY_TAKE') };
+  return { builtIn: setOf('BUILT_IN') };
 }
 
 // A Kotlin string literal written by tools/build-provider-files.js k(): JSON.stringify with `$` as `\$`.
@@ -84,12 +84,16 @@ function shippedBlock(r, section, privates) {
   const priv = Array.isArray(r.source.privateFields) ? r.source.privateFields.map(String) : [];
   const secrets = r.source.secrets && typeof r.source.secrets === 'object' ? Object.values(r.source.secrets) : [];
   if (secrets.length && Number(r.source.engine || 0) < 3) return 'source.secrets need engine 3 on the device';
+  // The engine reads each secret that has a value and skips the rest (EngineSecrets.secretValue, the hooks try
+  // every secret they get), so a field blocks only when none of its entries has a value in the shipped section.
+  const heldByField = new Map();
   for (const e of secrets) {
     if (!e || typeof e !== 'object' || e.from !== 'healField' || typeof e.field !== 'string' || priv.includes(e.field)) return 'source.secrets (server only)';
     const v = section && section[e.field];
     const at = Array.isArray(v) ? v[Number(e.index || 0)] : (Number(e.index || 0) === 0 ? v : undefined);
-    if (at === undefined || at === null || at === '') return `secret field ${e.field} is not in the shipped config section`;
+    heldByField.set(e.field, heldByField.get(e.field) || !(at === undefined || at === null || at === ''));
   }
+  for (const [field, held] of heldByField) if (!held) return `secret field ${field} is not in the shipped config section`;
   for (const f of priv) if (!privates.has(`${r.id}|${f}`)) return `private field ${f} has no compiled value in the app`;
   return null;
 }
@@ -100,7 +104,7 @@ function appGaps(list = records.all(), sets = deviceSets(), shipped = shippedEng
   for (const r of list) {
     const id = String(r.id);
     if (r.state !== 'on' || !r.surfaces || r.surfaces.apk !== true) continue;
-    if (sets.builtIn.has(id)) continue; // compiled resolver (engine first when in ENGINE_MAY_TAKE)
+    if (sets.builtIn.has(id)) continue; // the app's own resolver
     if (r.type !== 'json-source' || (r.resolveOn !== 'device' && r.resolveOn !== 'both')) { out[id] = `resolveOn ${r.resolveOn || 'server'}`; continue; }
     const why = shippedBlock(shipped.records.get(id), shipped.sections[id], privates);
     if (why) out[id] = why;
@@ -141,13 +145,15 @@ test('the derivation is not empty-handed: a made-up change shows up as a gap', (
   assert.ok(vb && !webGaps().includes('multimovies'), 'VidBolt is a web gap again');
   const lateOnly = recs.map((r) => (r === vb ? { ...r, source: { ...r.source, late: { ...r.source.late, madeUp: {} } } } : r));
   assert.ok(webGaps(lateOnly).includes('multimovies'));
-  // A compiled resolver taken out of BUILT_IN, with no shipped engine record, becomes an app gap.
-  const fewer = { builtIn: new Set([...sets.builtIn].filter((id) => id !== 'multimovies')), engineMayTake: sets.engineMayTake };
+  // VidBolt has no compiled resolver: without its shipped engine record it is an app gap.
+  assert.ok(!sets.builtIn.has('multimovies'), 'multimovies is a compiled resolver again');
   const shipped = shippedEngine();
   const none = { records: new Map(), sections: {} };
   assert.ok(!('multimovies' in appGaps(recs, sets)));
-  assert.match(appGaps(recs, fewer, none).multimovies, /not shipped/);
-  assert.equal('multimovies' in appGaps(recs, fewer, shipped), false, 'the shipped multimovies record runs on the device');
+  assert.match(appGaps(recs, sets, none).multimovies, /not shipped/);
+  assert.equal('multimovies' in appGaps(recs, sets, shipped), false, 'the shipped multimovies record runs on the device');
+  // An id in BUILT_IN is never an app gap: the app's own resolver finds it.
+  assert.equal('multimovies' in appGaps(recs, { builtIn: new Set([...sets.builtIn, 'multimovies']) }, none), false);
   // A record moved to the device and shipped (the GD Mirror, Cineverse work) leaves the list by itself;
   // the same record without its shipped copy is a gap again.
   const gd = recs.find((r) => r.id === 'gdmirror');
@@ -160,6 +166,10 @@ test('the derivation is not empty-handed: a made-up change shows up as a gap', (
   assert.ok(vr && vr.source.secrets, 'vidrock ships with a public secret');
   assert.equal(shippedBlock(vr, shipped.sections.vidrock, heldPrivates()), null);
   assert.match(shippedBlock(vr, {}, heldPrivates()), /not in the shipped config section/);
+  // HubCloud names 8 seal secret slots and ships one: it runs (the engine tries the secrets it has); none is a gap.
+  const hc = shipped.records.get('hubcloud');
+  assert.equal(shippedBlock(hc, shipped.sections.hubcloud, heldPrivates()), null);
+  assert.match(shippedBlock(hc, { ...shipped.sections.hubcloud, sealSecrets: [] }, heldPrivates()), /not in the shipped config section/);
   assert.match(shippedBlock({ ...vr, source: { ...vr.source, secrets: { key: 'VIDROCK_KEY' } } }, shipped.sections.vidrock, heldPrivates()), /server only/);
   const ct = shipped.records.get('castletv');
   assert.equal(shippedBlock(ct, shipped.sections.castletv, heldPrivates()), null);
@@ -171,10 +181,7 @@ test('the derivation is not empty-handed: a made-up change shows up as a gap', (
   assert.equal(tiny.records.get('a').x, '$v');
   assert.equal(tiny.sections.a.k, '$1');
   assert.deepEqual([...heldPrivates('mapOf((OnDeviceResolver.CASTLE to "apkSignKey") to { x }, ("other" to "f") to { y })', { CASTLE: 'castletv' })].sort(), ['castletv|apkSignKey', 'other|f']);
-  // ENGINE_MAY_TAKE is read; an id it names keeps its compiled fallback, so it is never an app gap by itself.
-  for (const id of sets.engineMayTake) assert.ok(!(id in appGaps()), `${id} in ENGINE_MAY_TAKE is an app gap`);
   // The parser follows the Kotlin file, not a copy.
-  const changed = deviceSets('const val A = "a"\nconst val B = "b"\nprivate val BUILT_IN = setOf(A, B)\nprivate val ENGINE_MAY_TAKE = setOf(B)\n');
+  const changed = deviceSets('const val A = "a"\nconst val B = "b"\nprivate val BUILT_IN = setOf(A, B)\n');
   assert.deepEqual([...changed.builtIn], ['a', 'b']);
-  assert.deepEqual([...changed.engineMayTake], ['b']);
 });

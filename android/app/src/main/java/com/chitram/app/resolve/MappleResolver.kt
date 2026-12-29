@@ -56,8 +56,6 @@ open class MappleResolver(
     private val gateStepMs: Long = GATE_STEP_MS,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    /** The shared host book (heal ledger, NXDOMAIN memory): Vidrift keeps its ledger there. */
-    internal val hostBook: HostBook get() = hosts
     private val base = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
     private val streamBase = client
     private val mutex = Mutex()

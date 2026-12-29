@@ -6,7 +6,6 @@ import com.chitram.app.data.Ranking
 import com.chitram.app.data.Source
 import com.chitram.app.player.FailPolicy
 import com.chitram.app.player.PlayPolicy
-import com.chitram.app.resolve.MultiMoviesResolver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -98,7 +97,7 @@ class BytesRefusedTest {
     private val server = MockWebServer()
     private val base = server.url("").toString().trimEnd('/')
 
-    @Before fun fresh() = MultiMoviesResolver.resetServerState()
+    @Before fun fresh() {}
     @After fun stop() = server.shutdown()
 
     private fun serve(segmentCode: Int) {
@@ -120,18 +119,5 @@ class BytesRefusedTest {
         }
     }
 
-    @Test fun deviceRowWhoseFirstSegmentIs403IsMarkedAndKept() = runBlocking {
-        serve(403)
-        val rows = MultiMoviesResolver(OkHttpClient(), origin = base, segmentCheckMs = 10_000).resolveAll("movie", 1384528, 0, 0)
-        assertEquals(1, rows.size) // kept, never dropped: Telugu stays visible
-        assertTrue(rows[0].segmentRefused)
-        assertEquals(listOf("Telugu"), rows[0].audio.mapNotNull { it.label })
-    }
 
-    @Test fun deviceRowWhoseFirstSegmentAnswersIsNotMarked() = runBlocking {
-        serve(200)
-        val rows = MultiMoviesResolver(OkHttpClient(), origin = base, segmentCheckMs = 10_000).resolveAll("movie", 1384528, 0, 0)
-        assertEquals(1, rows.size)
-        assertFalse(rows[0].segmentRefused)
-    }
 }

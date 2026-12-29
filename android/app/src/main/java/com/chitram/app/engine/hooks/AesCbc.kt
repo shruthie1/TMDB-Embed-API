@@ -7,8 +7,7 @@ import kotlinx.serialization.json.JsonElement
  * Decode body hook "decrypt.aesCbc" (Node providers/types/hooks/aesCbc.js). The whole answer
  * body is one base64 AES-256-CBC value whose plain text is JSON, in the upstream alphabet
  * ("-_." for "/", "@" for "+", no white space, padding restored). Key: decode.secrets[0]
- * (32 bytes), IV: decode.secrets[1] (16 bytes). The decryption is the app's own
- * (OneTouchTvResolver.decrypt). Not ciphertext: [HookError.notCiphertext]; bad key, padding
+ * (32 bytes), IV: decode.secrets[1] (16 bytes), read by [decrypt]. Not ciphertext: [HookError.notCiphertext]; bad key, padding
  * or JSON: [HookError.keyError]. Texts match Node's (the heal classifier reads them).
  */
 object AesCbc : BodyHook("whole answer body as one base64 AES-256-CBC value holding JSON, key and iv from decode.secrets[0] and [1]") {
@@ -26,9 +25,18 @@ object AesCbc : BodyHook("whole answer body as one base64 AES-256-CBC value hold
         val iv = ctx.secretNames.getOrNull(1)?.let(ctx.secret).orEmpty()
         try {
             if (key.toByteArray(Charsets.UTF_8).size != 32 || iv.toByteArray(Charsets.UTF_8).size != 16) throw IllegalArgumentException("key is not 32 bytes or iv is not 16 bytes")
-            return Json.parseToJsonElement(com.chitram.app.resolve.OneTouchTvResolver.decrypt(body, key, iv))
+            return Json.parseToJsonElement(decrypt(body, key, iv))
         } catch (e: Exception) {
             throw HookError("decrypt to JSON failed: ${e.message}", keyError = true)
         }
+    }
+
+    /** The body in the upstream alphabet (`-_.` for `/`, `@` for `+`, no white space, padding restored), AES-CBC with [key] and [iv]. */
+    fun decrypt(encoded: String, key: String, iv: String): String {
+        var s = encoded.replace("-_.", "/").replace("@", "+").replace(Regex("\\s+"), "")
+        if (s.length % 4 != 0) s += "=".repeat(4 - s.length % 4)
+        val c = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key.toByteArray(), "AES"), javax.crypto.spec.IvParameterSpec(iv.toByteArray()))
+        return String(c.doFinal(java.util.Base64.getDecoder().decode(s)), Charsets.UTF_8)
     }
 }

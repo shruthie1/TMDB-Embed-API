@@ -77,7 +77,6 @@ object FileTags {
         synchronized(planned) { planned[fileKey(url)] = languages }
         planChanges.update { it + 1 }
     }
-    fun forgetPlan(url: String) = synchronized(planned) { planned.remove(fileKey(url)) }
     fun planned(url: String): List<String>? = synchronized(planned) { planned[fileKey(url)] }
 
     /**
@@ -111,7 +110,7 @@ object FileTags {
     fun wants(s: Source): Boolean =
         s.onDevice != null && !s.dash && s.languageSource !in FILE_SOURCES &&
             (s.onDevice.lowercase() in TAGGED || recordAsks(s) ||
-                (s.onDevice.equals(MultiMoviesResolver.NAME, true) && s.progressive && cached(s.url)?.languages?.isNotEmpty() == true))
+                (s.onDevice.equals(OnDeviceResolver.MULTIMOVIES, true) && s.progressive && cached(s.url)?.languages?.isNotEmpty() == true))
 
     /**
      * A row with no language from a device engine record that says its unlabelled rows read the

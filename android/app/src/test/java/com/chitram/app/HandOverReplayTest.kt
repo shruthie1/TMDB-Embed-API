@@ -6,7 +6,6 @@ import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.HandOverAnswer
 import com.chitram.app.engine.HandOverRun
 import com.chitram.app.engine.JsonSourceEngine
-import com.chitram.app.resolve.MultiMoviesResolver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -55,7 +54,7 @@ class HandOverReplayTest {
 
     private fun runApp(c: Wave1Replay.Cassette, id: String): Wave1Replay.Ran {
         // Each recorded case starts as a fresh app: no page memory, no VidBolt throttle or server list from the case before.
-        HandOverRun.forget(); MultiMoviesResolver.resetServerState(); com.chitram.app.engine.PhasedRun.clearState()
+        HandOverRun.forget(); com.chitram.app.engine.PhasedRun.clearState()
         val rp = Wave1Replay.Replay(c)
         val r = try { runBlocking { JsonSourceEngine(rp.client, deps(c, rp)).resolve(AppServersReplay.record(id), c.title) } }
             catch (e: Throwable) { return Wave1Replay.Ran("threw", e.toString().take(200), emptyList(), rp.requests, rp.misses) }

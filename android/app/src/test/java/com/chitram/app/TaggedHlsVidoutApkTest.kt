@@ -3,7 +3,6 @@ package com.chitram.app
 import com.chitram.app.resolve.Hls
 import com.chitram.app.resolve.Resolved
 import com.chitram.app.resolve.TaggedHls
-import com.chitram.app.resolve.VidoutResolver
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -80,21 +79,20 @@ class TaggedHlsVidoutApkTest {
         assertEquals(listOf("Telugu"),langs(row))
     }
 
+    /** The headers the vidout record sends (as the compiled resolver sent them). */
+    private val vidoutHeaders = mapOf(
+        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer" to "https://vidout.pages.dev/", "Origin" to "https://vidout.pages.dev")
+
     @Test fun vidoutPushpaHasFourTaggedLanguagesAndRrrNone() {
-        val p = TaggedHls.row(vPushpa, "https://h.test/hls3/x/master.txt", "vidout", "VIDOUT", VidoutResolver.HEADERS)!!
+        val p = TaggedHls.row(vPushpa, "https://h.test/hls3/x/master.txt", "vidout", "VIDOUT", vidoutHeaders)!!
         assertEquals(listOf("Hindi", "Malayalam", "Tamil", "Telugu"), langs(p))
         assertEquals(listOf(1080, 720, 480), p.levels.map { it.height })
-        val r = TaggedHls.row(vRrr, "https://h.test/hls3/y/master.txt", "vidout", "VIDOUT", VidoutResolver.HEADERS)!!
+        val r = TaggedHls.row(vRrr, "https://h.test/hls3/y/master.txt", "vidout", "VIDOUT", vidoutHeaders)!!
         assertTrue(r.audio.isEmpty())
         assertTrue(r.languages.isEmpty())
     }
 
-    @Test fun vidoutUsesOnlyDirectMasters() {
-        assertEquals("https://h.test/a/master.txt", VidoutResolver.usableLink(" https://h.test/a/master.txt\n"))
-        assertNull(VidoutResolver.usableLink("https://h.test/#player"))
-        assertNull(VidoutResolver.usableLink("https://h.test/e/abc123"))
-        assertNull(VidoutResolver.usableLink("not a url"))
-    }
 
     // ---- network (MockWebServer) ----------------------------------------
 
@@ -112,22 +110,7 @@ class TaggedHlsVidoutApkTest {
         }
     }
 
-    @Test fun vidoutMovieGivesOneTaggedRowWithTheReferer() = runBlocking {
-        serveVidout(mapOf("/hls/movie/857598" to "$base/hls3/pushpa/master.txt\n"))
-        val rows = VidoutResolver(client, catalogue = "$base/hls").resolveAll("movie", 857598, 0, 0)
-        assertEquals(1, rows.size)
-        assertTrue(langs(rows[0]).contains("Telugu"))
-        assertEquals("https://vidout.pages.dev/", rows[0].headers["Referer"])
-    }
 
-    @Test fun vidoutTvReadsTheSeasonMapAndMissingTitleIsNoRows() = runBlocking {
-        serveVidout(mapOf("/hls/tv/1/S1.json" to "{\"1\":\"$base/hls3/rrr/master.txt\",\"2\":\"https://x.test/#iframe\"}"))
-        val v = VidoutResolver(client, catalogue = "$base/hls")
-        assertEquals(1, v.resolveAll("tv", 1, 1, 1).size)
-        assertEquals(0, v.resolveAll("tv", 1, 1, 2).size)
-        assertEquals(0, v.resolveAll("movie", 404404, 0, 0).size)
-        assertEquals(0, v.resolveAll("tv", 1, 0, 0).size)
-    }
 
     @Test fun onDeviceOkLineCarriesRowsAndLanguages() {
         val r = TaggedHls.row(rrrMaster, "https://x.test/master.m3u8", "insertunit", "Insertunit", emptyMap())!!

@@ -423,7 +423,7 @@ object PlayPolicy {
 
     /** True when the url's target (after any `?url=` wrapper) is an HLS playlist path. */
     private fun hlsTarget(url: String): Boolean {
-        val inner = com.chitram.app.resolve.MultiMoviesResolver.unwrap(url)
+        val inner = com.chitram.app.resolve.shared.SourceKey.unwrap(url)
         val path = runCatching { java.net.URI(inner).path }.getOrNull() ?: inner.substringBefore('?')
         return path.endsWith(".m3u8", ignoreCase = true)
     }

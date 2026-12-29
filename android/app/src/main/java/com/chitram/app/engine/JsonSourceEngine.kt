@@ -341,6 +341,16 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         states[rec.id]?.takeIf { it.sourceText == text } ?: Capabilities.State(text).also { states[rec.id] = it }
     }
 
+    /**
+     * The host this engine healed [rec] to: a proven move of its base (hosts.followMove), else the
+     * listed host that last gave the page (hosts.walk). Null while the record's own base works, and
+     * for a record whose source changed since. The app reports it to our server after a good play.
+     */
+    fun healedHost(rec: EngineRecord): String? {
+        val st = synchronized(states) { states[rec.id]?.takeIf { it.sourceText == rec.source.toString() } } ?: return null
+        return st.moved ?: st.walked
+    }
+
     internal class Answer(val status: Int, val text: String, val bytes: ByteArray?, val retryAfter: String?, val url: String = "") {
         /** Wave 2: the address asked (W24 fallback) and the relay host that answered (W26), when known. */
         var asked: String? = null

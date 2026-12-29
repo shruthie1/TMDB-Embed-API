@@ -8,7 +8,6 @@ import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
 import com.chitram.app.resolve.Resolved
-import com.chitram.app.resolve.VidoutResolver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -162,22 +161,11 @@ object Wave1Replay {
         }
     }
 
-    /** The app's compiled VIDOUT resolver (old path), with the record's config section. */
-    fun runVidout(c: Cassette, config: JsonObject?, t: EngineTitle): Ran {
-        val rp = Replay(c)
-        val cfg = com.chitram.app.resolve.VidoutConfig(
-            enabled = config?.str("enabled") != "false",
-            base = config?.str("base") ?: VidoutResolver.ORIGIN,
-            catalogue = config?.str("catalogue") ?: VidoutResolver.CATALOGUE,
-            userAgent = config?.str("userAgent") ?: VidoutResolver.UA,
-        )
-        return try {
-            val rows = runBlocking { VidoutResolver(rp.client).resolveAll(t.type, t.tmdbId, t.season, t.episode, cfg = cfg) }
-            Ran(if (rows.isEmpty()) "notListed" else "rows", null, rows.map(::project), rp.requests, rp.misses)
-        } catch (e: Throwable) {
-            Ran("failed", e.message ?: e.javaClass.simpleName, emptyList(), rp.requests, rp.misses)
-        }
-    }
+    /** The saved answer of the app's former compiled VIDOUT resolver (old path) for [case] (SavedRows). */
+    fun savedVidout(suite: String, case: String): Ran = ran(SavedRows.load(suite, case))
+
+    /** A saved compiled answer as a [Ran], projected as the engine side is. */
+    fun ran(s: SavedRows.Saved) = Ran(s.outcome, s.message, s.rows.map { project(it.r) }, s.requests, s.misses)
 
     /** Old against new: what the new path lost (each must be empty) and gained. */
     class Diff(old: Ran, new: Ran) {

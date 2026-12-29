@@ -1,20 +1,22 @@
 package com.chitram.app.engine.hooks
 
 import com.chitram.app.engine.Grammar
-import com.chitram.app.resolve.HubcloudResolver
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.security.MessageDigest
 
 /**
  * Decode root hook "sealedPage" (Node providers/types/hooks/sealedPage.js, lib/media/sealedPage.js,
  * lib/media/sealCipher.js). Reads a player page whose stream list is published plain (v1) or
  * sealed in payload.k (v2), with URLs that may be XOR-sealed with a page key (`pa!~`).
- * The proof of work, keystream and URL unsealing are the app's own (HubcloudResolver).
+ * The proof of work, keystream and URL unsealing are below ([proofOfWork], [keystreamXor], [decodeUrl], [safeUrl]).
  *
  * root: { play, sealKey } (script extract names). Secrets are read only when a stream needs
  * the seal. Value: { sources: [{ url, label, thumbs }], relays, runtimeMinutes }.
@@ -103,13 +105,13 @@ object SealedPage : RootHook("player page with plain or sealed (proof of work + 
 
     /** Node publicUrl: https, no user or password, a public host; the WHATWG href. */
     private fun publicUrl(v: String?): String? =
-        v?.takeIf { s -> s.none { it <= ' ' || it == '\u007f' } && HubcloudResolver.safeUrl(s) }?.let(Grammar::httpsUrl)
+        v?.takeIf { s -> s.none { it <= ' ' || it == '\u007f' } && safeUrl(s) }?.let(Grammar::httpsUrl)
 
-    /** Node unseal: a `pa!~` value XOR-opened with the page key (HubcloudResolver.decodeUrl), then [publicUrl]. */
+    /** Node unseal: a `pa!~` value XOR-opened with the page key ([decodeUrl]), then [publicUrl]. */
     private fun unseal(v: String?, key: String?): String? {
         if (v == null || v.length > 16_384) return null
         if (v.startsWith("pa!~") && (key == null || key.any { it.code !in 0x20..0x7e })) return null
-        return publicUrl(HubcloudResolver.decodeUrl(v, key))
+        return publicUrl(decodeUrl(v, key))
     }
 
     private fun thumbs(vtt: String?, sprite: String?, key: String?): JsonObject? {
@@ -134,10 +136,10 @@ object SealedPage : RootHook("player page with plain or sealed (proof of work + 
         val cipher = runCatching { java.util.Base64.getDecoder().decode(b) }.getOrNull()?.takeIf { it.isNotEmpty() && it.size <= MAX_CIPHER_BYTES }
             ?: throw HookError("$label payload ciphertext invalid")
         val limit = minOf(if (cap != null) minOf(m, cap) else m, POW_CAP)
-        val n = HubcloudResolver.proofOfWork(s, c, limit) ?: throw HookError("$label proof of work not found")
+        val n = proofOfWork(s, c, limit) ?: throw HookError("$label proof of work not found")
         for (secret in keys) {
             val keyBytes = MessageDigest.getInstance("SHA-256").digest("$s:$n:$secret".toByteArray())
-            patches(HubcloudResolver.keystreamXor(keyBytes, cipher))?.let { return it }
+            patches(keystreamXor(keyBytes, cipher))?.let { return it }
         }
         throw HookError("$label seal secret rejected")
     }
@@ -183,5 +185,65 @@ object SealedPage : RootHook("player page with plain or sealed (proof of work + 
             }
         }
         return if (urls > 0) Sealed(streams, videoUrl, relays, vtt, sprite) else null
+    }
+
+    /** The counter 0..[max] whose SHA-256 of [salt] + counter is [target] (hex), checked for cancellation every 4096 hashes. */
+    internal suspend fun proofOfWork(salt: String, target: String, max: Long): Long? {
+        val want = ByteArray(32) { i -> target.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        val prefix = salt.toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256")
+        val context = currentCoroutineContext()
+        var i = 0L
+        while (i <= max) {
+            if (i and 0xFFF == 0L) context.ensureActive()
+            digest.update(prefix)
+            digest.update(i.toString().toByteArray())
+            if (digest.digest().contentEquals(want)) return i
+            i++
+        }
+        return null
+    }
+
+    /** [input] XOR a SHA-256(key + 4-byte big-endian block counter) keystream. */
+    internal fun keystreamXor(key: ByteArray, input: ByteArray): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val out = ByteArray(input.size)
+        var block = 0
+        while (block * 32 < input.size) {
+            digest.update(key)
+            digest.update(byteArrayOf((block ushr 24).toByte(), (block ushr 16).toByte(), (block ushr 8).toByte(), block.toByte()))
+            val stream = digest.digest()
+            for (j in 0 until 32) { val at = block * 32 + j; if (at >= input.size) break; out[at] = (input[at].toInt() xor stream[j].toInt()).toByte() }
+            block++
+        }
+        return out
+    }
+
+    /** A `pa!~` value XOR-opened with the page [key] (else the value as is), when the result is a URL. */
+    internal fun decodeUrl(value: String?, key: String?): String? {
+        if (value == null || value.length > 16_384) return null
+        val decoded = if (value.startsWith("pa!~")) {
+            if (key.isNullOrEmpty() || key.length > 256 || !Regex("[A-Za-z0-9_-]+").matches(value.substring(4))) return null
+            val bytes = runCatching { java.util.Base64.getUrlDecoder().decode(value.substring(4)) }.getOrNull() ?: return null
+            if (bytes.size > 8192) return null
+            String(ByteArray(bytes.size) { i -> (bytes[i].toInt() xor key[i % key.length].code).toByte() }, Charsets.UTF_8)
+        } else value
+        if (decoded.length > 8192 || decoded.any { it <= ' ' || it == '\u007f' }) return null
+        return decoded.takeIf { it.toHttpUrlOrNull() != null }
+    }
+
+    /**
+     * https, no user, password or fragment, a public host name. [testBase]: a local http fixture
+     * origin (localhost or 127.0.0.1, any port) a test injects; null in the app.
+     */
+    internal fun safeUrl(value: String, testBase: String? = null): Boolean {
+        val url = value.toHttpUrlOrNull() ?: return false
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null) return false
+        val fixture = testBase?.toHttpUrlOrNull()
+        if (fixture != null && fixture.scheme == "http" && fixture.host in setOf("localhost", "127.0.0.1") && url.scheme == fixture.scheme && url.host == fixture.host) return true
+        if (url.scheme != "https") return false
+        val host = url.host.lowercase()
+        return host.contains('.') && !Regex("[0-9.]+").matches(host) && !host.contains(':') &&
+            host != "localhost" && !listOf(".localhost", ".local", ".internal", ".lan").any(host::endsWith)
     }
 }

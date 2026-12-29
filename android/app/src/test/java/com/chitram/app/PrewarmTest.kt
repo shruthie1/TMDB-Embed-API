@@ -4,10 +4,8 @@ import com.chitram.app.data.Api
 import com.chitram.app.data.CodecSupport
 import com.chitram.app.data.MemoryKeyValue
 import com.chitram.app.data.Source
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.NetmirrorResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ResolveConfig
@@ -59,10 +57,10 @@ class PrewarmTest {
 
     /** Records every request; the local MockWebServer answers for real, every other host 404s. */
     private val client = OkHttpClient.Builder().addInterceptor(Interceptor { ch ->
-        val u = ch.request().url
+        val u = MockVidbolt.toMock(ch.request(), server).url
         hits += "${u.host}${u.encodedPath}"
         if (down) throw java.net.UnknownHostException(u.host)
-        if (u.host == "127.0.0.1" || u.host == "localhost") ch.proceed(ch.request())
+        if (u.host == "127.0.0.1" || u.host == "localhost") MockVidbolt.proceed(ch, server)
         else Response.Builder().request(ch.request()).protocol(Protocol.HTTP_1_1).code(404).message("fake").body("".toResponseBody()).build()
     }).build()
 
@@ -70,15 +68,16 @@ class PrewarmTest {
     private lateinit var mm: String
 
     @Before fun setup() {
-        MultiMoviesResolver.resetServerState()
-        // These tests drive the compiled VidBolt resolver (mock origin); with MULTIMOVIES in ENGINE_MAY_TAKE the shipped
-        // engine record would take over, so no engine records are served here. The engine path: VidboltEngineReplayTest.
-        com.chitram.app.engine.EngineRecords.use(kotlinx.serialization.json.JsonArray(emptyList()))
+        com.chitram.app.engine.PhasedRun.clearState()
+        // The shipped records run on the engine; VidBolt's host is the mock (MockVidbolt), every other host 404s.
+        com.chitram.app.engine.EngineRecords.use(null)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
+                if (MockVidbolt.isPage(path)) return MockResponse().setBody(MockVidbolt.PAGE)
+                if (path.startsWith("/api/resolve") && path.contains("only=")) return MockResponse().setBody(MockVidbolt.EMPTY)
                 if (path.startsWith("/api/resolve")) return MockResponse().setBody(
-                    """{"stream":{"server":"x","sources":[{"url":"$mm/hi.m3u8","kind":"hls","quality":"1080p","language":"Hindi"},{"url":"$mm/te.m3u8","kind":"hls","quality":"1080p","language":"Telugu"}]}}""")
+                    """{"stream":{"server":"x","sources":[{"url":"${MockVidbolt.ORIGIN}/hi.m3u8","kind":"hls","quality":"1080p","language":"Hindi"},{"url":"${MockVidbolt.ORIGIN}/te.m3u8","kind":"hls","quality":"1080p","language":"Telugu"}]}}""")
                 if (path == "/hi.m3u8" || path == "/te.m3u8") return MockResponse().setBody(Fixtures.read("multimovies/rrr-bridge-telugu.m3u8"))
                 return MockResponse().setResponseCode(404)
             }
@@ -92,8 +91,6 @@ class PrewarmTest {
         val hosts = HostBook(kv)
         od = OnDeviceResolver(
             api, store, MappleResolver(client, hosts, kv), VaplayerResolver(client, hosts) { null },
-            castle = CastleResolver(client, hosts = hosts),
-            multimovies = MultiMoviesResolver(client, origin = mm),
             netmirror = NetmirrorResolver(client, now = { clock }),
             offline = { offline },
         ) { clock }

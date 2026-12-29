@@ -6,8 +6,6 @@ import com.chitram.app.engine.EngineResult
 import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
-import com.chitram.app.resolve.MultiMoviesConfig
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.Resolved
 import kotlinx.coroutines.CoroutineScope
@@ -65,17 +63,10 @@ object VidboltCaseRun {
         val notes = mutableListOf<String>()
 
         var refused: String? = null
-        var resolver: MultiMoviesResolver? = null
-        var lateScope: CoroutineScope? = null
         var engine: JsonSourceEngine? = null
         var rec: com.chitram.app.engine.EngineRecord? = null
-        if (side == "compiled") {
-            MultiMoviesResolver.resetServerState()
-            lateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val bases = (cfg["bases"] as? JsonArray)?.map { (it as JsonPrimitive).content } ?: MultiMoviesConfig().bases
-            val path = (cfg["resolvePath"] as? JsonPrimitive)?.contentOrNull ?: MultiMoviesConfig().resolvePath
-            resolver = MultiMoviesResolver(rp.client, config = { MultiMoviesConfig(bases = bases, resolvePath = path) }, now = clock::now, lateScope = lateScope)
-        } else {
+        require(side == "engine") { "only the engine side runs; the compiled side is saved (SavedRows)" }
+        run {
             when (val c = SourceSpec.check(record)) {
                 is Checked.Ok -> rec = c.record
                 is Checked.Invalid -> refused = "refused: " + c.errors.take(3).joinToString("; ").take(200)
@@ -93,11 +84,10 @@ object VidboltCaseRun {
         for ((i, c) in calls.withIndex()) {
             val ph = "c${i + 1}"
             val adv = (c["advanceMs"] as? JsonPrimitive)?.longOrNull ?: 0L
-            if (adv > 0) { clock.offset += adv; if (side == "compiled") shiftCompanion(adv) }
+            if (adv > 0) clock.offset += adv
             (c["heal"] as? JsonObject)?.let { h ->
                 val f = (h["field"] as JsonPrimitive).content
                 synchronized(cfg) { cfg[f] = h["value"]!! }
-                if (side == "compiled") notes += "$ph heal $f: compiled has no such setting"
             }
             val server = (c["server"] as? JsonPrimitive)?.content ?: "multimovies"
             val type = if ((c["type"] as? JsonPrimitive)?.content == "tv") "tv" else "movie"
@@ -109,20 +99,12 @@ object VidboltCaseRun {
             val out: JsonObject = when {
                 server != "multimovies" -> phase(ph, "skipped", "server $server (not on the device)", emptyList())
                 refused != null -> phase(ph, "refused", refused, emptyList())
-                side == "compiled" -> compiled(resolver!!, ph, i, type, id, season, episode, late, healed)
                 else -> engineRun(engine!!, rec!!, ph, i, EngineTitle(type, id, season, episode), late, healed)
             }
             phases += JsonObject(out + ("ms" to JsonPrimitive(System.currentTimeMillis() - t0)) +
                 ("refresh" to JsonPrimitive((c["refresh"] as? JsonPrimitive)?.contentOrNull != "false")))
             val wait = (c["waitMs"] as? JsonPrimitive)?.longOrNull ?: 0L
             if (wait > 0) Thread.sleep(wait)
-        }
-        // Late asks and their row builds run on past the last call (cap: lateAskMs plus a master).
-        lateScope?.let { s ->
-            val job = s.coroutineContext[Job]!!
-            val done = runBlocking { withTimeoutOrNull(30_000) { job.children.forEach { it.join() }; true } } ?: false
-            if (!done) notes += "late work still running after 30 s: cancelled"
-            s.cancel()
         }
         if (engine != null && !runBlocking { com.chitram.app.engine.PhasedRun.awaitLate(30_000) }) notes += "engine late work still running after 30 s"
         val withLate = phases.mapIndexed { i, p ->
@@ -143,23 +125,7 @@ object VidboltCaseRun {
         put("phase", ph); put("outcome", outcome); put("message", message?.take(200)); put("rows", JsonArray(rows))
     }
 
-    /** As OnDevice.resolveMultiMovies calls it: budget 15 s, outer backstop 2 s more, onLate and onHealed kept. */
-    private fun compiled(m: MultiMoviesResolver, ph: String, i: Int, type: String, id: Long, s: Int, e: Int,
-                         late: ConcurrentHashMap<Int, MutableList<JsonObject>>, healed: ConcurrentHashMap<Int, Boolean>): JsonObject = try {
-        val r = runBlocking {
-            withTimeoutOrNull(OnDeviceResolver.MULTIMOVIES_BUDGET_MS + 2_000) {
-                m.resolveAll(type, id, s, e, null, budgetMs = OnDeviceResolver.MULTIMOVIES_BUDGET_MS,
-                    onLate = { rows -> late.getOrPut(i) { java.util.Collections.synchronizedList(mutableListOf()) }.addAll(rows.map { row(it, late = true) }) },
-                    onHealed = { _, _ -> healed[i] = true })
-            }
-        }
-        if (r == null) phase(ph, "failed", "budget ${OnDeviceResolver.MULTIMOVIES_BUDGET_MS}ms spent", emptyList())
-        else phase(ph, if (r.isEmpty()) "notListed" else "rows", null, r.map { row(it) })
-    } catch (x: Throwable) {
-        phase(ph, "failed", x.message ?: x.javaClass.simpleName, emptyList())
-    }
-
-    /** As the compiled side: this call's late rows (onLate) and healed mark (onHealed) are kept with the call. */
+    /** This call's late rows (onLate) and healed mark (onHealed) are kept with the call. */
     private fun engineRun(engine: JsonSourceEngine, rec: com.chitram.app.engine.EngineRecord, ph: String, i: Int, t: EngineTitle,
                           late: ConcurrentHashMap<Int, MutableList<JsonObject>>, healed: ConcurrentHashMap<Int, Boolean>): JsonObject {
         val r = try { runBlocking { engine.resolve(rec, t,
@@ -174,7 +140,7 @@ object VidboltCaseRun {
     }
 
     fun row(r: Resolved, late: Boolean = false): JsonObject = buildJsonObject {
-        put("key", MultiMoviesResolver.masterKey(r.url))
+        put("key", com.chitram.app.resolve.shared.SourceKey.of(r.url))
         put("url", r.url)
         put("label", r.label)
         put("qualities", buildJsonArray { (listOfNotNull(r.quality) + r.levels.mapNotNull { it.quality }).distinct().ifEmpty { listOf("Auto") }.forEach { add(JsonPrimitive(it)) } })
@@ -184,20 +150,6 @@ object VidboltCaseRun {
         put("progressive", r.progressive); put("dash", r.dash); put("sinks", r.segmentRefused); put("incomplete", r.incomplete); put("late", late)
     }
 
-    /**
-     * advanceMs for the compiled side: its 429 cooldown, server-list age and per-server hours read
-     * System.currentTimeMillis() (no clock seam), so the stored times move back instead.
-     */
-    private fun shiftCompanion(ms: Long) {
-        val k = MultiMoviesResolver::class.java
-        fun f(n: String) = k.getDeclaredField(n).apply { isAccessible = true }
-        val tu = f("throttledUntil"); val v = tu.getLong(null); if (v > 0) tu.setLong(null, v - ms)
-        val sl = f("serverList"); (sl.get(null) as? Pair<*, *>)?.let { sl.set(null, Pair(it.first, (it.second as Long) - ms)) }
-        val map = f("health").get(null) as java.util.HashMap<*, *>
-        synchronized(map) {
-            map.values.forEach { h -> val u = h!!.javaClass.getDeclaredField("until").apply { isAccessible = true }; val x = u.getLong(h); if (x > 0) u.setLong(h, x - ms) }
-        }
-    }
 }
 
 /**

@@ -8,8 +8,8 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * Engine 3 `extract: { from: "script", names }` (engine3 SPEC 2.7): values a page sets
  * as `window.NAME = {...}` or `window.NAME = "..."`. Twin of Node lib/media/pageScript.js.
- * The one copy of the page script reader (fault 6). HubcloudResolver.payload and sealKey call [firstObject]
- * and [firstString]: they take the first assignment of their kind, as before.
+ * The one copy of the page script reader (fault 6). [firstObject] and [firstString] take the first
+ * assignment of their kind.
  */
 object PageScript {
     /** An object nested deeper than [MAX_DEPTH]: the answer's shape changed. */
@@ -48,14 +48,14 @@ object PageScript {
 
     /**
      * The first `window.NAME = {...}` object, skipping earlier assignments of another kind
-     * (HubcloudResolver.payload's rule, kept as it was). Throws [TooDeep] past 64.
+     * Throws [TooDeep] past 64.
      */
     fun firstObject(text: String, name: String): JsonElement? {
         val m = Regex("\\bwindow\\." + Regex.escape(name) + "\\s*=\\s*\\{").find(text) ?: return null
         return objectAt(text, m.range.last)
     }
 
-    /** The first `window.NAME = "..."` string, skipping earlier assignments of another kind (HubcloudResolver.sealKey's rule). */
+    /** The first `window.NAME = "..."` string, skipping earlier assignments of another kind. */
     fun firstString(text: String, name: String): JsonPrimitive? {
         // The whole string is part of the match: an unclosed string is skipped for a later one, as before.
         val m = Regex("\\bwindow\\." + Regex.escape(name) + "\\s*=\\s*(" + STRING.pattern + ")").find(text) ?: return null

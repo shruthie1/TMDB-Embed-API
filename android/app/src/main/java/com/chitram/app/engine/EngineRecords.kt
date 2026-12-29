@@ -43,9 +43,18 @@ object EngineRecords {
      * as current). Not a list (missing, broken): the shipped records. Never throws.
      */
     fun use(list: JsonElement?, version: Int? = null) {
+        val (ok, skipped) = checked(entries(list, version))
+        records = ok
+        skips = skipped
+    }
+
+    /** The records [use] would run for this list and [version], without changing what runs. Never throws. */
+    fun select(list: JsonElement?, version: Int? = null): List<EngineRecord> = checked(entries(list, version)).first
+
+    private fun entries(list: JsonElement?, version: Int?): List<JsonObject> {
         val served = (list as? JsonArray)?.mapNotNull { it as? JsonObject }
         val newer = version == null || version >= com.chitram.app.data.ShippedEngineRecords.VERSION
-        run(if (served == null) shipped else pick(served, shipped, newer))
+        return if (served == null) shipped else pick(served, shipped, newer)
     }
 
     /**
@@ -92,7 +101,7 @@ object EngineRecords {
     private fun secretsRunHere(src: JsonObject?): Boolean =
         src?.containsKey("secrets") != true || (JsonSourceEngine.versionOf(src) >= 3 && EngineSecrets.allPublic(src))
 
-    private fun run(list: List<JsonObject>) {
+    private fun checked(list: List<JsonObject>): Pair<List<EngineRecord>, Map<String, String>> {
         val ok = ArrayList<EngineRecord>()
         val skipped = LinkedHashMap<String, String>()
         for (entry in list) {
@@ -129,8 +138,7 @@ object EngineRecords {
             skipped[id] = why
             if (logged.add("$id|$why")) runCatching { log("[engine] skip $id: $why") }
         }
-        records = ok
-        skips = skipped
+        return ok to skipped
     }
 
     /** Records the device runs: resolveOn device or both, state on, surfaces.apk true. */

@@ -5,7 +5,6 @@ import com.chitram.app.data.MemoryKeyValue
 import com.chitram.app.data.Source
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.StreamCache
@@ -40,13 +39,36 @@ class MmHealCacheTest {
     private val codecs = CodecSupport { _, _ -> null }
     private val clock = AtomicLong(1_000_000_000_000L)
 
-    @Before fun fresh() = MultiMoviesResolver.resetServerState()
-    @After fun stop() { runCatching { server.shutdown() } }
+    @Before fun fresh() { com.chitram.app.engine.PhasedRun.clearState(); com.chitram.app.engine.EngineRecords.use(shortPhase(), com.chitram.app.data.ShippedEngineRecords.VERSION) }
+    /** The served config sets these for the whole process (ResolveConfigStore): put each back so later tests see the shipped state. */
+    @After fun stop() {
+        runCatching { server.shutdown() }; com.chitram.app.engine.PhasedRun.clearState(); com.chitram.app.engine.EngineRecords.use(null)
+        com.chitram.app.data.ProviderRecords.use(com.chitram.app.data.ProviderRecords.SHIPPED); com.chitram.app.engine.ServedConfig.use("{}")
+        com.chitram.app.data.Lift.use(emptyMap())
+    }
 
-    private val config = """{"version":7,"mapple":{"enabled":false},"vaplayer":{"enabled":false},"routes":{"mapple":{"apk":"off"},"vaplayer":{"apk":"off"}}}"""
+    /** The shipped records; multimovies (VidBolt) with a 300 ms phase and a 3 s late window, as the compiled resolver was tested. */
+    private fun shortPhase(): kotlinx.serialization.json.JsonArray {
+        val list = com.chitram.app.data.ShippedEngineRecords.LIST.map { kotlinx.serialization.json.Json.parseToJsonElement(it) as kotlinx.serialization.json.JsonObject }
+        return kotlinx.serialization.json.JsonArray(list.map { e ->
+            if ((e["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content != mm) e else {
+                val src = e["source"] as kotlinx.serialization.json.JsonObject
+                val sv = src["sources"] as kotlinx.serialization.json.JsonObject
+                val phased = kotlinx.serialization.json.JsonObject(mapOf("stepMs" to kotlinx.serialization.json.JsonPrimitive(300), "reserveMs" to kotlinx.serialization.json.JsonPrimitive(0), "lateMs" to kotlinx.serialization.json.JsonPrimitive(3000)))
+                kotlinx.serialization.json.JsonObject(e + ("source" to kotlinx.serialization.json.JsonObject(src + ("sources" to kotlinx.serialization.json.JsonObject(sv + ("phased" to phased))))))
+            }
+        })
+    }
+
+    /**
+     * The served config. It carries the short-phase records as its `providers` list at the shipped version:
+     * a config the app reads replaces the running records (EngineRecords.use), so a config without them
+     * would put the shipped 12 s phase back.
+     */
+    private val config get() = """{"version":${com.chitram.app.data.ShippedEngineRecords.VERSION},"mapple":{"enabled":false},"vaplayer":{"enabled":false},"routes":{"mapple":{"apk":"off"},"vaplayer":{"apk":"off"}},"providers":${shortPhase()}}"""
 
     private fun sources(vararg s: Pair<String, String?>) =
-        """{"stream":{"server":"x","sources":[${s.joinToString(",") { (p, l) -> """{"url":"$base$p","kind":"hls"${l?.let { ",\"language\":\"$it\"" } ?: ""}}""" }}]}}"""
+        """{"stream":{"server":"x","sources":[${s.joinToString(",") { (p, l) -> """{"url":"${MockVidbolt.ORIGIN}$p","kind":"hls"${l?.let { ",\"language\":\"$it\"" } ?: ""}}""" }}]}}"""
 
     private val genericMaster = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Audio\",DEFAULT=YES,URI=\"a.m3u8\"\n" +
         "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1280x720,AUDIO=\"a\"\nv720.m3u8\n"
@@ -64,7 +86,7 @@ class MmHealCacheTest {
                     path.startsWith("/api/resolve") && "only=bad" in path -> MockResponse().setResponseCode(badCode)
                     path.startsWith("/api/resolve") && "only=" in path -> MockResponse().setBody(sources())
                     path.startsWith("/api/resolve") -> MockResponse().setBody(sources("/a.m3u8" to "English"))
-                    path.startsWith("/movie/") -> MockResponse().setBody("""<script>var c={"servers":[$ids]}</script>""")
+                    path.startsWith("/movie/") -> MockResponse().setBody("""<script>window.__vbTok="tok";var c={"servers":[$ids]}</script>""")
                     path == "/a.m3u8" -> MockResponse().setBody(genericMaster)
                     path == "/late.m3u8" -> if (lateMasterCode == 200) MockResponse().setBody(genericMaster) else MockResponse().setResponseCode(lateMasterCode)
                     else -> MockResponse().setResponseCode(404)
@@ -77,10 +99,10 @@ class MmHealCacheTest {
 
     private fun od(): OnDeviceResolver {
         val kv = MemoryKeyValue()
-        val client = OkHttpClient()
+        val client = OkHttpClient.Builder().addInterceptor { ch -> MockVidbolt.proceed(ch, server) }.build()
+        val engine = com.chitram.app.engine.JsonSourceEngine(client, com.chitram.app.engine.EngineDeps(imdbOf = { _, _ -> null }, runtimeMinutes = { null }, config = { _, _ -> null }))
         return OnDeviceResolver(null, ResolveConfigStore(client, "$base/config", kv), MappleResolver(client, HostBook(kv), kv),
-            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null },
-            multimovies = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 300, lateAskMs = 3_000), cache = cache)
+            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null }, cache = cache, engine = engine)
     }
 
     private val mm = OnDeviceResolver.MULTIMOVIES
@@ -93,12 +115,12 @@ class MmHealCacheTest {
     @Test fun everyUnheardServerAnsweringLaterMakesTheKeptAnswerComplete() = runBlocking {
         serve()
         val first = od().resolveAll(mm, "movie", 21, 0, 0, codecs, "Telugu")
-        assertTrue("the first answer is partial", first.isNotEmpty() && first.all { it.incomplete })
+        assertTrue("the first answer is partial: ${first.map { it.url to it.incomplete }}", first.isNotEmpty() && first.all { it.incomplete })
         val key = StreamCache.key("movie", 21, 0, 0)
         keptWithLate(key)
         withTimeout(5_000) { while (cache.devicePartial(key, mm, "Telugu")) delay(25) }
         val kept = cache.device(key, mm, "Telugu")!!
-        assertEquals(setOf("$base/a.m3u8", "$base/late.m3u8"), kept.map { it.url }.toSet())
+        assertEquals(setOf("${MockVidbolt.ORIGIN}/a.m3u8", "${MockVidbolt.ORIGIN}/late.m3u8"), kept.map { it.url }.toSet())
         assertTrue("no row stays incomplete", kept.none { it.incomplete })
         assertTrue("Telugu label kept", kept.single { "late.m3u8" in it.url }.languages.contains("Telugu"))
         // The slot keeps the partial answer's end (5 min), not a new 30 min one.

@@ -1,7 +1,6 @@
 package com.chitram.app
 
 import com.chitram.app.engine.JsonSourceEngine
-import com.chitram.app.resolve.HubcloudResolver
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.net.InetAddress
@@ -31,9 +30,4 @@ class EngineAddressGuardTest {
             assertEquals(ip, true, public(ip))
     }
 
-    @Test fun hubcloudPredicateIsUnchanged() {
-        // HubCloud's own guard (HubcloudResolver.kt:56) keeps its rules: a host it allowed before is still allowed.
-        for (ip in listOf("100.64.0.1", "198.18.0.1", "192.0.0.1", "240.0.0.1", "8.8.8.8"))
-            assertEquals(ip, false, HubcloudResolver.privateAddress(InetAddress.getByName(ip)))
-    }
 }

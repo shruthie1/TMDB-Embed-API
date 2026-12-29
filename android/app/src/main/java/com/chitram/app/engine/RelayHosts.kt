@@ -8,8 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * Engine 3 `hosts.relays` / `hosts.badHostMs` (engine3 SPEC 2.5): the same master path asked
  * on relay hosts, bad hosts skipped for a while, the last good host first. Twin of Node
- * lib/media/relayHosts.js. The one copy of the host order rules: HubcloudResolver's
- * hostOrder / hostWorked / hostFailed call [order], [markGood] and [markBad] (fault 6).
+ * lib/media/relayHosts.js. The one copy of the host order rules (fault 6).
  *
  * The engine's state lives in [Capabilities.State] (one per record id, per engine instance;
  * map of 64, engine time EngineDeps.now in ms).
@@ -17,8 +16,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 object RelayHosts {
     /**
      * Host health kept between titles: host origin -> until (in the caller's clock), and the
-     * last good host. The engine keeps one per record ([Capabilities.State]); HubcloudResolver
-     * keeps its own (fault 6: one copy of the host order rules).
+     * last good host. The engine keeps one per record ([Capabilities.State]).
      */
     open class Book {
         /** host origin -> until; at most [BAD_MAX] (or the caller's max). */
@@ -100,7 +98,7 @@ object RelayHosts {
     /**
      * The host failed: marked bad for [ms] (map of 64, oldest dropped), or until the later end
      * already set (SPEC 10 R8: a repeat mark never shortens); last good cleared when it is that host
-     * and [clearGood]. [ms] is in the unit of [now]. [max]: the map size (HubcloudResolver keeps 32).
+     * and [clearGood]. [ms] is in the unit of [now]. [max]: the map size.
      */
     fun markBad(state: Book, host: String, ms: Long, now: Long, max: Int = BAD_MAX, clearGood: Boolean = true) = synchronized(state) {
         val had = state.badHosts.remove(host)

@@ -7,7 +7,6 @@ import com.chitram.app.data.RawStream
 import com.chitram.app.data.Source
 import com.chitram.app.data.StreamsResponse
 import com.chitram.app.player.StartRace
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.FileTags
 import com.chitram.app.resolve.ResolveConfig
 import kotlinx.coroutines.runBlocking
@@ -121,9 +120,6 @@ class V165LangTest {
         assertEquals("mp4-tag", tags.source)
     }
 
-    @Test fun castleApiLabelsDropNonLanguageWords() {
-        assertEquals(listOf("Hindi", "Telugu"), CastleResolver.labels(listOf("Hindi", "Ost", "Telugu", "OST")))
-    }
 
     // ---- item 6: untagged providers are left alone -----------------------------------
 

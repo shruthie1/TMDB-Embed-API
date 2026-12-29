@@ -1,8 +1,6 @@
 package com.chitram.app
 
 import com.chitram.app.data.MemoryKeyValue
-import com.chitram.app.resolve.CastleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.ResolveConfig
 import com.chitram.app.resolve.ResolveConfigStore
 import kotlinx.coroutines.runBlocking
@@ -98,9 +96,9 @@ class ResolveConfigTest {
 
     @Test fun oldDocGetsNewSectionDefaults() {
         val cfg = ResolveConfig.parse("""{"version":1,"mapple":{"bases":["https://mapple.fun"]},"vaplayer":{},"netmirror":{}}""")
-        assertEquals(CastleResolver.BASE, cfg.castletv.bases.first())
+        assertEquals("https://api.hlowb.com", cfg.castletv.bases.first())
         assertEquals("T!BgJB", cfg.castletv.keySuffix)
-        assertEquals(MultiMoviesResolver.ORIGIN, cfg.multimovies.bases.first())
+        assertEquals("https://vidbolt.xyz", cfg.multimovies.bases.first())
         assertEquals("/api/resolve", cfg.multimovies.resolvePath)
         assertTrue(cfg.routes.isEmpty())
     }
@@ -117,9 +115,9 @@ class ResolveConfigTest {
             "routes":{"castletv":{"web":"direct","apk":"device"},"vaplayer":{"apk":"on-device"},"mapple":{"apk":"none"},
                       "vidrock":{"apk":"fast"},"showsst":"proxy","multimovies":{"apk":"direct"}},
             "unknownProvider":{"bases":["https://y"]}}""")
-        assertEquals(listOf(CastleResolver.BASE), cfg.castletv.bases)
+        assertEquals(listOf("https://api.hlowb.com"), cfg.castletv.bases)
         assertEquals("T!BgJB", cfg.castletv.keySuffix)
-        assertEquals(MultiMoviesResolver.ORIGIN, cfg.multimovies.bases.first())
+        assertEquals("https://vidbolt.xyz", cfg.multimovies.bases.first())
         assertEquals("/api/resolve", cfg.multimovies.resolvePath)
         assertEquals(mapOf("castletv" to "device", "vaplayer" to "device", "mapple" to "off", "multimovies" to "direct"), cfg.routes)
     }
@@ -128,8 +126,8 @@ class ResolveConfigTest {
         val f = listOf("../../routes/resolve-config.json", "../routes/resolve-config.json", "routes/resolve-config.json")
             .map { java.io.File(it) }.firstOrNull { it.exists() } ?: return
         val cfg = ResolveConfig.parse(f.readText())
-        assertEquals(CastleResolver.BASE, cfg.castletv.bases.first())
-        assertEquals(MultiMoviesResolver.ORIGIN, cfg.multimovies.bases.first())
+        assertEquals("https://api.hlowb.com", cfg.castletv.bases.first())
+        assertEquals("https://vidbolt.xyz", cfg.multimovies.bases.first())
     }
     // ---- review fixes (review-apk-10-12.md) ---------------------------------
 

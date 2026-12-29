@@ -2,23 +2,29 @@ package com.chitram.app
 
 import com.chitram.app.engine.Checked
 import com.chitram.app.engine.EngineDeps
+import com.chitram.app.data.ShippedEngineRecords
 import com.chitram.app.engine.EngineRecord
+import com.chitram.app.engine.EngineRecords
 import com.chitram.app.engine.EngineResult
 import com.chitram.app.engine.EngineTitle
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.Resolved
-import com.chitram.app.resolve.VidriftResolver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -58,16 +64,8 @@ class Wave2ReplayTest {
         r.subtitles.map { "${it.url} ${it.lang}" }.toSet(), r.subtitles.associate { it.url to it.label }, r.levels.map { it.height }.toSet(),
         r.headers, r.videoCodec, r.incomplete)
 
-    private fun runOld(c: Wave1Replay.Cassette, t: EngineTitle): Ran {
-        VidriftResolver.resetHeal()
-        val rp = Wave1Replay.Replay(c)
-        return try {
-            val rows = runBlocking { VidriftResolver(rp.client).resolveAll(t.type, t.tmdbId, t.season, t.episode) }
-            Ran(if (rows.isEmpty()) "notListed" else "rows", null, rows.map(::project), rp.requests, rp.misses)
-        } catch (e: Throwable) {
-            Ran(if (e is com.chitram.app.resolve.SelfImposedSkip) "skip" else "failed", "${e.javaClass.simpleName}: ${e.message}", emptyList(), rp.requests, rp.misses)
-        }
-    }
+    /** The saved answer of the app's former compiled Vidrift resolver for [case] (SavedRows), projected as the engine side is. */
+    private fun runOld(suite: String, case: String): Ran = SavedRows.load(suite, case).let { s -> Ran(s.outcome, s.message, s.rows.map { project(it.r) }, s.requests, s.misses) }
 
     private fun runNew(c: Wave1Replay.Cassette, rec: EngineRecord, t: EngineTitle, runtime: Int? = c.runtime): Ran {
         val rp = Wave1Replay.Replay(c)
@@ -114,7 +112,7 @@ class Wave2ReplayTest {
             n++
             val c = Wave1Replay.Cassette(file)
             val t = titleOf(c)
-            val old = runOld(c, t)
+            val old = runOld(d0.name, case.name)
             val new = runNew(c, rec, t)
             val d = Diff(old, new)
             lost += d.lost
@@ -208,7 +206,7 @@ class Wave2ReplayTest {
             n++
             val c = Wave1Replay.Cassette(file)
             val t = titleOf(c)
-            val old = runOld(c, t)
+            val old = runOld(m.name, case.name)
             val new = runNew(c, rec, t)
             val d = Diff(old, new)
             if (new.outcome == "threw" || old.outcome == "threw") threw++
@@ -255,7 +253,28 @@ class Wave2ReplayTest {
         return client to asked
     }
 
-    /** An empty or failed answer from one source never fails the title while another source answers. */
+    /**
+     * An empty or failed answer from one source never fails the title while another source answers.
+     * Expected: the rows the former compiled VidriftResolver gave on the same fake answers (19aaf9a),
+     * every field this file projects (URL, languages, audio, subtitles and labels, qualities, headers,
+     * codec, incomplete), saved in fixtures/vidrift/sources-expected.json (synthetic addresses only).
+     */
+    private val sourcesExpected: Map<String, List<Row>?> by lazy {
+        val cases = Json.parseToJsonElement(Fixtures.read("vidrift/sources-expected.json")).jsonObject.getValue("cases").jsonObject
+        fun strs(e: kotlinx.serialization.json.JsonElement?) = (e as kotlinx.serialization.json.JsonArray).map { it.jsonPrimitive.content }
+        cases.mapValues { (_, v) ->
+            (v as? kotlinx.serialization.json.JsonArray)?.map { it.jsonObject }?.map { o ->
+                val subs = (o.getValue("subtitles") as kotlinx.serialization.json.JsonArray).map { it.jsonObject }
+                Row(o.getValue("url").jsonPrimitive.content, strs(o["languages"]).toSet(), strs(o["audio"]).toSet(),
+                    subs.map { "${it.getValue("url").jsonPrimitive.content} ${it["lang"]?.jsonPrimitive?.contentOrNull}" }.toSet(),
+                    subs.associate { it.getValue("url").jsonPrimitive.content to it["label"]?.jsonPrimitive?.contentOrNull },
+                    strs(o["levels"]).map { it.toInt() }.toSet(),
+                    o.getValue("headers").jsonObject.mapValues { it.value.jsonPrimitive.content },
+                    o["videoCodec"]?.jsonPrimitive?.contentOrNull, o.getValue("incomplete").jsonPrimitive.boolean)
+            }
+        }
+    }
+
     @Test fun oneEmptySourceDoesNotFailTheTitle() {
         val rec = record()
         val t = EngineTitle("movie", 1)
@@ -264,19 +283,19 @@ class Wave2ReplayTest {
                 "both orion empty" to setOf("/orion/"))) {
             for (status in listOf(200, 404, 503)) {
                 if (name == "none" && status != 200) continue
-                VidriftResolver.resetHeal()
-                val (c1, _) = fakeClient(broken, status)
-                val old = try { runBlocking { VidriftResolver(c1).resolveAll("movie", 1, 0, 0) }.map(::project) } catch (e: Exception) { null }
+                val old = sourcesExpected.getValue("$name|$status")
+                assertNotNull("$name ($status): saved rows exist and the compiled resolver gave rows", old)
                 val (c2, _) = fakeClient(broken, status)
                 val deps = EngineDeps(imdbOf = { _, _ -> null }, runtimeMinutes = { null }, now = { 1_798_361_526_017L }, titleInfo = { _, _ -> null })
                 val r = runBlocking { JsonSourceEngine(c2, deps).resolve(rec, t) }
                 val new = (r as? EngineResult.Rows)?.rows?.map(::project)
-                out.append("$name ($status): old ${old?.size ?: "failed"} rows incomplete=${old?.map { it.incomplete }} langs=${old?.map { it.languages + it.audio }}; " +
+                out.append("$name ($status): old ${old!!.size} rows incomplete=${old.map { it.incomplete }} langs=${old.map { it.languages + it.audio }}; " +
                     "new ${new?.size ?: r.javaClass.simpleName} rows incomplete=${new?.map { it.incomplete }} langs=${new?.map { it.languages + it.audio }}\n")
                 assertNotNull("$name ($status): engine failed the title: $r", new)
-                assertEquals("$name ($status): row count", old?.size, new?.size)
-                assertEquals("$name ($status): incomplete", old?.map { it.incomplete }?.toSet(), new?.map { it.incomplete }?.toSet())
-                val lost = Diff(Ran("rows", null, old.orEmpty(), emptyList(), emptyList()), Ran("rows", null, new.orEmpty(), emptyList(), emptyList()))
+                assertEquals("$name ($status): row count", old.size, new!!.size)
+                assertEquals("$name ($status): incomplete", old.map { it.incomplete }.toSet(), new.map { it.incomplete }.toSet())
+                assertEquals("$name ($status): languages per row", old.map { it.languages + it.audio }, new.map { it.languages + it.audio })
+                val lost = Diff(Ran("rows", null, old, emptyList(), emptyList()), Ran("rows", null, new, emptyList(), emptyList()))
                 assertEquals("$name ($status): lost ${lost.lostRows} ${lost.lostLanguages} ${lost.lostSubtitles} ${lost.lostHeaders}", 0, lost.lost)
             }
         }
@@ -287,13 +306,20 @@ class Wave2ReplayTest {
     @Test fun vidriftSwitchIsTheServedRecord() {
         val e3 = record()
         assertSame("a new app runs the served engine 3 record", e3, OnDeviceResolver.engineFor("vidrift", listOf(e3)))
-        assertNull("no record served: VidriftResolver", OnDeviceResolver.engineFor("vidrift", emptyList<EngineRecord>()))
+        assertNull("no record served: no device rows (our server is the fallback)", OnDeviceResolver.engineFor("vidrift", emptyList<EngineRecord>()))
         val legacy = JsonObject(served().filterKeys { it != "source" })
         assertNull("a legacy record (no source) does not pass as an engine record", (SourceSpec.check(legacy) as? Checked.Ok)?.record?.let { OnDeviceResolver.engineFor("vidrift", listOf(it)) })
         val src = served().getValue("source").jsonObject
         val older = JsonObject(served() + ("source" to JsonObject(src + ("engine" to JsonPrimitive(2)))))
-        val olderRec = (SourceSpec.check(older) as? Checked.Ok)?.record
-        assertNull("an engine 2 source never takes vidrift", olderRec?.let { OnDeviceResolver.engineFor("vidrift", listOf(it)) })
-        assertNotNull(VidriftResolver.BASES)
+        // An engine 2 source is never run for vidrift: the record shipped in the app (engine 3) runs instead,
+        // on the app's own path (EngineRecords picks the served list, engineFor picks the record that runs).
+        val picked = EngineRecords.select(JsonArray(listOf(older)), ShippedEngineRecords.VERSION)
+        val shipped = OnDeviceResolver.engineFor("vidrift", picked)
+        assertNotNull("an engine 2 source falls back to the shipped record", shipped)
+        assertTrue("the fallback is an engine 3 record", JsonSourceEngine.versionOf(shipped!!.source) >= 3)
+        (SourceSpec.check(older) as? Checked.Ok)?.record?.let { olderRec ->
+            val direct = OnDeviceResolver.engineFor("vidrift", listOf(olderRec))
+            assertTrue("a checked engine 2 record also runs as the shipped engine 3 one", direct != null && JsonSourceEngine.versionOf(direct.source) >= 3)
+        }
     }
 }

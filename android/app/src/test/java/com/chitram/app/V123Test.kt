@@ -6,8 +6,6 @@ import com.chitram.app.data.Source
 import com.chitram.app.data.VmHealth
 import com.chitram.app.player.FailPolicy
 import com.chitram.app.player.StartRace
-import com.chitram.app.resolve.CastleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.TitleMatch
 import com.chitram.app.resolve.TsAudio
 import com.chitram.app.resolve.TsAudioSwap
@@ -240,29 +238,7 @@ class V123Test {
 
     // ---- Castle on the device --------------------------------------------------
 
-    @Test fun castleDecryptsLikeTheServer() {
-        // Vector from node crypto (aes-128-cbc, key = iv = base64(key)+"T!BgJB" first 16 bytes).
-        val plain = CastleResolver.decrypt(
-            "JNv2ioMmHQT7BpZ8Jbj07jSHHEL6ssO6WPLObSJaeqedxTVXXibHBr0h1tUBkH5yWx3170SCATtuLe+qNT8fyFTfnV5YTUOvRHm8904av9U=",
-            "azN5Qnl0ZXNGb3JUZXN0",
-        )
-        assertEquals("""{"code":200,"data":{"rows":[{"id":1234567890123456789,"title":"Mirai"}]}}""", plain)
-        // 19-digit ids survive (the server quotes them before JSON.parse).
-        assertEquals("1234567890123456789", CastleResolver.rows(plain).first().id)
-    }
 
-    @Test fun castleGroupsLanguagesByMediaIdentity() {
-        val hits = listOf(
-            CastleResolver.Hit("Hindi", "https://c/hls/abc/720/index_2.m3u8?t=1", "720p"),
-            CastleResolver.Hit("Telugu", "https://c/hls/abc/720/index_7.m3u8?t=2", "720p"),
-            CastleResolver.Hit("Tamil", "https://c/hls/abc/480/index_2.m3u8", "480p"),
-            CastleResolver.Hit("Telugu", "https://c/hls/abc/480/index_3.m3u8", "480p"),
-        )
-        val rows = CastleResolver.group(hits, "Telugu")
-        assertEquals("https://c/hls/abc/720/index_2.m3u8?t=1", rows.first().url)
-        assertEquals(listOf("Telugu", "Hindi"), rows.first().languages)
-        assertEquals(2, rows.size)
-    }
 
     @Test fun titleMatchLikeTheServer() {
         assertEquals(listOf("Pushpa 2: The Rule 2024", "Pushpa 2: The Rule", "Pushpa 2 The Rule", "Pushpa 2"),
@@ -277,65 +253,10 @@ class V123Test {
 
     // ---- MultiMovies on the device ---------------------------------------------
 
-    @Test fun multiMoviesResolvesTeluguFirst() = runBlocking {
-        // The resolver asks the plain /api/resolve plus `only=<server>` for every
-        // VidBolt server in parallel (all-servers fix), so answer by path, not by queue order.
-        MultiMoviesResolver.resetServerState()
-        val server = MockWebServer()
-        val base = server.url("").toString().trimEnd('/')
-        val master = "#EXTM3U\n" +
-            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Hindi\",LANGUAGE=\"hin\",URI=\"a-hin.m3u8\"\n" +
-            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Telugu\",LANGUAGE=\"tel\",URI=\"a-tel.m3u8\"\n" +
-            "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,CODECS=\"avc1.640028,mp4a.40.2\",AUDIO=\"a\"\nv1080.m3u8\n"
-        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
-        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
-                val path = request.path!!
-                paths += path
-                return when {
-                    path == "/api/resolve?type=movie&id=784572" ->
-                        MockResponse().setBody("""{"stream":{"server":"x","sources":[{"url":"$base/m/master.m3u8","kind":"hls","quality":"1080p"}]}}""")
-                    path.startsWith("/api/resolve") -> MockResponse().setBody("""{"stream":null}""")
-                    path == "/m/master.m3u8" -> MockResponse().setBody(master)
-                    else -> MockResponse().setResponseCode(404)
-                }
-            }
-        }
-        val r = MultiMoviesResolver(OkHttpClient(), origin = base).resolve("movie", 784572, 0, 0)!!
-        assertTrue(paths.toString(), "/api/resolve?type=movie&id=784572" in paths)
-        assertEquals("$base/m/master.m3u8", r.url)
-        assertEquals("$base/", r.headers["Referer"])
-        assertEquals(listOf("Hindi", "Telugu"), r.audio.mapNotNull { it.label })
-        assertEquals(1080, r.levels.first().height)
-        server.shutdown()
-    }
 
     // ---- Live, opt-in (CHITRAM_LIVE=1): one Castle chain, one MultiMovies call -
 
-    @Test fun liveCastleMirai() = runBlocking {
-        org.junit.Assume.assumeTrue(System.getenv("CHITRAM_LIVE") == "1")
-        val c = OkHttpClient()
-        val t0 = System.currentTimeMillis()
-        val r = CastleResolver(c).resolve("movie", "Mirai", 2025, 0, 0, "Telugu")
-        println("LIVE castle Mirai in ${System.currentTimeMillis() - t0}ms: ${r?.url?.take(90)} langs=${r?.audio?.map { it.label }} muxed=${r?.muxed} levels=${r?.levels}")
-        assertNotNull(r)
-        // First TS segment: which AAC tracks it carries, and whether the swap plan finds Telugu.
-        val req = { u: String -> okhttp3.Request.Builder().url(u).apply { r!!.headers.forEach { (k, v) -> header(k, v) } }.build() }
-        var url = r!!.url
-        var text = c.newCall(req(url)).execute().use { it.body!!.string() }
-        val variant = text.lines().firstOrNull { it.isNotBlank() && !it.startsWith("#") && it.contains(".m3u8") }
-        if (variant != null) { url = url.toHttpUrl().resolve(variant).toString(); text = c.newCall(req(url)).execute().use { it.body!!.string() } }
-        val seg = text.lines().first { it.isNotBlank() && !it.startsWith("#") }
-        val bytes = c.newCall(req(url.toHttpUrl().resolve(seg).toString())).execute().use { it.body!!.bytes() }
-        println("LIVE castle segment ${bytes.size} bytes, tracks=${TsAudio.probe(bytes)} plan(tel)=${TsAudio.plan(bytes, "tel")}")
-    }
 
-    @Test fun liveMultiMovies() = runBlocking {
-        org.junit.Assume.assumeTrue(System.getenv("CHITRAM_LIVE") == "1")
-        val t0 = System.currentTimeMillis()
-        val r = MultiMoviesResolver(OkHttpClient()).resolve("movie", 1222479, 0, 0)
-        println("LIVE multimovies 1222479 in ${System.currentTimeMillis() - t0}ms: ${r?.url?.take(90)} langs=${r?.audio?.map { it.label }} top=${r?.levels?.firstOrNull()?.height}")
-    }
 }
 
 /** A tiny CastleTV-shaped TS segment: PAT, PMT (H.264 + 5 AAC hin/mal/tam/tel/kan), one packet per PID. */

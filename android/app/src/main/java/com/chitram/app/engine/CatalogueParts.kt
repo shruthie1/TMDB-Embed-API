@@ -54,6 +54,26 @@ object CatalogueParts {
     private fun paths(v: JsonElement?, max: Int = 4): Boolean = v is JsonArray && v.size in 1..max && v.all { path(it) }
     private fun word(v: JsonElement?) = str(v)?.let { WORD.matches(it) } == true
 
+    private val NUMBER = Regex("""^\d+(\.\d+)?$""")
+    private val ISO_DATE = Regex("""^(\d{4})-\d{2}-\d{2}""")
+    private fun utcYear(ms: Long) = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }.get(java.util.Calendar.YEAR)
+
+    /**
+     * A catalogue item's publish time as a year (Node catalogue year): epoch ms, epoch seconds, a
+     * 4-digit year or an ISO date. Outside 1900..now+2 is unknown (null, so the title alone matches):
+     * a format change can never make every film 1970. ISO is read from its date part (minSdk 25 has no java.time).
+     */
+    fun publishYear(raw: String?, now: Long = System.currentTimeMillis()): Int? {
+        val text = raw?.trim().orEmpty()
+        val y: Int? = when {
+            text.isEmpty() -> null
+            text.length == 4 && text.all(Char::isDigit) -> text.toInt()
+            NUMBER.matches(text) -> text.toDouble().toLong().takeIf { it > 0 }?.let { n -> utcYear(if (n < 100_000_000_000L) n * 1000 else n) }
+            else -> ISO_DATE.find(text)?.groupValues?.get(1)?.toInt()
+        }
+        return y?.takeIf { it in 1900..(utcYear(now) + 2) }
+    }
+
     /** True when [source] is a catalogue source: [CatalogueRun] runs it. */
     fun runs(source: JsonObject): Boolean =
         obj(source["session"]) != null && obj(obj(obj(source["find"])?.get("titleSearch"))?.get("catalogue")) != null

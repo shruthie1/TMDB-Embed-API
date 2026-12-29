@@ -91,16 +91,26 @@ class EngineOnDeviceTest {
         assertEquals(listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER), before)
         // An engine present but nothing served: the same list, the same name lookups.
         assertEquals(before, resolver(engine()).names())
-        for (b in builtIns) assertEquals(b, OnDeviceResolver.nameFor(b))
+        // The app's own resolvers keep their names; every other server is a device name only while its record runs.
+        val own = listOf(OnDeviceResolver.MAPPLE, OnDeviceResolver.VAPLAYER, OnDeviceResolver.NETMIRROR)
+        for (b in own) assertEquals(b, OnDeviceResolver.nameFor(b))
+        for (b in builtIns - own.toSet()) assertNull("$b: no record runs, our server is the fallback", OnDeviceResolver.nameFor(b))
         assertNull(OnDeviceResolver.nameFor("fx-files"))
         // A served record that resolves on the server only is not a device provider.
         EngineRecords.use(JsonArray(listOf(record("files-telugu-original-dub", resolveOn = "server"))))
         assertEquals(before, resolver(engine()).names())
         assertNull(OnDeviceResolver.nameFor("fx-files"))
-        // A record may not take over a built-in id.
-        val stolen = JsonObject(record("files-telugu-original-dub").jsonObject + ("id" to JsonPrimitive("vidout")))
+        // A record may not take over one of the app's own resolvers.
+        val stolen = JsonObject(record("files-telugu-original-dub").jsonObject + ("id" to JsonPrimitive("netmirror")))
         EngineRecords.use(JsonArray(listOf(stolen)))
         assertEquals(before, resolver(engine()).names())
+        assertNull(OnDeviceResolver.engineFor("netmirror", EngineRecords.device()))
+        // An engine 1 record served for a shipped engine 3 server is not run: the shipped record runs instead.
+        val older = JsonObject(record("files-telugu-original-dub").jsonObject + ("id" to JsonPrimitive("vidout")))
+        EngineRecords.use(JsonArray(listOf(older)))
+        assertEquals(before + "vidout", resolver(engine()).names())
+        val runs = OnDeviceResolver.engineFor("vidout", EngineRecords.device())
+        assertTrue("the shipped engine 3 vidout record runs", runs != null && JsonSourceEngine.versionOf(runs.source) >= 3)
         assertEquals(requested, emptyList<String>())
     }
 

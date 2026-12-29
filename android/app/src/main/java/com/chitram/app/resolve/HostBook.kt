@@ -169,22 +169,6 @@ class HostBook(private val kv: KeyValue, private val now: () -> Long = System::c
         else android.util.Log.i("Chitram", "[heal] $name ledger fail $failed/$QUARANTINE_AFTER next=+${wait / 60_000}m")
     }
 
-    /** For a resolver with its own host walk (Vidrift): the same ledger. */
-    internal fun walkAllowed(name: String, configured: List<String>): Boolean = ledger(name, configured)?.let { now() >= it.next } ?: true
-    internal fun checkQuarantine(name: String, configured: List<String>) {
-        val led = ledger(name, configured) ?: return
-        if (led.failed >= QUARANTINE_AFTER && now() < led.next) throw HealQuarantined(name, led.next - now())
-    }
-    internal fun healPassed(name: String) {
-        if (readLedger(name) == null) return
-        kv.put(ledgerKey(name), null)
-        android.util.Log.i("Chitram", "[heal] $name verified ok")
-    }
-    internal fun healFailed(name: String, configured: List<String>) {
-        if (!walkAllowed(name, configured)) return
-        recordFailedHeal(name, configured, (ledger(name, configured)?.failed ?: 0) + 1)
-    }
-
     private fun listId(configured: List<String>, pathsId: String = "") =
         (configured.joinToString(",") { it.trimEnd('/') } + if (pathsId.isEmpty()) "" else "#$pathsId").hashCode().toString(16)
     private fun ledgerKey(name: String) = "resolve.heal.$name"

@@ -127,7 +127,7 @@ class CatalogueRun(client: OkHttpClient, private val deps: EngineDeps) {
         fun unwrap(v: JsonElement?): JsonElement? = if (unwrapName != null && obj(v)?.get(unwrapName) is JsonObject) obj(v)!![unwrapName] else v
         fun rowsOf(root: JsonElement): List<Row> = list(Grammar.at(unwrap(root), str(ts["list"]))).mapNotNull { o ->
             val id = idPaths.firstNotNullOfOrNull { text(Grammar.at(o, it)) } ?: return@mapNotNull null
-            Row(id, text(Grammar.at(o, str(ts["title"]))) ?: text(o["name"]) ?: "", yearPath?.let { com.chitram.app.resolve.CastleResolver.publishYear(text(Grammar.at(o, it))) },
+            Row(id, text(Grammar.at(o, str(ts["title"]))) ?: text(o["name"]) ?: "", yearPath?.let { CatalogueParts.publishYear(text(Grammar.at(o, it))) },
                 (Grammar.at(o, countriesPath) as? JsonArray).orEmpty().mapNotNull { text(it)?.trim()?.takeIf(String::isNotEmpty) })
         }
         suspend fun search(word: String): List<Row> {

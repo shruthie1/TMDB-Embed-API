@@ -36,8 +36,10 @@ class VidboltEngineReplayTest {
                 budget.acquire(w)
                 try {
                     val c = VidboltReplay.cassette(d); val s = VidboltReplay.spec(d)
-                    val runs = listOf("compiled", "compiled", "engine").map { side -> inner.submit<VidboltReplay.Ran> { VidboltReplay.parse(VidboltReplay.run(side, c, s, record)) } }.map { it.get() }
-                    arrayOf(d.name, runs[0], runs[1], runs[2])
+                    // The compiled side is the saved answer of the former MultiMoviesResolver (SavedRows); run once, so it is its own twin.
+                    val saved = inner.submit<VidboltReplay.Ran> { VidboltReplay.parse(SavedRows.loadRaw("w4-multimovies", d.name)) }
+                    val engine = inner.submit<VidboltReplay.Ran> { VidboltReplay.parse(VidboltReplay.run("engine", c, s, record)) }
+                    arrayOf(d.name, saved.get(), saved.get(), engine.get())
                 } finally { budget.release(w) }
             }
         }.map { it.get() }.sortedBy { it[0] as String }

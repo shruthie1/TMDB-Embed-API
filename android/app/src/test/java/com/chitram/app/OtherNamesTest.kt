@@ -2,12 +2,10 @@ package com.chitram.app
 
 import com.chitram.app.data.CodecSupport
 import com.chitram.app.data.MemoryKeyValue
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.FilmIdentity
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
 import com.chitram.app.resolve.OnDeviceResolver
-import com.chitram.app.resolve.OneTouchTvResolver
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.TitleMatch
 import com.chitram.app.resolve.TmdbClient
@@ -66,31 +64,7 @@ class OtherNamesTest {
         }
     }
 
-    @Test fun serverOtherNameMatchesGiveTheSameRowsOnThePhone() = runBlocking {
-        val cases = fixture["exact"] as JsonArray
-        assertTrue(cases.size >= 12)
-        for (el in cases) {
-            val c = el as JsonObject
-            val rows = (c["rows"] as JsonArray).map { r ->
-                val o = r as JsonObject
-                CastleResolver.Row(o.str("id")!!, o.str("title")!!, CastleResolver.publishYear(o.str("publishTime")))
-            }
-            val year = (c["year"] as? JsonPrimitive)?.intOrNull
-            val hit = CastleResolver.matchByOtherNames(strings(c["names"] as JsonArray), year) { rows }
-            val expect = c["expect"] as? JsonObject
-            val name = c.str("name")
-            if (expect == null) assertNull(name, hit)
-            else {
-                assertEquals(name, expect.str("name"), hit?.first)
-                assertEquals(name, strings(expect["ids"] as JsonArray), hit?.second?.map { it.id })
-            }
-        }
-    }
 
-    @Test fun aFailedOtherNameSearchWithNoMatchIsAFailureNotAnEmpty() {
-        val r = runCatching { runBlocking { CastleResolver.matchByOtherNames(listOf("Some Long Name"), 2026) { throw java.io.IOException("down") } } }
-        assertTrue(r.toString(), r.exceptionOrNull() is java.io.IOException)
-    }
 
     // ---- CastleResolver against a stub Castle API ----------------------------------
 
@@ -100,7 +74,7 @@ class OtherNamesTest {
 
     private val sec = Base64.getEncoder().encodeToString("k3yBytesForTest".toByteArray())
     private fun encrypt(plain: String): String {
-        val key = (Base64.getDecoder().decode(sec) + CastleResolver.KEY_SUFFIX.toByteArray()).copyOf(16)
+        val key = (Base64.getDecoder().decode(sec) + "T!BgJB".toByteArray()).copyOf(16)
         val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(key))
         return Base64.getEncoder().encodeToString(c.doFinal(plain.toByteArray()))
@@ -148,29 +122,8 @@ class OtherNamesTest {
     )
     private val ramayanaNames = TmdbNames("Ramayana: Rise of a Legend", listOf("Ramayana: Part One", "Namit Malhotra's Ramayana", "Namit Malhotra's Ramayana: Rise of a Legend"))
 
-    @Test fun ramayanaOnCastleFindsTheRowByTheTmdbTitle() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, { ramayanaRows }, emptyMap())
-        val r = CastleResolver(OkHttpClient(), base).resolve("movie", "Ramayana", 2026, 0, 0, "Telugu", names = { ramayanaNames })!!
-        assertTrue(r.url, r.url.contains("/1002/"))
-        // The rows already in hand name the TMDB title: it is not searched again.
-        assertTrue(paths.toString(), paths.none { it.startsWith("kw:Ramayana: Rise") || it.startsWith("kw:Ramayana Rise") })
-    }
 
-    @Test fun ramayanaWithoutTheTmdbNamesStaysRejectedAsBefore() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, { ramayanaRows }, emptyMap())
-        assertNull(CastleResolver(OkHttpClient(), base).resolve("movie", "Ramayana", 2026, 0, 0, "Telugu"))
-        // "Ramayana: The Epic" never answers for "Ramayana" either way.
-        assertNull(CastleResolver(OkHttpClient(), base).resolve("movie", "Ramayana", 2026, 0, 0, "Telugu", names = { TmdbNames("Ramayana", emptyList()) }))
-    }
 
-    @Test fun theTmdbTitleIsSearchedWhenTheCatalogTitleFindsNothing() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, { kw -> if (kw.startsWith("Ramayana: Rise") || kw.startsWith("Ramayana Rise")) listOf(Triple("1002", "Ramayana: Rise of a Legend", 2026)) else emptyList() }, emptyMap())
-        val r = CastleResolver(OkHttpClient(), base).resolve("movie", "Ramayana", 2026, 0, 0, "Telugu", names = { ramayanaNames })!!
-        assertTrue(r.url, r.url.contains("/1002/"))
-    }
 
     // Leo 949229 facts (FilmIdentityTest): Vijay's 9688 s, Tamil, India; Netflix's animated 6407 s, English.
     private val vijay = """{"code":200,"data":{"countries":["India"],"firstLanguage":"Tamil","episodes":[{"id":"b","duration":9688,"tracks":[{"languageId":"2","languageName":"Telugu","isDefault":true}]}]}}"""
@@ -182,91 +135,19 @@ class OtherNamesTest {
         else -> listOf(Triple("2009", "Good Luck to You, Leo Grande", 2022))
     }
 
-    @Test fun anOtherNameRowWithRuntimeEvidenceIsTaken() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, ::leoSearch, mapOf("2001" to vijay))
-        val r = CastleResolver(OkHttpClient(), base).resolve("movie", "Leo", 2023, 0, 0, "Telugu", emptyList(), leoWant, names = { leoNames })!!
-        assertTrue(r.url, r.url.contains("/2001/"))
-    }
 
-    @Test fun anOtherNameRowOfAnotherFilmIsRejected() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, ::leoSearch, mapOf("2001" to animated))
-        assertNull(CastleResolver(OkHttpClient(), base).resolve("movie", "Leo", 2023, 0, 0, "Telugu", emptyList(), leoWant, names = { leoNames }))
-        assertTrue(paths.toString(), paths.none { it.contains("getVideo2") })
-    }
 
-    @Test fun anOtherNameRowWithoutTmdbFactsIsRejected() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, ::leoSearch, mapOf("2001" to vijay))
-        assertNull(CastleResolver(OkHttpClient(), base).resolve("movie", "Leo", 2023, 0, 0, "Telugu", names = { leoNames }))
-    }
 
-    @Test fun seriesNeverAskOtherNames() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        castle(paths, ::leoSearch, mapOf("2001" to vijay))
-        assertNull(CastleResolver(OkHttpClient(), base).resolve("tv", "Leo", 2023, 1, 1, "Telugu", emptyList(), leoWant, names = { leoNames }))
-        assertTrue(paths.toString(), paths.none { it.startsWith("kw:Leo: Bloody") })
-    }
 
     // ---- OneTouchTV through OnDeviceResolver ---------------------------------------
 
-    private fun enc(json: String) = MockResponse().setBody(OneTouchTvResolver.encrypt("""{"result":$json}"""))
     private val riseSearch = """[{"id":"9-ramayana-rise-of-a-legend-2026","title":"Ramayana: Rise of a Legend (2026)","type":"movie","year":"2026"},
         {"id":"8-ramayana-the-epic-2010","title":"Ramayana: The Epic (2010)","type":"movie","year":"2010"}]"""
 
-    private fun oneTouch(paths: MutableList<String>) {
-        api.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val p = request.path!!
-                paths += p
-                return when {
-                    p.startsWith("/vod/search?keyword=") -> enc(riseSearch)
-                    p == "/vod/9-ramayana-rise-of-a-legend-2026/detail" -> enc("""{"title":"Ramayana: Rise of a Legend (2026)","episodes":[{"episode":"1","playId":"1"}]}""")
-                    p == "/vod/9-ramayana-rise-of-a-legend-2026/episode/1" -> enc("""{"sources":[{"type":"hls","quality":"1080p","url":"https://cdn.example/rise/master.m3u8"}]}""")
-                    else -> MockResponse().setResponseCode(404)
-                }
-            }
-        }
-    }
 
-    private fun od(names: TmdbNames?, asked: MutableList<String> = mutableListOf()): OnDeviceResolver {
-        val kv = MemoryKeyValue()
-        val client = OkHttpClient()
-        return OnDeviceResolver(null, ResolveConfigStore(client, "$base/config", kv), MappleResolver(client, HostBook(kv), kv),
-            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> Triple("Ramayana", 2026, null) }, imdbFor = { _, _ -> null },
-            onetouch = OneTouchTvResolver(OkHttpClient(), base = base), namesFor = { t, i -> asked += "$t:$i"; names })
-    }
 
-    @Test fun ramayanaOnOneTouchFindsTheRowByTheTmdbTitle() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        oneTouch(paths)
-        val asked = mutableListOf<String>()
-        val rows = od(ramayanaNames, asked).resolveAll(OnDeviceResolver.ONETOUCH, "movie", 656908, 0, 0, CodecSupport { _, _ -> null })
-        assertEquals(listOf("https://cdn.example/rise/master.m3u8"), rows.map { it.url })
-        assertEquals(listOf("movie:656908"), asked)
-    }
 
-    @Test fun oneTouchAsksNoNamesWhenTheCatalogTitleMatches() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        oneTouch(paths)
-        val asked = mutableListOf<String>()
-        val kv = MemoryKeyValue()
-        val client = OkHttpClient()
-        val rows = OnDeviceResolver(null, ResolveConfigStore(client, "$base/config", kv), MappleResolver(client, HostBook(kv), kv),
-            VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> Triple("Ramayana: Rise of a Legend", 2026, null) }, imdbFor = { _, _ -> null },
-            onetouch = OneTouchTvResolver(OkHttpClient(), base = base), namesFor = { t, i -> asked += "$t:$i"; ramayanaNames })
-            .resolveAll(OnDeviceResolver.ONETOUCH, "movie", 656908, 0, 0, CodecSupport { _, _ -> null })
-        assertEquals(1, rows.size)
-        assertTrue(asked.toString(), asked.isEmpty())
-    }
 
-    @Test fun ramayanaOnOneTouchWithoutNamesStaysEmpty() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        oneTouch(paths)
-        val rows = od(null).resolveAll(OnDeviceResolver.ONETOUCH, "movie", 656908, 0, 0, CodecSupport { _, _ -> null })
-        assertTrue(rows.toString(), rows.isEmpty())
-    }
 
     // ---- TMDB names: one cached request per title ------------------------------------
 

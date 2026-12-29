@@ -10,7 +10,6 @@ import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.PhasedRun
 import com.chitram.app.resolve.HostBook
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.StreamCache
@@ -42,8 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * The shipped multimovies (VidBolt) record on the device path, OnDeviceResolver.resolveEngine:
  * the kept answer is reused (cache hit, 0 requests), Play continues a details-page prewarm
  * instead of asking again, a refresh replaces the kept rows, and a late row lands only on
- * the title and episode it was asked for. The compiled resolver's own tests (ClientCacheTest)
- * pin the way back; these pin the engine.
+ * the title and episode it was asked for.
  */
 class EngineCacheDeviceTest {
     private val codecs = CodecSupport { _, _ -> null }
@@ -110,7 +108,7 @@ class EngineCacheDeviceTest {
 
     private class Setup(val od: OnDeviceResolver, val cache: StreamCache)
 
-    /** The device resolver over [client]; the compiled VidBolt resolver is present (as in the app) but the record takes over. */
+    /** The device resolver over [client]; the multimovies record runs on the engine. */
     private fun setup(client: OkHttpClient, stepMs: Int = 400): Setup {
         EngineRecords.use(shortPhaseRecords(stepMs), ShippedEngineRecords.VERSION)
         assertTrue("multimovies runs on the engine", OnDeviceResolver.engineFor(mm, EngineRecords.device()) != null)
@@ -119,7 +117,6 @@ class EngineCacheDeviceTest {
         val engine = JsonSourceEngine(client, EngineDeps(imdbOf = { _, _ -> null }, runtimeMinutes = { null }, config = { _, _ -> null }))
         val od = OnDeviceResolver(null, ResolveConfigStore(client, "https://vm.test" + ResolveConfigStore.PATH, kv),
             MappleResolver(client, HostBook(kv), kv), VaplayerResolver(client, HostBook(kv)) { null }, { _, _ -> null },
-            multimovies = MultiMoviesResolver(client, origin = "https://compiled.invalid"),
             cache = cache, engine = engine)
         return Setup(od, cache)
     }

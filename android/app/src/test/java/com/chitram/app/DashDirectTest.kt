@@ -15,7 +15,6 @@ import com.chitram.app.player.FailPolicy
 import com.chitram.app.player.HybridPair
 import com.chitram.app.player.PlayPolicy
 import com.chitram.app.player.PlayerVm
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.StreamCache
 import com.chitram.app.resolve.StreamInterceptor
@@ -49,8 +48,7 @@ class DashDirectTest {
     private val codecs = CodecSupport { _, _ -> null }
 
     @After fun stop() = server.shutdown()
-    @Before fun fresh() = MultiMoviesResolver.resetServerState()
-
+    @Before fun fresh() {}
     private val mpdTemplate by lazy { Fixtures.read("multimovies/salaar-7844085959171131184-index.mpd") }
     private val bridge by lazy { Fixtures.read("multimovies/rrr-bridge-telugu.m3u8") }
     private val signed = "Policy=P1&Signature=S1&Key-Pair-Id=K1"
@@ -83,53 +81,12 @@ class DashDirectTest {
         return asked
     }
 
-    private fun resolver() = MultiMoviesResolver(sacdnToMock, origin = base)
 
     // ---- 1. resolver row shape ---------------------------------------------------
 
-    @Test fun dashSourceIsASignedMpdRowAndHlsSourceKeepsTheBridge() = runBlocking {
-        val asked = serve(listOf(dashSrc to "Telugu", hlsSrc to "Hindi"))
-        val rows = resolver().resolveAll("movie", 770906, 0, 0)
-        assertEquals(2, rows.size)
-        val d = rows.single { it.dash }
-        assertTrue(d.url, d.url.startsWith("https://sacdn.hakunaymatata.com/dash/${dashId}_0_0_1080_h265_168/index.mpd?"))
-        assertTrue(d.url.endsWith("?$signed"))
-        assertEquals(listOf(1080, 720, 480), d.levels.map { it.height })
-        assertEquals("hev1,mp4a.40.2", d.codecs)
-        assertEquals(listOf("Telugu"), d.audio.mapNotNull { it.label })
-        assertEquals("multimovies-$dashId", d.key)
-        val h = rows.single { !it.dash }
-        assertEquals(hlsSrc, h.url)
-        assertEquals(listOf("Hindi"), h.audio.mapNotNull { it.label })
-        assertEquals("the dash master is never fetched through the bridge", 0, asked.count { it.startsWith("/?url=") && "%2Fdash%2F" in it })
-        assertEquals("one MPD GET: liveness and lang share it", 1, asked.count { "/index.mpd" in it })
-    }
 
-    @Test fun anMpdWithNoRepresentationIsNotARow() = runBlocking {
-        serve(listOf(dashSrc to "Telugu", hlsSrc to "Hindi")) { MockResponse().setBody(mpdTemplate.replace(Regex("<Representation[\\s\\S]*?</Representation>"), "")) }
-        val rows = resolver().resolveAll("movie", 770906, 0, 0)
-        assertEquals(listOf(false), rows.map { it.dash })
-    }
 
-    @Test fun aDeadMpdDropsOnlyItsRow() = runBlocking {
-        serve(listOf(dashSrc to "Telugu", hlsSrc to "Hindi")) { MockResponse().setResponseCode(403) }
-        val rows = resolver().resolveAll("movie", 770906, 0, 0)
-        assertEquals(listOf(hlsSrc), rows.map { it.url })
-    }
 
-    @Test fun dashRowReachesSourceAndCacheWithItsMimeAndLanguage() = runBlocking {
-        serve(listOf(dashSrc to "Telugu"))
-        val r = resolver().resolveAll("movie", 770906, 0, 0).single()
-        val s = OnDeviceResolver.toSource(r, codecs)
-        assertTrue(s.dash)
-        assertFalse(s.progressive)
-        assertEquals(listOf("Telugu"), s.languages)
-        val kv = MemoryKeyValue()
-        StreamCache(kv).putDevice("movie:770906:0:0", "multimovies", "Telugu", listOf(s))
-        val back = StreamCache(kv).device("movie:770906:0:0", "multimovies", "Telugu")!!.single()
-        assertTrue("dash survives the device cache", back.dash)
-        assertEquals(listOf("Telugu"), back.languages)
-    }
 
     // ---- 2. signed query, playing row only -------------------------------------
 
@@ -159,20 +116,9 @@ class DashDirectTest {
             seen(none, "https://sacdn.hakunaymatata.com/dash/1_h265/init-stream3.m4s"))
     }
 
-    @Test fun signedFromComesOnlyFromADashRow() {
-        val dash = devRow(mpdA, dash = true)
-        assertEquals(mpdA, StreamInterceptor.signedFrom(dash))
-        assertNull(StreamInterceptor.signedFrom(devRow("https://sacdn.hakunaymatata.com/hls/x/master.m3u8?Policy=P&Signature=S&Key-Pair-Id=K", dash = false)))
-    }
 
     // ---- 3. mime type ------------------------------------------------------------
 
-    @Test fun dashRowPlaysAsMpd() {
-        assertEquals(MimeTypes.APPLICATION_MPD, PlayPolicy.mimeFor(devRow(mpdA, dash = true)))
-        assertEquals(MimeTypes.APPLICATION_M3U8, PlayPolicy.mimeFor(devRow("https://h/master.m3u8", dash = false)))
-        assertNull(PlayPolicy.mimeFor(devRow("https://h/a.mp4", dash = false).copy(progressive = true)))
-        assertFalse("a dash row never takes the base client", PlayPolicy.usesBaseClient(devRow(mpdA, dash = true).copy(onDevice = null, headers = emptyMap()), false))
-    }
 
     @Test fun backendDashRowIsNotProgressive() {
         val s = Ranking.toSource(RawStream(url = "https://vm/mm/x/index.mpd", provider = "multimovies", container = "dash"), 0, codecs)!!
@@ -187,15 +133,6 @@ class DashDirectTest {
     private fun group(vararg f: Format) = Tracks.Group(TrackGroup("1:1", *f), false, IntArray(f.size) { C.FORMAT_HANDLED }, BooleanArray(f.size) { it == 0 })
     private fun audio(lang: String?) = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage(lang).build()
 
-    @Test fun mpdTelReachesTheAudioMenuAsTelugu() {
-        // media3's DashManifestParser puts AdaptationSet@lang into Format.language; Format normalizes tel -> te.
-        val f = audio("tel")
-        assertEquals("te", f.language)
-        val row = devRow(mpdA, dash = true).copy(languages = listOf("Telugu"))
-        val items = PlayerVm.audioMenu(listOf(group(f)), listOf(row), row, unnamed = "Telugu", curLang = "Telugu")
-        assertEquals("Telugu", items.first().label)
-        assertEquals("ta", audio("tam").language)
-    }
 
     @Test fun mpdAudioLangIsRewrittenOnlyWhenThePlanDisagrees() {
         val mpd = mpdTemplate
@@ -220,21 +157,9 @@ class DashDirectTest {
         assertFalse(body.contains(" lang=\"eng\""))
     }
 
-    @Test fun rowLanguageCodeIsTheSingleKnownLanguage() {
-        assertEquals("te", StreamInterceptor.audioLangOf(devRow(mpdA, dash = true).copy(audioLanguages = listOf("Telugu"))))
-        assertNull("no language: the MPD tag stands", StreamInterceptor.audioLangOf(devRow(mpdA, dash = true).copy(audioLanguages = emptyList())))
-        assertNull("not dash", StreamInterceptor.audioLangOf(devRow("https://h/m.m3u8", dash = false).copy(audioLanguages = listOf("Telugu"))))
-    }
 
     // ---- 5. fallback when an MPD row fails ---------------------------------------
 
-    @Test fun aFailedDashRowHasNoProxyAndMovesOn() {
-        val d = devRow(mpdA, dash = true)
-        assertEquals(d, DirectRoute.forPlay(d))
-        assertFalse(DirectRoute.isDirect(DirectRoute.forPlay(d)))
-        assertEquals(FailPolicy.Action.RERESOLVE, FailPolicy.onError(d, 403, refreshedOnce = false))
-        assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onError(d, 403, refreshedOnce = false, deviceRetried = true))
-    }
 
     // ---- expiry, pairing -----------------------------------------------------------
 
@@ -264,10 +189,43 @@ class DashDirectTest {
         assertEquals(2 * 3600 + 54 * 60 + 4.2, secs!!, 0.01)
     }
 
+
+    @Test fun signedFromComesOnlyFromADashRow() {
+        val dash = devRow(mpdA, dash = true)
+        assertEquals(mpdA, StreamInterceptor.signedFrom(dash))
+        assertNull(StreamInterceptor.signedFrom(devRow("https://sacdn.hakunaymatata.com/hls/x/master.m3u8?Policy=P&Signature=S&Key-Pair-Id=K", dash = false)))
+    }
+    @Test fun dashRowPlaysAsMpd() {
+        assertEquals(MimeTypes.APPLICATION_MPD, PlayPolicy.mimeFor(devRow(mpdA, dash = true)))
+        assertEquals(MimeTypes.APPLICATION_M3U8, PlayPolicy.mimeFor(devRow("https://h/master.m3u8", dash = false)))
+        assertNull(PlayPolicy.mimeFor(devRow("https://h/a.mp4", dash = false).copy(progressive = true)))
+        assertFalse("a dash row never takes the base client", PlayPolicy.usesBaseClient(devRow(mpdA, dash = true).copy(onDevice = null, headers = emptyMap()), false))
+    }
+    @Test fun mpdTelReachesTheAudioMenuAsTelugu() {
+        // media3's DashManifestParser puts AdaptationSet@lang into Format.language; Format normalizes tel -> te.
+        val f = audio("tel")
+        assertEquals("te", f.language)
+        val row = devRow(mpdA, dash = true).copy(languages = listOf("Telugu"))
+        val items = PlayerVm.audioMenu(listOf(group(f)), listOf(row), row, unnamed = "Telugu", curLang = "Telugu")
+        assertEquals("Telugu", items.first().label)
+        assertEquals("ta", audio("tam").language)
+    }
+    @Test fun rowLanguageCodeIsTheSingleKnownLanguage() {
+        assertEquals("te", StreamInterceptor.audioLangOf(devRow(mpdA, dash = true).copy(audioLanguages = listOf("Telugu"))))
+        assertNull("no language: the MPD tag stands", StreamInterceptor.audioLangOf(devRow(mpdA, dash = true).copy(audioLanguages = emptyList())))
+        assertNull("not dash", StreamInterceptor.audioLangOf(devRow("https://h/m.m3u8", dash = false).copy(audioLanguages = listOf("Telugu"))))
+    }
+    @Test fun aFailedDashRowHasNoProxyAndMovesOn() {
+        val d = devRow(mpdA, dash = true)
+        assertEquals(d, DirectRoute.forPlay(d))
+        assertFalse(DirectRoute.isDirect(DirectRoute.forPlay(d)))
+        assertEquals(FailPolicy.Action.RERESOLVE, FailPolicy.onError(d, 403, refreshedOnce = false))
+        assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onError(d, 403, refreshedOnce = false, deviceRetried = true))
+    }
     private fun devRow(url: String, dash: Boolean) = Source(
         id = "device-multimovies-x", provider = "multimovies", label = "MultiMovies", url = url, progressive = false, quality = "1080p",
         levels = emptyList(), languages = emptyList(), selectableAudio = false, hybrid = false, subtitles = emptyList(),
         videoCodec = null, codecString = null, unsupported = false, onDevice = "multimovies",
-        headers = MultiMoviesResolver.streamHeaders(MultiMoviesResolver.ORIGIN), dash = dash,
+        headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36", "Referer" to "https://vidbolt.xyz/", "Origin" to "https://vidbolt.xyz"), dash = dash,
     )
 }

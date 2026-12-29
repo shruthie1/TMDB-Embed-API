@@ -1,0 +1,50 @@
+{
+  "titles": {
+    "690957": {"fallback": false, "winner": null, "sources": {
+        "1210444511629951112": ["Hindi", false],
+        "661867378501895800": [null, false],
+        "1120489025439157848": [null, true],
+        "891380899193970696": ["English", false]
+    }},
+    "869760": {"fallback": false, "winner": null, "sources": {
+        "5646656895621416016": [null, true],
+        "5669817185716291008": ["Hindi", false]
+    }},
+    "811941": {"fallback": false, "winner": null, "sources": {
+        "425600823822091720": ["Hindi", false],
+        "6176354059575264600": ["Telugu", false],
+        "5096152864070746064": ["Telugu", false],
+        "cb439d5e7d": [null, false]
+    }},
+    "770906": {"fallback": false, "winner": null, "sources": {
+        "5188708306566669208": ["Hindi", false],
+        "891921665641332688": [null, true],
+        "7878322427682849776": ["Kannada", false],
+        "3554022360477041552": ["Malayalam", false],
+        "3149377657586993832": [null, false],
+        "110422441486418248": [null, false],
+        "583124350040245232": ["Tamil", false],
+        "7844085959171131184": ["Telugu", false],
+        "ac02fd1562": [null, false]
+    }},
+    "587412": {"fallback": false, "winner": null, "sources": {
+        "2871208402850570248": ["Kannada", false],
+        "940721918355932584": ["Kannada", false],
+        "3461436953068011736": ["Bengali", false],
+        "4554461523980289656": [null, false],
+        "1207594074979664368": ["Hindi", false],
+        "8378109836134942688": ["Malayalam", false],
+        "68264836194533344": ["Telugu", false],
+        "4278145325367459808": ["Tamil", false]
+    }},
+    "579974": {"fallback": false, "winner": null, "sources": {
+        "7067694354684856232": ["Bengali", false],
+        "5820588283537016992": [null, true],
+        "2848239607093808728": ["English", false],
+        "7499853135079687472": ["Hindi", false],
+        "3648827707632354536": [null, false],
+        "5355663801620775816": ["Telugu", false]
+    }}
+  },
+  "deadFirstHost": {"rows": 1, "rowHosts": ["h.example"], "askedPro": true}
+}

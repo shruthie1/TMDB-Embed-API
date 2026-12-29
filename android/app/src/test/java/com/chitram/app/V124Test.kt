@@ -5,7 +5,6 @@ import com.chitram.app.data.CodecSupport
 import com.chitram.app.data.MemoryKeyValue
 import com.chitram.app.data.Ranking
 import com.chitram.app.data.VmHealth
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.TitleMatch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -159,12 +158,6 @@ class V124Test {
         assertEquals(rows[0], TitleMatch.find(rows, "Superyodha", alternates = listOf("Mirai"), year = 2025, getYear = { it.year }) { it.title })
     }
 
-    @Test fun castleRowCarriesItsYear() {
-        val plain = """{"code":200,"data":{"rows":[{"id":8792434518776832,"title":"Mirai","publishTime":1757671200000}]}}"""
-        val r = CastleResolver.rows(plain).single()
-        assertEquals("8792434518776832", r.id)
-        assertEquals(2025, r.year)
-    }
 
     // ---- Live, opt-in (CHITRAM_LIVE=1) ----------------------------------------------
 
@@ -185,12 +178,4 @@ class V124Test {
         assertTrue(list.size >= shown.size)
     }
 
-    /** One Castle chain with the TMDB spelling the phone gets ("Mirayi"). */
-    @Test fun liveCastleMirayi() = runBlocking {
-        org.junit.Assume.assumeTrue(System.getenv("CHITRAM_LIVE") == "1")
-        val t0 = System.currentTimeMillis()
-        val r = CastleResolver(OkHttpClient()).resolve("movie", "Mirayi", 2025, 0, 0, "Telugu")
-        println("LIVE castle Mirayi in ${System.currentTimeMillis() - t0}ms: ${r?.url?.take(90)} langs=${r?.audio?.map { it.label }}")
-        assertNotNull(r)
-    }
 }

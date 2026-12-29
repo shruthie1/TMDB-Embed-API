@@ -4,16 +4,13 @@ import com.chitram.app.data.MemoryKeyValue
 import com.chitram.app.data.Ranking
 import com.chitram.app.player.LoadingModel
 import com.chitram.app.resolve.HostBook
-import com.chitram.app.resolve.HubcloudResolver
 import com.chitram.app.resolve.MappleResolver
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.ProviderThrottled
 import com.chitram.app.resolve.ResolveConfigStore
 import com.chitram.app.resolve.SelfImposedSkip
 import com.chitram.app.resolve.StepException
 import com.chitram.app.resolve.VaplayerResolver
-import com.chitram.app.resolve.VidriftResolver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -44,7 +41,7 @@ class ServerParity1219Test {
     private val server = MockWebServer()
     private val base = server.url("").toString().trimEnd('/')
 
-    @Before fun fresh() = MultiMoviesResolver.resetServerState()
+    @Before fun fresh() {}
     @After fun stop() { runCatching { server.shutdown() } }
 
     // ---- 2: a late VidBolt answer heals the next resolve --------------------------
@@ -72,37 +69,8 @@ class ServerParity1219Test {
         }
     }
 
-    @Test fun aServerThatAnswersAfterTheStepCapAddsItsRowToTheNextResolve() = runBlocking {
-        serveSlowTelugu(slowMs = 700)
-        val mm = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 300, lateAskMs = 3_000)
-        val first = mm.resolveAll("movie", 1, 0, 0)
-        assertEquals(listOf("$base/a.m3u8"), first.map { it.url })
-        assertTrue("slow was cut: the answer is partial", first.all { it.incomplete })
-        withTimeout(5_000) { while (mm.lateRows("movie", 1, 0, 0).isEmpty()) delay(25) }
-        val second = mm.resolveAll("movie", 1, 0, 0)
-        val late = second.single { it.url == "$base/late.m3u8" }
-        assertEquals("the late Telugu source keeps its language", "Telugu", late.audio.single().language)
-        assertTrue("carried rows stay partial while slow is still unheard", second.all { it.incomplete })
-    }
 
-    @Test fun lateRowsLastFiveMinutes() = runBlocking {
-        serveSlowTelugu(slowMs = 700)
-        var clock = 1_000_000L
-        val mm = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 300, lateAskMs = 3_000, now = { clock })
-        mm.resolveAll("movie", 2, 0, 0)
-        withTimeout(5_000) { while (mm.lateRows("movie", 2, 0, 0).isEmpty()) delay(25) }
-        assertEquals(5 * 60 * 1000L, MultiMoviesResolver.LATE_ROWS_TTL_MS)
-        clock += MultiMoviesResolver.LATE_ROWS_TTL_MS + 1
-        assertTrue(mm.lateRows("movie", 2, 0, 0).isEmpty())
-    }
 
-    @Test fun lateAskOffKeepsTheOldCut() = runBlocking {
-        serveSlowTelugu(slowMs = 700)
-        val mm = MultiMoviesResolver(OkHttpClient(), base, masterTimeoutMs = 2_000, resolveStepMs = 300, lateAskMs = null)
-        mm.resolveAll("movie", 3, 0, 0)
-        delay(1_200)
-        assertTrue(mm.lateRows("movie", 3, 0, 0).isEmpty())
-    }
 
     // ---- 3: track names, aligned with utils/streamSchema.js ------------------------
 
@@ -127,15 +95,6 @@ class ServerParity1219Test {
 
     // ---- 4: a provider-wide 429 is a pause, not a breaker miss ----------------------
 
-    @Test fun hubcloudRateLimitCarriesItsRetryAfterWindow() = runBlocking {
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(429).setHeader("Retry-After", "120")
-        }
-        val error = runCatching { HubcloudResolver(OkHttpClient(), base) { 0L }.resolveAll("movie", 1709391, "tt39390582", 0, 0) }.exceptionOrNull()
-        assertTrue("got $error", error is ProviderThrottled)
-        assertEquals(429, (error as StepException).code)
-        assertEquals(120_000L, (error as ProviderThrottled).retryAfterMs)
-    }
 
     private fun od(clock: () -> Long): OnDeviceResolver {
         val kv = MemoryKeyValue()
@@ -144,19 +103,6 @@ class ServerParity1219Test {
             VaplayerResolver(client, HostBook(kv)) { null }, titleFor = { _, _ -> null }, imdbFor = { _, _ -> null }) { clock() }
     }
 
-    @Test fun aThrottlePausesForItsWindowAndCountsNoMiss() {
-        var clock = 10_000_000L
-        val od = od { clock }
-        val name = OnDeviceResolver.HUBCLOUD
-        for (t in 1..5) od.countFailure(name, "movie:$t:0:0", ProviderThrottled(name, 120_000L, "HTTP 429"))
-        assertEquals("a rate limit is not a miss", 0, od.breakerFails(name))
-        assertTrue("skipped inside the Retry-After window", od.isOpen(name))
-        clock += 120_001L
-        assertFalse("back once the window ends", od.isOpen(name))
-        // An ordinary failure still counts.
-        od.countFailure(name, "movie:9:0:0", StepException(name, 503, "HTTP 503"))
-        assertEquals(1, od.breakerFails(name))
-    }
 
     // ---- 5: a host with no DNS record is skipped for 6 h -----------------------------
 
@@ -251,24 +197,6 @@ class ServerParity1219Test {
         assertEquals("the VM sent new hosts: walk them all", listOf("https://n.example", "https://m.example"), asked)
     }
 
-    @Test fun vidriftHostWalkBacksOffToo() = runBlocking {
-        val other = MockWebServer()
-        try {
-            val seenA = CopyOnWriteArrayList<String>()
-            val seenB = CopyOnWriteArrayList<String>()
-            server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse { seenA += request.path!!; return MockResponse().setResponseCode(503) } }
-            other.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse { seenB += request.path!!; return MockResponse().setResponseCode(503) } }
-            val b = other.url("").toString().trimEnd('/')
-            val hosts = HostBook(MemoryKeyValue())
-            val v = VidriftResolver(OkHttpClient(), listOf(base, b), hosts = hosts)
-            assertTrue(runCatching { v.resolveAll("movie", 7, 0, 0) }.exceptionOrNull() is StepException)
-            assertEquals(1, seenA.size); assertEquals(1, seenB.size)
-            assertEquals(1, hosts.healFails(VidriftResolver.NAME))
-            runCatching { v.resolveAll("movie", 8, 0, 0) }
-            assertEquals("back-off: first host only", 2, seenA.size)
-            assertEquals(1, seenB.size)
-        } finally { runCatching { other.shutdown() } }
-    }
 
     // ---- 7: service down on the loading screen ----------------------------------------
 

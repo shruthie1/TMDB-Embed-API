@@ -14,11 +14,11 @@ import kotlinx.serialization.json.JsonPrimitive
  * Record keys read here: decode.body.dataField (the cipher is the JSON answer's string field of this
  * name when the body is such JSON, else the whole body), decode.body.bigIds (digit runs of 16 or more
  * are quoted before the parse), decode.keyPart { field, bytes 16, value } (value: the session value
- * name, default "session"). The decryption and the big-id parse are the app's own (the compiled
- * resolver's decrypt and parse). Not ciphertext: [HookError.notCiphertext]; bad key, padding or
+ * name, default "session"). The decryption is [decrypt], the big-id parse [parseBigIds]. Not ciphertext: [HookError.notCiphertext]; bad key, padding or
  * JSON: [HookError.keyError]. The key part and the session value are never logged.
  */
 object AesCbcSessionKey : BodyHook("AES-CBC body, key = session value + a config key part (decode.keyPart), iv = key") {
+    private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
     private fun obj(v: JsonElement?) = v as? JsonObject
     private fun str(v: JsonElement?): String? = (v as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -43,17 +43,30 @@ object AesCbcSessionKey : BodyHook("AES-CBC body, key = session value + a config
             val head = if (cipher.startsWith("<")) "markup" else "text"
             throw HookError("upstream body is not ciphertext (${cipher.length} chars of $head)", notCiphertext = true)
         }
-        val plain = try { com.chitram.app.resolve.CastleResolver.decrypt(cipher, session, part) } catch (e: Exception) {
+        val plain = try { decrypt(cipher, session, part) } catch (e: Exception) {
             throw HookError("decrypt failed: ${e.javaClass.simpleName}", keyError = true)
         }
         return try {
             if (opts?.get("bigIds") == JsonPrimitive(true)) {
                 // The app's own big-id parse; a plain text that is not an object is no answer.
                 if (!plain.trimStart().startsWith("{")) throw IllegalArgumentException("not an object")
-                com.chitram.app.resolve.CastleResolver.parse(plain)
+                parseBigIds(plain)
             } else Json.parseToJsonElement(plain)
         } catch (e: Exception) {
             throw HookError("plain text: ${e.message.orEmpty().take(80)}", keyError = true)
         }
     }
+
+    /** AES-CBC: key = base64-decoded [session] bytes + [keyPart] (UTF-8), cut or zero-padded to 16 bytes; iv = key. */
+    fun decrypt(cipherText: String, session: String, keyPart: String): String {
+        val k = java.util.Base64.getDecoder().decode(session) + keyPart.toByteArray()
+        val key = k.copyOf(16)
+        val c = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(key))
+        return String(c.doFinal(java.util.Base64.getMimeDecoder().decode(cipherText)), Charsets.UTF_8)
+    }
+
+    /** Quotes 16+ digit numbers before parsing (decode.body.bigIds): such ids overflow a double. Not an object: empty. */
+    fun parseBigIds(plain: String): JsonObject =
+        lenient.parseToJsonElement(plain.replace(Regex("""([:{\[,]\s*)(\d{16,})"""), "$1\"$2\"")) as? JsonObject ?: JsonObject(emptyMap())
 }

@@ -1,9 +1,7 @@
 package com.chitram.app
 
 import com.chitram.app.player.PlayPolicy
-import com.chitram.app.resolve.CastleResolver
 import com.chitram.app.resolve.FilmIdentity
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.resolve.TitleMatch
 import kotlinx.coroutines.runBlocking
@@ -152,7 +150,7 @@ class FilmIdentityTest {
 
     private val sec = Base64.getEncoder().encodeToString("k3yBytesForTest".toByteArray())
     private fun encrypt(plain: String): String {
-        val key = (Base64.getDecoder().decode(sec) + CastleResolver.KEY_SUFFIX.toByteArray()).copyOf(16)
+        val key = (Base64.getDecoder().decode(sec) + "T!BgJB".toByteArray()).copyOf(16)
         val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(key))
         return Base64.getEncoder().encodeToString(c.doFinal(plain.toByteArray()))
@@ -193,42 +191,8 @@ class FilmIdentityTest {
 
     private val leoWant = FilmIdentity.Want(runtimeMin = 163, countries = listOf("India"), originalLang = "ta")
 
-    @Test fun castleOnThePhonePicksVijaysLeoWithoutTheCatalogueLength() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        leoCastle(paths)
-        val r = CastleResolver(OkHttpClient(), base).resolve("movie", "Leo", 2023, 0, 0, "Telugu", listOf("லியோ"), leoWant)!!
-        assertTrue(r.url, r.url.contains("/7119084510617600/"))
-        // Catalogue 9688 s scores the pick only: the real Telugu file runs 8126 s.
-        assertNull(r.durationSec)
-        // One details read per candidate, the picked one reused: no third details call.
-        val detailCalls = paths.filter { it.contains("/movie?") }
-        assertEquals(paths.toString(), 2, detailCalls.size)
-        assertEquals(setOf("7223864306456576", "7119084510617600"), detailCalls.map { Regex("movieId=(\\d+)").find(it)!!.groupValues[1] }.toSet())
-        assertTrue(paths.filter { it.contains("getVideo2") }.isNotEmpty())
-        val src = OnDeviceResolver.toSource(r, com.chitram.app.data.CodecSupport { _, _ -> true })
-        assertNull(src.durationSec)
-    }
 
-    @Test fun withoutTmdbFactsTheFirstMatchStandsAsBefore() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        leoCastle(paths)
-        val r = CastleResolver(OkHttpClient(), base).resolve("movie", "Leo", 2023, 0, 0, "Telugu")!!
-        assertTrue(r.url, r.url.contains("/7223864306456576/"))
-        assertEquals(1, paths.count { it.contains("/movie?") })
-        assertNull(r.durationSec)
-    }
 
-    @Test fun aCandidateWhoseDetailsFailCannotWinOnNoEvidence() = runBlocking {
-        val paths = CopyOnWriteArrayList<String>()
-        leoCastle(paths, vijayDetailsFail = true)
-        // Vijay's details fail: only its search-row country is known (India +1), the
-        // animated row scores short -1 and other-country -1. Vijay's row still wins; its
-        // details are asked again for the episode.
-        val r = runCatching { CastleResolver(OkHttpClient(), base).resolve("movie", "Leo", 2023, 0, 0, "Telugu", emptyList(), leoWant) }
-        // That second read fails too: a chain failure (counted by the breaker), never the animated film.
-        assertTrue(r.toString(), r.isFailure)
-        assertTrue(paths.toString(), paths.none { it.contains("getVideo2") })
-    }
 
     @Test fun aNamesakeWithUnknownRuntimeIsNoEvidence() {
         // The phone knows no namesake runtime: a short phone row is a possible cut, never suspect.
@@ -238,13 +202,13 @@ class FilmIdentityTest {
     }
 
     @Test fun mpdLengthIsReadFromTheAnswerItAlreadyHas() {
-        assertEquals(9688.5, MultiMoviesResolver.isoSeconds("PT2H41M28.5S")!!, 1e-9)
-        assertEquals(86400.0 + 60, MultiMoviesResolver.isoSeconds("P1DT1M")!!, 1e-9)
-        assertNull(MultiMoviesResolver.isoSeconds("2:41:28"))
-        assertNull(MultiMoviesResolver.isoSeconds(null))
+        assertEquals(9688.5, com.chitram.app.player.MpdHls.isoSeconds("PT2H41M28.5S")!!, 1e-9)
+        assertEquals(86400.0 + 60, com.chitram.app.player.MpdHls.isoSeconds("P1DT1M")!!, 1e-9)
+        assertNull(com.chitram.app.player.MpdHls.isoSeconds("2:41:28"))
+        assertNull(com.chitram.app.player.MpdHls.isoSeconds(null))
         val mpd = """<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT1H46M47.4S">
             <Period><AdaptationSet mimeType="video/mp4"><Representation id="v" height="1080" bandwidth="1" codecs="avc1.640028"/></AdaptationSet>
             <AdaptationSet mimeType="audio/mp4" lang="tel"><Representation id="a" bandwidth="1" codecs="mp4a.40.2"/></AdaptationSet></Period></MPD>"""
-        assertEquals(6407.4, MultiMoviesResolver.mpdInfo(mpd).durationSec!!, 1e-9)
+        assertEquals(6407.4, com.chitram.app.engine.parts.ClaimPlan.mpdInfo(mpd).durationSec!!, 1e-9)
     }
 }

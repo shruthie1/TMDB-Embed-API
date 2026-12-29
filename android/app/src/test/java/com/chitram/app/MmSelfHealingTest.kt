@@ -24,26 +24,6 @@ class MmSelfHealingTest {
         kv.put(ResolveConfigStore.KEY,json);kv.put(ResolveConfigStore.KEY_AT,now.toString())
         return ResolveConfigStore(client,"$base/config",kv,now={now})
     }
-    @Test fun publishedParserEndpointAndUserAgentAreConsumedThroughMediaHeaders()= runBlocking {
-        val seen=CopyOnWriteArrayList<RecordedRequest>()
-        server.dispatcher=object: Dispatcher(){override fun dispatch(r:RecordedRequest):MockResponse {
-            seen+=r
-            return when(r.path){
-                "/new/movie/579974" -> MockResponse().setBody("$base/master.m3u8")
-                "/master.m3u8" -> MockResponse().setBody(master)
-                else -> MockResponse().setBody("segment")
-            }
-        }}
-        // Insertunit was deleted 2026-12-26: VIDOUT carries the same published endpoint and User-Agent rules.
-        val cfg=VidoutConfig(base=base,catalogue="$base/new",userAgent="Healed-UA")
-        val row=VidoutResolver(client,catalogue="https://obsolete.invalid").resolveAll("movie",579974,0,0,cfg=cfg).single()
-        assertEquals(listOf("Telugu"),Hls.languages(row.audio))
-        StreamInterceptor.client(client,row.headers,row.segmentToken).fetch(Request.Builder().url("$base/segment.ts").build())
-        assertEquals(3,seen.size)
-        assertTrue(seen.all{it.getHeader("User-Agent")=="Healed-UA"})
-        assertNull(seen[0].getHeader("Referer"))
-        assertTrue(seen.drop(1).all{it.getHeader("Referer")=="$base/"})
-    }
     @Test fun fingerprintIgnoresDeliveryMetadataButTracksEndpointParserAndHeaderChanges() {
         val a=ResolveConfig()
         assertEquals(a.fingerprint("vidout"),a.copy(version=999,ttlSec=60,prewarm=emptySet()).fingerprint("vidout"))
@@ -53,19 +33,6 @@ class MmSelfHealingTest {
         assertFalse(cfg.enabled("vidout"));assertEquals("https://new.example",cfg.vidout.base)
         assertEquals(7000L,cfg.vidout.budgetMs)
         assertEquals("https://catalog.example/hls",cfg.vidout.catalogue)
-    }
-    @Test fun disabledProviderDoesNotServeItsCacheOrStartAnotherRequest()= runBlocking {
-        val cfg=store("""{"vidout":{"enabled":false,"prewarm":true}}""")
-        val cache=StreamCache(MemoryKeyValue()){now}
-        val key=StreamCache.key("movie",579974,0,0)
-        val row=OnDeviceResolver.toSource(TaggedHls.row(master,"$base/master.m3u8","vidout","VIDOUT",emptyMap())!!,CodecSupport{_,_->true})
-        cache.putDevice(key,"vidout","Telugu",listOf(row))
-        val od=OnDeviceResolver(null,cfg,MappleResolver(client,HostBook(MemoryKeyValue()),MemoryKeyValue()),VaplayerResolver(client,HostBook(MemoryKeyValue()),bundledWasm={ByteArray(0)}),vidout=VidoutResolver(client,base),cache=cache,imdbFor={_,_->"tt8178634"})
-        assertTrue(od.resolveAll("vidout","movie",579974,0,0,CodecSupport{_,_->true}).isEmpty())
-        assertFalse(od.prewarmNames().contains("vidout"))
-        assertTrue(VidoutResolver(client,base).resolveAll("movie",579974,0,0,cfg=VidoutConfig(enabled=false)).isEmpty())
-        assertEquals(0,server.requestCount)
-        assertNotNull(cache.device(key,"vidout","Telugu"))
     }
     @Test fun obsoleteLookupIsCancelledBeforeItsNextStepAndCannotOverwriteTheCache()= runBlocking {
         val seen=CopyOnWriteArrayList<String>()

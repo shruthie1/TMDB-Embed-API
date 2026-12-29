@@ -136,8 +136,6 @@ class App : Application(), ImageLoaderFactory {
                 key = { resolveConfig.current().tmdb.apiKey },
                 cache = com.chitram.app.resolve.ImdbIdCache(kv),
             ).let { l -> { t, i -> l.lookup(t, i) } },
-            castle = com.chitram.app.resolve.CastleResolver(api.client, hosts = hosts, config = { resolveConfig.current().castletv }),
-            multimovies = com.chitram.app.resolve.MultiMoviesResolver(api.client, hosts = hosts, config = { resolveConfig.current().multimovies }),
             netmirror = com.chitram.app.resolve.NetmirrorResolver(api.client, otp = { kv.get("netmirror.otp") ?: "111111" }, kv = kv),
             cache = streamCache,
             playlists = playlists,

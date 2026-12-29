@@ -26,7 +26,7 @@ import java.io.File
  * (HandOverRun); a listed service goes to the app's own resolver. Replays the wave 3 linked cassettes.
  */
 class GdcineDeviceTest {
-    @After fun clear() { EngineRecords.use(null); HandOverRun.forget(); com.chitram.app.resolve.MultiMoviesResolver.resetServerState() }
+    @After fun clear() { EngineRecords.use(null); HandOverRun.forget(); com.chitram.app.engine.PhasedRun.clearState() }
 
     private val cases = File(System.getProperty("user.home"), ".chitram-fixtures/wave3-linked/base")
     private val ourHostNames = setOf(java.net.URI(com.chitram.app.data.Api.VM).host, java.net.URI(com.chitram.app.data.Api.BASE).host)
@@ -66,7 +66,7 @@ class GdcineDeviceTest {
         assumeTrue("no wave 3 linked cassettes", f.isFile)
         EngineRecords.use(null)
         com.chitram.app.engine.ServedConfig.use("{}")
-        HandOverRun.forget(); com.chitram.app.resolve.MultiMoviesResolver.resetServerState()
+        HandOverRun.forget(); com.chitram.app.engine.PhasedRun.clearState()
         val c = Wave1Replay.Cassette(HandOverReplayTest.httpAndFetch(f))
         val rp = Wave1Replay.Replay(c)
         val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -94,7 +94,6 @@ class GdcineDeviceTest {
                 cache = com.chitram.app.resolve.ImdbIdCache(kv),
             ).let { l -> { tp, i -> l.lookup(tp, i) } },
             // VidBolt as App.kt builds it: the app's own resolver, its hosts from the shipped settings.
-            multimovies = com.chitram.app.resolve.MultiMoviesResolver(client, hosts = HostBook(kv), config = { store.current().multimovies }),
             now = { c.startMs })
         val t = c.title
         val rows = runCatching { od.resolveAll(id, t.type, t.tmdbId, t.season, t.episode, noCodecs, fresh = true) }.getOrElse { lastError = it.toString().take(300); emptyList() }

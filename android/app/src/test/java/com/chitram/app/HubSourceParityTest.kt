@@ -56,7 +56,7 @@ low.m3u8
         assertNotEquals(ResolveConfig().fingerprint("hubcloud"), config.fingerprint("hubcloud"))
         val disabled = ResolveConfig.parse("""{"hubcloud":{"enabled":false}}""")
         assertFalse(disabled.enabled("hubcloud"))
-        assertFalse(HubcloudResolver.ORIGIN.substringAfter("://") in disabled.hosts())
-        assertEquals(HubcloudResolver.ORIGIN, ResolveConfig.parse("""{"hubcloud":{"base":"https://user:password@unsafe.example"}}""").hubcloud.base)
+        assertFalse("https://hdplay4u.net".substringAfter("://") in disabled.hosts())
+        assertEquals("https://hdplay4u.net", ResolveConfig.parse("""{"hubcloud":{"base":"https://user:password@unsafe.example"}}""").hubcloud.base)
     }
 }

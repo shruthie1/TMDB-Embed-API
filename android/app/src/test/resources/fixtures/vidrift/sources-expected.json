@@ -1,0 +1,443 @@
+{
+ "note": "Rows the former compiled VidriftResolver (19aaf9a) gave on Wave2ReplayTest.fakeClient answers, per \"case|status\". Synthetic addresses only.",
+ "cases": {
+  "none|200": [
+   {
+    "url": "https://embed.vidrift.net/orion/0123456789abcdef01/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Telugu"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": false
+   },
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": false
+   },
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": false
+   }
+  ],
+  "orion telugu empty|200": [
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   },
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": true
+   }
+  ],
+  "orion telugu empty|404": [
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   },
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": true
+   }
+  ],
+  "orion telugu empty|503": [
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   },
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": true
+   }
+  ],
+  "bigbang empty|200": [
+   {
+    "url": "https://embed.vidrift.net/orion/0123456789abcdef01/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Telugu"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   },
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   }
+  ],
+  "bigbang empty|404": [
+   {
+    "url": "https://embed.vidrift.net/orion/0123456789abcdef01/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Telugu"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   },
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   }
+  ],
+  "bigbang empty|503": [
+   {
+    "url": "https://embed.vidrift.net/orion/0123456789abcdef01/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Telugu"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   },
+   {
+    "url": "https://embed.vidrift.net/orion/fedcba987654321001/master.m3u8",
+    "languages": [],
+    "audio": [
+     "Hindi"
+    ],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": null,
+    "incomplete": true
+   }
+  ],
+  "both orion empty|200": [
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": true
+   }
+  ],
+  "both orion empty|404": [
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": true
+   }
+  ],
+  "both orion empty|503": [
+   {
+    "url": "https://bb.example.top/p/1/index.m3u8",
+    "languages": [],
+    "audio": [],
+    "subtitles": [
+     {
+      "url": "https://embed.vidrift.net/api/subtitles/movie/1/x28",
+      "lang": "Telugu",
+      "label": null
+     }
+    ],
+    "levels": [
+     1080
+    ],
+    "headers": {
+     "Origin": "https://embed.vidrift.net",
+     "Referer": "https://embed.vidrift.net/",
+     "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+    },
+    "videoCodec": "avc",
+    "incomplete": true
+   }
+  ]
+ }
+}

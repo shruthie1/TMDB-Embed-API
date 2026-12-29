@@ -10,8 +10,6 @@ import com.chitram.app.engine.parts.LengthRule
 import com.chitram.app.engine.parts.lengthVerdict
 import com.chitram.app.player.PlayPolicy
 import com.chitram.app.resolve.FileTags
-import com.chitram.app.resolve.MultiMoviesConfig
-import com.chitram.app.resolve.MultiMoviesResolver
 import com.chitram.app.resolve.Resolved
 import com.chitram.app.resolve.shared.SourceKey
 import kotlinx.coroutines.runBlocking
@@ -44,8 +42,14 @@ import java.util.concurrent.CopyOnWriteArrayList
  * reference where the old compiled resolver and the engine differ.
  */
 class AppRiskTest {
-    @Before fun fresh() { PhasedRun.clearState(); FileTags.clearCache(); MultiMoviesResolver.resetServerState() }
+    @Before fun fresh() { PhasedRun.clearState(); FileTags.clearCache() }
     @After fun clear() { PhasedRun.clearState(); FileTags.clearCache(); android.util.Log.sink = null }
+
+    /** The removed compiled resolver's answers on this file's fakes, recorded on 3720ef5 (1.2.112's resolver code). */
+    private val oldNumbers by lazy {
+        val f = listOf(File("src/test/resources/fixtures/app-risk/old-app-numbers.json"), File("app/src/test/resources/fixtures/app-risk/old-app-numbers.json")).first { it.isFile }
+        Json.parseToJsonElement(f.readText()).jsonObject
+    }
 
     private val token = "tok-SECRET-123"
     private fun mp4(lang: String) = TestMp4.build("vide" to "und", "soun" to lang, pad = 100_000)
@@ -341,16 +345,17 @@ class AppRiskTest {
         assertEquals("one page read on vidbolt.pro", 1, site.seen.count { it.url.host == "vidbolt.pro" && it.url.encodedPath.startsWith("/movie/") })
         assertTrue("each vidbolt.pro ask carries its page's token", pro.all { it.header("X-VB-Token") == token })
         assertTrue("each vidbolt.pro ask's Referer is vidbolt.pro", pro.all { it.header("Referer")?.startsWith("https://vidbolt.pro/") == true })
-        val old = Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz"))
-        val compiled = runBlocking { MultiMoviesResolver(old.client, config = { MultiMoviesConfig() }).resolveAll("movie", 990602, 0, 0) }
-        assertTrue("the old app found it on vidbolt.pro", compiled.isNotEmpty() && old.seen.any { it.url.host == "vidbolt.pro" })
+        // The old app on the same fake site (recorded on 3720ef5 with the compiled resolver, old-app-numbers.json).
+        val old = oldNumbers.getValue("deadFirstHost").jsonObject
+        assertTrue("the old app found it on vidbolt.pro", (old["askedPro"] as JsonPrimitive).content == "true")
+        assertTrue("no row lost against the old app (${old["rows"]})", rowsOf(r).size >= (old["rows"] as JsonPrimitive).content.toInt())
     }
 
     /**
      * C. 1.2.112 queued heal(multimovies, https://vidbolt.pro) after a good play there: PlayerVm.reportHeal read
      * HostBook.healed("multimovies"), which only the compiled MultiMoviesResolver wrote. The engine path wrote
      * nothing reportHeal read (HostBook below stays empty). Now every engine run keeps its good host in GoodHosts and
-     * reportHeal asks it through healHostFor while an engine record runs the provider.
+     * reportHeal asks it through OnDeviceResolver.healedHost while an engine record runs the provider.
      */
     @Test fun `6b a good play on the moved VidBolt host gives the heal hint, as the old app did`() {
         val oldBook = com.chitram.app.resolve.HostBook(com.chitram.app.data.MemoryKeyValue())
@@ -359,8 +364,8 @@ class AppRiskTest {
             val r = runVb(Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz")), 990611)
             assertTrue("engine: $r", rowsOf(r).isNotEmpty())
             assertEquals("the old read (HostBook) is empty on the engine path", null, oldBook.healed("multimovies"))
-            val host = com.chitram.app.player.healHostFor("multimovies", onEngine = true,
-                engine = { com.chitram.app.engine.GoodHosts.healed(it) }, compiled = { oldBook.healed(it) })
+            // PlayerVm.reportHeal reads OnDeviceResolver.healedHost, which is GoodHosts for the running record.
+            val host = com.chitram.app.engine.GoodHosts.healed("multimovies")
             val ev = host?.let { com.chitram.app.data.DeviceEvents.heal("multimovies", it, proofTitle = 990611, id = "t", at = 1) }
             println("RISK6b host=$host event=${ev?.get("value")}")
             assertEquals("https://vidbolt.pro", host)
@@ -453,10 +458,12 @@ class AppRiskTest {
             val keys = lists.flatten().map { SourceKey.of(it.first) }.distinct()
             val ev = keys.mapNotNull { k -> tags[k]?.let { k to it } }.toMap()
             val mine = plan.plan(lists, ev.mapValues { ClaimPlan.Evidence(true, it.value) })
-            val old = MultiMoviesResolver.mpdLanguagePlan(lists, ev.mapValues { MultiMoviesResolver.Companion.MpdResult(true, it.value) }, emptyMap())
-            assertEquals("$id fallback", old.fallback, mine.fallback)
-            assertEquals("$id winner", old.winner, mine.winner)
-            assertEquals("$id", old.sources.mapValues { it.value.language to it.value.drop }, mine.sources.mapValues { it.value.language to it.value.drop })
+            // The old app's plan for the same title, recorded on 3720ef5 with the compiled resolver.
+            val old = oldNumbers.getValue("titles").jsonObject.getValue(id).jsonObject
+            assertEquals("$id fallback", (old["fallback"] as JsonPrimitive).content.toBoolean(), mine.fallback)
+            assertEquals("$id winner", (old["winner"] as? JsonPrimitive)?.takeIf { it.isString }?.content, mine.winner)
+            val oldSources = old.getValue("sources").jsonObject.mapValues { (_, v) -> v.jsonArray.let { (it[0] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content to (it[1] as JsonPrimitive).content.toBoolean() } }
+            assertEquals("$id", oldSources, mine.sources.mapValues { it.value.language to it.value.drop })
             summary.append("$id telugu=${mine.sources.count { it.value.language == "Telugu" && !it.value.drop }} ")
         }
         println("RISK7 mpd $summary")

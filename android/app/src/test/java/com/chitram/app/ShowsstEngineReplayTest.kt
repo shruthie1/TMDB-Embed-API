@@ -7,7 +7,6 @@ import com.chitram.app.engine.InlinePlaylists
 import com.chitram.app.engine.JsonSourceEngine
 import com.chitram.app.engine.SourceSpec
 import com.chitram.app.resolve.Resolved
-import com.chitram.app.resolve.ShowsstResolver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -37,17 +36,8 @@ class ShowsstEngineReplayTest {
     private fun row(r: Resolved, quality: String, progressive: Boolean) = StepPartsReplay.Row(norm(r.url), r.label, quality, progressive,
         (r.languages + r.catalogLanguages).toSet(), r.subtitles.map { "${it.url} ${it.lang} ${it.id}" }.toSet(), r.headers)
 
-    private fun compiled(c: StepPartsReplay.Cassette): StepPartsReplay.Ran {
-        val rp = StepPartsReplay.Replay(c)
-        val mirrors = ((entry["config"] as JsonObject)["mirrors"] as JsonArray).map { m ->
-            m as JsonObject; ShowsstResolver.Mirror((m["api"] as JsonPrimitive).content, (m["player"] as JsonPrimitive).content)
-        }
-        val t = c.title
-        return try {
-            val rows = runBlocking { ShowsstResolver(rp.client, mirrors).resolveAll(t.type, t.tmdbId, t.season, t.episode) }
-            StepPartsReplay.Ran(if (rows.isEmpty()) "notListed" else "rows", null, rows.map { row(it.resolved, it.quality, it.progressive) })
-        } catch (e: Throwable) { StepPartsReplay.Ran("failed", (e.message ?: e.javaClass.simpleName).take(120), emptyList()) }
-    }
+    /** The saved answer of the app's former compiled showsst resolver for [case] (SavedRows), projected as the engine side is. */
+    private fun compiled(case: String): StepPartsReplay.Ran = SavedRows.load("w4-showsst", case).let { s -> StepPartsReplay.Ran(s.outcome, s.message, s.rows.map { row(it.r, it.quality!!, it.progressive!!) }) }
 
     /** Engine rows, plus the inline rows that could not be fetched on the device (must be none). */
     private fun engine(c: StepPartsReplay.Cassette, rec: com.chitram.app.engine.EngineRecord): Pair<StepPartsReplay.Ran, List<String>> {
@@ -84,7 +74,7 @@ class ShowsstEngineReplayTest {
         val results = cases.map { d ->
             pool.submit<Array<Any>> {
                 val c = StepPartsReplay.Cassette(File(d, "cassette.json.gz"))
-                val old = compiled(c)
+                val old = compiled(d.relativeTo(dir).path)
                 val (new, unplayable) = engine(c, rec)
                 arrayOf(d.relativeTo(dir).path, old, new, StepPartsReplay.Diff(old, new), unplayable)
             }

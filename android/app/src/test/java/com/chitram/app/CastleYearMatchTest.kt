@@ -1,6 +1,6 @@
 package com.chitram.app
 
-import com.chitram.app.resolve.CastleResolver
+import com.chitram.app.engine.CatalogueParts
 import com.chitram.app.resolve.TitleMatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,29 +47,19 @@ class CastleYearMatchTest {
     }
 
     @Test fun publishYearReadsMsSecondsIsoAndYear() {
-        assertEquals(2022, CastleResolver.publishYear("1650621600000"))
-        assertEquals(2022, CastleResolver.publishYear("1650621600"))
-        assertEquals(2019, CastleResolver.publishYear("2019-04-19T10:00:00Z"))
-        assertEquals(2019, CastleResolver.publishYear("2019-04-19"))
-        assertEquals(2019, CastleResolver.publishYear("2019"))
+        assertEquals(2022, CatalogueParts.publishYear("1650621600000"))
+        assertEquals(2022, CatalogueParts.publishYear("1650621600"))
+        assertEquals(2019, CatalogueParts.publishYear("2019-04-19T10:00:00Z"))
+        assertEquals(2019, CatalogueParts.publishYear("2019-04-19"))
+        assertEquals(2019, CatalogueParts.publishYear("2019"))
     }
 
     @Test fun publishYearOutOfRangeIsUnknown() {
-        assertNull(CastleResolver.publishYear("0"))
-        assertNull(CastleResolver.publishYear("soon"))
-        assertNull(CastleResolver.publishYear("1850"))
-        assertNull(CastleResolver.publishYear(32503680000000L.toString())) // year 3000
-        assertNull(CastleResolver.publishYear(null))
+        assertNull(CatalogueParts.publishYear("0"))
+        assertNull(CatalogueParts.publishYear("soon"))
+        assertNull(CatalogueParts.publishYear("1850"))
+        assertNull(CatalogueParts.publishYear(32503680000000L.toString())) // year 3000
+        assertNull(CatalogueParts.publishYear(null))
     }
 
-    @Test fun secondsAndIsoRowsStillPickTheRightFilm() {
-        fun rows(t22: String, t19: String) = CastleResolver.rows(
-            """{"code":200,"data":{"rows":[{"id":"r22","title":"Jersey","publishTime":"$t22"},{"id":"r19","title":"Jersey","publishTime":"$t19"}]}}""")
-        for ((a, b) in listOf("1650621600" to "1555668000", "2022-04-22T10:00:00Z" to "2019-04-19T10:00:00Z")) {
-            val hit = TitleMatch.find(rows(a, b), "Jersey", year = 2019, getYear = { it.year }) { it.title }
-            assertEquals("r19", hit?.id)
-        }
-        val junk = CastleResolver.rows("""{"code":200,"data":{"rows":[{"id":"a","title":"Jersey","publishTime":"n/a"}]}}""")
-        assertEquals("a", TitleMatch.find(junk, "Jersey", year = 2019, getYear = { it.year }) { it.title }?.id)
-    }
 }
