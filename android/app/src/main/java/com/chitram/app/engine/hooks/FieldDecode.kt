@@ -17,6 +17,7 @@ object FieldDecode {
     fun run(hook: ValueHook, raws: List<String?>, ctx: HookCtx, resolve: (String) -> String?): Out {
         var tried = 0
         var failed = 0
+        var keyFails = 0
         var last = ""
         val notes = ArrayList<String>()
         val out = raws.mapIndexed { i, raw ->
@@ -27,12 +28,13 @@ object FieldDecode {
                 if (resolve(v) == null) { notes += "link $i decoded value is not a URL, dropped"; null } else v
             } catch (e: Exception) {
                 failed++
+                if (e is HookError && e.keyError) keyFails++
                 last = (e.message ?: e.javaClass.simpleName).take(80)
                 notes += "link $i decode failed: $last"
                 null
             }
         }
-        if (tried > 0 && failed == tried) throw HookError("failed on every link: $last")
+        if (tried > 0 && failed == tried) throw HookError("failed on every link: $last", keyError = keyFails == failed)
         return Out(out, notes)
     }
 }

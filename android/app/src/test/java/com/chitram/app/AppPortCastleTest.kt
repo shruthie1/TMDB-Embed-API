@@ -120,6 +120,15 @@ class AppPortCastleTest {
         assertTrue("the shipped suffix cannot read it", rows(run(shippedOnly, "Mirai", 2025)).isEmpty())
     }
 
+    /** HostHealApkTest.castleBadConfigSuffixRetriesBuiltInSuffix (row 144): a typo in the served suffix, the answer made with the shipped one. */
+    @Test fun `a bad served key suffix falls back to the shipped suffix`() {
+        val api = Api(mirai)
+        val out = run(api, "Mirai", 2025, config = mapOf("keySuffix" to JsonPrimitive("X!BgJB")))
+        println("PORT castle badsuffix out=$out kws=${api.keywords()}")
+        assertTrue("search reached", api.paths.any { "searchByKeyword" in it })
+        assertTrue("decrypt retried with the shipped suffix: $out", rows(out).isNotEmpty())
+    }
+
     @Test fun `every video call failed is a failure, not an empty`() {
         val api = Api(mirai, videoDown = true)
         val out = run(api, "Mirai", 2025)

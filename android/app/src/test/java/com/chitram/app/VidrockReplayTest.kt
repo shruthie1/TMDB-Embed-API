@@ -45,6 +45,9 @@ abstract class SharedRecordReplay(private val id: String, private val hookRun: B
         return JsonObject(rec - "config" + ("source" to s2) + ("resolveOn" to JsonPrimitive("both")))
     }
 
+    /** The served config section the hook run reads its secrets from. */
+    open fun servedConfig(): JsonObject = (shared()["config"] as? JsonObject) ?: JsonObject(emptyMap())
+
     /** Opens one keyed value (test fixture transform only, for the hook-free run). */
     abstract fun openValue(value: String, rec: JsonObject): String
 
@@ -110,7 +113,7 @@ abstract class SharedRecordReplay(private val id: String, private val hookRun: B
             assertTrue("fixture case $name", cas.isFile)
             val c = Wave1Replay.Cassette(prepared(cas, shared()))
             val old = nodeRan(v.jsonObject)
-            val served = (shared()["config"] as? JsonObject).orEmpty()
+            val served = servedConfig()
             val new = Wave1Replay.runEngine(c, rec, c.title, if (hookRun) { _, field -> served[field] } else null)
             val d = Wave1Replay.Diff(old, new)
             // The server's stream schema writes a region tag in lower case ("Portuguese (br)"); the app keeps
@@ -162,4 +165,19 @@ class VidrockHookReplayTest : SharedRecordReplay("vidrock", hookRun = true) {
     override fun openValue(value: String, rec: JsonObject): String = value
 
     @Test fun appEngineWithTheHookLosesNothingAgainstServerEngine() = assertEquals(0, run())
+}
+
+/**
+ * General rule for private settings (CastleTV row 144 on every hook): a served key that does not open the
+ * link values is tried once more with the key this APK ships; nothing is lost.
+ */
+class VidrockBadServedKeyReplayTest : SharedRecordReplay("vidrock", hookRun = true) {
+    override fun openValue(value: String, rec: JsonObject): String = value
+    override fun servedConfig(): JsonObject {
+        val c = super.servedConfig()
+        val k = (c["key"] as JsonPrimitive).content
+        return JsonObject(c + ("key" to JsonPrimitive(k.map { if (it == '0') '1' else '0' }.joinToString(""))))
+    }
+
+    @Test fun aBadServedKeyFallsBackToTheShippedKey() = assertEquals(0, run())
 }

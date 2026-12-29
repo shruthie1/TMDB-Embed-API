@@ -1726,11 +1726,24 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
     // ---- decode hooks (engine3 SPEC 2.8; Node jsonSource3.decodeRoot, jsonSourceSearch.bodyDecoded) ----
 
     /** What a decode hook gets: only the names decode.secrets lists, each read from the served config. */
-    private fun hookCtx(s: Run, st: TitleState, spec: JsonObject): com.chitram.app.engine.hooks.HookCtx {
+    private fun hookCtx(s: Run, st: TitleState, spec: JsonObject, config: (String, String) -> JsonElement? = deps.config): com.chitram.app.engine.hooks.HookCtx {
         val names = (spec["secrets"] as? JsonArray).orEmpty().mapNotNull { it.str() }
         return com.chitram.app.engine.hooks.HookCtx(s.label, names,
-            secret = { n -> if (n in names) EngineSecrets.secretValue(s.rec, n, deps.config) else null },
+            secret = { n -> if (n in names) EngineSecrets.secretValue(s.rec, n, config) else null },
             maxIterations = Grammar.int(spec["maxIterations"]), values = HashMap(st.values))
+    }
+
+    /**
+     * General rule for private settings: a served secret that does not open the answer ([e] a key error)
+     * is tried once more with the values this APK ships ([EngineDeps.builtInConfig]), when they differ.
+     * Null when there is nothing else to try or the shipped values fail too: the caller throws [e].
+     */
+    private inline fun <T> withShippedSecrets(s: Run, st: TitleState, spec: JsonObject, e: Exception, run: (com.chitram.app.engine.hooks.HookCtx) -> T): T? {
+        if (e !is com.chitram.app.engine.hooks.HookError || !e.keyError) return null
+        val names = (spec["secrets"] as? JsonArray).orEmpty().mapNotNull { it.str() }
+        if (names.none { n -> EngineSecrets.secretValue(s.rec, n, deps.builtInConfig).let { it != null && it != EngineSecrets.secretValue(s.rec, n, deps.config) } }) return null
+        return runCatching { run(hookCtx(s, st, spec, deps.builtInConfig)) }.getOrNull()
+            ?.also { android.util.Log.w("Chitram", "${s.tag} served secret does not open answers; the shipped one does") }
     }
 
     /** decode.body: the hook turns each find answer's body into JSON; the answer then reads as that JSON. */
@@ -1740,7 +1753,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val hook = com.chitram.app.engine.hooks.DecodeHooks.of(spec["hook"].str()) as? com.chitram.app.engine.hooks.BodyHook
             ?: throw EngineError("${s.rec.id}: decode hook \"${spec["hook"].str()}\" is not registered")
         return try { hook.decode(text, hookCtx(s, st, spec)).toString() } catch (e: com.chitram.app.engine.hooks.HookError) {
-            throw EngineError("${s.rec.id}: ${e.message.orEmpty().take(120)}")
+            withShippedSecrets(s, st, spec, e) { hook.decode(text, it).toString() } ?: throw EngineError("${s.rec.id}: ${e.message.orEmpty().take(120)}")
         }
     }
 
@@ -1759,7 +1772,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val into = spec["into"].str() ?: "decoded"
         if (root !is JsonObject || root.containsKey(into)) throw shapeError(s)
         val out = try { hook.decode(root, hookCtx(s, st, spec)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            throw EngineError("${s.label} hook decode \"${spec["hook"].str()}\" failed: ${e.message.orEmpty().take(80)}")
+            withShippedSecrets(s, st, spec, e) { hook.decode(root, it) } ?: throw EngineError("${s.label} hook decode \"${spec["hook"].str()}\" failed: ${e.message.orEmpty().take(80)}")
         }
         if (out.partial) s.decodePartial = true
         return JsonObject(root + (into to out.value))
@@ -2154,7 +2167,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         val out = try {
             com.chitram.app.engine.hooks.FieldDecode.run(hook, raws, hookCtx(s, st, spec)) { resolveLink(it, base) }
         } catch (e: com.chitram.app.engine.hooks.HookError) {
-            throw EngineError("${s.label} hook decode \"${spec["hook"].str()}\" ${e.message.orEmpty().take(120)}")
+            withShippedSecrets(s, st, spec, e) { c -> com.chitram.app.engine.hooks.FieldDecode.run(hook, raws, c) { resolveLink(it, base) } } ?: throw EngineError("${s.label} hook decode \"${spec["hook"].str()}\" ${e.message.orEmpty().take(120)}")
         }
         out.notes.forEach { android.util.Log.i("Chitram", "${s.tag} $it") }
         return links.mapIndexed { i, l ->

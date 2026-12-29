@@ -409,7 +409,8 @@ class CatalogueRun(client: OkHttpClient, private val deps: EngineDeps) {
         fun run(part: String) = hook.decode(body, com.chitram.app.engine.hooks.HookCtx(c.rec.label, emptyList(), { null }, config = { f -> if (f == field) part else null },
             values = c.session, spec = spec))
         return try { run(c.keyPart) } catch (e: com.chitram.app.engine.hooks.HookError) {
-            val own = field?.let { str(c.rec.config?.get(it)) }
+            // The record's own value, else the one this APK ships (general rule for private settings).
+            val own = field?.let { str(c.rec.config?.get(it)) ?: str(runCatching { deps.builtInConfig(c.rec.id, it) }.getOrNull()) }
             if (e.keyError && own != null && own != c.keyPart) {
                 val again = runCatching { run(own) }.getOrNull()
                 if (again != null) { log("${c.tag} served key part does not open answers; the record's own does"); c.keyPart = own; return again }
