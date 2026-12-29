@@ -2,6 +2,16 @@ package com.chitram.app
 
 import java.io.File
 
+/**
+ * Resets what a served resolve-config sets for the whole JVM beside EngineRecords (ResolveConfigStore:
+ * ProviderRecords and Lift). A test that serves a config calls it in its @After.
+ */
+fun servedStateReset() {
+    com.chitram.app.engine.EngineRecords.use(null)
+    com.chitram.app.data.ProviderRecords.resetToShipped()
+    com.chitram.app.data.Lift.use(emptyMap())
+}
+
 object Fixtures {
     fun read(name: String): String =
         requireNotNull(javaClass.classLoader!!.getResource("fixtures/$name")) { "missing fixture $name" }.readText()

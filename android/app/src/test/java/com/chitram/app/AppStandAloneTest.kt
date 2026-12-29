@@ -53,7 +53,9 @@ class AppStandAloneTest {
     private val configVersion = records.getValue("configVersion").jsonPrimitive.content.toInt()
     private val webCopy: JsonObject = Json.parseToJsonElement(repo("web/public/resolve-config.json").readText()).jsonObject
 
-    @After fun clear() { EngineRecords.use(null) }
+    // The store these tests serve also sets the provider records and ordering for the whole JVM: reset both,
+    // or a server turned off here drops its rows from a later test (OrderedOnceTest saw 59 of 60 rows).
+    @After fun clear() { EngineRecords.use(null); servedStateReset() }
 
     private val refused = OkHttpClient.Builder().addInterceptor { throw ConnectException("refused") }.build()
 

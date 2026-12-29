@@ -54,7 +54,9 @@ class AppEngineDeviceTest {
     private val files = HashMap<String, ByteArray>()
     private val requested = ArrayList<String>()
 
-    @After fun clear() { EngineRecords.use(null); FileTags.clearCache() }
+    // The store these tests serve also sets the provider records and ordering for the whole JVM: reset both,
+    // or a server turned off here drops its rows from a later test (OrderedOnceTest saw 59 of 60 rows).
+    @After fun clear() { EngineRecords.use(null); FileTags.clearCache(); servedStateReset() }
 
     private fun bytes(name: String) = javaClass.classLoader!!.getResource("fixtures/$name")!!.readBytes()
     private fun id(o: JsonObject) = o.getValue("id").jsonPrimitive.content
