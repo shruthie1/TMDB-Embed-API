@@ -2,8 +2,8 @@
 
 // HDPlay4u publishes this data and URL decoder in its own player page.
 // Parse data only: never evaluate the page, its guard, or downloaded JavaScript.
-const sealed = require('../media/sealedPage');
-const { scriptValue } = require('../media/pageScript');
+const sealed = require('../../lib/media/sealedPage');
+const { scriptValue } = require('../../lib/media/pageScript');
 const LIMIT = 1024 * 1024;
 
 // The page's own reader rules on the shared reader (lib/media/pageScript.js):

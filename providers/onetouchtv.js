@@ -165,7 +165,7 @@ function keyHeal(fetchFn) {
             const r = await fetchFn(`${mainUrl()}/vod/search?keyword=RRR`, { headers: fetchHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
             if (!r || !r.ok) throw new Error(`api HTTP ${r && r.status}`);
             const sample = (await r.text()).trim();
-            const out = await keys.extractOnetouchKey({ fetch: fetchFn, front: ottFront(), sample, headers: fetchHeaders() });
+            const out = await keys.bundleCbcKey({ fetch: fetchFn, front: ottFront(), sample, headers: fetchHeaders(), label: 'onetouchtv' });
             return out && out.key ? { key: out.key, iv: out.iv } : null;
         },
     };

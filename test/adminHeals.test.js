@@ -21,7 +21,7 @@ test('humanAction names what a human must do', () => {
     a.match(cf.action, /^blocked: Cloudflare/);
     a.match(humanAction({ name: 'x', ledger: { state: 'failing', last_error: 'captcha required' } }).action, /^blocked: captcha/);
     a.match(humanAction({ name: 'x', ledger: { state: 'failing', last_error: 'MPD has DRM' } }).action, /^blocked: DRM/);
-    a.match(humanAction({ name: 'nexus', ledger: { state: 'failing', last_error: 'Nexus token HTTP 404' } }).action, /needs new action id: set nexus\.nextAction/);
+    a.match(humanAction({ name: 'nexus', ledger: { state: 'failing', last_error: 'Next-Action HTTP 404' } }).action, /needs new action id: set nexus\.nextAction/);
     const q = humanAction({ name: 'nexus', ledger: { state: 'quarantined', failed: 6, last_error: 'getaddrinfo ENOTFOUND www.moviesnexus.fun' }, canary: { state: 'host', fails: 683 } });
     a.equal(q.severity, 'act');
     a.match(q.action, /^quarantined/);

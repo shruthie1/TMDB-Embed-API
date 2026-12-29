@@ -181,7 +181,7 @@ function create(record, opts = {}) {
                 }
             }
             try {
-                const value = await d.resolveLinked(url, ctx, { provider: id, display: label, signal, ...(seedText != null ? { seedText } : {}),
+                const value = await d.resolveLinked(url, ctx, { provider: id, display: label, pageLabel: page.label, signal, ...(seedText != null ? { seedText } : {}),
                     ...(shipped.handTo ? { children: shipped.handTo } : {}), ...(shipped.directoryOf ? { directoryOf: shipped.directoryOf } : {}),
                     ...(shipped.directoryPlayer ? { directoryPlayer: shipped.directoryPlayer } : {}) });
                 return { value, unlisted };

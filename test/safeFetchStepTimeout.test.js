@@ -22,7 +22,7 @@ guard._setAllowForTests((ip) => ip === '127.0.0.1');
 const safe = require('../lib/providers/safeFetch');
 const jsonSource = require('../providers/types/json-source');
 const records = require('../lib/providers/records');
-const v2 = require('../lib/mmhub/hubcloudV2');
+const v2 = require('./helpers/hubcloudV2');
 
 const PRIMARY = 'https://primary.example.com';
 const R1 = 'https://relay-one.example.com';

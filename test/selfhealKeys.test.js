@@ -51,7 +51,7 @@ test('(a) vidrock: two hex literals, only one passes the GCM tag: that one is re
         '/movie/27205': '<script type="module" src="/assets/index-AbC123.js"></script>',
         '/assets/index-AbC123.js': bundle,
     });
-    const r = await keys.extractVidrockKey({ fetch: f, base: 'https://vidrock.example', sample });
+    const r = await keys.bundleGcmKey({ fetch: f, base: 'https://vidrock.example', sample, label: 'vidrock' });
     assert.equal(r && r.key, GOOD);
     assert.equal(f.calls.length, 2);
 });
@@ -62,7 +62,7 @@ test('(b) vidrock: no literal passes: null (nothing to apply)', async () => {
         '/movie/27205': '<script src="/assets/index-Z.js"></script>',
         '/assets/index-Z.js': `"${BAD}"`,
     });
-    assert.equal(await keys.extractVidrockKey({ fetch: f, base: 'https://vidrock.example', sample }), null);
+    assert.equal(await keys.bundleGcmKey({ fetch: f, base: 'https://vidrock.example', sample, label: 'vidrock' }), null);
 });
 
 test('(c) onetouchtv: key from the mP(){var s="...",r=B.d.a2(s,0,16) shape, IV = first 16, hosts from literals, 1 GET', async () => {
@@ -70,7 +70,7 @@ test('(c) onetouchtv: key from the mP(){var s="...",r=B.d.a2(s,0,16) shape, IV =
     const sample = cbcEncrypt(key, key.slice(0, 16), { result: [{ id: 1 }] });
     const bundle = fs.readFileSync(path.join(FIX, 'ott-main.dart.js'), 'utf8').replace('__KEY__', key);
     const f = stubFetch({ '/main.dart.js': bundle });
-    const r = await keys.extractOnetouchKey({ fetch: f, front: 'https://ott.example', sample });
+    const r = await keys.bundleCbcKey({ label: 'onetouchtv', fetch: f, front: 'https://ott.example', sample });
     assert.equal(r.key, key);
     assert.equal(r.iv, key.slice(0, 16));
     assert.deepEqual(r.hosts, ['https://api4.devcorp.example']);
@@ -80,7 +80,7 @@ test('(c) onetouchtv: key from the mP(){var s="...",r=B.d.a2(s,0,16) shape, IV =
 test('(c2) onetouchtv: no 32-char literal decrypts: key null, hosts still returned', async () => {
     const sample = cbcEncrypt('Zx9TQ2kLmN4pQr7sTu1vWx3yZa5bCd8e', 'Zx9TQ2kLmN4pQr7s', { result: [] });
     const bundle = fs.readFileSync(path.join(FIX, 'ott-main.dart.js'), 'utf8').replace('__KEY__', 'Q'.repeat(32));
-    const r = await keys.extractOnetouchKey({ fetch: stubFetch({ '/main.dart.js': bundle }), front: 'https://ott.example', sample });
+    const r = await keys.bundleCbcKey({ label: 'onetouchtv', fetch: stubFetch({ '/main.dart.js': bundle }), front: 'https://ott.example', sample });
     assert.equal(r.key, null);
     assert.deepEqual(r.hosts, ['https://api4.devcorp.example']);
 });
@@ -94,7 +94,7 @@ test('(d) parseVaConfig reads apiToken, streamDataApiUrl, rateLimited from the p
     const limited = keys.parseVaConfig(html.replace('rateLimited: false', 'rateLimited: true').replace('"TOKxyz"', '""'));
     assert.equal(limited.rateLimited, true);
     assert.equal(keys.parseVaConfig('<html>no config</html>'), null);
-    assert.equal(classify({ message: keys.vaRateLimitedMessage() }), 'blocked');
+    assert.equal(classify({ message: keys.rateLimitedMessage('vaplayer') }), 'blocked');
 });
 
 test('(d2) vaplayer provider: regex misses, CONFIG present: token and streamDataApiUrl from CONFIG; rateLimited:true throws blocked', async (t) => {

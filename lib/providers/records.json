@@ -546,6 +546,7 @@
         "path": "none",
         "why": "redirect:error by design; no live test allowed (CLAUDE.md rule 5)",
         "servedToApk": false,
+        "deviceRepair": "deny",
         "growCapped": [
           "domains"
         ]
@@ -946,7 +947,11 @@
         ],
         "path": "rediscover",
         "proof": "own resolve + title proof (VidBolt bases)",
-        "servedToApk": true
+        "servedToApk": true,
+        "titlePageOffers": true,
+        "deviceNames": [
+          "vidbolt"
+        ]
       },
       "config": {
         "bases": [
@@ -1361,7 +1366,8 @@
         ],
         "path": "rediscover",
         "proof": "own resolve + title proof",
-        "servedToApk": true
+        "servedToApk": true,
+        "titlePageOffers": true
       },
       "config": {
         "bases": [
@@ -2856,6 +2862,7 @@
         "path": "rediscover",
         "proof": "own resolve + title proof",
         "servedToApk": false,
+        "deviceRepair": "app",
         "deviceFields": [
           "sessionPath",
           "mediaSessionPath",

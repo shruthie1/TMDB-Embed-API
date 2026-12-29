@@ -42,7 +42,7 @@ function keyHeal(fetchFn) {
             const body = await r.json().catch(() => null);
             const sample = Object.values(body || {}).map((e) => e && typeof e === 'object' && e.url).find(Boolean);
             if (!sample) { console.warn('[heal] vidrock key none: no ciphertext in the api answer'); return null; }
-            return keys.extractVidrockKey({ fetch: fetchFn, base: apiBase(), sample, headers: headers() });
+            return keys.bundleGcmKey({ fetch: fetchFn, base: apiBase(), sample, headers: headers(), label: 'vidrock' });
         },
     };
 }

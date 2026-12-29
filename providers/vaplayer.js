@@ -73,7 +73,7 @@ async function getApiToken(imdb, type, season, episode) {
     const conf = pageInfo.parseVaConfig(page) || {};
     if (conf.rateLimited === true) {
         console.warn(`[VaPlayer] token rateLimited ${imdb}`);
-        throw new Error(require('../lib/selfheal/keys').vaRateLimitedMessage());
+        throw new Error(require('../lib/selfheal/keys').rateLimitedMessage('vaplayer'));
     }
     const fromConf = typeof conf.apiToken === 'string' && conf.apiToken ? conf.apiToken : null;
     if (!m && fromConf) console.log(`[VaPlayer] token via CONFIG ${imdb} (regex missed)`);

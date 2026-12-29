@@ -61,9 +61,11 @@ test('IMDb identity rejection names the page id, the TMDB id (or none) and the p
  const page='https://streams.theneozen.com/embed/movie/tt0000001';
  const html='let FinalID="tt0000001";let idType="imdbid";let api_url="streams.theneozen.com";';
  const read=async()=>{throw new Error('no request expected');};
- await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:'tt28037987'},{read}),
+ // linkedResolver passes the directory record's label: the texts read as before.
+ const label=require('../lib/providers/records').get('gdmirror').label;
+ await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:'tt28037987'},{read,label}),
   e=>/^GD mirror IMDb identity not verified/.test(e.message)&&e.message.includes('page tt0000001')&&e.message.includes('TMDB tt28037987')&&e.message.includes(page));
- await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:null},{read}),
+ await assert.rejects(gdm.links(html,page,{tmdbId:'1241634',type:'movie',imdbId:null},{read,label}),
   e=>/^GD mirror IMDb identity not verified/.test(e.message)&&e.message.includes('TMDB none'));
 });
 // GD mirror test 2026-12-21: the series embed page (Dhootha S1E1, captured,

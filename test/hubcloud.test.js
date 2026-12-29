@@ -1,7 +1,7 @@
 'use strict';
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const page = require('../lib/mmhub/hubcloudPage');
+const page = require('./helpers/hubcloudPage');
 // HubCloud rows come from the engine (lib/providers/records.json, json-source); this file keeps the page and
 // v2 payload readers it uses. The seal secrets are the record's (served to the app as hubcloud.sealSecrets).
 const SEAL_SECRETS = require('../lib/providers/records').get('hubcloud').config.sealSecrets;
@@ -29,7 +29,7 @@ test('parse the published JSON/prefix/XOR format without executing expressions',
 });
 
 // v2 seal: __PA_PLAY__.k (docs/diagnostics/2026-12-19-hubcloud-v2-payload.md).
-const v2 = require('../lib/mmhub/hubcloudV2');
+const v2 = require('./helpers/hubcloudV2');
 const SECRET = 'a'.repeat(64);
 const WRONG = 'b'.repeat(64);
 const V2_MASTER = 'https://primary.example/range/tok.js?e=1';

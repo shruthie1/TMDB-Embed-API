@@ -4,7 +4,7 @@
 // 2026-12-27, fault 5). This name keeps the HubCloud error texts: a call with no
 // label reads "HubCloud ..." as before. Secrets: hubcloud.sealSecrets, first is
 // current (contract shared with the APK and the self-heal job).
-const cipher = require('../media/sealCipher');
+const cipher = require('../../lib/media/sealCipher');
 
 const LABEL = 'HubCloud';
 const REJECTED = `${LABEL} seal secret rejected`;

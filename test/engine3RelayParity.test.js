@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 
 const jsonSource = require('../providers/types/json-source');
 const records = require('../lib/providers/records');
-const v2 = require('../lib/mmhub/hubcloudV2');
+const v2 = require('./helpers/hubcloudV2');
 
 const quiet = async (fn) => { const l = console.log; const w = console.warn; console.log = () => {}; console.warn = () => {}; try { return await fn(); } finally { console.log = l; console.warn = w; } };
 const reset = () => require('../providers/types/jsonSourceBlocks')._reset();

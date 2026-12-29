@@ -9,7 +9,7 @@ const js3 = require('../providers/types/jsonSourceBlocks');
 const check3 = require('../providers/types/jsonSourceBlocksCheck');
 const relayHosts = require('../lib/media/relayHosts');
 const { scriptValue } = require('../lib/media/pageScript');
-const hc2 = require('../lib/mmhub/hubcloudV2');
+const hc2 = require('./helpers/hubcloudV2');
 
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"\n720/index.m3u8\n';
 const VARIANT = (sec) => `#EXTM3U\n#EXT-X-TARGETDURATION:${sec}\n#EXTINF:${sec},\nseg0.ts\n#EXT-X-ENDLIST\n`;

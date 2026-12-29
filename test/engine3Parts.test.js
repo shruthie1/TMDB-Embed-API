@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const rh = require('../lib/media/relayHosts');
 const ps = require('../lib/media/pageScript');
 const tm = require('../utils/titleMatch');
-const hc2 = require('../lib/mmhub/hubcloudV2');
+const hc2 = require('./helpers/hubcloudV2');
 const hooks = require('../providers/types/jsonSourceHooks');
 const doc = require('./fixtures/engine-shared/records3.json');
 
