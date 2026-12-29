@@ -112,6 +112,9 @@ describe('provider page states', () => {
   });
 
   it('self-heal working and waiting read as such', async () => {
+    // A fixed clock: under a loaded full run the page rendered long enough after NOW to read 11m.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
     const p = { severity: 'watch', state: 'healing', action: 'healing: a heal was applied; the canary re-checks it.', nextAttemptAt: NOW + 12 * 60000 };
     vi.stubGlobal('fetch', api({ '/api/admin/providers/vidrock': base({ problem: p, heal: { state: 'healing', attempts: 2 } }), ...TS7 }));
     const { container } = renderPage('vidrock');
