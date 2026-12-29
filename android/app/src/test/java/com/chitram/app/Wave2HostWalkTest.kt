@@ -96,7 +96,8 @@ class Wave2HostWalkTest {
         println("[wave2-hostwalk]\n$report")
         // The removed resolver's measured order: title 1 hung host then .in, title 2 .in only.
         assertEquals("page host order\n$report", listOf(listOf(net, inn), listOf(inn)), newRuns.map { it.pages })
-        assertTrue("rows on both titles, the same count\n$report", newRuns.all { it.rows > 0 } && newRuns[0].rows == newRuns[1].rows)
+        // The removed resolver's measured rows (old run log: "title 1: old 1 rows", "title 2: old 1 rows").
+        assertEquals("rows\n$report", listOf(1, 1), newRuns.map { it.rows })
         // Title 1 waits one 5 s step on the hung host, not 10 s.
         assertTrue("title 1 waited ${newRuns[0].ms} ms\n$report", newRuns[0].ms in 4_500..8_000)
         assertTrue("title 2 waited ${newRuns[1].ms} ms\n$report", newRuns[1].ms < 2_000)
