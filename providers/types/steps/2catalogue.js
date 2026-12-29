@@ -17,7 +17,7 @@ function noteLanguage(ctx, rows) {
 }
 
 async function finishRows(s, ctx, rows) {
-    const out = late.finishRows(s, ctx, rows);
+    const out = await late.finishRows(s, ctx, rows);
     if (!out.obsolete) noteLanguage(ctx, rows);
     return out;
 }

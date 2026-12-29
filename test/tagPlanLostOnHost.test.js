@@ -22,10 +22,14 @@ test('late.lastGood (rows only when the upstream fails) is covered by the VM fal
     assert.strictEqual(lostOnHost({ source: { late: { lastGood: { ms: 1000, on: [404] } } } }, SERVERLESS), null);
 });
 
-test('rows that arrive after a normal answer (late.lateRows) are lost without memory, kept on the VM', () => {
+test('rows that arrive after a normal answer (late.lateRows) finish inside the call without memory; other late keys are lost', () => {
     const r = { source: { late: { lateRows: { keepMs: 60000, titlesMax: 50 } } } };
-    assert.match(lostOnHost(r, SERVERLESS), /late\.lateRows/);
+    assert.strictEqual(lostOnHost(r, SERVERLESS), null);
     assert.strictEqual(lostOnHost(r, VM), null);
-    assert.match(lostOnHost({ source: { late: { lastGood: { ms: 1000, on: [404] }, lateRows: { keepMs: 1 } } } }, SERVERLESS), /late\.lateRows/);
-    assert.strictEqual(lostOnHost({ source: { late: { on: 'device', lateRows: { keepMs: 1 } } } }, SERVERLESS), null);
+    assert.strictEqual(lostOnHost(rec('multimovies'), SERVERLESS), null);
+    assert.strictEqual(lostOnHost({ source: { late: { lastGood: { ms: 1000, on: [404] }, lateRows: { keepMs: 1 } } } }, SERVERLESS), null);
+    // A late key with no in-call finish stays lost without memory, kept on the VM.
+    assert.match(lostOnHost({ source: { late: { lateRows: { keepMs: 1 }, madeUp: {} } } }, SERVERLESS), /late\.madeUp/);
+    assert.strictEqual(lostOnHost({ source: { late: { madeUp: {} } } }, VM), null);
+    assert.strictEqual(lostOnHost({ source: { late: { on: 'device', madeUp: {} } } }, SERVERLESS), null);
 });

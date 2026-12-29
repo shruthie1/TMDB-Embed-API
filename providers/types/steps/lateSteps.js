@@ -10,12 +10,21 @@
 // error (ctx.masterDrops), and each cut source answered 2xx late with no new master dropped on
 // such an error (a 4xx or not-playable drop still heals). A config change during the call (ctx.sameConfig false) drops late
 // rows and makes the answer obsolete. No server names here.
+//
+// In the call (lib/media/tagHost finishInCall: a host with no work after the answer or no memory between
+// calls, the web's own host): nothing is kept or carried. finishRows waits for the cut sources inside the
+// call, within the title's time left (tagHost.waitLeftMs), and adds the rows they built to this answer. The
+// partial mark goes on the same rule as the heal above; a cut source still running at the time limit leaves
+// the answer partial, so a row that could not finish is never lost silently (the fallback host fills in).
 const L = require('./lateRows');
 const { sourceKey } = require('../../../lib/providers/shared/sourceKey');
 const languagesLater = require('../../../lib/media/languagesLater');
 const partialHeal = require('../../../lib/mmhub/partialHeal');
 
 const keyOf = (url) => sourceKey(url);
+const tagHost = () => require('../../../lib/media/tagHost');
+/** This call finishes its late rows itself: no book, no carry, no heal after the answer. */
+const inCall = (ctx) => !ctx.trial && tagHost().finishInCall();
 const titleKeyOf = (s) => `${s.title.type}:${s.title.tmdbId}:${s.title.season ?? ''}:${s.title.episode ?? ''}`;
 
 /** This part's state for the title (ctx.title is one object per title run). */
@@ -58,6 +67,7 @@ async function lateEnd(s, ctx, info) {
     // An error with no master drop failed elsewhere (not its reads): no heal.
     if (info.error && !drops.length) return false;
     const fresh = info.links.filter((l) => l && l.url && !st.seen.has(keyOf(l.url)));
+    if (inCall(ctx)) return lateInCall(s, info, st, fresh, drops);
     const returned = await ctx.returnedUrls();
     if (!ctx.sameConfig()) return false;
     const built = (info.rows || []).filter((r) => r && r.url && !st.seen.has(keyOf(r.url)));
@@ -81,6 +91,26 @@ async function lateEnd(s, ctx, info) {
     if (returned.length) languagesLater.rowsLater(s.rec.id, s.title.tmdbId, returned, rows.map((r) => ({ ...r })), set.keepMs);
     console.log(`${s.tag} late ${info.value} for ${s.desc}: ${rows.length} row(s) kept ${Math.round(set.keepMs / 1000)}s`
         + ` (${rows.map((r) => (r.languages || []).join('/') || '?').join(', ')})${returned.length ? ', added to the cached answer' : ''}`);
+    return !blipIn(drops);
+}
+
+/** lateEnd in the call: the rows a cut source built join st.built while finishRows still waits; true when it healed. */
+function lateInCall(s, info, st, fresh, drops) {
+    const built = (info.rows || []).filter((r) => r && r.url && !st.seen.has(keyOf(r.url)));
+    if (!fresh.length) {
+        // Links this answer already has: nothing is missing. An empty late answer does not heal here: with no
+        // memory between calls this host cannot rule out rows the source gave before, which the fallback
+        // host still holds (its book); the answer stays partial and the fallback fills in.
+        console.log(`${s.tag} late ${info.value} for ${s.desc}: ${info.links.length} link(s), none new (in the call${info.links.length ? '' : ', empty: stays partial'})`);
+        return info.links.length > 0;
+    }
+    if (st.closed) {
+        console.log(`${s.tag} late ${info.value} for ${s.desc}: ${built.length} row(s) after the call ended, not kept (the answer was partial)`);
+        return false;
+    }
+    st.built.push(...built.map((r) => ({ ...r })));
+    console.log(`${s.tag} late ${info.value} for ${s.desc}: ${built.length} row(s) in the call`
+        + ` (${built.map((r) => (r.languages || []).join('/') || '?').join(', ')})`);
     return !blipIn(drops);
 }
 
@@ -115,15 +145,55 @@ function watchHeal(s, ctx, st, skipped) {
     }).catch((e) => console.log(`${s.tag} partial-heal check for ${s.desc} failed: ${String(e && e.message).slice(0, 120)}`));
 }
 
-/** finishRows: obsolete on a config change; else carry kept late rows and watch the heal. */
+const obsolete = (s) => {
+    console.log(`${s.tag} configuration changed during lookup of ${s.desc}: obsolete`);
+    return Object.assign([], { obsolete: true, upstreamError: `${s.rec.id} configuration changed during lookup` });
+};
+
+/**
+ * finishRows in the call: wait for the cut sources within the title's time left, add the rows they built
+ * (not a url this answer has), and heal the partial mark on watchHeal's rule. A cut source not ended or not
+ * healed by then leaves the answer partial, marked if it was not.
+ */
+async function finishInCall(s, ctx, rows, st) {
+    const cut = Object.entries(st.infos).filter(([v, i]) => !i.ok && i.cut && st.cut[v]);
+    // An empty answer that is not partial was trusted as empty (as the carry rule).
+    if (!cut.length || !(rows.length || rows.upstreamError)) return rows;
+    const ms = tagHost().waitLeftMs(s);
+    const t0 = Date.now();
+    const r = await tagHost().within(Promise.all(cut.map(([v]) => st.cut[v].p)), ms);
+    st.closed = true;
+    if (!ctx.sameConfig()) return obsolete(s);
+    const seenKeys = new Set(rows.map((x) => x && x.url && keyOf(x.url)).filter(Boolean));
+    const added = [];
+    for (const row of st.built) {
+        const k = keyOf(row.url);
+        if (seenKeys.has(k)) continue;
+        seenKeys.add(k);
+        added.push({ ...row });
+    }
+    const out = added.length ? [...rows, ...added] : rows;
+    const unheard = Object.entries(st.infos).filter(([, i]) => !i.ok && (i.cut || i.failed));
+    const healed = r.done && !rows.skippedAsks && unheard.every(([, i]) => i.cut) && !blipIn(ctx.masterDrops()) && L.healsAll(r.value);
+    const names = cut.map(([v]) => v).join(',');
+    if (healed) {
+        // Own property: the parts' mark copy (jsonSourceSteps finishRows) keeps it cleared.
+        out.upstreamError = undefined;
+        console.log(`${s.tag} partial-healed in the call for ${s.desc}: ${names} answered late, ${added.length} late row(s) in ${Date.now() - t0}ms`);
+    } else {
+        if (!rows.upstreamError) out.upstreamError = `${s.label}: some sources were unavailable`;
+        console.log(`${s.tag} partial stays for ${s.desc}: ${r.done ? 'late answers incomplete' : `still running after ${ms}ms in the call`} (${names}), ${added.length} late row(s)`);
+    }
+    return out;
+}
+
+/** finishRows: obsolete on a config change; else carry kept late rows and watch the heal (in the call: finishInCall). */
 function finishRows(s, ctx, rows) {
     const set = ctx.settings.late;
     if (!set) return rows;
-    if (!ctx.sameConfig()) {
-        console.log(`${s.tag} configuration changed during lookup of ${s.desc}: obsolete`);
-        return Object.assign([], { obsolete: true, upstreamError: `${s.rec.id} configuration changed during lookup` });
-    }
+    if (!ctx.sameConfig()) return obsolete(s);
     const st = stateOf(ctx);
+    if (inCall(ctx)) return finishInCall(s, ctx, rows, st);
     let out = rows;
     // An empty answer that is not partial was trusted as empty: nothing is carried into it.
     if (rows.length || rows.upstreamError) {

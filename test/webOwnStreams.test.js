@@ -54,9 +54,9 @@ test('own means finding: the rule asks only the tag plan, never how rows play', 
   const why = Object.fromEntries(records.all().map((r) => [r.id, notOwnBecause(r)]));
   for (const id of ['vidout', 'cineverse', 'hubcloud', 'vidrift']) assert.equal(why[id], null, `${id}: ${why[id]}`);
   assert.equal(why.netmirror, 'not an engine record');
-  // VidBolt is an engine record; its late rows need memory between calls, so the web host leaves it to the VM.
-  assert.equal(why.multimovies, 'rows finish after the answer (late.lateRows)');
-  assert.ok(!own.includes('multimovies'), 'multimovies own on a host without memory');
+  // VidBolt's late rows (late.lateRows) finish inside the call on a host without memory (lateSteps finishInCall).
+  assert.equal(why.multimovies, null);
+  assert.ok(own.includes('multimovies'), 'multimovies not own');
   // Every engine record served on web: the reason is exactly the tag plan's,
   // except a record with a private field (its key lives on the VM only).
   const hasPrivate = (r) => Boolean(r.source && Array.isArray(r.source.privateFields) && r.source.privateFields.length);
@@ -228,9 +228,10 @@ test('per-provider: own direct answer used, VM on own failure, other servers for
 
 test('the gap list at this commit: every web server that stays on the VM', () => {
   const gaps = [...vmGapIds()].sort();
-  assert.ok(gaps.includes('multimovies'), 'multimovies not a gap');
-  // Every other gap is the tag plan's call (B's file) or a private field.
-  for (const id of gaps.filter((g) => g !== 'multimovies')) {
+  // VidBolt's late rows finish inside the call: not a gap.
+  assert.ok(!gaps.includes('multimovies'), 'multimovies is a gap');
+  // Every gap is the tag plan's call (B's file) or a private field.
+  for (const id of gaps) {
     assert.ok(lostOnHost(records.get(id), SERVERLESS) || notOwnBecause(records.get(id)) === 'private field', `${id} a gap with no loss`);
   }
   assert.ok(gaps.includes('castletv'), 'castletv (source.privateFields) is a gap');
@@ -494,4 +495,47 @@ test('per-provider: a tags-unread row sends the server to the VM; VM down keeps 
   r = await down.b.handle({ segments: ['silverline', 'movie', '1'], query: {}, search: '' });
   assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 4']);
   assert.ok(!('__tagsUnread' in r.body.streams[0]));
+});
+
+test('per-provider: a partial own set (a source still running at the call end) keeps its rows; the VM fills in, or the answer stays partial', async () => {
+  const partialOwn = { status: 200, headers: {}, body: { success: true, provider: 'silverline', providerError: 'silverline: some sources were unavailable',
+    streams: forBrowser([raw('silverline', 4), raw('silverline', 6, { languages: ['Telugu'], quality: '720p' })], OWN_BASE) } };
+  // VM up: own rows stand, a VM row the own set lacks (another quality) is added; the VM's complete answer clears the mark.
+  const up = backend({ ownProvider: partialOwn, vm: vmAnswer(forBrowser([raw('silverline', 4), raw('silverline', 7, { quality: '480p' })], VM_BASE)) });
+  let r = await up.b.handle({ segments: ['silverline', 'movie', '1'], query: {}, search: '' });
+  assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 4', 'silverline 6', 'silverline 7']);
+  assert.equal(r.body.providerError, undefined);
+  assert.equal(r.body.count, 3);
+  // VM partial too: the mark stays and the answer is not cached.
+  const both = backend({ ownProvider: partialOwn, vm: vmAnswer(forBrowser([raw('silverline', 4)], VM_BASE), { providerError: 'vm partial' }) });
+  r = await both.b.handle({ segments: ['silverline', 'movie', '1'], query: {}, search: '' });
+  assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 4', 'silverline 6']);
+  assert.equal(r.body.providerError, 'vm partial');
+  assert.equal(r.headers['cache-control'], 'no-store');
+  // VM down: the own rows are listed and the answer says it is partial.
+  const down = backend({ ownProvider: partialOwn, vm: () => { throw new Error('down'); } });
+  r = await down.b.handle({ segments: ['silverline', 'movie', '1'], query: {}, search: '' });
+  assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 4', 'silverline 6']);
+  assert.match(r.body.providerError, /some sources were unavailable/);
+  assert.equal(r.headers['cache-control'], 'no-store');
+});
+
+test('a url this host built for a route that holds its state in the url plays from the VM; the switch-on build rewrites that path', () => {
+  const { STATELESS_OWN_PATHS } = require('../lib/web/ownStreams');
+  const row = (url) => ({ provider: 'x', url, type: 'hls' });
+  assert.deepEqual(playRouteOf(row(`${OWN_BASE}/mm/hls/7/master.m3u8?s=abc&e=1`), OWN_BASE), { playRoute: 'vm-route', vmProxy: 'always' });
+  // Any other url built here needs this host's memory: not playable from here.
+  assert.equal(playRouteOf(row(`${OWN_BASE}/hybrid/abc/master.m3u8`), OWN_BASE), null);
+  const cfg = require('fs').readFileSync(require.resolve('../web/next.config.mjs'), 'utf8');
+  const on = cfg.slice(cfg.indexOf('if (!OWN_STREAMS) return list;'));
+  for (const p of STATELESS_OWN_PATHS) assert.ok(on.includes(`source: '${p}:path*'`), `no switch-on rewrite for ${p}`);
+});
+
+test('per-provider, VM down: a row that does not play from here is left out and the answer says it is partial', async () => {
+  const mixed = { status: 200, headers: {}, body: { success: true, provider: 'silverline',
+    streams: [...forBrowser([raw('silverline', 4)], OWN_BASE), { ...raw('silverline', 5), url: `${OWN_BASE}/hybrid/x/master.m3u8` }] } };
+  const down = backend({ ownProvider: mixed, vm: () => { throw new Error('down'); } });
+  const r = await down.b.handle({ segments: ['silverline', 'movie', '1'], query: {}, search: '', host: 'web.example', protocol: 'https' });
+  assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 4']);
+  assert.match(r.body.providerError, /1 row\(s\) need our server/);
 });

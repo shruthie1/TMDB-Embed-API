@@ -35,7 +35,10 @@ describe('WEB_OWN_STREAMS switch', () => {
     const r = await cfg.rewrites();
     expect(r.beforeFiles).toEqual([]);
     expect(r.fallback).toEqual([STREAMS, THUMBS]);
-    expect(r.afterFiles).toEqual(off.filter((x) => x.source !== STREAMS.source && x.source !== THUMBS.source));
+    // Plus, only when on, the VM rewrite of our routes that hold their state in the url (rows the own host built).
+    expect(r.afterFiles).toEqual([...off.filter((x) => x.source !== STREAMS.source && x.source !== THUMBS.source),
+      { source: '/mm/hls/:path*', destination: expect.stringMatching(/\/mm\/hls\/:path\*$/) }]);
+    expect(off.some((x) => x.source === '/mm/hls/:path*')).toBe(false);
     // The root lib (the engine the route loads at run time) is traced; the
     // exact globs belong to the packing work (W3, review F9 and L7).
     const includes = cfg.experimental.outputFileTracingIncludes['/api/streams/**'];

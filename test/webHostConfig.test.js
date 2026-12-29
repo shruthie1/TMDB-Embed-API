@@ -276,10 +276,10 @@ test('a moved address reaches the engine config', async () => {
 });
 
 test('gap servers follow the served on/off too', async () => {
-    assert.ok(vmGapIds().has('multimovies'));
-    const fetchImpl = fakeFetch([{ body: served({ off: ['multimovies'] }) }]);
+    assert.ok(vmGapIds().has('castletv'));
+    const fetchImpl = fakeFetch([{ body: served({ off: ['castletv'] }) }]);
     await createHostConfig({ origin: 'http://vm.test', fetchImpl, file: tmpFile(), log: () => {} }).refresh();
-    assert.equal(vmGapIds().has('multimovies'), false);
+    assert.equal(vmGapIds().has('castletv'), false);
 });
 
 test('the newest served answer wins: an admin turning a server back on reaches the host', async () => {

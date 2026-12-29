@@ -201,7 +201,8 @@ function fetchStreamsShared(key, path) {
  */
 export async function refreshStreams(type, id, { season = 0, episode = 0, signal } = {}) {
   const key = cacheKey(type, id, season, episode);
-  const d = await getJson(endpoint(type, id, { season, episode, refresh: true }), { timeoutMs: 120000, signal });
+  const held = cacheGet(key);
+  const d = withHeldRows(await getJson(endpoint(type, id, { season, episode, refresh: true }), { timeoutMs: 120000, signal }), held);
   // Gap 10.5: the kept rows stay until a new answer arrives (an offline or
   // failed refresh throws above and keeps them). Then every slot of the title
   // goes: VM, NetMirror lookup and browser rows.
@@ -300,12 +301,42 @@ export function withSettledRows(full, first) {
   const { ownSettledKept: _k, ...rest } = full;
   return { ...rest, streams, count: streams.length };
 }
+/**
+ * The web host's own run keeps no memory between calls (lib/web/ownStreams.js).
+ * A source may answer empty the second time for a row it gave the first time,
+ * and only our server would remember it. The host names in `ownRunOnly` the own
+ * servers whose part of the answer is that run alone. A row this viewer holds
+ * (`held`: the kept answer, so its address has not expired and has not failed:
+ * a failed row drops the title, forgetTitleStreams) from such a server, that the
+ * new answer does not give again, is kept, right after the last new row that
+ * stood above it in the held answer. Given again: the same provider, file,
+ * languages and quality. No shared cache: only this viewer's own rows.
+ * An answer with no `ownRunOnly` (the VM, the switch off) is unchanged.
+ */
+const runOnlyOf = (d) => new Set((Array.isArray(d?.ownRunOnly) ? d.ownRunOnly : []).map((p) => String(p).toLowerCase()));
+const langsOf = (r) => [...new Set([...(Array.isArray(r?.languages) ? r.languages : []), r?.language].filter(Boolean).map((l) => String(l).toLowerCase()))].sort().join(',');
+const givenAgain = (a, b) => sameRow(a, b) || (a?.provider === b?.provider && Boolean(fileOf(a.url || a.masterUrl))
+  && fileOf(a.url || a.masterUrl) === fileOf(b.url || b.masterUrl) && langsOf(a) === langsOf(b) && (a.quality || '') === (b.quality || ''));
+export function withHeldRows(fresh, held) {
+  const ran = runOnlyOf(fresh);
+  if (!ran.size || !Array.isArray(fresh?.streams) || !Array.isArray(held?.streams)) return fresh;
+  const prov = (r) => String(r?.provider || '').toLowerCase();
+  const carry = held.streams.map((r, i) => ({ r, i }))
+    .filter(({ r }) => ran.has(prov(r)) && !fresh.streams.some((f) => givenAgain(f, r)));
+  if (!carry.length) return fresh;
+  const heldAt = fresh.streams.map((r) => held.streams.findIndex((h) => givenAgain(h, r)));
+  const after = (i) => heldAt.reduce((pos, j, p) => (j >= 0 && j < i ? p : pos), -1);
+  const put = (pos) => carry.filter((c) => after(c.i) === pos).map((c) => ({ ...c.r, keptFromEarlier: true }));
+  const streams = [...put(-1), ...fresh.streams.flatMap((r, p) => [r, ...put(p)])];
+  try { console.info(`[cache] held rows kept=${carry.length} servers=${[...new Set(carry.map((c) => prov(c.r)))].join(',')}`); } catch { /* log only */ }
+  return { ...fresh, streams, count: streams.length };
+}
 function fetchFullShared(key, type, id, season, episode, first = null) {
   const running = fullInflight.get(key);
   if (running) return running;
   const settled = settledEcho(first);
   const p = getJson(endpoint(type, id, { season, episode, full: true, settled }), { timeoutMs: 60000 })
-    .then((answer) => { const full = withSettledRows(answer, first); cachePut(key, full); return full; })
+    .then((answer) => { const full = withHeldRows(withSettledRows(answer, first), first); cachePut(key, full); return full; })
     .finally(() => fullInflight.delete(key));
   fullInflight.set(key, p);
   return p;
@@ -726,6 +757,8 @@ export function resolveLive(type, id, {
 
   const key = cacheKey(type, id, season, episode);
   const cached = prefetched || (refresh ? null : cacheGet(key));
+  // A refresh replaces the kept answer: rows the own host did not give again stay (withHeldRows).
+  const held = refresh && !prefetched ? cacheGet(key) : null;
   if (cached && !prefetched) emit({ type: 'cache-hit', provider: 'list from this session' });
   // See SERVICE_PROBE: only a request that goes to the network is watched.
   let serviceDown = false;
@@ -750,7 +783,7 @@ export function resolveLive(type, id, {
   (cached ? Promise.resolve(cached)
     : refresh
       ? getJsonWithRetry(endpoint(type, id, { season, episode, provider: null, refresh }),
-        { timeoutMs: 120000, signal: ac.signal }).then((d) => { cachePut(key, d); return d; })
+        { timeoutMs: 120000, signal: ac.signal }).then((d) => { const kept = withHeldRows(d, held); cachePut(key, kept); return kept; })
       : fetchStreamsShared(key, endpoint(type, id, { season, episode })))
     .then((d) => {
       if (settled) return;

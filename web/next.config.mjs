@@ -178,9 +178,12 @@ export default {
     // Array rewrites run before dynamic routes (afterFiles), so the streams
     // rewrite moves to `fallback`: the own route answers it, and the route
     // asks the VM itself when it must. Every other path stays on the VM.
+    // Rows the own host finds carry its address for our routes that hold their whole state in the url
+    // (lib/web/ownStreams.js STATELESS_OWN_PATHS): the VM serves them, as it serves its own rows' urls.
+    const stateless = [{ source: '/mm/hls/:path*', destination: `${origin}/mm/hls/:path*` }];
     return {
       beforeFiles: [],
-      afterFiles: list.filter((r) => !OWN_SOURCES.includes(r.source)),
+      afterFiles: [...list.filter((r) => !OWN_SOURCES.includes(r.source)), ...stateless],
       fallback: list.filter((r) => OWN_SOURCES.includes(r.source)),
     };
   },

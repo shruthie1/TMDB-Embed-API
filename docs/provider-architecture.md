@@ -161,7 +161,7 @@ Parts run on the server only today. That is a gap: the app and the web must run 
 | Part | Job |
 |---|---|
 | `1asks.js` (A, asks) | What is asked, in what order and phases, and what is remembered per item: `session`, `throttle`, `sources`, `hosts` |
-| `2catalogue.js` | Catalogue title search and rows that arrive after the answer (`find.titleSearch.catalogue`, `late.lateRows`) |
+| `2catalogue.js` | Catalogue title search and rows that arrive after the answer (`find.titleSearch.catalogue`, `late.lateRows`). On a host with no memory between calls (the web's own host) late rows finish inside the call or the answer stays partial (`lateSteps.js` finishInCall) |
 | `3proof.js` (C, proof) | One language plan over every answer, and the checks that a stream plays. A slow check keeps the row and its audio |
 | `4rows.js` (B, rows) | What a row carries: quality, codec, name, headers, media kind. Languages come from the plan, never from here |
 
