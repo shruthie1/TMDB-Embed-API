@@ -105,6 +105,9 @@ module.exports = function install(flow) {
             // Another host than the session page's: its own page gives its values (once per title and host), as the
             // device runs the whole title again on the next host (PhasedRun hosts).
             if (st.sessionsByHost && host !== st.sessionHost) {
+                // The last host's page values never go to this one, also when its own page gives none.
+                const own = s.rec.source.session.request;
+                for (const name of Object.keys((own && own.value) || {})) delete st.values[name];
                 try { Object.assign(st.values, await sessionOn(s, st, host)); } catch (e) {
                     if (B.isThrottle(e) || (s.signal && s.signal.aborted)) throw e;
                     fails.push(`${host}: ${clean(s, String(e && e.message)).slice(0, 80)}`);

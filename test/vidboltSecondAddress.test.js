@@ -24,6 +24,13 @@ test('vidbolt: a dead first address moves the session and every ask to the secon
     assert.equal(r.tokenInRows, false);
 });
 
+test("vidbolt: the first address's token is never sent to the second", () => {
+    const out = execFileSync(process.execPath, [path.join(__dirname, 'helpers/vidboltDeadFirst.js'), ROOT], { encoding: 'utf8', env: { ...process.env, VDF_URLS: '', VDF_FOREIGN: '1' } });
+    const r = JSON.parse(out.trim().split('\n').pop());
+    assert.ok(r.resolves.length >= 1, `the second address is asked: ${JSON.stringify(r)}`);
+    assert.deepEqual(r.resolves.filter((a) => a.token), []);
+});
+
 test('vidbolt: the served record walks both addresses, the config section lists both, the version moved up', () => {
     const served = require('../web/public/resolve-config.json');
     const mm = served.providers.find((p) => p.id === 'multimovies');

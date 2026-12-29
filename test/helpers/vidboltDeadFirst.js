@@ -14,6 +14,7 @@ process.env.RESOLVE_CONFIG_FILE = path.join(tmp, 'rc.json');
 process.env.FIX_STARTHOST = '';
 for (const k of ['CHITRAM_SUPABASE_URL', 'CHITRAM_SUPABASE_SERVICE_ROLE_KEY', 'RESOLVE_CONFIG_URL', 'MULTIMOVIES_BASE', 'VIDBOLT_BASE']) delete process.env[k];
 const TOKEN = 'tok-TEST-vdf';
+const FOREIGN = process.env.VDF_FOREIGN === '1';
 const asked = [];
 const resolves = [];
 const refuse = () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
@@ -23,8 +24,11 @@ function answer(u, init) {
     const url = new URL(String(u));
     asked.push(url.href);
     const h = Object.fromEntries(Object.entries((init && init.headers) || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-    if (url.host === 'vidbolt.xyz') return refuse();
+    if (url.host === 'vidbolt.xyz' && !FOREIGN) return refuse();
     const res = (status, body, type) => Promise.resolve(new Response(body, { status, headers: { 'content-type': type || 'text/plain' } }));
+    // VDF_FOREIGN: xyz's page gives a token, its asks answer 503, and pro's page is a 404 with no token.
+    if (FOREIGN && url.host === 'vidbolt.xyz') return url.pathname.startsWith('/movie/') ? res(200, `<script>window.__vbTok=${JSON.stringify(TOKEN)};cfg={"servers":[]}</script>`, 'text/html') : res(503, '');
+    if (FOREIGN && url.host === 'vidbolt.pro' && url.pathname.startsWith('/movie/')) return res(404, '');
     if (url.host === 'vidbolt.pro' && url.pathname.startsWith('/movie/')) return res(200, `<script>window.__vbTok=${JSON.stringify(TOKEN)};cfg={"servers":[]}</script>`, 'text/html');
     if (url.host === 'vidbolt.pro' && url.pathname === '/api/resolve') {
         resolves.push({ only: url.searchParams.get('only'), token: h['x-vb-token'] === TOKEN, refererHost: h.referer ? new URL(h.referer).host : null });
