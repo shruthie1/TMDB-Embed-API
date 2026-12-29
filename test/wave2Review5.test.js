@@ -38,3 +38,16 @@ test('E: castletv serves the app engine 25 s and 12 s steps; the server keeps 20
     const bad = publicRecord({ ...records.get('castletv'), client: { race: true, muxedTs: true, engineLimits: { budgetMs: 'x' } } });
     assert.equal(bad.limits, undefined, 'only numbers are served');
 });
+
+// App 1.2.115 (2026-12-29): app 1.2.112 gave VidBolt (multimovies) and ShowSST 15 s each (MULTIMOVIES_BUDGET_MS,
+// SHOWSST_BUDGET_MS). The served records carried no limits, so the app engine ran 12 s. client.engineLimits serves
+// the app engine 15 s; this server keeps record.limits.
+test('A: multimovies and showsst serve the app engine 15 s; the server keeps its limits', () => {
+    const want = { multimovies: { budgetMs: 15000, stepTimeoutMs: 12000 }, showsst: { budgetMs: 15000, stepTimeoutMs: 10000 } };
+    for (const [id, lim] of Object.entries(want)) {
+        const p = providerList().find((x) => x.id === id);
+        assert.deepEqual(p.limits, lim, id);
+        assert.equal(p.client.engineLimits, undefined, `${id}: the opt-in is not served`);
+        assert.deepEqual(records.runLimits(records.get(id)), { budgetMs: 15000, stepTimeoutMs: 12000 }, `${id}: server limits`);
+    }
+});

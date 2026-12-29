@@ -1174,6 +1174,10 @@
         "pageProof": {
           "idInAddress": {}
         }
+      },
+      "limits": {
+        "budgetMs": 15000,
+        "stepTimeoutMs": 12000
       }
     },
     {
@@ -2230,6 +2234,10 @@
         "pageProof": {
           "idInAddress": {}
         }
+      },
+      "limits": {
+        "budgetMs": 15000,
+        "stepTimeoutMs": 10000
       }
     },
     {
@@ -2468,5 +2476,5 @@
       }
     }
   ],
-  "revision": "a5836de2662e7bad"
+  "revision": "c99957a9ed59371f"
 }

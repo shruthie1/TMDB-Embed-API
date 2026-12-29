@@ -892,6 +892,10 @@
    "pageProof": {
     "idInAddress": {}
    }
+  },
+  "limits": {
+   "budgetMs": 15000,
+   "stepTimeoutMs": 12000
   }
  },
  {
@@ -1948,6 +1952,10 @@
    "pageProof": {
     "idInAddress": {}
    }
+  },
+  "limits": {
+   "budgetMs": 15000,
+   "stepTimeoutMs": 10000
   }
  },
  {

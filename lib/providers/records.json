@@ -931,7 +931,11 @@
       ],
       "client": {
         "race": true,
-        "muxedTs": false
+        "muxedTs": false,
+        "engineLimits": {
+          "budgetMs": 15000,
+          "stepTimeoutMs": 12000
+        }
       },
       "languages": {
         "from": "stream",
@@ -2556,7 +2560,11 @@
       "routeCheckedAt": "2026-12-19",
       "client": {
         "race": true,
-        "muxedTs": false
+        "muxedTs": false,
+        "engineLimits": {
+          "budgetMs": 15000,
+          "stepTimeoutMs": 10000
+        }
       },
       "languages": {
         "from": "stream",
