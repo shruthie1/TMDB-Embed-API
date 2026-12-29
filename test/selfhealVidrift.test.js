@@ -72,8 +72,8 @@ function captureLogs() {
 }
 const has = (logs, p) => assert.ok(logs.lines.some((l) => l.startsWith(p)), `missing ${p}\n${logs.lines.join('\n')}`);
 
-async function healVidrift(f, { ownResolve = async () => true, ownResolvePath = async () => true } = {}) {
-    const run = vrHeal.createRun({ cfg, ownResolvePath });
+async function healVidrift(f, { ownResolve = async () => true } = {}) {
+    const run = vrHeal.createRun({ cfg });
     const out = await up.rediscover('vidrift', {
         seed: 'https://embed.vidrift.net', extra: run.extra, trails: run.trails, onApplied: run.onApplied,
         verify: async (cand, ctx) => (await run.validate(cand, ctx)) && ownResolve(cand),
@@ -104,19 +104,11 @@ test('(a) both hosts dead: title page names embed.vidrift.new; adopted; next pag
     try { r = await healVidrift(f); } finally { logs.restore(); }
     assert.strictEqual(r.out.applied, NEW);
     assert.strictEqual(r.out.candidates.find((c) => c.url === NEW).how, 'titlepage');
-    assert.strictEqual(vidrift._internal.liveBases()[0], NEW);
+    assert.strictEqual(up.getBase('vidrift', vidrift.UPSTREAM.seed), NEW);
     has(logs, `[heal] vidrift candidate ${NEW} via titlepage`);
     has(logs, '[heal] vidrift reject embed.vidrift.in');
     has(logs, `[heal] vidrift adopt ${NEW} via titlepage`);
     has(logs, '[heal] vidrift probe https://embed.vidrift.net host');
-});
-
-test('(b) VIDRIFT_BASE is still tried first after a heal', async () => {
-    await healVidrift(fakeFetch({ ...titleRoutes(), ...goodHost(NEW) }));
-    process.env.VIDRIFT_BASE = 'https://env.vidrift.test/';
-    const b = vidrift._internal.liveBases();
-    assert.deepStrictEqual(b.slice(0, 2), ['https://env.vidrift.test', NEW]);
-    assert.ok(b.includes('https://embed.vidrift.net') && b.includes('https://embed.vidrift.in'));
 });
 
 test('(c) bad candidates are rejected with a reason', async () => {
@@ -153,7 +145,7 @@ test('(e) the memo never adopts: vidrift validation failing leaves the base unch
     const f = fakeFetch({ ...titleRoutes(), [`${NEW}/embed/movie/579974`]: '<html>parked</html>' });
     const { out } = await healVidrift(f);
     assert.strictEqual(out.applied, null);
-    assert.strictEqual(vidrift._internal.liveBases()[0], 'https://embed.vidrift.net');
+    assert.strictEqual(up.getBase('vidrift', vidrift.UPSTREAM.seed), 'https://embed.vidrift.net');
 });
 
 test('(f) path change: host root 200, movie path 404: drift, moviePath saved, base unchanged', async () => {
@@ -172,8 +164,8 @@ test('(f) path change: host root 200, movie path 404: drift, moviePath saved, ba
     has(logs, `[heal] vidrift probe ${H} drift rule=path-404`);
     has(logs, '[heal] vidrift path /e/movie/{id} via titlepage');
     assert.strictEqual(up.getField('vidrift', 'moviePath').value, '/e/movie/{id}');
-    assert.strictEqual(vidrift.embedUrl(H, '579974', 'movie'), `${H}/e/movie/579974`);
-    assert.strictEqual(vidrift._internal.liveBases()[0], H);
+    assert.strictEqual(config.cfg('vidrift', 'moviePath', null), '/e/movie/{id}');
+    assert.strictEqual(up.getBase('vidrift', vidrift.UPSTREAM.seed), H);
 });
 
 test('(g) an IMDb id in the title URL: no path template, reject nopath, nothing saved', async () => {
@@ -212,9 +204,9 @@ test('(h) multimovies: /watch/{id} playerPath saved after its host is adopted; r
 
 test('(i) a remote edit of vidrift.moviePath drops the path heal', () => {
     up.setField('vidrift', 'moviePath', '/e/movie/{id}', 'titlepage');
-    assert.strictEqual(vidrift._internal.moviePath(), '/e/movie/{id}');
+    assert.strictEqual(config.cfg('vidrift', 'moviePath', null), '/e/movie/{id}');
     config.shared._setRemote({ version: 2, vidrift: { moviePath: '/v2/movie/{id}' } });
-    assert.strictEqual(vidrift._internal.moviePath(), '/v2/movie/{id}');
+    assert.strictEqual(config.cfg('vidrift', 'moviePath', null), '/v2/movie/{id}');
     assert.strictEqual(up.getField('vidrift', 'moviePath'), null);
 });
 
@@ -255,10 +247,10 @@ test('(l) a full failing run makes at most 12 counted GETs', async () => {
     assert.ok(run.state.validated <= 3, `validated ${run.state.validated}`);
 });
 
-test('(m) no remote, no heal: page URL is today\'s', () => {
-    assert.deepStrictEqual(vidrift._internal.liveBases(), ['https://embed.vidrift.net', 'https://embed.vidrift.in']);
-    assert.strictEqual(vidrift.embedUrl(vidrift._internal.liveBases()[0], '579974', 'movie'), 'https://embed.vidrift.net/embed/movie/579974');
-    assert.strictEqual(vidrift.embedUrl('https://embed.vidrift.net', '1396', 'tv', 2, 3), 'https://embed.vidrift.net/embed/tv/1396/2/3');
+test('(m) no remote, no heal: the host and paths are today\'s', () => {
+    assert.strictEqual(vidrift.UPSTREAM.seed, 'https://embed.vidrift.net');
+    assert.strictEqual(up.getBase('vidrift', vidrift.UPSTREAM.seed), 'https://embed.vidrift.net');
+    assert.deepStrictEqual(vidrift.CONFIG_DEFAULTS, { bases: ['https://embed.vidrift.net', 'https://embed.vidrift.in'], moviePath: '/embed/movie/{id}', tvPath: '/embed/tv/{id}/{s}/{e}' });
     assert.strictEqual(vidrift.UPSTREAM.verifyTitle.tmdbId, '579974');
     assert.strictEqual(mm.UPSTREAM.name, 'multimovies');
 });
@@ -290,24 +282,26 @@ test('I1 current host times out: the title page is still read and the new host a
     assert.ok(!logs.lines.some((l) => l.startsWith('[heal] vidrift skip titlepage')), logs.lines.join('\n'));
 });
 
-test('I2/M7 host and path moved together: validated with the new path, own resolve pinned to the new host, path saved after adoption', async () => {
+test('I2/M7 host and path moved together: validated with the new path on the pinned host, no engine resolve, path saved after adoption', async () => {
     const title = TITLE.split('embed.vidrift.new/embed/movie/27205').join('embed.vidrift.new/e/movie/27205')
         .split('embed.vidrift.new\\/embed\\/movie\\/27205').join('embed.vidrift.new\\/e\\/movie\\/27205');
     const f = fakeFetch({ ...titleRoutes(title), [`${NEW}/e/movie/579974`]: RRR, [`${NEW}/orion/36c0c007/master.m3u8`]: M3U8 });
     const pinnedSeen = [];
-    const run = vrHeal.createRun({ cfg, ownResolvePath: async (tmpl) => { pinnedSeen.push([up.pinned('vidrift'), tmpl]); return true; } });
+    const engineCalls = [];
+    const run = vrHeal.createRun({ cfg });
     const logs = captureLogs();
     let out;
     try {
         out = await up.rediscover('vidrift', {
             seed: 'https://embed.vidrift.net', extra: run.extra, trails: run.trails, onApplied: run.onApplied,
-            verify: (cand, ctx) => up.withBase('vidrift', cand, async () => (await run.validate(cand, ctx))
-                && (await run.ownResolve(cand, async () => [], { tmdbId: '579974', mediaType: 'movie' })).length > 0
+            verify: (cand, ctx) => up.withBase('vidrift', cand, async () => (pinnedSeen.push([cand, up.pinned('vidrift')]), await run.validate(cand, ctx))
+                && (await run.ownResolve(cand, async (...a) => { engineCalls.push(a); return []; }, { tmdbId: '579974', mediaType: 'movie' })).length > 0
                 && (await run.titleProven(cand)) === true),
         }, { fetch: f, budgetMs: 2000 });
     } finally { logs.restore(); }
     assert.strictEqual(out.applied, NEW, logs.lines.join('\n'));
-    assert.deepStrictEqual(pinnedSeen, [[NEW, '/e/movie/{id}']]);
+    assert.deepStrictEqual(pinnedSeen.find(([c]) => c === NEW), [NEW, NEW]);
+    assert.deepStrictEqual(engineCalls, []);
     assert.strictEqual(up.getField('vidrift', 'moviePath').value, '/e/movie/{id}');
     const pend = logs.lines.findIndex((l) => l.startsWith('[heal] vidrift path /e/movie/{id} pending host embed.vidrift.new'));
     const adopt = logs.lines.findIndex((l) => l.startsWith('[heal] vidrift adopt https://embed.vidrift.new'));

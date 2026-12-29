@@ -39,7 +39,9 @@ test('lastClaimWins: same answers as both teluguClaimWinner copies (the MultiMov
     assert.equal(mm.teluguClaimWinner([[s(a, 'Telugu'), s(b, 'Hindi')]]), null);
     assert.equal(mm.teluguClaimWinner([[s(a, 'Telugu')], [s(b, 'Telugu')]]), '');
     assert.equal(mm.teluguClaimWinner([[s(a, 'Telugu'), s(`${a}?Signature=x`, 'Telugu')]]), null);
-    const vf = require('../providers/vidrift');
+    // The Vidrift copy at a26cc8b: lastClaimWins over page entries whose label after "·" is Telugu, keyed by index.
+    const label = (e) => String((e && e.name) || '').replace(/^.*·\s*/, '').replace(/\s*\(.*\)\s*$/, '').trim().toLowerCase();
+    const vf = { teluguClaimWinner: (entries) => lastClaimWins([entries || []], { isClaim: (e) => ['te', 'tel', 'telugu'].includes(label(e)), keyOf: (_e, i) => i, noneTogether: null }) };
     assert.equal(vf.teluguClaimWinner([{ name: 'Telugu' }, { name: 'Tamil' }, { name: 'Telugu' }]), 2);
     assert.equal(vf.teluguClaimWinner([{ name: 'Telugu' }, { name: 'Tamil' }]), null);
     assert.equal(vf.teluguClaimWinner(null), null);

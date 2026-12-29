@@ -349,7 +349,8 @@ providers/types/steps/  engine step parts (1asks, 2catalogue, 3proof, 4rows) and
 providers/types/hooks/  decode hooks (aesCbc, aesCbcSessionKey, aesGcm, sealedPage)
 providers/<id>.js       code providers (netmirror, mapple, vaplayer), and the heal facts (UPSTREAM,
                         keyHeal, exploreVariants) and private config of moved servers; rows come from the engine.
-                        vidrift.js still holds its old finder: its host heal uses it to prove a new address
+                        vidrift.js has no finder left: its host heal proves a new address with the engine,
+                        and a new movie path with that path's RRR page and master (lib/selfheal/vidrift.js)
 providers/registry.js   runs a provider, holds no names
 ```
 

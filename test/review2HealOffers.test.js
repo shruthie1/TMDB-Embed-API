@@ -54,7 +54,7 @@ const titleRoutes = {
 const evilHost = { [`${EVIL}/embed/movie/579974`]: RRR, [`${EVIL}/orion/36c0c007/master.m3u8`]: M3U8 };
 
 async function healVidrift(f) {
-    const run = vrHeal.createRun({ cfg, ownResolvePath: async () => true });
+    const run = vrHeal.createRun({ cfg });
     return up.rediscover('vidrift', {
         seed: 'https://embed.vidrift.net', extra: run.extra, trails: run.trails, onApplied: run.onApplied,
         verify: async (cand, ctx) => run.validate(cand, ctx),

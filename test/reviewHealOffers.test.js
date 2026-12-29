@@ -73,8 +73,8 @@ function captureLogs() {
 }
 const has = (logs, p) => assert.ok(logs.lines.some((l) => l.startsWith(p)), `missing ${p}\n${logs.lines.join('\n')}`);
 
-async function healVidrift(f, { ownResolve = async () => true, ownResolvePath = async () => true } = {}) {
-    const run = vrHeal.createRun({ cfg, ownResolvePath });
+async function healVidrift(f, { ownResolve = async () => true } = {}) {
+    const run = vrHeal.createRun({ cfg });
     const out = await up.rediscover('vidrift', {
         seed: 'https://embed.vidrift.net', extra: run.extra, trails: run.trails, onApplied: run.onApplied,
         verify: async (cand, ctx) => (await run.validate(cand, ctx)) && ownResolve(cand),

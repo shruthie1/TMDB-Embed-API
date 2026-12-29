@@ -93,8 +93,17 @@ test('every shipped value passes its own check, and the list names only fields t
     // Each field is read through cfg() in its provider's code, or through extractorConfig for data types.
     const src = (id) => fs.readFileSync(path.join(__dirname, '..', 'providers', `${id}.js`), 'utf8');
     for (const id of ['castletv', 'multimovies', 'vidrift', 'vidrock', 'onetouchtv', 'showsst', 'vaplayer']) {
-        for (const f of cf.FIELDS[id]) assert.match(src(id), new RegExp(`cfg\\(\\s*'${id}'\\s*,\\s*'${f.key}'`), `${id}.${f.key} is read with cfg()`);
+        for (const f of cf.FIELDS[id]) {
+            if (id === 'vidrift' && f.key !== 'bases') continue; // below: the heal and the app read the paths
+            assert.match(src(id), new RegExp(`cfg\\(\\s*'${id}'\\s*,\\s*'${f.key}'`), `${id}.${f.key} is read with cfg()`);
+        }
     }
+    // Vidrift's rows come from the engine (2026-12-30, no finder left): its heal reads moviePath through
+    // its cfg (lib/selfheal/vidrift.js read), and installed apps read both paths from the served config.
+    const heal = fs.readFileSync(path.join(__dirname, '..', 'lib', 'selfheal', 'vidrift.js'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'chitram', 'app', 'resolve', 'ResolveConfig.kt'), 'utf8');
+    assert.match(heal, /read\('moviePath'/);
+    for (const f of cf.FIELDS.vidrift.filter((x) => x.key !== 'bases')) assert.match(app, new RegExp(`template\\("${f.key}"`), `vidrift.${f.key} is read by the app`);
     // A json-source record has no code file: its type's fields sit in the
     // record's source, which the engine reads on every call (records.get).
     for (const id of ['atlantic', 'silverline']) {
