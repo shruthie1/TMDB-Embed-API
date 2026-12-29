@@ -525,16 +525,17 @@ module.exports = function install(flow) {
         return { key, answer };
     }
 
-    async function subtitlesFinish(s, spec, early, rows) {
+    // waitMs: a part's askSubtitles { late: true } gives 0: the rows do not wait; with keepLate the list joins late.
+    async function subtitlesFinish(s, spec, early, rows, waitMs = spec.waitMs) {
         const t = s.title;
         let got;
         if (spec.keepLate) {
             got = await s.d.subtitlesWithin({ provider: s.rec.id, tmdbId: t.tmdbId, title: { type: t.type, tmdbId: t.tmdbId, season: t.season, episode: t.episode },
-                key: early.key, answer: early.answer, waitMs: spec.waitMs, rows });
+                key: early.key, answer: early.answer, waitMs, rows });
         } else {
-            got = await Promise.race([early.answer, new Promise((ok) => setTimeout(() => ok(null), spec.waitMs))]);
+            got = await Promise.race([early.answer, new Promise((ok) => setTimeout(() => ok(null), waitMs))]);
         }
-        if (got === null) { console.log(`${s.tag} ${s.desc} subtitles: not answered within ${spec.waitMs} ms`); return; }
+        if (got === null) { console.log(`${s.tag} ${s.desc} subtitles: not answered within ${waitMs} ms`); return; }
         if (!got || !got.length) return;
         for (const r of rows) r.subtitles = [...(r.subtitles || []), ...got.filter((x) => !(r.subtitles || []).some((y) => y.url === x.url)).map((x) => ({ ...x }))];
     }

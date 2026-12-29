@@ -619,10 +619,11 @@ test('flow S20: one stated url is 1080p; a stated height lifts an Auto row (h=72
     } finally { await src.close(); }
 });
 
-test('flow S28: the side subtitle call runs only when the answer has none, on the host that answered', async () => {
+test('flow S28: the side subtitle call runs on the host that answered; with the answer\'s own it joins late, no file twice', async () => {
     let subs = [];
+    let sideMs = 0;
     const src = await localSource((host, p) => {
-        if (p.startsWith('/subs/')) return { body: { subtitles: [{ file: `https://subs.example/${host}.vtt`, label: 'Telugu' }] } };
+        if (p.startsWith('/subs/')) return { delayMs: sideMs, body: { subtitles: [{ file: `https://subs.example/${host}.vtt`, label: 'Telugu' }, { file: 'https://subs.example/own.vtt', label: 'English' }] } };
         if (host === 'w1.example') return { status: 503, body: 'down' };
         return sourceAnswer({ url: 'https://media.example/one.mp4' }, { subtitles: subs });
     });
@@ -635,12 +636,24 @@ test('flow S28: the side subtitle call runs only when the answer has none, on th
         assert.equal(errorOf(rec), null);
         let rows = await resolveWith(rec, depsOf(src.read, { subtitlesWithin: async (o) => Promise.race([o.answer, new Promise((ok) => setTimeout(() => ok(null), o.waitMs))]) }));
         assert.deepEqual(src.seen.filter((u) => u.includes('/subs/')), ['https://w2.example/subs/9041'], 'asked once, on the host that answered');
-        assert.deepEqual(rows[0].subtitles.map((x) => x.url), ['https://subs.example/w2.example.vtt']);
+        assert.deepEqual(rows[0].subtitles.map((x) => x.url), ['https://subs.example/w2.example.vtt', 'https://subs.example/own.vtt']);
+        // The answer has its own: the side list is still asked, the rows do not wait for it (a 300 ms list, a 500 ms
+        // wait), and it joins late beside the own ones with the shared file once (ShowSST RRR: 103 own + 215 side).
+        const later = require('../lib/media/languagesLater');
+        later._lateSubs.clear();
         subs = [{ file: 'https://subs.example/own.vtt', label: 'English' }];
+        sideMs = 300;
         src.seen.length = 0;
-        rows = await resolveWith({ ...rec, id: 'fx4-rows-side2' }, depsOf(src.read));
-        assert.equal(src.seen.filter((u) => u.includes('/subs/')).length, 0, 'the answer has subtitles: no side call');
+        const t0 = Date.now();
+        rows = await resolveWith({ ...rec, id: 'fx4-rows-side2' }, depsOf(src.read, { subtitlesWithin: (o) => later.subtitlesWithin(o) }));
+        assert.ok(Date.now() - t0 < 250, `rows waited ${Date.now() - t0} ms`);
+        assert.deepEqual(src.seen.filter((u) => u.includes('/subs/')), ['https://w2.example/subs/9041'], 'the side list is asked');
         assert.deepEqual(rows[0].subtitles.map((x) => x.url), ['https://subs.example/own.vtt']);
+        await new Promise((r) => setTimeout(r, 450));
+        const joined = later.apply(rows, { type: 'movie', tmdbId: '9041' })[0].subtitles;
+        // Telugu first (the side Telugu), then the own English; the side copy of own.vtt does not repeat.
+        assert.deepEqual(joined.map((x) => [x.lang, x.url]), [['Telugu', 'https://subs.example/w2.example.vtt'], ['English', 'https://subs.example/own.vtt']]);
+        later._lateSubs.clear();
     } finally { await src.close(); }
 });
 

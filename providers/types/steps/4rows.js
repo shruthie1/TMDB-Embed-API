@@ -436,14 +436,18 @@ async function onAnswer(s, ctx, found) {
     return out;
 }
 
-/** finish.subtitles onlyWhenNone, onAnsweringHost: the side call only when the answer has none, on the host that answered. */
+/**
+ * finish.subtitles onAnsweringHost: the side call on the host that answered. onlyWhenNone: the rows wait for it only
+ * when the answer has none; an answer with its own still asks it, and it joins late after them, no file twice.
+ */
 function askSubtitles(s, ctx, found) {
     const w = ctx.settings.subsWhen;
     if (!w) return null;
-    if (w.onlyWhenNone && Array.isArray(found.subtitles) && found.subtitles.length) return false;
-    if (!w.onAnsweringHost) return null;
-    const base = hostOf(s);
-    return typeof base === 'string' && /^https:\/\/[^/]+$/i.test(base.replace(/\/+$/, '')) ? { base: base.replace(/\/+$/, '') } : null;
+    const late = w.onlyWhenNone && Array.isArray(found.subtitles) && found.subtitles.length > 0;
+    const raw = w.onAnsweringHost ? hostOf(s) : null;
+    const base = typeof raw === 'string' && /^https:\/\/[^/]+$/i.test(raw.replace(/\/+$/, '')) ? raw.replace(/\/+$/, '') : null;
+    if (late) return base ? { base, late: true } : { late: true };
+    return base ? { base } : null;
 }
 
 /** playback: the record's row headers (a route row keeps none: the route serves its own playlists). */

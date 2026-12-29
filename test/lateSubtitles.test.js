@@ -55,15 +55,16 @@ test('a late answer: rows go at the wait, then the answer joins them on the next
     assert.deepEqual(again.map((s) => s.lang), ['Telugu', 'English']);
 });
 
-test('a late answer never replaces subtitles a row already has; an empty or failed late answer adds nothing', async () => {
+test('a late answer never replaces subtitles a row already has: it joins after them, no file twice; an empty or failed late answer adds nothing', async () => {
     const d = deferred();
-    const own = { url: 'https://x/own.m3u8', provider: 'p', subtitles: [{ url: 'https://s/own.vtt', lang: 'Hindi' }] };
+    const own = { url: 'https://x/own.m3u8', provider: 'p', subtitles: [{ url: 'https://s/own.vtt', lang: 'Hindi' }, { url: 'https://s/te.vtt', lang: 'Telugu' }] };
     const rows = [own, ...rowsOf('https://x/none.m3u8')];
     await later.subtitlesWithin({ provider: 'p', tmdbId: '5', title: T5, key: '/k5', answer: d.p, waitMs: 20, rows });
     d.resolve(LIST);
     await sleep(10);
     const read = later.apply(rows.map((r) => normaliseStream(r)), T5);
-    assert.deepEqual(read[0].subtitles.map((s) => s.lang), ['Hindi']);
+    // Own Hindi and Telugu stay, the late English joins, the late Telugu (same file) does not repeat; Telugu, English first.
+    assert.deepEqual(read[0].subtitles.map((s) => [s.lang, s.url]), [['Telugu', 'https://s/te.vtt'], ['English', 'https://s/en.vtt'], ['Hindi', 'https://s/own.vtt']]);
     assert.equal(read[1].subtitles.length, 2);
 
     for (const answer of [() => [], () => { throw new Error('x'); }]) {

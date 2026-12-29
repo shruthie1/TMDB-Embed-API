@@ -416,15 +416,21 @@ async function onReply(s, ctx, reply) {
 /**
  * P0b B3: before the subtitle request (source.subtitles.request) of one answer, after its find and onAnswer.
  * null = ask as the engine does; false = do not ask it for this answer; { base: <https origin> } = ask it
- * with {base} set to that host. The first answer that is not null wins.
+ * with {base} set to that host; late: true = ask it, but the rows do not wait for it (finish.subtitles keepLate
+ * joins it late). The first answer that is not null wins.
  */
 async function askSubtitles(s, ctx, found) {
     for (const p of running(s, 'askSubtitles')) {
         const r = await p.steps.askSubtitles(s, ctxFor(s, p, ctx), found);
         if (r === null || r === undefined) continue;
         if (r === false) return false;
-        if (isObj(r) && Object.keys(r).length === 1 && isOrigin(r.base)) return { base: r.base };
-        throw wrong(p, 'askSubtitles', 'null, false or { base: <https origin> }');
+        const ks = isObj(r) ? Object.keys(r) : [];
+        const okBase = r && (r.base === undefined || isOrigin(r.base));
+        const okLate = r && (r.late === undefined || r.late === true);
+        if (ks.length && ks.every((k) => k === 'base' || k === 'late') && okBase && okLate) {
+            return { ...(r.base !== undefined ? { base: r.base } : {}), ...(r.late ? { late: true } : {}) };
+        }
+        throw wrong(p, 'askSubtitles', 'null, false or { base: <https origin>, late: true } (either or both)');
     }
     return null;
 }

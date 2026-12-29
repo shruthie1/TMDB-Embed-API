@@ -156,7 +156,8 @@ module.exports = function install(flow) {
             }
             // The shared request belongs to the title, not to the source that starts it: it reads on the title's
             // signal and reader (its budget), so the hedge cancelling this source does not abort a later winner's subtitles.
-            if (subsAsked) { const sx = await subtitleState(s, stx, found); if (sx) early = subtitlesOnce(s, sx, () => subtitlesEarly({ ...s, signal: s0.signal, read: s0.read }, ids, sx)); }
+            let subsLate = false;
+            if (subsAsked) { const sx = await subtitleState(s, stx, found); if (sx) { subsLate = sx.subsLate === true; early = subtitlesOnce(s, sx, () => subtitlesEarly({ ...s, signal: s0.signal, read: s0.read }, ids, sx)); } }
             if (!earlyOn) found.subtitles = await subtitleRequest(s, ids, stx, found);
             // P0b: file and listed rows are labelled at once, so a plan still being made is waited for here.
             if (stepsOn && found.kind !== 'master') for (const l of found.links) await planOf(l);
@@ -193,7 +194,7 @@ module.exports = function install(flow) {
             }
             // Wave 4: rowOf then checkRow on this source's rows (same list back).
             if (stepsOn && Array.isArray(rows) && rows.length && !rows.titleMiss && !rows.notListed) await STEPS.sourceRows(s, s.stepCtx, rows);
-            if (early && Array.isArray(rows) && rows.length && !rows.titleMiss && !rows.notListed) await subtitlesFinish(s, stepKeys.finishSubtitles, early, rows);
+            if (early && Array.isArray(rows) && rows.length && !rows.titleMiss && !rows.notListed) await subtitlesFinish(s, stepKeys.finishSubtitles, early, rows, subsLate ? 0 : undefined);
             if (!rows.titleMiss && !rows.notListed) {
                 rows.proof = found.proof;
                 s.ev.id = found.proof === 'id';

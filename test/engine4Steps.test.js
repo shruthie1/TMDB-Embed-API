@@ -1024,7 +1024,7 @@ test('P0b B3: askSubtitles after the find: false skips the subtitle request, { b
         STEPS._use([{ ...part, name: 'subsBad', steps: { askSubtitles: async () => ({ base: 'http://x.example' }) } }]);
         src = await subsServer(false);
         const e = await quiet(() => jsonSource.create(subsRec('fx4-p0b-subs4', { playback: {} }), { deps: depsOf(src.read) }).resolveTitle('9041', 'movie').catch((x) => x));
-        assert.match(String(e && e.message), /askSubtitles must return null, false or \{ base: <https origin> \}/);
+        assert.match(String(e && e.message), /askSubtitles must return null, false or \{ base: <https origin>, late: true \} \(either or both\)/);
         await src.close();
     } finally { undo(); STEPS._use([]); }
 });

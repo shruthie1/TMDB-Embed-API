@@ -114,7 +114,11 @@ module.exports = function install(flow) {
         if (!STEPS.on(s) || !STEPS.runs(s, 'askSubtitles')) return st;
         const r = await STEPS.askSubtitles(s, s.stepCtx, found);
         if (r === false) { console.log(`${s.tag} ${s.desc} subtitles: not asked (step part)`); return null; }
-        return r ? { ...st, lookup: (name) => (name === 'base' ? r.base : st.lookup(name)) } : st;
+        if (!r) return st;
+        const out = r.base ? { ...st, lookup: (name) => (name === 'base' ? r.base : st.lookup(name)) } : { ...st };
+        // late: the rows do not wait for this request; finish.subtitles joins it late (subtitlesFinish).
+        if (r.late) out.subsLate = true;
+        return out;
     }
 
     /** Spec 2.5: the subtitle request. Never fails the title. */
@@ -122,7 +126,8 @@ module.exports = function install(flow) {
         const spec = s.source.subtitles;
         if (!spec || !spec.request) return found.subtitles;
         const sx = await subtitleState(s, st, found);
-        if (!sx) return found.subtitles;
+        // late: without finish.subtitles nothing joins a late list, and the rows must not wait for it.
+        if (!sx || sx.subsLate) return found.subtitles;
         try {
             // find.retry never repeats the subtitle request (engine3 SPEC 10 R10).
             const r = await runStep(s, ids, sx, { name: 'subtitles', ...spec.request }, { last: true, retry: false });
