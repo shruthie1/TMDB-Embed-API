@@ -67,7 +67,9 @@ class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
 
     private suspend fun run(rec: EngineRecord, t: EngineTitle, tag: String): EngineResult = coroutineScope {
         val src = rec.source
-        val hosts = hostsOf(rec)
+        val listed = hostsOf(rec)
+        // The listed host that gave rows before (GoodHosts, also over an app start) goes first, as on every engine path.
+        val hosts = GoodHosts.firstOf(rec.id, listed.map { it.origin })?.let { g -> listed.filter { it.origin == g } + listed.filter { it.origin != g } } ?: listed
         val asks = asksOf(src)
         val stepMs = rec.limits.stepTimeoutMs
         val http = base.newBuilder().callTimeout(stepMs, TimeUnit.MILLISECONDS).build()
@@ -107,7 +109,7 @@ class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
         }
         val rows = rowsOf(rec, t, chosen, http, tag)
         // The host that gave rows (a listed host: hosts.pairs or hosts.walk) for the heal hint (GoodHosts).
-        if (rows.isNotEmpty()) GoodHosts.remember(rec.id, chosen.host.origin, hosts.firstOrNull()?.origin, GoodHosts.How.LISTED)
+        if (rows.isNotEmpty()) GoodHosts.remember(rec.id, chosen.host.origin, listed.firstOrNull()?.origin, GoodHosts.How.LISTED)
         EngineResult.Rows(rows, "address", rows.map { rec.label }, rec.group ?: rec.label)
     }
 
