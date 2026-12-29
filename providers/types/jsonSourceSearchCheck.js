@@ -32,7 +32,7 @@ function checkKeys(source, c, { partial = false } = {}) {
     } else if (isObj(decode) && typeof decode.hook === 'string' && require('./jsonSourceHooks').blockTakes('decode', decode.hook) === 'body') {
         err(f('decode.hook'), 'this hook reads the whole body: needs decode.body');
     }
-    // find.retry.on as a list (the string 'reset' keeps its own check in jsonSource3Check).
+    // find.retry.on as a list (the string 'reset' keeps its own check in jsonSourceBlocksCheck).
     if (isObj(find) && isObj(find.retry) && Array.isArray(find.retry.on)) {
         const rf = f('find.retry');
         if (!find.retry.on.length || find.retry.on.some((v) => !RETRY_ON.includes(v))) err(`${rf}.on`, `'reset' or a list of ${RETRY_ON.join(', ')}`);

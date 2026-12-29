@@ -241,7 +241,7 @@ const languagesLater = require('../lib/media/languagesLater');
 const partialHeal = require('../lib/mmhub/partialHeal');
 const classify = require('../lib/selfheal/classify');
 const secretScrub = require('../lib/providers/secretScrub');
-const J3 = require.resolve('../providers/types/jsonSource3');
+const J3 = require.resolve('../providers/types/jsonSourceBlocks');
 
 const KEY = hook.keyBytes(SESSION, PART);
 const errorOf = (record) => { try { jsonSource.assertRunnable(record); return null; } catch (e) { return e.message; } };

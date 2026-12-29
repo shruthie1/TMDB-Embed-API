@@ -106,7 +106,7 @@ function hubcloud(limits) {
         return { ...out, asked: [...asked] };
     };
 }
-const reset = () => require('../providers/types/jsonSource3')._reset();
+const reset = () => require('../providers/types/jsonSourceBlocks')._reset();
 
 for (const hang of ['headers', 'body']) {
     test(`hubcloud, real reader: a master host that hangs (${hang}) to the step limit is skipped on the next title`, async () => {

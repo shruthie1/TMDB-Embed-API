@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const jsonSource = require('../providers/types/json-source');
-const { CAPABILITY_BLOCKS } = require('../providers/types/jsonSource2');
+const { CAPABILITY_BLOCKS } = require('../providers/types/jsonSourceRequestsCheck');
 const hooks = require('../providers/types/jsonSourceHooks');
 const schema = require('../lib/providers/schema');
 const guard = require('../lib/net/addressGuard');
@@ -209,7 +209,7 @@ test('engine 3: pick.on is an unknown field', () => {
 // Lead decision L4: an engine 3 record with no built setting on runs the engine 2 path (no
 // serverLabel or providerGroup; rows checked by the records3 *-off-* cases). anyBuilt decides.
 test('engine 3: anyBuilt counts settings, not `on`, per side', () => {
-    const { anyBuilt } = require('../providers/types/jsonSource3Check');
+    const { anyBuilt } = require('../providers/types/jsonSourceBlocksCheck');
     const c = JSON.parse(fs.readFileSync(path.join(DIR, 'records3.json'), 'utf8')).cases.find((x) => x.name === 'e3-none-equals-e2');
     assert.equal(anyBuilt(c.record.source), false);
     assert.equal(anyBuilt({ ...c.record.source, gate: { on: 'both' } }), false, '`on` alone does not count');

@@ -27,12 +27,12 @@ const STEP_KEYS = Object.freeze(['name', 'method', 'url', 'headers', 'body', 'ex
 const SUB_STEP_KEYS = Object.freeze(['method', 'url', 'headers', 'body', 'extract']);
 const SOURCE_KEYS_V2 = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', 'requestHeaders', 'requests', 'extract', 'pick', 'output', 'fields',
     'fileKind', 'subtitles', 'originalAudio', 'playbackHeaders', 'statuses', 'expiry', 'secrets', 'hooks']);
-const FIELD_KEYS_V2 = Object.freeze({
+const REQUEST_FIELD_KEYS = Object.freeze({
     files: ['list', 'url', 'quality', 'language', 'codec', 'kind', 'mode', 'each', 'parent', 'languageValue', 'urlBase'],
     master: ['url', 'list', 'language', 'label', 'urlBase', 'languageValue'],
 });
 const PARENT_KEYS = Object.freeze(['language', 'quality', 'codec', 'mode']);
-const SUB_KEYS_V2 = Object.freeze(['list', 'url', 'language', 'languageHint', 'label', 'idPrefix', 'request', 'urlBase']);
+const REQUEST_SUB_KEYS = Object.freeze(['list', 'url', 'language', 'languageHint', 'label', 'idPrefix', 'request', 'urlBase']);
 // Header names a record may not set (review F9), and Content-Type (the engine sets it).
 const BAD_HEADER = /^(cookie|set-cookie|authorization|proxy-authorization|host|content-length|transfer-encoding|connection|range|content-type)$/i;
 const SECRET_REF = /^[A-Z][A-Z0-9_]{2,39}$/;
@@ -135,12 +135,12 @@ const titleIdFor = (source, type) => {
  * Checks an engine 2 source. `c` is lib/providers/schema.js's checker or the
  * small one in assertRunnable: c.err always; c.url and c.pattern when present.
  */
-function checkSourceV2(c, source, { partial = false, maxEngine = require('./json-source').ENGINE_VERSION } = {}) {
-    // Engine 3: jsonSource3Check checks the capability blocks and the engine 3 keys inside
+function checkRequestsSource(c, source, { partial = false, maxEngine = require('./json-source').ENGINE_VERSION } = {}) {
+    // Engine 3: jsonSourceBlocksCheck checks the capability blocks and the engine 3 keys inside
     // engine 2 keys; the engine 2 checks below then see the source without them.
     const orig = source;
-    const v3 = Number.isInteger(source.engine) && source.engine >= 3 && source.engine <= maxEngine ? require('./jsonSource3Check') : null;
-    if (v3) { v3.checkBlocks(orig, c, { partial }); source = v3.engine2View(orig); }
+    const v3 = Number.isInteger(source.engine) && source.engine >= 3 && source.engine <= maxEngine ? require('./jsonSourceBlocksCheck') : null;
+    if (v3) { v3.checkBlocks(orig, c, { partial }); source = v3.requestsView(orig); }
     const ask = v3 ? v3.askEachAt(orig) : null;   // {v.<as>} is a value from the askEach step on
     const { PATH, FORBIDDEN } = core();
     const f = (k) => `source.${k}`;
@@ -360,9 +360,9 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
             case 'fields': {
                 if (!isObj(v)) { c.err(field, 'an object'); break; }
                 const out = source.output === 'master' ? 'master' : 'files';
-                keysOnly(field, v, FIELD_KEYS_V2[out]);
+                keysOnly(field, v, REQUEST_FIELD_KEYS[out]);
                 for (const [fk, fv] of Object.entries(v)) {
-                    if (!FIELD_KEYS_V2[out].includes(fk)) continue;
+                    if (!REQUEST_FIELD_KEYS[out].includes(fk)) continue;
                     if (fk === 'languageValue') {
                         if (typeof fv !== 'string' || !knownLanguage(fv)) c.err(`${field}.${fk}`, 'a known language name or code, like Telugu or te');
                     } else if (fk === 'urlBase') {
@@ -389,7 +389,7 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
             case 'fileKind': if (typeof v !== 'string' || !/^[a-z0-9]{1,10}$/.test(v)) c.err(field, 'a short word, like mp4'); break;
             case 'subtitles':
                 if (!isObj(v)) { c.err(field, 'an object'); break; }
-                keysOnly(field, v, SUB_KEYS_V2);
+                keysOnly(field, v, REQUEST_SUB_KEYS);
                 if (v.list === undefined) c.err(`${field}.list`, 'required'); else pathSpec(`${field}.list`, v.list);
                 for (const pk of ['url', 'language', 'languageHint', 'label']) if (v[pk] !== undefined) paths(`${field}.${pk}`, v[pk]);
                 if (v.idPrefix !== undefined && (typeof v.idPrefix !== 'string' || !/^[a-z0-9-]{1,20}$/.test(v.idPrefix))) c.err(`${field}.idPrefix`, 'up to 20 of a-z 0-9 -');
@@ -526,7 +526,7 @@ function ownsSecretRef(id, ref) {
 }
 
 /** Record-level rules for engine 2 (assertRunnable): secrets stay on the server; film proof with checks.runtime. */
-function checkRecordV2(c, record) {
+function checkRequestsRecord(c, record) {
     const source = record.source || {};
     privateInline(c, record);
     // Wave 2 W10: record languages.shareBySameFile.
@@ -547,7 +547,7 @@ function checkRecordV2(c, record) {
     }
     const runtimeOff = record.checks && record.checks.runtime === false;
     const idOnPage = Number.isInteger(source.engine) && source.engine >= 3
-        && (require('./jsonSource3Check').idOnPageProves(source) || require('./jsonSource3Check').addressProves(source)
+        && (require('./jsonSourceBlocksCheck').idOnPageProves(source) || require('./jsonSourceBlocksCheck').addressProves(source)
             || require('./jsonSourceDelegate').on(source));
     if (isObj(source.accepts) && source.accepts.movie && runtimeOff && !titleIdFor(source, 'movie') && !chooseProves(source) && !idOnPage) {
         c.err('source.pick.titleId', 'a film needs proof: pick.titleId, a choose.where comparing with {tmdb} or {imdb}, or checks.runtime on');
@@ -573,4 +573,4 @@ function privateInline(c, record) {
 // The runtime of every engine is jsonSourceFlow.js.
 const { resolveLink } = core();
 
-module.exports = { CAPABILITY_BLOCKS, CAPABILITY_TOP_REFUSED, HEADERS_MAX, REQUEST_HEADERS_CEILING, FIELD_KEYS_V2, SUB_KEYS_V2, checkSourceV2, checkRecordV2, patternSubsetError, resolveLink, str, namesUsed, chooseProves, templatesOf, ownsSecretRef, secretRefOf };
+module.exports = { CAPABILITY_BLOCKS, CAPABILITY_TOP_REFUSED, HEADERS_MAX, REQUEST_HEADERS_CEILING, REQUEST_FIELD_KEYS, REQUEST_SUB_KEYS, checkRequestsSource, checkRequestsRecord, patternSubsetError, resolveLink, str, namesUsed, chooseProves, templatesOf, ownsSecretRef, secretRefOf };

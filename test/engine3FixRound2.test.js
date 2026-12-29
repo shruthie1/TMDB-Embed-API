@@ -4,7 +4,7 @@
 // fix-R6a-move-proof-per-source in test/fixtures/engine-shared/records3.json.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const js3 = require('../providers/types/jsonSource3');
+const js3 = require('../providers/types/jsonSourceBlocks');
 
 const throttle = () => Object.assign(new Error('X throttled'), { throttleScope: 'provider', status: 429 });
 const rowsOf = (url) => Object.assign([{ url }], { proof: 'id' });

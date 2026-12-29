@@ -27,7 +27,7 @@ async function run(r, answers, { now = T0, id = '9050', type = 'movie', season =
     const out = await quiet(() => jsonSource.create(r, { deps, trial: true }).resolveTitle(id, type, season, episode).then((rows) => ({ rows }), (e) => ({ e })));
     return { ...out, seen };
 }
-const reset = () => require('../providers/types/jsonSource3')._reset();
+const reset = () => require('../providers/types/jsonSourceBlocks')._reset();
 const invalid = (r) => { try { jsonSource.assertRunnable(r); return ''; } catch (e) { return e.message; } };
 
 // ---- F1: a quota or rate-limit body on a non-429 answer is a throttle (old quotaError) ----

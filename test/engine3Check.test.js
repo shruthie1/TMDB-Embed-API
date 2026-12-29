@@ -1,5 +1,5 @@
 'use strict';
-// Engine 3 block validation (providers/types/jsonSource3Check.js) against the
+// Engine 3 block validation (providers/types/jsonSourceBlocksCheck.js) against the
 // shared case file records3.json and the exact texts of the frozen SPEC,
 // sections 2 and 4. Runtime behaviour is tested in engineShared.test.js.
 const test = require('node:test');
@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const jsonSource = require('../providers/types/json-source');
-const { checkBlocks, builtBlocks } = require('../providers/types/jsonSource3Check');
+const { checkBlocks, builtBlocks } = require('../providers/types/jsonSourceBlocksCheck');
 const STEPS = require('../providers/types/jsonSourceSteps');
 
 const records3 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/engine-shared/records3.json'), 'utf8'));

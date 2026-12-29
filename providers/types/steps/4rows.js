@@ -17,8 +17,8 @@ const tagged = require('../../../lib/media/masterRow');
 const hls = require('../../../lib/media/hlsManifest');
 const { knownLanguage } = require('../../../utils/streamSchema');
 const { createDropAccount, attach, record: recordDrops } = require('../../../lib/selfheal/dropAccount');
-// jsonSource3 is required when used: it loads the step registry, which loads this part.
-const hostOf = (s) => require('../jsonSource3').hostOf(s);
+// jsonSourceBlocks is required when used: it loads the step registry, which loads this part.
+const hostOf = (s) => require('../jsonSourceBlocks').hostOf(s);
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const at = (o, ...names) => names.reduce((v, n) => (isObj(v) ? v[n] : undefined), o);

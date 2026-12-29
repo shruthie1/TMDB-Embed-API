@@ -15,7 +15,7 @@ const records = require('../lib/providers/records');
 const v2 = require('../lib/mmhub/hubcloudV2');
 
 const quiet = async (fn) => { const l = console.log; const w = console.warn; console.log = () => {}; console.warn = () => {}; try { return await fn(); } finally { console.log = l; console.warn = w; } };
-const reset = () => require('../providers/types/jsonSource3')._reset();
+const reset = () => require('../providers/types/jsonSourceBlocks')._reset();
 
 const PRIMARY = 'https://primary.example.com';
 const R1 = 'https://relay-one.example.com';

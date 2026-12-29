@@ -52,7 +52,7 @@ test('configCheck: an expired host heal (back to the listed address) clears the 
     const was = process.env.UPSTREAM_BASES_FILE;
     process.env.UPSTREAM_BASES_FILE = path.join(dir, 'heals.json');
     const up = require('../utils/upstreamBase');
-    const B = require('../providers/types/jsonSource3');
+    const B = require('../providers/types/jsonSourceBlocks');
     const rec = records.get('multimovies');
     const d = { healValue: (rid, k, own) => own };
     const run = () => ({ rec, d, run: B.runState(rec, B.blocksOf(rec.source), d) });

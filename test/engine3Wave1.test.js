@@ -30,7 +30,7 @@ test('K7: master 1 host 429, master 2 on that host asks nothing, master 3 404: t
         source: { engine: 3, accepts: { movie: true, tv: false, id: 'tmdb' }, base: 'https://api.example', playbackHeaders: {}, requestUrls: { movie: '{base}/m/{tmdb}' },
             pick: { item: 'data', titleId: 'id' }, output: 'master', fields: { list: 'masters', url: 'url' },
             hosts: { relays: { list: ['https://h1.example.com'] } }, sources: { mode: 'inTurn' } } };
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const err = await quiet(() => jsonSource.create(rec, { deps, trial: true }).resolveTitle('9040', 'movie').then(() => null, (e) => e));
     assert.ok(err, 'throws');
     assert.equal(err.status, 429);
@@ -160,7 +160,7 @@ test('the four moved records run on engine 3, keep their config block, and keep 
 
 // ---- K14 lengthProof.onDevice: described and validated; the server ignores it ----
 test('K14: onDevice defaults to true, vidout sets false, a bad value is refused, the server length rule is unchanged', () => {
-    const C = require('../providers/types/jsonSource3Check');
+    const C = require('../providers/types/jsonSourceBlocksCheck');
     const vid = records.get('vidout').source;
     assert.equal(vid.lengthProof.onDevice, false);
     assert.equal(C.builtBlocks(vid).lengthProof.onDevice, false);
@@ -195,7 +195,7 @@ for (const perSource of [false, true]) {
             source: { engine: 3, accepts: { movie: true, tv: false, id: 'tmdb' }, base: 'https://api.example', playbackHeaders: {}, requestUrls: { movie: '{base}/m/{tmdb}' },
                 pick: { item: 'data', titleId: 'id' }, output: 'master', fields: { list: 'masters', url: 'url' },
                 lengthProof: { rule: 'oneLevel', ...(perSource ? { perSource: true } : {}) }, pageProof: { idInAddress: {} } } };
-        require('../providers/types/jsonSource3')._reset();
+        require('../providers/types/jsonSourceBlocks')._reset();
         const rows = await quiet(() => jsonSource.create(rec, { deps, trial: true }).resolveTitle('9041', 'movie'));
         assert.equal(rows.length, 1);
         assert.ok(seen.indexOf('https://h1.example.com/a/1.m3u8') < seen.indexOf('runtime'), seen.join(' '));
@@ -209,7 +209,7 @@ async function vidoutTv(answers) {
     const seen = [];
     const deps = { read: async (url) => { seen.push(url); const a = answers[url] || { status: 404, text: '' }; return { url, retryAfter: null, ...a }; },
         imdbOf: async () => null, runtimeMinutes: async () => null, now: () => 1798250000000, cachedTags: () => undefined, probeLater: () => {} };
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const out = await quiet(() => jsonSource.create(records.get('vidout'), { deps, trial: true }).resolveTitle('1399', 'tv', 1, 2).then((rows) => ({ rows }), (e) => ({ e })));
     return { ...out, seen };
 }
@@ -242,7 +242,7 @@ async function vidoutMovie(answers, { runtime = null, fail = {} } = {}) {
         if (fail[url]) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: fail[url] });
         const a = answers[url] || { status: 404, text: '' }; return { url, retryAfter: null, ...a };
     }, imdbOf: async () => null, runtimeMinutes: async () => runtime, now: () => 1798250000000, cachedTags: () => undefined, probeLater: () => {} };
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const out = await quiet(() => jsonSource.create(records.get('vidout'), { deps, trial: true }).resolveTitle('579974', 'movie').then((rows) => ({ rows }), (e) => ({ e })));
     return { ...out, seen };
 }
@@ -282,7 +282,7 @@ async function coolRun(rec, answers, now, id = '9050') {
 }
 const T0 = 1798250000000;
 test('fault 2: own-origin 429 with no Retry-After cools down for defaultSec', async () => {
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const rec = coolRec({ defaultSec: 900 });
     const a = await coolRun(rec, { 'https://api.example/m/9050': { status: 429, text: '' } }, T0);
     assert.equal(a.e.status, 429);
@@ -293,7 +293,7 @@ test('fault 2: own-origin 429 with no Retry-After cools down for defaultSec', as
     assert.deepEqual(b.seen, []);
 });
 test('fault 2: a daily plan limit (1027) cools down until 00:00 UTC', async () => {
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const rec = coolRec({ defaultSec: 900, dailyLimit: true });
     const midnight = Date.UTC(new Date(T0).getUTCFullYear(), new Date(T0).getUTCMonth(), new Date(T0).getUTCDate() + 1);
     const a = await coolRun(rec, { 'https://api.example/m/9050': { status: 429, text: '<html>error code: 1027</html>' } }, T0);
@@ -302,7 +302,7 @@ test('fault 2: a daily plan limit (1027) cools down until 00:00 UTC', async () =
     assert.match(b.e.message, /upstream cooldown/);
 });
 test('fault 2: a relay host 429 with no Retry-After keeps that host last for defaultSec', async () => {
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const rec = coolRec({ defaultSec: 900 }, { hosts: { relays: { list: ['https://h2.example.com'] } } });
     const page = (id) => ({ status: 200, text: JSON.stringify({ data: { id, masters: [{ url: `https://h1.example.com/a/${id}.m3u8` }] } }) });
     const a = await coolRun(rec, { 'https://api.example/m/9050': page('9050'), 'https://h1.example.com/a/9050.m3u8': { status: 429, text: '' } }, T0);
@@ -320,16 +320,16 @@ test('fault 2: hubcloud keeps the old cool-down: 900 s and 00:00 UTC on a daily 
 // Wave 1 follow-up item 5: with gate.coolDown, a non-daily quota answer waits quotaSec (old
 // upstreamFailure quotaError: 3600 s) and a Retry-After HTTP date is read as seconds.
 test('follow-up 5: a non-daily quota answer cools down for quotaSec', async () => {
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const rec = coolRec({ defaultSec: 900, dailyLimit: true, quotaSec: 3600 });
     const a = await coolRun(rec, { 'https://api.example/m/9050': { status: 429, text: 'API quota exceeded' } }, T0);
     assert.equal(a.e.retryAfter, 3600);
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const b = await coolRun(rec, { 'https://api.example/m/9050': { status: 429, text: 'slow down' } }, T0);
     assert.equal(b.e.retryAfter, 900);
 });
 test('follow-up 5: a Retry-After HTTP date is the wait in seconds', async () => {
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const rec = coolRec({ defaultSec: 900 });
     const a = await coolRun(rec, { 'https://api.example/m/9050': { status: 429, text: '', retryAfter: new Date(T0 + 1200000).toUTCString() } }, T0);
     assert.equal(a.e.retryAfter, 1200);
@@ -357,7 +357,7 @@ async function lpRun({ lengthProof, answers, runtime = async () => null, type = 
             pick: { item: 'data' }, output: 'master', fields: { list: 'masters', url: 'url' },
             lengthProof: { rule: 'oneLevel', perSource: true, pageRuntime: ['runtime_minutes'], ...lengthProof }, pageProof: { idInAddress: {} },
             sources: { mode: 'inTurn' } } };
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const run = jsonSource.create(rec, { deps, trial: true, limits: { budgetMs } });
     const t0 = Date.now();
     const out = await quiet(() => (type === 'movie' ? run.resolveTitle('9070', 'movie') : run.resolveTitle('9071', 'tv', 1, 1)).then((rows) => ({ rows }), (e) => ({ e })));
@@ -419,7 +419,7 @@ async function mmRun(pageProof, data, { type = 'movie', finalUrl = null } = {}) 
         source: { engine: 3, accepts: { movie: true, tv: true, id: 'tmdb' }, base: 'https://api.example', playbackHeaders: {},
             requestUrls: { movie: '{base}/m/{tmdb}', tv: '{base}/t/{tmdb}/s-{season}/ep-{episode}' },
             pick: { item: 'data' }, output: 'master', fields: { list: 'masters', url: 'url' }, pageProof } };
-    require('../providers/types/jsonSource3')._reset();
+    require('../providers/types/jsonSourceBlocks')._reset();
     const run = jsonSource.create(rec, { deps, trial: true });
     return quiet(() => (type === 'movie' ? run.resolveTitle('9080', 'movie') : run.resolveTitle('9081', 'tv', 1, 2)).then((rows) => ({ rows }), (e) => ({ e })));
 }

@@ -7,9 +7,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const jsonSource = require('../providers/types/json-source');
-const B = require('../providers/types/jsonSource3');
+const B = require('../providers/types/jsonSourceBlocks');
 const K = require('../providers/types/jsonSourceKeys');
-const { builtBlocks } = require('../providers/types/jsonSource3Check');
+const { builtBlocks } = require('../providers/types/jsonSourceBlocksCheck');
 const records = require('../lib/providers/records');
 const { publicRecord } = require('../lib/providers/clientDoc');
 

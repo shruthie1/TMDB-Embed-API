@@ -348,7 +348,7 @@ async function runRecord(c) {
 {
     const doc = load('records3.json');
     let js3 = null;
-    try { js3 = require('../providers/types/jsonSource3'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+    try { js3 = require('../providers/types/jsonSourceBlocks'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
     const { nextHop } = require('../lib/providers/safeFetch');
     test('records3.json: names unique, every case since 3, expected from the spec or Node engine 3', () => {
         const names = doc.cases.map((c) => c.name);
@@ -453,7 +453,7 @@ async function runRecord(c) {
         const wants = Array.isArray(c.expected) ? c.expected : [c.expected];
         const invalid = wants[0].outcome === 'invalid';
         const skip = (c.runsOn === 'device' && 'device-only case: Node runs server-side')
-            || (!js3 && 'providers/types/jsonSource3.js absent');
+            || (!js3 && 'providers/types/jsonSourceBlocks.js absent');
         test(`records3.json ${c.name}`, { skip }, async () => {
             const gots = JSON.parse(JSON.stringify(await runCase3(c)));
             if (invalid) {

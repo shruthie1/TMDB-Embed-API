@@ -2,8 +2,8 @@
 /**
  * Engine 3 wave 3 steps: a title found through a catalogue search API whose
  * answers are sealed bodies. Each step is general and opt-in per record; no
- * server name belongs here. The flow (jsonSourceFlow.js, jsonSource3.js) calls
- * these; the checks and settings live in jsonSourceSearchCheck.js (`w3`).
+ * server name belongs here. The flow (jsonSourceFlow.js, jsonSourceBlocks.js) calls
+ * these; the checks and settings live in jsonSourceSearchCheck.js (`searchKeys`).
  *
  *   decode.body            the decode hook reads each find answer's whole body
  *   find.retry.on [list]   'reset', 'network', '5xx', 'empty' (an HTTP 200 with an empty body): the try again rule per find request
@@ -95,10 +95,10 @@ function retryable(r, e) {
 }
 
 function answerKey(s, st, step, req) {
-    const c = s.run.blocks.w3.cacheMs;
+    const c = s.run.blocks.searchKeys.cacheMs;
     if (!c || !c.steps.includes(step.name) || pinned(s) || (req.method && req.method !== 'GET')) return null;
     const d = s.run.blocks.decode;
-    const secrets = d && s.run.blocks.w3.bodyDecode ? d.secrets.map((n) => st.secretOf(n)) : [];
+    const secrets = d && s.run.blocks.searchKeys.bodyDecode ? d.secrets.map((n) => st.secretOf(n)) : [];
     return hash([s.rec.id, req.url, secrets]);
 }
 
@@ -108,7 +108,7 @@ function answerKey(s, st, step, req) {
  * answer that decoded is kept. readOnce is the engine's own step read.
  */
 async function stepAnswer(s, st, step, req, readOnce) {
-    const w = s.run.blocks.w3;
+    const w = s.run.blocks.searchKeys;
     const key = answerKey(s, st, step, req);
     if (key) {
         const hit = ANSWERS.get(key);
@@ -151,7 +151,7 @@ function splitTitleYear(value) {
 /** The closest row of the wanted kinds (utils/titleMatch findBestMatch), or null. */
 function closest(s, list, keyword, year, season) {
     const ts = s.run.blocks.titleSearch;
-    const m = s.run.blocks.w3.match;
+    const m = s.run.blocks.searchKeys.match;
     const type = s.title.type;
     const want = type === 'tv' ? 'series' : 'movie';
     const kinds = m.kinds && Array.isArray(m.kinds[type]) ? m.kinds[type] : null;
@@ -172,7 +172,7 @@ function closest(s, list, keyword, year, season) {
  */
 async function titleSearch(s, ids, st, step, last, runStep) {
     const ts = s.run.blocks.titleSearch;
-    const w = s.run.blocks.w3;
+    const w = s.run.blocks.searchKeys;
     const tm = require('../../utils/titleMatch');
     const title = ids.title;
     const season = s.title.season || 1;
@@ -233,7 +233,7 @@ async function imdbOf(s, ids) {
 // ---- ids.absoluteEpisode, pageProof.seasonName -------------------------------------------
 
 /** True when this step picks its item by ids.absoluteEpisode. */
-const picksEpisode = (s, step) => Boolean(s.run && s.run.blocks.w3 && s.run.blocks.w3.absoluteEpisode && s.run.blocks.w3.absoluteEpisode.step === step.name);
+const picksEpisode = (s, step) => Boolean(s.run && s.run.blocks.searchKeys && s.run.blocks.searchKeys.absoluteEpisode && s.run.blocks.searchKeys.absoluteEpisode.step === step.name);
 
 async function absoluteNumber(imdb, season, episode) {
     if (season <= 1) return episode;
@@ -250,7 +250,7 @@ async function absoluteNumber(imdb, season, episode) {
 
 /** The episode item of the step's list: { item } or not listed. A film takes the first item. */
 async function pickEpisode(s, ids, st, root) {
-    const w = s.run.blocks.w3;
+    const w = s.run.blocks.searchKeys;
     const a = w.absoluteEpisode;
     const list = P.at(root, a.list);
     if (!Array.isArray(list) || !list.length) return P.notListed(`no episodes in ${a.step}`);
@@ -293,7 +293,7 @@ function qualityWord(q) {
  * No item: plain no rows (`plainEmpty`), as an answer with an empty list.
  */
 function listedFound(s, st, root, answerUrl) {
-    const nr = s.run.blocks.w3.noRead;
+    const nr = s.run.blocks.searchKeys.noRead;
     const type = s.title.type;
     const fields = s.source.fields || {};
     const list = P.at(root, P.pathFor(fields.list, type));
@@ -426,7 +426,7 @@ function configValue(s, name) {
     let v = null;
     try { v = s.d.healValue ? s.d.healValue(s.rec.id, field, own) : own; } catch { v = null; }
     const x = v && typeof v === 'object' && !Array.isArray(v) && Object.prototype.hasOwnProperty.call(v, key) ? v[key] : undefined;
-    const { CONFIG_VALUE_MAX } = require('./jsonSource3Check');
+    const { CONFIG_VALUE_MAX } = require('./jsonSourceBlocksCheck');
     return typeof x === 'string' && x.length <= CONFIG_VALUE_MAX && RULES.get(spec.rule).test(x) ? x : spec.fallback;
 }
 

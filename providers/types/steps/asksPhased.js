@@ -4,7 +4,7 @@
 // (settleMs set) once the plain ask answered and settleMs passed since the call started. Asks are not
 // aborted at the end: a cut ask runs on and its outcome is booked late. No server names here.
 
-const J3 = () => require('../jsonSource3');
+const J3 = () => require('../jsonSourceBlocks');
 
 /** Starts the phase timers; returns the function that clears them. */
 function phaseTimers(s, ctx, ph, plainAt) {

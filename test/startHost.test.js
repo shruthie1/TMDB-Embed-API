@@ -7,8 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const jsonSource = require('../providers/types/json-source');
-const B = require('../providers/types/jsonSource3');
-const { builtBlocks } = require('../providers/types/jsonSource3Check');
+const B = require('../providers/types/jsonSourceBlocks');
+const { builtBlocks } = require('../providers/types/jsonSourceBlocksCheck');
 const records = require('../lib/providers/records');
 
 const errorOf = (record) => { try { jsonSource.assertRunnable(record); return null; } catch (e) { return e.message; } };

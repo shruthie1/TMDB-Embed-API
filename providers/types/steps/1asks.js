@@ -12,7 +12,7 @@ const B = require('./asksBook');
 const H = require('./asksHosts');
 const { phased } = require('./asksPhased');
 
-const J3 = () => require('../jsonSource3');
+const J3 = () => require('../jsonSourceBlocks');
 
 const isPlain = (set, v) => Boolean(set.plain && v === set.plain.label);
 

@@ -1,5 +1,5 @@
 'use strict';
-// json-source engine 2 (providers/types/jsonSource2.js, docs/provider-engine-spec.md):
+// json-source engine 2 (providers/types/jsonSourceRequestsCheck.js, docs/provider-engine-spec.md):
 // the validator's rules and the runtime's failure classes. Made-up hosts only.
 const test = require('node:test');
 const assert = require('node:assert/strict');

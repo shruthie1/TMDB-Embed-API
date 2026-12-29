@@ -16,7 +16,7 @@ const STEPS = require('../providers/types/jsonSourceSteps');
 const CATALOGUE = require('../providers/types/steps/2catalogue');
 const books = require('../providers/types/jsonSourceBooks');
 const partialHeal = require('../lib/mmhub/partialHeal');
-const J3 = require.resolve('../providers/types/jsonSource3');
+const J3 = require.resolve('../providers/types/jsonSourceBlocks');
 
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720\nv/720.m3u8\n';
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));

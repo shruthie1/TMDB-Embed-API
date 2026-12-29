@@ -108,7 +108,7 @@ test('a dummy part in a folder: its keys check, the record runs, every call poin
         };
         const deps = { read: async (url) => { seen.push(url); const a = answers[url]; if (!a) throw new Error(`unexpected ${url}`); return { url, retryAfter: null, ...a }; },
             imdbOf: async () => null, runtimeMinutes: async () => null, now: () => 1798250000000, cachedTags: () => undefined, probeLater: () => {} };
-        require('../providers/types/jsonSource3')._reset();
+        require('../providers/types/jsonSourceBlocks')._reset();
         part.calls.length = 0;
         const rows = await quiet(() => jsonSource.create(record(), { deps }).resolveTitle('9041', 'movie'));
         // askPlan reversed the list; the part's mode ran the sources in that order.
@@ -124,7 +124,7 @@ test('a dummy part in a folder: its keys check, the record runs, every call poin
         // Books: the part wrote its own scope of this record's store.
         assert.equal(Books.of(record()).scope('dummy').book('seen').get('t'), 1);
         // A trial writes no book.
-        require('../providers/types/jsonSource3')._reset();
+        require('../providers/types/jsonSourceBlocks')._reset();
         await quiet(() => jsonSource.create(record(), { deps, trial: true }).resolveTitle('9041', 'movie'));
         assert.equal(Books.of(record()).scope('dummy').book('seen').get('t'), undefined);
     } finally { undo(); }
@@ -141,7 +141,7 @@ test('host walk call points: order, values per host, the error when all fail', a
         const seen = [];
         const deps = { read: async (url) => { seen.push(url); return { url, retryAfter: null, status: url.includes('w2') ? 503 : 500, text: '' }; },
             imdbOf: async () => null, runtimeMinutes: async () => null, now: () => 1798250000000, cachedTags: () => undefined, probeLater: () => {} };
-        require('../providers/types/jsonSource3')._reset();
+        require('../providers/types/jsonSourceBlocks')._reset();
         part.calls.length = 0;
         const err = await quiet(() => jsonSource.create(rec, { deps, trial: true }).resolveTitle('9041', 'movie').then(() => null, (e) => e));
         assert.deepEqual(seen, ['https://w2.example/m/9041/a?t=tok1&f=w2.example', 'https://w1.example/m/9041/a?t=tok1&f=w1.example']);
@@ -221,7 +221,7 @@ test('deploy guard lists the step part folder', () => {
 
 // ---- P0b (moves/w4-design/P0B.md): additions for parts A to D -------------------------------
 const http = require('node:http');
-const J3 = require.resolve('../providers/types/jsonSource3');
+const J3 = require.resolve('../providers/types/jsonSourceBlocks');
 
 /** A real local server: routes(host, url) gives { status, body, delayMs } or 'hang'. The read maps https://<host> to it. */
 async function localSource(routes) {

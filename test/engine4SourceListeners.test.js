@@ -9,7 +9,7 @@ const http = require('node:http');
 const jsonSource = require('../providers/types/json-source');
 const STEPS = require('../providers/types/jsonSourceSteps');
 const books = require('../providers/types/jsonSourceBooks');
-const J3 = require.resolve('../providers/types/jsonSource3');
+const J3 = require.resolve('../providers/types/jsonSourceBlocks');
 
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720\nv/720.m3u8\n';
 const quiet = async (fn) => { const log = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = log; } };

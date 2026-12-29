@@ -1,7 +1,7 @@
 'use strict';
-// json-source parts: pure helpers the validators (json-source.js, jsonSource2.js,
-// jsonSource3Check.js), the flow (jsonSourceFlow.js) and the blocks
-// (jsonSource3.js) share. This file requires no other engine file, so there is
+// json-source parts: pure helpers the validators (json-source.js, jsonSourceRequestsCheck.js,
+// jsonSourceBlocksCheck.js), the flow (jsonSourceFlow.js) and the blocks
+// (jsonSourceBlocks.js) share. This file requires no other engine file, so there is
 // no require cycle between them.
 
 const template = require('./template');
@@ -186,7 +186,7 @@ function fileRow(record, link, said, subtitles, tags, headers) {
     };
 }
 const heightOf = (r) => Number(String(r.quality).replace(/p$/, '')) || 0;
-// `wait`: the seconds the record's gate.coolDown gives (jsonSource3 throttleWait); absent = Retry-After or 60.
+// `wait`: the seconds the record's gate.coolDown gives (jsonSourceBlocks throttleWait); absent = Retry-After or 60.
 const throttled = (label, what, res, wait) => Object.assign(new Error(`${label} ${what} HTTP ${res.status}`),
     { status: res.status, throttleScope: 'provider', retryAfter: wait || Number(res.retryAfter) || 60 });
 

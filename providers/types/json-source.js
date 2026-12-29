@@ -37,8 +37,8 @@
 // Engine 2 (docs/provider-engine-spec.md; docs/provider-framework.md "Engine 2 record")
 // adds requests (1 to 3 steps, GET or POST), {title} {year} {v.*} {secret.*},
 // fields.each/parent/languageValue/urlBase, several masters, subtitles.request,
-// and secrets. Its validator is jsonSource2.js; engine 3 blocks are checked in
-// jsonSource3Check.js and run as steps in jsonSource3.js.
+// and secrets. Its validator is jsonSourceRequestsCheck.js; engine 3 blocks are checked in
+// jsonSourceBlocksCheck.js and run as steps in jsonSourceBlocks.js.
 // Reused record fields: label (row names), checks.runtime (film length check),
 // limits.budgetMs and limits.stepTimeoutMs, hostRoutes (playback route per host,
 // expiry hosts, "new host" log), state and surfaces.
@@ -239,9 +239,9 @@ const DEFAULTS = {
 const SOURCE_KEYS = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', 'requestHeaders', 'extract', 'pick', 'output', 'fields',
     'fileKind', 'subtitles', 'originalAudio', 'playbackHeaders', 'statuses', 'expiry', 'hooks', 'budgetMs', 'stepTimeoutMs']);
 // Keys that exist only in engine 2: with engine 1 each is "needs engine 2".
-const V2_SOURCE_KEYS = Object.freeze(['requests', 'secrets']);
-const V2_FIELD_KEYS = Object.freeze({ files: ['each', 'parent', 'languageValue', 'urlBase'], master: ['list', 'language', 'label', 'urlBase', 'languageValue'] });
-const V2_SUBTITLE_KEYS = Object.freeze(['request', 'urlBase']);
+const REQUEST_SOURCE_KEYS = Object.freeze(['requests', 'secrets']);
+const REQUEST_ONLY_FIELD_KEYS = Object.freeze({ files: ['each', 'parent', 'languageValue', 'urlBase'], master: ['list', 'language', 'label', 'urlBase', 'languageValue'] });
+const REQUEST_SUBTITLE_KEYS = Object.freeze(['request', 'urlBase']);
 const engineOf = (source) => (isObjAny(source) && Number.isInteger(source.engine) && source.engine >= 2 ? 2 : 1);
 function isObjAny(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 const REQUIRED = Object.freeze(['engine', 'accepts', 'base', 'requestUrls', 'output', 'fields']);
@@ -257,7 +257,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // above it is "needs engine N" (a test runs an older client with it).
 function checkSource(c, source, { partial = false, maxEngine = ENGINE_VERSION } = {}) {
     if (!isObj(source)) return c.err('source', 'must be an object');
-    if (engineOf(source) >= 2) return require('./jsonSource2').checkSourceV2(c, source, { partial, maxEngine });
+    if (engineOf(source) >= 2) return require('./jsonSourceRequestsCheck').checkRequestsSource(c, source, { partial, maxEngine });
     const f = (k) => `source.${k}`;
     const needs2 = (field) => c.err(field, 'needs engine 2');
     const keysOnly = (field, v, allowed) => { for (const k of Object.keys(v)) if (!allowed.includes(k)) c.err(`${field}.${k}`, 'unknown field'); };
@@ -279,7 +279,7 @@ function checkSource(c, source, { partial = false, maxEngine = ENGINE_VERSION } 
     };
     for (const [k, v] of Object.entries(source)) {
         const field = f(k);
-        if (V2_SOURCE_KEYS.includes(k)) { needs2(field); continue; }
+        if (REQUEST_SOURCE_KEYS.includes(k)) { needs2(field); continue; }
         if (!SOURCE_KEYS.includes(k)) { c.err(field, 'unknown field'); continue; }
         if (v === null && partial) continue;
         switch (k) {
@@ -328,7 +328,7 @@ function checkSource(c, source, { partial = false, maxEngine = ENGINE_VERSION } 
             case 'fields': {
                 if (!isObj(v)) { c.err(field, 'an object'); break; }
                 const out = source.output === 'master' ? 'master' : 'files';
-                for (const k2 of Object.keys(v)) if (!FIELD_KEYS[out].includes(k2)) c.err(`${field}.${k2}`, V2_FIELD_KEYS[out].includes(k2) ? 'needs engine 2' : 'unknown field');
+                for (const k2 of Object.keys(v)) if (!FIELD_KEYS[out].includes(k2)) c.err(`${field}.${k2}`, REQUEST_ONLY_FIELD_KEYS[out].includes(k2) ? 'needs engine 2' : 'unknown field');
                 for (const [fk, fv] of Object.entries(v)) if (FIELD_KEYS[out].includes(fk)) pathSpec(`${field}.${fk}`, fv);
                 if (v.url === undefined) c.err(`${field}.url`, 'required');
                 if (out === 'files' && v.list === undefined) c.err(`${field}.list`, 'required');
@@ -337,7 +337,7 @@ function checkSource(c, source, { partial = false, maxEngine = ENGINE_VERSION } 
             case 'fileKind': if (typeof v !== 'string' || !/^[a-z0-9]{1,10}$/.test(v)) c.err(field, 'a short word, like mp4'); break;
             case 'subtitles':
                 if (!isObj(v)) { c.err(field, 'an object'); break; }
-                for (const k2 of Object.keys(v)) if (!['list', 'url', 'language', 'languageHint', 'label', 'idPrefix'].includes(k2)) c.err(`${field}.${k2}`, V2_SUBTITLE_KEYS.includes(k2) ? 'needs engine 2' : 'unknown field');
+                for (const k2 of Object.keys(v)) if (!['list', 'url', 'language', 'languageHint', 'label', 'idPrefix'].includes(k2)) c.err(`${field}.${k2}`, REQUEST_SUBTITLE_KEYS.includes(k2) ? 'needs engine 2' : 'unknown field');
                 if (v.list === undefined) c.err(`${field}.list`, 'required'); else pathSpec(`${field}.list`, v.list);
                 for (const pk of ['url', 'language', 'languageHint', 'label']) if (v[pk] !== undefined) paths(`${field}.${pk}`, v[pk]);
                 if (v.idPrefix !== undefined && (typeof v.idPrefix !== 'string' || !/^[a-z0-9-]{1,20}$/.test(v.idPrefix))) c.err(`${field}.idPrefix`, 'up to 20 of a-z 0-9 -');
@@ -386,7 +386,7 @@ function assertRunnable(record, { maxEngine = ENGINE_VERSION } = {}) {
         pattern: (field, v) => { try { new RegExp(v, 'i'); } catch (e) { errors.push(`${field}: ${e.message}`); } },
     };
     checkSource(c, record.source || {}, { maxEngine });
-    if (engineOf(record.source) >= 2) require('./jsonSource2').checkRecordV2(c, record);
+    if (engineOf(record.source) >= 2) require('./jsonSourceRequestsCheck').checkRequestsRecord(c, record);
     if (errors.length) throw Object.assign(new Error(`${record.id}: ${errors.join('; ')}`), { code: 'RECORD_INVALID' });
 }
 

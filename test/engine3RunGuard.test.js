@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const safe = require('../lib/providers/safeFetch');
 const J = require('../providers/types/json-source');
 const hooks = require('../providers/types/jsonSourceHooks');
-const js3 = require('../providers/types/jsonSource3');
+const js3 = require('../providers/types/jsonSourceBlocks');
 
 const SECRET = 'Guard3SecretValue-9876';
 const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"\n720/index.m3u8\n';
