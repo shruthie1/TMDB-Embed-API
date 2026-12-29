@@ -1,8 +1,9 @@
 'use strict';
 // Provider fixtures (docs/provider-architecture.md section 11, step 3).
 // test/fixtures/providers/ pins what each active provider returned on
-// 2026-12-25; tools/provider-fixtures/compare.js must report every lost row,
-// language, subtitle or header, and nothing when the input is the same.
+// 2026-12-25 (Atlantic and Silverline: test/fixtures/json-source/, 2026-12-26);
+// tools/provider-fixtures/compare.js must report every lost row, language,
+// subtitle or header, and nothing when the input is the same.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -13,20 +14,43 @@ const { compareFixtures } = require('../tools/provider-fixtures/compare');
 const { createSession } = require('../tools/provider-fixtures/intercept');
 
 const DIR = path.join(__dirname, 'fixtures', 'providers');
-const ACTIVE = ['castletv', 'hubcloud', 'vidrift', 'multimovies', 'vidout', 'netmirror', 'vidrock', 'gdmirror',
-    'cineverse', 'insertunit', 'mapple', 'vaplayer', 'showsst', 'onetouchtv', 'nexus'];
+const JSON_SOURCE_DIR = path.join(__dirname, 'fixtures', 'json-source');
+// The active providers come from the shipped records, so the list cannot go
+// stale when a provider is added or deleted.
+const SHIPPED = require('../lib/providers/records.json');
+const ACTIVE = SHIPPED.providers.map((p) => p.id);
+const RETIRED = (SHIPPED.retired || []).map((r) => r.id);
 const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.json') && f !== 'index.json' && f !== 'gaps.json');
 const load = (f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
 const all = files.map((f) => ({ f, x: load(f) }));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const rowsOf = (x) => [...x.providerResult.rows, ...x.api.rows];
 
+// json-source parity scenarios that replay a recorded answer (test/fixtures/json-source/*-recorded.json).
+function recordedJsonSourceProviders() {
+    const texts = new Set();
+    for (const f of fs.readdirSync(JSON_SOURCE_DIR).filter((n) => n.endsWith('-recorded.json'))) {
+        for (const a of JSON.parse(fs.readFileSync(path.join(JSON_SOURCE_DIR, f), 'utf8'))) if (typeof a.text === 'string' && a.text) texts.add(a.text);
+    }
+    const holdsRecorded = (v) => (typeof v === 'string' ? texts.has(v)
+        : v && typeof v === 'object' ? Object.values(v).some(holdsRecorded) : false);
+    const { SCENARIOS } = require('./fixtures/json-source/scenarios');
+    return new Set(SCENARIOS.filter(holdsRecorded).map((s) => s.provider));
+}
+
 test('every active provider has a baseline fixture or a written reason', () => {
     const gaps = JSON.parse(fs.readFileSync(path.join(DIR, 'gaps.json'), 'utf8'));
+    const recorded = recordedJsonSourceProviders();
+    assert.ok(ACTIVE.length >= 10, `records list ${ACTIVE.length} providers`);
     for (const p of ACTIVE) {
-        const has = all.some(({ x }) => x.provider === p);
+        const has = all.some(({ x }) => x.provider === p) || recorded.has(p);
         assert.ok(has || (gaps[p] && gaps[p].length > 20), `${p}: no fixture and no reason in gaps.json`);
     }
+});
+
+test('every fixture names an active or a retired provider', () => {
+    for (const { f, x } of all) assert.ok(ACTIVE.includes(x.provider) || RETIRED.includes(x.provider), `${f}: ${x.provider} is not in the records`);
+    for (const p of recordedJsonSourceProviders()) assert.ok(ACTIVE.includes(p), `json-source scenario: ${p} is not in the records`);
 });
 
 test('fixtures hold no URL, token, key or header value', () => {

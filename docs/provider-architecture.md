@@ -1,6 +1,7 @@
 # Provider architecture
 
-Status: APPROVED by the owner 2026-12-25, with weighted ordering (section 6). Based on commit c48d117.
+Status: APPROVED by the owner 2026-12-25, with weighted ordering (section 6). Written on commit c48d117.
+Checked against the code on commit 490c4af (2026-12-29): sections 3, 5, 6 and 10 now say what the code does.
 Evidence is static reading unless a line says measured.
 
 ## Decision in short
@@ -85,20 +86,25 @@ Health, quarantine, plays and repair tables stay as they are, keyed by the same 
 
 | Type | Kind | First users |
 |---|---|---|
-| `embed-hls` | data | none (insertunit, its first user, was deleted 2026-12-26) |
-| `catalogue-hls` | data | vidout |
-| `linked` | data | cineverse, gdmirror (link finder, then another provider's code) |
-| `json-source` | data, no code file | atlantic, silverline (2026-12-26) |
-| `code` | one module per provider | the other 11 |
+| `embed-hls` | data | none shipped (insertunit, its first user, was deleted 2026-12-26) |
+| `catalogue-hls` | data | none shipped (vidout moved to `json-source`) |
+| `linked` | data | none shipped (cineverse and gdmirror moved to `json-source`) |
+| `json-source` | data, run by the shared engine | 11: castletv, hubcloud, vidrift, vidrock, vidout, gdmirror, cineverse, onetouchtv, showsst, atlantic, silverline |
+| `code` | one module per provider | 4: netmirror, multimovies (VidBolt), mapple, vaplayer |
 
 The admin form can create the four data types. A new `code` provider needs a code change.
+VidBolt (`multimovies`) still runs its old code; its move to the engine is in progress. NetMirror stays separate
+on purpose. Mapple and VaPlayer run on the device only (`resolveOn: device`).
 `linked` rows keep the name of the provider that really failed, so its fault is not charged to the wrong one.
 
 ### json-source (owner decision 2026-12-26)
 
-A site whose answer is JSON, or JSON inside a page, is a record only: `type: "json-source"`,
-`entry: null`, and a `source`. Code: `providers/types/jsonSourceFlow.js` (the one flow for every engine version),
-`providers/types/json-source.js` (engine 1 validation and steps) and `providers/types/jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
+A site whose answer is JSON, or JSON inside a page, is a record only: `type: "json-source"`
+and a `source`. `entry` is null, or the old function name of a server that moved from code.
+Code: `providers/types/jsonSourceFlow.js` (the one flow for every engine version),
+`providers/types/json-source.js` (engine 1 validation and steps), `jsonSource2.js` (engine 2 validation),
+`jsonSource3.js` and `jsonSource3Check.js` (engine 3 capability blocks), `jsonSourceSteps.js` (the step part
+registry, see "Engine steps" below) and `jsonSourceHooks.js` (the hook registry). `providers/registry.js` builds it as
 `custom:<id>` for shipped and admin records alike.
 
 The record states, as data:
@@ -146,6 +152,24 @@ and a hook's link is still fetched through `safeFetch`. Hooks are repo code regi
 in `jsonSourceHooks.js`. Nothing loads at run time from admin, the database or a URL. The point
 registry is empty; Atlantic and Silverline use the defaults.
 
+**Engine steps (`providers/types/steps/`).** The engine runs a title through fixed call points in
+`jsonSourceFlow.js`. A step part is one numbered file in `steps/`. It names the record keys it owns, checks
+them, gives their settings and runs at those call points. `jsonSourceSteps.js` reads the keys from the part,
+so a new part needs no edit to a shared file. A part does nothing for a record that writes none of its keys.
+Parts run on the server only, and step code names no server (owner rule 2026-12-26: generic steps, opt-in per record).
+
+| Part | Job |
+|---|---|
+| `1asks.js` (A, asks) | What is asked, in what order and phases, and what is remembered per item: `session`, `throttle`, `sources`, `hosts` |
+| `2catalogue.js` | Catalogue title search and rows that arrive after the answer (`find.titleSearch.catalogue`, `late.lateRows`) |
+| `3proof.js` (C, proof) | One language plan over every answer, and the checks that a stream plays. A slow check keeps the row and its audio |
+| `4rows.js` (B, rows) | What a row carries: quality, codec, name, headers, media kind. Languages come from the plan, never from here |
+
+Files without a number are helpers of a part: `asks*.js`, `catalogue*.js`, `lateRows.js`, `lateSteps.js`,
+`proof*.js`, `rows*.js` and `itemPath.js`. Decode hooks sit in `providers/types/hooks/`: `decrypt.aesCbc`,
+`decrypt.aesCbcSessionKey`, `decrypt.aesGcm` and `sealedPage`. Keys and rules in full:
+[provider-engine-spec.md](provider-engine-spec.md).
+
 **Wrong film.** A runtime mismatch returns an empty list with a drop account: status
 `not_listed`, reason "our filter kept none of N", drop state `dropped-all`, a `policy` drop.
 It is not a breaker miss.
@@ -187,20 +211,22 @@ The APK gets the same shape as a Kotlin interface, `ProviderResolver`. Its 11 re
 
 ## 5. Data flow
 
-Today the all-providers route is 712 lines in `apiServer.js`. It becomes 10 stages in `lib/pipeline/`, in today's order.
+The plan splits the all-providers route (`GET /api/streams/:type/:tmdbId` in `apiServer.js`, 712 lines on c48d117)
+into 10 stages, in today's order. On 490c4af two stages are moved out to `lib/pipeline/`. The other eight still
+run inside the route in `apiServer.js`.
 
-| Stage | Job |
-|---|---|
-| 1 request | Read type, id, season, episode, client |
-| 2 cache | Return a stored answer, ranked again |
-| 3 title | Start IMDb id and film identity lookups |
-| 4 plan | Choose providers from the records |
-| 5 run | Call `resolve`, apply budget, breaker and per-provider cache |
-| 6 collect | Castle gate, Telugu wait, late answers, retry |
-| 7 enrich | Castle languages for VidRock, link expiry, demux rows, last known good |
-| 8 judge | Dead hosts, wrong length, byte checks |
-| 9 rank | Today's ranking, then admin lift (section 6) |
-| 10 deliver | Direct or proxy addresses, flags, cache headers |
+| Stage | Job | Where on 490c4af |
+|---|---|---|
+| 1 request | Read type, id, season, episode, client | `lib/pipeline/request.js` (checks shared by both streams routes) |
+| 2 cache | Return a stored answer, ranked again | `apiServer.js` |
+| 3 title | Start IMDb id and film identity lookups | `apiServer.js` |
+| 4 plan | Choose providers from the records | `apiServer.js`, list from `providers/registry.js` |
+| 5 run | Call `resolve`, apply budget, breaker and per-provider cache | `apiServer.js` and `providers/registry.js` |
+| 6 collect | Castle gate, Telugu wait, late answers, retry | `apiServer.js` |
+| 7 enrich | Castle languages for VidRock, link expiry, demux rows, last known good | `apiServer.js` |
+| 8 judge | Dead hosts, wrong length, byte checks | `apiServer.js` |
+| 9 rank | Today's ranking, then admin lift (section 6) | `lib/pipeline/rank.js` |
+| 10 deliver | Direct or proxy addresses, flags, cache headers | `apiServer.js` |
 
 Play results feed back into health, repair and the caches, outside the request.
 The 24 cross-provider rules keep their order. A rule with no test gets one before it moves.
@@ -240,8 +266,9 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   Each row carries a new `rankFacts` field (health, score, quality step, needs proxy), so both use the same costs.
 - The server last played for the same title still opens first, inside the Telugu group, as today.
 - A failed favourite falls through to the next row.
-- Points of change: `apiServer.js:1107`, `web/lib/backend.js:427`, `web/lib/player/menuOrder.js:11`,
-  `Ranking.kt:438` and `:472`, plus both failover lists. Web and APK ship together, with shared test cases.
+- Points of change (490c4af): server `lib/pipeline/rank.js` `weightedOrder` (line 147) with `lib/ordering/lift.js`,
+  `web/lib/backend.js:462`, `web/lib/player/menuOrder.js:14`, `Ranking.kt` `rank` (line 506) and `lifted` (line 548),
+  plus both failover lists. Web and APK ship together, with shared test cases.
 
 ## 7. MultiMovies split
 
@@ -272,7 +299,9 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 - `testing` becomes `on` only after a real play passes.
 - **Input checks:** https only, public addresses only (the step 1 guard), a name with no DNS answer is refused, known placeholders only,
   patterns up to 300 characters with a slow-pattern check, no line breaks in headers.
-- Every write needs a login, the current `revision` and a reason. Secret values are rejected.
+- Every write needs a login, the current `revision` and a reason. Secret values are rejected: in addresses and
+  headers, and inside free text that can reach a public answer (User-Agent, label, group, notes). Every string
+  of a save is also swept for a bearer value, a JWT or a secret name set to a value (`lib/providers/schema.js`).
 - An address or route change on an `on` provider needs a passing test of that exact draft, under 24 h old.
 - Every provider test (draft and saved) runs in a short-lived Node child (`lib/providers/testChild.js`).
   Input: the record, the overlay with the draft row, the live heals, config layers and rate limits.
@@ -299,15 +328,27 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
 ## 10. Folders
 
 ```text
-lib/providers/    records.json  records.js (load, merge)  schema.js  contract.js  clientDoc.js
-lib/pipeline/     one file per stage
-lib/linkfinder/   multimovies.js
-providers/types/  embed-hls.js  catalogue-hls.js  linked.js  json-source.js  jsonSourceHooks.js
-providers/code/   one module per code provider
+lib/providers/          records.json  records.js (load, merge)  schema.js  contract.js  clientDoc.js
+                        admin.js  adminTest.js  testChild.js  configFields.js  safeFetch.js  store.js
+lib/pipeline/           request.js  rank.js (stages 1 and 9; the rest is still in apiServer.js)
+lib/ordering/           lift.js  defaults.json
+lib/linkfinder/         multimovies.js
+providers/types/        embed-hls.js  catalogue-hls.js  linked.js  json-source.js  jsonSource2.js
+                        jsonSource3.js  jsonSource3Check.js  jsonSourceFlow.js  jsonSourceSteps.js
+                        jsonSourceHooks.js  template.js  and other jsonSource*.js helpers
+providers/types/steps/  engine step parts (1asks, 2catalogue, 3proof, 4rows) and their helpers
+providers/types/hooks/  decode hooks (aesCbc, aesCbcSessionKey, aesGcm, sealedPage)
+providers/<id>.js       code providers (netmirror, multimovies, mapple, vaplayer), and helper code
+                        of moved servers that other modules and tests still import
+providers/legacy/       old code of moved servers, for the switch back (section 11, step 6)
 providers/registry.js   runs a provider, holds no names
 ```
 
-Rule: `providers/` may import `lib/`. `lib/` never imports `providers/`. This ends today's import cycles.
+There is no `providers/code/` folder: code providers sit at the top of `providers/`.
+
+Aim: `providers/` may import `lib/`, and `lib/` never imports `providers/`, to end the import cycles.
+Not met on 490c4af: 21 files under `lib/` still import from `providers/` (for example `lib/providers/schema.js`
+reads `providers/types/` for its checks).
 
 ## 11. Migration and rollback
 
