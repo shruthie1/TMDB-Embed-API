@@ -45,6 +45,8 @@ sealed class Checked {
  * and a hook name the app does not implement makes the record invalid.
  */
 object SourceSpec {
+    /** The longest budget a record's limits may set (a 25 s compiled budget of app 1.2.112 fits). */
+    const val BUDGET_MAX_MS = 30_000L
     /**
      * Every source key and the engine version that brought it. A key from a newer
      * engine than the record's is an error (`needs engine N`); a key not listed is unknown.
@@ -156,14 +158,17 @@ object SourceSpec {
     private fun runtimeOff(entry: JsonObject) =
         ((entry["checks"] as? JsonObject)?.get("runtime") as? JsonPrimitive)?.let { !it.isString && it.content == "false" } == true
 
-    /** Defaults, then source fields (engine 1 only), then record limits; clamped (spec section 1). */
+    /**
+     * Defaults, then source fields (engine 1 only), then record limits; clamped (spec section 1). The budget may
+     * reach [BUDGET_MAX_MS] (served client.engineLimits, 2026-12-29).
+     */
     private fun limits(entry: JsonObject, source: JsonObject): EngineLimits {
         val lim = entry["limits"] as? JsonObject
         fun num(v: JsonElement?): Long? = (v as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.content?.toDoubleOrNull()
             ?.takeIf { it.isFinite() }?.toLong()
         val budget = num(lim?.get("budgetMs")) ?: num(source["budgetMs"]) ?: 12_000L
         val step = num(lim?.get("stepTimeoutMs")) ?: num(source["stepTimeoutMs"]) ?: 10_000L
-        return EngineLimits(budget.coerceIn(1000, 20_000), step.coerceIn(500, 15_000))
+        return EngineLimits(budget.coerceIn(1000, BUDGET_MAX_MS), step.coerceIn(500, 15_000))
     }
 
     // ---- small JSON helpers (JS semantics) ----------------------------------------------

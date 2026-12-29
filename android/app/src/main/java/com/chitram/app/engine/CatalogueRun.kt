@@ -90,7 +90,8 @@ class CatalogueRun(client: OkHttpClient, private val deps: EngineDeps) {
     suspend fun resolve(rec: EngineRecord, t: EngineTitle): EngineResult {
         val tag = "[engine ${rec.id}]"
         return try {
-            withTimeoutOrNull(rec.limits.budgetMs) { run(rec, t, tag) } ?: EngineResult.Failed(null, false, null, "${rec.label} budget ${rec.limits.budgetMs}ms spent")
+            (withTimeoutOrNull(rec.limits.budgetMs) { run(rec, t, tag) } ?: EngineResult.Failed(null, false, null, "${rec.label} budget ${rec.limits.budgetMs}ms spent"))
+                .also { out -> if (out is EngineResult.Rows && out.rows.isNotEmpty()) rememberHost(rec) }
         } catch (e: CancellationException) { throw e } catch (e: AskFail) {
             EngineResult.Failed(e.status, e.status == 429, e.retryAfterMs, "${rec.label} ${e.message}", e)
         } catch (e: Exception) {
@@ -298,11 +299,22 @@ class CatalogueRun(client: OkHttpClient, private val deps: EngineDeps) {
             .filter { bare.matches(it) && RelayHosts.publicOrigin(it) == it }.distinct()
     }
 
-    /** The session request on the first host that answers; a cross-origin redirect is tried next (at most 2). */
+    /** The session's host this run, once it answered (GoodHosts after rows). */
+    @Volatile private var sessionOrigin: String? = null
+
+    /** Rows came: the session's host is the good host (a listed one, or a redirect target from the first host: a move). */
+    private fun rememberHost(rec: EngineRecord) {
+        val o = sessionOrigin ?: return
+        val list = hostsOf(rec)
+        GoodHosts.remember(rec.id, o, list.firstOrNull(), if (o in list) GoodHosts.How.LISTED else GoodHosts.How.MOVED)
+    }
+
+    /** The session request on the first host that answers (the good host first); a cross-origin redirect is tried next (at most 2). */
     private suspend fun session(rec: EngineRecord, t: EngineTitle, tag: String, http: OkHttpClient): Ctx {
         val set = obj(obj(rec.source["session"])?.get("request"))!!
         val probe = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
-        val queue = ArrayDeque(hostsOf(rec))
+        val listed = hostsOf(rec)
+        val queue = ArrayDeque(GoodHosts.firstOf(rec.id, listed)?.let { g -> listOf(g) + (listed - g) } ?: listed)
         val seen = queue.toMutableSet()
         var extra = 0
         var last: Exception = AskFail(null, "session: no host")
@@ -329,6 +341,7 @@ class CatalogueRun(client: OkHttpClient, private val deps: EngineDeps) {
                     throw AskFail(if (str(set["badAnswer"]) == "noStatus") null else (marker["status"] as JsonPrimitive).content.toInt(), "session marker without a value")
                 if (values.isEmpty()) throw AskFail(null, "session gave no value")
                 if (origin != queue.firstOrNull() && origin != hostsOf(rec).firstOrNull()) log("$tag using $origin")
+                sessionOrigin = origin
                 return Ctx(rec, t, tag, http, origin, values, keyPartOf(rec))
             } catch (e: CancellationException) { throw e } catch (e: AskFail) { last = e } catch (e: Exception) { last = AskFail(null, "session ${e.message ?: e.javaClass.simpleName}") }
             log("$tag session on $origin failed: ${last.message}")

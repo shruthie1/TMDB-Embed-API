@@ -142,7 +142,11 @@
       "routeCheckedAt": "2026-12-19",
       "client": {
         "race": true,
-        "muxedTs": true
+        "muxedTs": true,
+        "engineLimits": {
+          "budgetMs": 25000,
+          "stepTimeoutMs": 12000
+        }
       },
       "languages": {
         "from": "listing",

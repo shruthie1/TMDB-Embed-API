@@ -337,6 +337,10 @@
     },
     "keepAliveConnection": true
    }
+  },
+  "limits": {
+   "budgetMs": 25000,
+   "stepTimeoutMs": 12000
   }
  },
  {

@@ -26,3 +26,15 @@ test('F5: limits are served only with client.engineLimits and a served source', 
     const off = publicRecord({ ...base, client: { race: true, muxedTs: false } });
     assert.equal(off.limits, undefined);
 });
+
+// App loss E (2026-12-29): app 1.2.112 gave CastleTV 25 s (CASTLE_BUDGET_MS) with 12 s steps. The served record
+// carried no limits, so the app engine ran 12 s / 10 s. client.engineLimits as an object serves the app engine its
+// own limits; this server keeps record.limits (20 s).
+test('E: castletv serves the app engine 25 s and 12 s steps; the server keeps 20 s', () => {
+    const c = providerList().find((p) => p.id === 'castletv');
+    assert.deepEqual(c.limits, { budgetMs: 25000, stepTimeoutMs: 12000 });
+    assert.deepEqual(c.client, { race: true, muxedTs: true }, 'the opt-in is not served');
+    assert.deepEqual(records.runLimits(records.get('castletv')), { budgetMs: 20000, stepTimeoutMs: 12000 });
+    const bad = publicRecord({ ...records.get('castletv'), client: { race: true, muxedTs: true, engineLimits: { budgetMs: 'x' } } });
+    assert.equal(bad.limits, undefined, 'only numbers are served');
+});

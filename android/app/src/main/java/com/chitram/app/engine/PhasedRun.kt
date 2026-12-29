@@ -170,7 +170,10 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         s.keepMs?.let { keepMsOf[rec.id] = it } ?: keepMsOf.remove(rec.id)
         val t0 = deps.now()
         val budget = rec.limits.budgetMs
-        val hosts = hostsOf(rec).let { list -> lastGood[rec.id]?.takeIf { it in list }?.let { g -> listOf(g) + (list - g) } ?: list }
+        // The host that last gave rows goes first: this process's, else the one kept over an app start (GoodHosts),
+        // only while the record lists it.
+        val listed = hostsOf(rec)
+        val hosts = listed.let { list -> (lastGood[rec.id] ?: GoodHosts.firstOf(rec.id, list))?.takeIf { it in list }?.let { g -> listOf(g) + (list - g) } ?: list }
         if (hosts.isEmpty()) return EngineResult.Failed(null, false, null, "$tag no host")
         var last: EngineResult.Failed? = null
         for (origin in hosts) {
@@ -179,7 +182,7 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
             try {
                 s.origin = origin
                 val out = runAt(s, t, origin, left, tag)
-                if (out is EngineResult.Rows && out.rows.isNotEmpty()) lastGood[rec.id] = origin
+                if (out is EngineResult.Rows && out.rows.isNotEmpty()) { lastGood[rec.id] = origin; GoodHosts.remember(rec.id, origin, listed.first(), GoodHosts.How.LISTED) }
                 return out
             } catch (e: HostDown) {
                 log("$tag host $origin dead (${e.result.message}): next host")
@@ -828,7 +831,7 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
         private val NO_CODECS = com.chitram.app.data.CodecSupport { _, _ -> null }
         private val LATE_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-        /** Per record: the last host that gave rows, the ask list read and when, late rows by title then source key. */
+        /** Per record: the last host that gave rows (also kept in [GoodHosts]), the ask list read and when, late rows by title then source key. */
         private val lastGood = ConcurrentHashMap<String, String>()
         private val askLists = ConcurrentHashMap<String, Pair<List<String>, Long>>()
         private val late = ConcurrentHashMap<String, ConcurrentHashMap<String, ConcurrentHashMap<String, LateRow>>>()
@@ -841,7 +844,7 @@ class PhasedRun(client: OkHttpClient, private val deps: EngineDeps, private val 
             withTimeoutOrNull(ms) { LATE_SCOPE.coroutineContext[kotlinx.coroutines.Job]!!.children.forEach { it.join() }; true } ?: false
 
         /** Tests: forget every remembered host, list, late row and cool-down book. */
-        fun clearState() { lastGood.clear(); askLists.clear(); late.clear(); keepMsOf.clear(); AskCoolDown.clear() }
+        fun clearState() { lastGood.clear(); GoodHosts.clear(); askLists.clear(); late.clear(); keepMsOf.clear(); AskCoolDown.clear() }
 
         /** The bound on one master or media playlist read (4 x Grammar.TEXT_MAX). */
         internal const val PLAYLIST_MAX = 4 * Grammar.TEXT_MAX

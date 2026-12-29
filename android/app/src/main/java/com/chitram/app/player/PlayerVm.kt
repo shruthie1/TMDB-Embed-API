@@ -160,6 +160,13 @@ internal fun launchOutcome(out: com.chitram.app.resolve.OnDeviceResolver.Outcome
 internal fun serviceDownNow(probeFailed: Boolean, deviceDone: Boolean, deviceRows: Int): Boolean =
     probeFailed && deviceDone && deviceRows == 0
 
+/**
+ * The host for the heal hint after a good on-device play of [provider]: the engine's healed host while an
+ * engine record runs it (one answer for every engine path, GoodHosts), else the compiled resolver's.
+ */
+internal fun healHostFor(provider: String, onEngine: Boolean, engine: (String) -> String?, compiled: (String) -> String?): String? =
+    if (onEngine) engine(provider) else compiled(provider)
+
 /** `provider|host` heal hints already queued this process (PlayerVm.reportHeal). */
 private val healsSent: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
@@ -2539,11 +2546,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      */
     private fun reportHeal(s: Source, r: PlayRequest) {
         val provider = s.provider.lowercase()
-        val host = when (provider) {
-            "vidrift" -> com.chitram.app.resolve.VidriftResolver.healed()
-            com.chitram.app.resolve.MultiMoviesResolver.NAME -> com.chitram.app.resolve.HostBook(com.chitram.app.data.PrefsKeyValue(getApplication())).healed(provider)
-            else -> null
-        } ?: return
+        val host = healHostFor(provider, g.onDevice.runsOnEngine(provider), engine = g.onDevice::healedHost, compiled = { p ->
+            when (p) {
+                "vidrift" -> com.chitram.app.resolve.VidriftResolver.healed()
+                com.chitram.app.resolve.MultiMoviesResolver.NAME -> com.chitram.app.resolve.HostBook(com.chitram.app.data.PrefsKeyValue(getApplication())).healed(p)
+                else -> null
+            }
+        }) ?: return
         if (!healsSent.add("$provider|$host")) return
         g.api.queueEvent(com.chitram.app.data.DeviceEvents.heal(provider, host, proofTitle = r.id, id = com.chitram.app.data.DeviceEvents.newId(), at = System.currentTimeMillis()))
     }

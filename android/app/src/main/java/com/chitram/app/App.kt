@@ -121,6 +121,8 @@ class App : Application(), ImageLoaderFactory {
         // Centralised routes: proxy-only hosts come from the served `routes`, else the baked table.
         com.chitram.app.player.DirectRoute.table = { resolveConfig.current().routeTable }
         val hosts = HostBook(kv)
+        // The engine's good hosts outlive an app start, as HostBook's do (heal hint and host order).
+        com.chitram.app.engine.GoodHosts.use(kv)
         repairs = com.chitram.app.resolve.RepairBook(kv)
         val mapple = MappleResolver(api.client, hosts, kv)
         onDevice = OnDeviceResolver(

@@ -27,7 +27,7 @@ Engine 2 is built. Node runs engine 1, 2 and 3 in one flow, `providers/types/jso
 - Undo re-validates the restored row. An invalid restore is refused (409 `UNDO_INVALID`) or stored as broken, never served. The undo of a delete puts the stored row back as it was, broken if it cannot run. Any other invalid undo is refused.
 - A broken custom row can be deleted. The delete keeps its content and `schemaVersion` as stored.
 - `hostRoutes` on custom records: host entries only, same shape and checks as shipped host entries. `source.expiry` reads these hosts.
-- `limits.budgetMs` and `limits.stepTimeoutMs` are the only time limits for engine 2 (clamped 1000..20000 and 500..15000). `source.budgetMs` / `source.stepTimeoutMs` are refused with engine 2; with engine 1 they are kept and clamped to the same ranges.
+- `limits.budgetMs` and `limits.stepTimeoutMs` are the only time limits for engine 2 (clamped 1000..30000 and 500..15000 on the app; 30000 since 2026-12-29, CastleTV 25 s as app 1.2.112). `source.budgetMs` / `source.stepTimeoutMs` are refused with engine 2; with engine 1 they are kept and clamped to the same ranges.
 
 ## 2. `source` schema
 

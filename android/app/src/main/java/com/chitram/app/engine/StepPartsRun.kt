@@ -106,6 +106,8 @@ class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
             return@coroutineScope EngineResult.NotListed("not here")
         }
         val rows = rowsOf(rec, t, chosen, http, tag)
+        // The host that gave rows (a listed host: hosts.pairs or hosts.walk) for the heal hint (GoodHosts).
+        if (rows.isNotEmpty()) GoodHosts.remember(rec.id, chosen.host.origin, hosts.firstOrNull()?.origin, GoodHosts.How.LISTED)
         EngineResult.Rows(rows, "address", rows.map { rec.label }, rec.group ?: rec.label)
     }
 

@@ -346,6 +346,81 @@ class AppRiskTest {
         assertTrue("the old app found it on vidbolt.pro", compiled.isNotEmpty() && old.seen.any { it.url.host == "vidbolt.pro" })
     }
 
+    /**
+     * C. 1.2.112 queued heal(multimovies, https://vidbolt.pro) after a good play there: PlayerVm.reportHeal read
+     * HostBook.healed("multimovies"), which only the compiled MultiMoviesResolver wrote. The engine path wrote
+     * nothing reportHeal read (HostBook below stays empty). Now every engine run keeps its good host in GoodHosts and
+     * reportHeal asks it through healHostFor while an engine record runs the provider.
+     */
+    @Test fun `6b a good play on the moved VidBolt host gives the heal hint, as the old app did`() {
+        val oldBook = com.chitram.app.resolve.HostBook(com.chitram.app.data.MemoryKeyValue())
+        com.chitram.app.engine.GoodHosts.use(com.chitram.app.data.MemoryKeyValue())
+        try {
+            val r = runVb(Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz")), 990611)
+            assertTrue("engine: $r", rowsOf(r).isNotEmpty())
+            assertEquals("the old read (HostBook) is empty on the engine path", null, oldBook.healed("multimovies"))
+            val host = com.chitram.app.player.healHostFor("multimovies", onEngine = true,
+                engine = { com.chitram.app.engine.GoodHosts.healed(it) }, compiled = { oldBook.healed(it) })
+            val ev = host?.let { com.chitram.app.data.DeviceEvents.heal("multimovies", it, proofTitle = 990611, id = "t", at = 1) }
+            println("RISK6b host=$host event=${ev?.get("value")}")
+            assertEquals("https://vidbolt.pro", host)
+            assertEquals(JsonPrimitive("https://vidbolt.pro"), ev?.get("value"))
+            // The first host answers again: the heal is forgotten, no hint.
+            PhasedRun.clearState(); com.chitram.app.engine.GoodHosts.use(com.chitram.app.data.MemoryKeyValue())
+            assertTrue(rowsOf(runVb(Vb(answer(hlsC), emptyMap()), 990612)).isNotEmpty())
+            assertEquals(null, com.chitram.app.engine.GoodHosts.healed("multimovies"))
+        } finally { com.chitram.app.engine.GoodHosts.use(null) }
+    }
+
+    /**
+     * D. HostBook kept the healed host in the app's store for 7 days, so after an app start the first VidBolt play
+     * asked vidbolt.pro first. The engine kept it in memory only (PhasedRun.lastGood): after a start the dead host
+     * was asked first again (session stepMs 5 s). GoodHosts keeps it, only for a host the record lists.
+     */
+    @Test fun `6c the good VidBolt host outlives an app start, only a listed host`() {
+        val kv = com.chitram.app.data.MemoryKeyValue()
+        com.chitram.app.engine.GoodHosts.use(kv)
+        try {
+            assertTrue(rowsOf(runVb(Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz")), 990621)).isNotEmpty())
+            // An app start: the process memory is gone, the store stays.
+            PhasedRun.clearState(); com.chitram.app.engine.GoodHosts.use(kv)
+            val after = Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz"))
+            assertTrue(rowsOf(runVb(after, 990622)).isNotEmpty())
+            // Without the store (the engine before): the dead host first.
+            PhasedRun.clearState(); com.chitram.app.engine.GoodHosts.use(null)
+            val memoryOnly = Vb(answer(hlsC), emptyMap(), dead = setOf("vidbolt.xyz"))
+            runVb(memoryOnly, 990623)
+            // A host the record does not list is never asked first.
+            PhasedRun.clearState(); com.chitram.app.engine.GoodHosts.use(com.chitram.app.data.MemoryKeyValue())
+            com.chitram.app.engine.GoodHosts.remember("multimovies", "https://other.example", "https://vidbolt.xyz", com.chitram.app.engine.GoodHosts.How.LISTED)
+            val unlisted = Vb(answer(hlsC), emptyMap())
+            assertTrue(rowsOf(runVb(unlisted, 990624)).isNotEmpty())
+            println("RISK6c first after start=${after.seen.first().url.host} xyz asks=${after.seen.count { it.url.host == "vidbolt.xyz" }}; memory only first=${memoryOnly.seen.first().url.host}; unlisted first=${unlisted.seen.first().url.host} other asks=${unlisted.seen.count { it.url.host == "other.example" }}")
+            assertEquals("after a start the good host is asked first", "vidbolt.pro", after.seen.first().url.host)
+            assertEquals("the dead host is not asked after a start", 0, after.seen.count { it.url.host == "vidbolt.xyz" })
+            assertEquals("memory only (before): the dead host first", "vidbolt.xyz", memoryOnly.seen.first().url.host)
+            assertEquals("an unlisted host is never asked", 0, unlisted.seen.count { it.url.host == "other.example" })
+            assertEquals("vidbolt.xyz", unlisted.seen.first().url.host)
+        } finally { com.chitram.app.engine.GoodHosts.use(null) }
+    }
+
+    /**
+     * E. CastleTV in 1.2.112: CASTLE_BUDGET_MS 25 s, CastleResolver step 12 s. On 9fb5013 the served castletv record
+     * carried no limits (client.engineLimits unset), so CatalogueRun ran on the engine defaults, 12 s and 10 s.
+     * Now the record serves the app engine 25 s / 12 s (client.engineLimits object); the server keeps its 20 s.
+     */
+    @Test fun `E CastleTV runs 25 s on the app engine, as 1_2_112`() {
+        val shippedEntry = com.chitram.app.data.ShippedEngineRecords.LIST.map { Json.parseToJsonElement(it).jsonObject }.first { (it["id"] as JsonPrimitive).content == "castletv" }
+        val shipped = (com.chitram.app.engine.SourceSpec.check(shippedEntry) as com.chitram.app.engine.Checked.Ok).record
+        val served = AppServersReplay.record("castletv")
+        val without = com.chitram.app.engine.SourceSpec.check(JsonObject(AppServersReplay.served("castletv") - "limits"))
+        println("RISK-E shipped=${shipped.limits} served=${served.limits} withoutLimits=${(without as? com.chitram.app.engine.Checked.Ok)?.record?.limits}")
+        assertEquals(25_000L, shipped.limits.budgetMs)
+        assertEquals(12_000L, shipped.limits.stepTimeoutMs)
+        assertEquals(25_000L, served.limits.budgetMs)
+        assertEquals("a record without served limits runs the engine default (the 9fb5013 case)", 12_000L, (without as com.chitram.app.engine.Checked.Ok).record.limits.budgetMs)
+    }
+
     // ---- 7. First bytes refused, MPD plans --------------------------------------------------------------
 
     /** First bytes 403 on a Telugu mp4: the row is kept with its Telugu label (the record asks no first-segment check, as on Node). */

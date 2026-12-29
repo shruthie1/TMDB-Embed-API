@@ -198,6 +198,16 @@ class OnDeviceResolver(
         return com.chitram.app.engine.HandOverAnswer(rows.orEmpty(), partial = rows.orEmpty().any { it.incomplete })
     }
 
+    /**
+     * The host a running engine record healed to after it gave rows ([com.chitram.app.engine.GoodHosts]), for the
+     * heal hint after a good play (PlayerVm.reportHeal). Null when the compiled resolver runs [provider], or none healed.
+     */
+    fun healedHost(provider: String): String? =
+        nameFor(provider)?.let { engineRecord(it) }?.let { com.chitram.app.engine.GoodHosts.healed(it.id) }
+
+    /** True while a served engine record runs [provider] (its compiled resolver's heal state is then stale). */
+    fun runsOnEngine(provider: String): Boolean = nameFor(provider)?.let { engineRecord(it) } != null
+
     /** The served engine record [name] runs, or null for a built-in resolver (or none served). */
     private fun engineRecord(name: String): com.chitram.app.engine.EngineRecord? = engineOn()?.let { engineFor(name, com.chitram.app.engine.EngineRecords.device()) }
 

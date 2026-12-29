@@ -619,6 +619,10 @@
           },
           "keepAliveConnection": true
         }
+      },
+      "limits": {
+        "budgetMs": 25000,
+        "stepTimeoutMs": 12000
       }
     },
     {
@@ -2464,5 +2468,5 @@
       }
     }
   ],
-  "revision": "ec4ea4230a676956"
+  "revision": "a5836de2662e7bad"
 }

@@ -65,7 +65,7 @@ class EngineSpecTest {
         val off = JsonObject(good + ("checks" to j("""{"runtime":false}""")) + ("limits" to j("""{"budgetMs":99999,"stepTimeoutMs":100}""")))
         val o = (SourceSpec.check(off) as Checked.Ok).record
         assertFalse(o.checksRuntime)
-        assertEquals(20_000L, o.limits.budgetMs)
+        assertEquals(30_000L, o.limits.budgetMs)
         assertEquals(500L, o.limits.stepTimeoutMs)
     }
 

@@ -59,7 +59,7 @@ test('the public list carries no config, note or key', () => {
     const appRuns = (id) => { const r = records.get(id); return r.type === 'json-source' && ['device', 'both'].includes(r.resolveOn) && require('../lib/providers/clientDoc').secretsPublic(r.source); };
     for (const p of providerList()) {
         // F5: a record whose client opts in with engineLimits also carries its own limits for the app engine.
-        const extra = appRuns(p.id) ? ['source', 'type', ...(records.get(p.id).client?.engineLimits === true ? ['limits'] : [])] : [];
+        const extra = appRuns(p.id) ? ['source', 'type', ...(records.get(p.id).client?.engineLimits ? ['limits'] : [])] : [];
         assert.deepEqual(Object.keys(p).sort(), ['client', 'group', 'id', 'label', 'needsProxy', 'order', 'resolveOn', 'state', 'surfaces', ...extra].sort());
     }
 });

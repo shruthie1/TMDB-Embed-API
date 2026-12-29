@@ -791,6 +791,8 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
     private suspend fun titleStart(s: Run, accepts: JsonObject?): Any {
         val c = s.caps
         // A proven move (SPEC 2.4): this title starts on the moved origin (drift 13b: the gate looks there too).
+        // After an app start the move proven before (GoodHosts, while the record starts on the host it moved from).
+        if (c?.followMove == true && s.state?.moved == null) GoodHosts.movedFrom(s.rec.id, s.baseOrigin)?.let { s.state?.moved = it }
         val moved = if (c?.followMove == true) s.state?.moved else null
         if (moved != null) s.startOrigin = moved
         // gate.coolDown (SPEC 2.1): before any request.
@@ -905,6 +907,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         if (c.followMove && moved != null && moved != start && !proven) android.util.Log.i("Chitram", "${s.tag} base move to $moved not kept: no id or full length proof")
         if (c.followMove && moved != null && moved != start && proven) {
             s.state!!.moved = moved
+            GoodHosts.remember(s.rec.id, moved, s.baseOrigin, GoodHosts.How.MOVED)
             android.util.Log.i("Chitram", "${s.tag} base moved to $moved")
         }
         return finish3(s, result.rows, result.proof)
@@ -1373,7 +1376,9 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
     private suspend fun walkHosts(s: Run, st: TitleState, list: List<String>): Any {
         val base = s.source["base"].str()?.let(RelayHosts::originOf)
         // The host that worked last (State.walked) goes first, then base and the list, as the device did before the engine.
-        val order = (listOfNotNull(s.state?.walked?.takeIf { it in list || it == base }, base) + list).distinct()
+        // After an app start the listed host that worked before (GoodHosts) stands in for State.walked.
+        val walked = s.state?.walked ?: GoodHosts.firstOf(s.rec.id, (listOfNotNull(base) + list).distinct())
+        val order = (listOfNotNull(walked?.takeIf { it in list || it == base }, base) + list).distinct()
         val errors = ArrayList<String>()
         var notHere = 0
         var status: Int? = null
@@ -1387,7 +1392,10 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                     // A status the record calls not listed (404) is a failed host here (old: any status but 200).
                     r is EngineResult.NotListed && r.why?.contains(" HTTP ") == true -> r.why
                     else -> {
-                        if (r is Found) s.state?.walked = if (host == (base ?: order.first())) null else host
+                        if (r is Found) {
+                            s.state?.walked = if (host == (base ?: order.first())) null else host
+                            GoodHosts.remember(s.rec.id, host, base ?: list.firstOrNull(), GoodHosts.How.LISTED)
+                        }
                         return r
                     }
                 }
