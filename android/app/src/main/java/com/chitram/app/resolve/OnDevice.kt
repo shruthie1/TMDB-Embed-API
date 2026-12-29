@@ -186,6 +186,9 @@ class OnDeviceResolver(
     fun healedHost(provider: String): String? =
         nameFor(provider)?.let { engineRecord(it) }?.let { com.chitram.app.engine.GoodHosts.healed(it.id) }
 
+    /** True when this device runs [name]: a built-in resolver, or an engine record that is on. */
+    private fun runsHere(name: String): Boolean = name in BUILT_IN || engineRecord(name) != null
+
     /** The served engine record [name] runs, or null for a built-in resolver (or none served). */
     private fun engineRecord(name: String): com.chitram.app.engine.EngineRecord? = engineOn()?.let { engineFor(name, com.chitram.app.engine.EngineRecords.device()) }
 
@@ -227,6 +230,8 @@ class OnDeviceResolver(
 
     private suspend fun resolveAllUnplanned(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String, fresh: Boolean, title: String?, originalLang: String?,
                            later: MappleResolver.Later?): List<Source> {
+        // A name this device does not run (its record off or gone): no rows, no kept rows, no request.
+        if (!runsHere(name)) return emptyList()
         if (kotlin.coroutines.coroutineContext[ResolveLeaseContext] != null) {
             val lease=kotlin.coroutines.coroutineContext[ResolveLeaseContext]!!.value
             val rows=resolveAllLeased(name,type,id,season,episode,codecs,preferred,fresh,title,originalLang,later)
@@ -538,6 +543,8 @@ class OnDeviceResolver(
 
     private suspend fun resolveOneNow(name: String, type: String, id: Long, season: Int, episode: Int, codecs: CodecSupport, preferred: String, fresh: Boolean, title: String?, later: MappleResolver.Later?): Source? {
         if (name == NETMIRROR || engineRecord(name) != null) return com.chitram.app.data.Ranking.rank(resolveAll(name, type, id, season, episode, codecs, preferred, fresh, title), preferred).firstOrNull()
+        // Only the two built-in resolvers below: any other name with no running record gives nothing.
+        if (name != MAPPLE && name != VAPLAYER) return null
         val titleKey = "$type:$id:$season:$episode"
         if (!fresh && skipOpen(name, titleKey)) return null
         var repair: RepairBook.Repair? = null
@@ -559,7 +566,7 @@ class OnDeviceResolver(
                     if (timedOut) throw StepException(name, 0, "budget ${cfg.budgetMs}ms spent")
                     r
                 }
-                else -> {
+                VAPLAYER -> {
                     val served = all.vaplayer
                     repair = repairs?.active(VAPLAYER, mapOf("vaSrcPath" to served.vaSrcPath, "generatePath" to served.generatePath), served.wrapperBases.firstOrNull(), all.deviceRepair)
                     val cfg = repair?.let { r -> served.copy(vaSrcPath = r.fields["vaSrcPath"] ?: served.vaSrcPath, generatePath = r.fields["generatePath"] ?: served.generatePath) } ?: served
@@ -574,6 +581,7 @@ class OnDeviceResolver(
                     if (timedOut) throw StepException(name, 0, "budget ${cfg.budgetMs}ms spent")
                     r
                 }
+                else -> null
             }
         }?.let { r ->
             // Rows from a repaired resolve carry the repair id: a confirmed play proves it (spec 2.5).

@@ -1601,6 +1601,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private fun reresolve(s: Source, pos: Long, reason: String, why: String) {
         val r = request ?: return
         val name = s.onDevice ?: return
+        // A row whose server no longer runs on this device (record off or gone) is not re-resolved by another resolver.
+        val key = OnDeviceResolver.nameFor(name) ?: return failover(reason, pos, why)
         reresolved += name
         endAttempt(LoadingModel.RowState.FAILED, why)
         android.util.Log.i("Chitram", "recover: $reason -> re-resolving ${s.provider} on device")
@@ -1610,7 +1612,6 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         // 1.2.54: the viewer picked this row: its re-resolve tries now, past NetMirror's own cooldown.
         val tap = s.id == manualPickId
         resolveJob = viewModelScope.launch(if (tap) com.chitram.app.resolve.UserTap() else kotlin.coroutines.EmptyCoroutineContext) {
-            val key = OnDeviceResolver.nameFor(name) ?: OnDeviceResolver.VAPLAYER
             val want = desiredAudio()
             val trial = languageTrial
             val dead = tried.toSet()

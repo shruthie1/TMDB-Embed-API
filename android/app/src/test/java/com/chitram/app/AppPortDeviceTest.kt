@@ -51,9 +51,12 @@ class AppPortDeviceTest {
     /** fx-files answers [code] (with [body] on 200) for every title; the VM config host 404s. */
     private inner class Site(var code: Int) {
         val asked = CopyOnWriteArrayList<String>()
+        /** Every request but the VM config fetch. */
+        val all = CopyOnWriteArrayList<String>()
         val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
             val req = chain.request(); val u = req.url.toString()
             if (req.url.host == "api.example") asked += u
+            if (req.url.host != "vm.test") all += u
             val a = byPath[req.url.encodedPath]
             val c = if (req.url.host == "api.example" && code != 200) code else a?.getValue("status")?.jsonPrimitive?.content?.toInt() ?: 404
             val b = if (c != code || code == 200) a?.get("bytesBase64")?.jsonPrimitive?.content?.let { java.util.Base64.getDecoder().decode(it) }
@@ -61,11 +64,11 @@ class AppPortDeviceTest {
             Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(c).message("x").body(b.toResponseBody("application/json".toMediaType())).build()
         }.build()
     }
-    private fun od(site: Site, cache: StreamCache? = null): OnDeviceResolver {
+    private fun od(site: Site, cache: StreamCache? = null, imdb: String? = null): OnDeviceResolver {
         val kv = MemoryKeyValue()
         val engine = JsonSourceEngine(site.client, EngineDeps(imdbOf = { _, _ -> null }, runtimeMinutes = { 150 }, now = { 1798250000000 }))
         return OnDeviceResolver(null, ResolveConfigStore(site.client, "https://vm.test" + ResolveConfigStore.PATH, kv), MappleResolver(site.client, HostBook(kv), kv),
-            VaplayerResolver(site.client, HostBook(kv)) { null }, { _, _ -> null }, cache = cache, engine = engine)
+            VaplayerResolver(site.client, HostBook(kv)) { null }, { _, _ -> imdb }, cache = cache, engine = engine)
     }
 
     @Test fun `the same title failing again counts once, three titles open the breaker`() = runBlocking {
@@ -90,5 +93,35 @@ class AppPortDeviceTest {
         assertEquals(0, o.breakerFails("fx-files"))
         site.code = 200
         assertTrue(o.resolveAll("fx-files", "movie", 9314, 0, 0, noCodecs, fresh = true).isNotEmpty())
+    }
+
+    /** MmSelfHealingTest.disabledProviderDoesNotServeItsCacheOrStartAnotherRequest (row 242). */
+    @Test fun `a record turned off serves no kept rows and starts no request`() = runBlocking {
+        EngineRecords.use(JsonArray(listOf(record)))
+        val site = Site(200)
+        val o = od(site, StreamCache(MemoryKeyValue()))
+        val first = o.resolveAll("fx-files", "movie", 9321, 0, 0, noCodecs)
+        assertTrue(first.isNotEmpty())
+        val asked = site.asked.size
+        EngineRecords.use(JsonArray(listOf(JsonObject(record + ("state" to JsonPrimitive("off"))))))
+        val off = o.resolveAll("fx-files", "movie", 9321, 0, 0, noCodecs)
+        println("PORT off rows=${off.size} names=${o.names()} asked=${site.asked.size - asked}")
+        assertTrue("kept rows not served: $off", off.isEmpty())
+        assertEquals("no request", asked, site.asked.size)
+        assertFalse("fx-files" in o.names())
+    }
+
+    /** Review fault 3: a device name with no running record never runs the VaPlayer resolver. */
+    @Test fun `a name with no running record runs no other resolver`() = runBlocking {
+        EngineRecords.use(null)
+        val site = Site(200)
+        val o = od(site, imdb = "tt1234567")
+        val all = o.resolveAll("fx-files", "movie", 9331, 0, 0, noCodecs, fresh = true)
+        val one = o.resolveOne("fx-files", "movie", 9331, 0, 0, noCodecs, fresh = true)
+        println("PORT no-record rows=${all.size} one=$one asked=${site.all}")
+        assertTrue(all.isEmpty())
+        assertEquals(null, one)
+        assertEquals("no request to any server", emptyList<String>(), site.all.toList())
+        assertEquals(0, o.breakerFails("fx-files"))
     }
 }
