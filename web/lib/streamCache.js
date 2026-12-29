@@ -112,12 +112,25 @@ export function peekSlot(key, slot, now = Date.now()) {
   return v && now < v.until ? v.value : null;
 }
 
+/** When the live value of a slot ends (ms epoch), or null. Silent. */
+export function slotUntil(key, slot, now = Date.now()) {
+  const v = load(now).get(key)?.slots?.[slot];
+  return v && now < v.until ? v.until : null;
+}
+
+/** The earliest `keptUntil` among held rows (lib/backend.js withHeldRows), or Infinity. */
+function keptUntilOf(value) {
+  const rows = Array.isArray(value) ? value : Array.isArray(value?.streams) ? value.streams : [];
+  return rows.reduce((m, r) => (Number.isFinite(r?.keptUntil) && r.keptUntil < m ? r.keptUntil : m), Infinity);
+}
+
 /**
  * Store a value. Returns false when its URLs are already (nearly) dead.
+ * A held row's `keptUntil` ends the slot too: a held row never outlives its first answer.
  * `maxTtlMs` shortens the life (a partial answer: PARTIAL_CACHE_TTL_MS).
  */
 export function putSlot(key, slot, value, now = Date.now(), { maxTtlMs = STREAM_CACHE_TTL_MS } = {}) {
-  const ttl = cappedTtlMs(Math.min(STREAM_CACHE_TTL_MS, maxTtlMs), urlsOf(value), undefined, now);
+  const ttl = Math.min(cappedTtlMs(Math.min(STREAM_CACHE_TTL_MS, maxTtlMs), urlsOf(value), undefined, now), keptUntilOf(value) - now);
   if (!(ttl > 0)) { log(`[cache] skip ${key}#${slot} url-expiry`); return false; }
   const m = load(now);
   const e = m.get(key) || { w: now, slots: {} };

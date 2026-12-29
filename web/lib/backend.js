@@ -28,7 +28,7 @@
 import { abortReason } from './abortReason';
 import { isUnsupported } from './player/codecSupport';
 import { preferFullLength } from './player/lengthFacts';
-import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, PARTIAL_CACHE_TTL_MS } from './streamCache';
+import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, slotUntil, PARTIAL_CACHE_TTL_MS, STREAM_CACHE_TTL_MS } from './streamCache';
 import { clearPlaylists } from './player/playlistCache';
 import { rowThumbnails } from './player/seekThumbs';
 import { rowProviderOnWeb } from './providers';
@@ -142,6 +142,8 @@ export function isPartialAnswer(d) {
 export const UNSETTLED_CACHE_TTL_MS = 60 * 1000;
 const unsettled = (d) => d?.sameNameState === 'pending' || d?.sameNameState === 'failed';
 function cacheGet(key) { return getSlot(key, VM_SLOT); }
+/** When the kept answer's slot ends: a held row lives no longer (withHeldRows). */
+const heldUntilOf = (key) => slotUntil(key, VM_SLOT);
 function cachePut(key, d, slot = VM_SLOT) {
   try {
     if (!hasRows(d)) return;
@@ -202,7 +204,8 @@ function fetchStreamsShared(key, path) {
 export async function refreshStreams(type, id, { season = 0, episode = 0, signal } = {}) {
   const key = cacheKey(type, id, season, episode);
   const held = cacheGet(key);
-  const d = withHeldRows(await getJson(endpoint(type, id, { season, episode, refresh: true }), { timeoutMs: 120000, signal }), held);
+  const heldUntil = heldUntilOf(key);
+  const d = withHeldRows(await getJson(endpoint(type, id, { season, episode, refresh: true }), { timeoutMs: 120000, signal }), held, { heldUntil });
   // Gap 10.5: the kept rows stay until a new answer arrives (an offline or
   // failed refresh throws above and keeps them). Then every slot of the title
   // goes: VM, NetMirror lookup and browser rows.
@@ -317,16 +320,33 @@ const runOnlyOf = (d) => new Set((Array.isArray(d?.ownRunOnly) ? d.ownRunOnly : 
 const langsOf = (r) => [...new Set([...(Array.isArray(r?.languages) ? r.languages : []), r?.language].filter(Boolean).map((l) => String(l).toLowerCase()))].sort().join(',');
 const givenAgain = (a, b) => sameRow(a, b) || (a?.provider === b?.provider && Boolean(fileOf(a.url || a.masterUrl))
   && fileOf(a.url || a.masterUrl) === fileOf(b.url || b.masterUrl) && langsOf(a) === langsOf(b) && (a.quality || '') === (b.quality || ''));
-export function withHeldRows(fresh, held) {
+export function withHeldRows(fresh, held, { now = Date.now(), heldUntil = null } = {}) {
   const ran = runOnlyOf(fresh);
   if (!ran.size || !Array.isArray(fresh?.streams) || !Array.isArray(held?.streams)) return fresh;
   const prov = (r) => String(r?.provider || '').toLowerCase();
+  // A held row lives no longer than the answer that gave it (`keptUntil`, set on the first carry
+  // from the held slot's end): a refresh never renews it, so a row the source stopped giving goes.
+  const until = Number.isFinite(heldUntil) ? heldUntil : now + STREAM_CACHE_TTL_MS;
   const carry = held.streams.map((r, i) => ({ r, i }))
-    .filter(({ r }) => ran.has(prov(r)) && !fresh.streams.some((f) => givenAgain(f, r)));
+    .filter(({ r }) => ran.has(prov(r)) && !(Number(r.keptUntil) <= now) && !fresh.streams.some((f) => givenAgain(f, r)));
   if (!carry.length) return fresh;
   const heldAt = fresh.streams.map((r) => held.streams.findIndex((h) => givenAgain(h, r)));
   const after = (i) => heldAt.reduce((pos, j, p) => (j >= 0 && j < i ? p : pos), -1);
-  const put = (pos) => carry.filter((c) => after(c.i) === pos).map((c) => ({ ...c.r, keptFromEarlier: true }));
+  // R10: a held row never goes above a new row the ranking puts first (Telugu first), nor
+  // below one it puts after (compareSources, the same order rankSources uses).
+  const rank = (r) => toSource(r) || {};
+  const freshRank = fresh.streams.map(rank);
+  const slotOf = (c) => {
+    const me = rank(c.r);
+    const cmp = freshRank.map((f) => compareSources(f, me));
+    const lastBetter = cmp.reduce((pos, d, p) => (d < 0 ? p : pos), -1);
+    const firstWorse = cmp.findIndex((d) => d > 0);
+    const capped = firstWorse >= 0 ? Math.min(after(c.i), firstWorse - 1) : after(c.i);
+    return Math.max(capped, lastBetter);
+  };
+  const placed = carry.map((c) => ({ ...c, at: slotOf(c) }));
+  const put = (pos) => placed.filter((c) => c.at === pos).sort((a, b) => compareSources(rank(a.r), rank(b.r)))
+    .map((c) => ({ ...c.r, keptFromEarlier: true, keptUntil: Number.isFinite(c.r.keptUntil) ? c.r.keptUntil : until }));
   const streams = [...put(-1), ...fresh.streams.flatMap((r, p) => [r, ...put(p)])];
   try { console.info(`[cache] held rows kept=${carry.length} servers=${[...new Set(carry.map((c) => prov(c.r)))].join(',')}`); } catch { /* log only */ }
   return { ...fresh, streams, count: streams.length };
@@ -336,7 +356,7 @@ function fetchFullShared(key, type, id, season, episode, first = null) {
   if (running) return running;
   const settled = settledEcho(first);
   const p = getJson(endpoint(type, id, { season, episode, full: true, settled }), { timeoutMs: 60000 })
-    .then((answer) => { const full = withHeldRows(withSettledRows(answer, first), first); cachePut(key, full); return full; })
+    .then((answer) => { const full = withHeldRows(withSettledRows(answer, first), first, { heldUntil: heldUntilOf(key) }); cachePut(key, full); return full; })
     .finally(() => fullInflight.delete(key));
   fullInflight.set(key, p);
   return p;
@@ -530,30 +550,33 @@ export function sourceTier(s) {
   return 4;
 }
 
-export function rankSources(sources) {
+/** The order rankSources sorts by, before the device's lift. */
+export function compareSources(a, b) {
   const tier = sourceTier;
-  const sorted = [...sources].sort((a, b) => {
-    // A row the server marks lengthSuspect goes below every other row,
-    // across language groups (APK Ranking.rank). Kept, still pickable.
-    const l = (a.lengthSuspect ? 1 : 0) - (b.lengthSuspect ? 1 : 0);
-    if (l !== 0) return l;
-    // A row this browser cannot decode loses to every row it can, whatever
-    // its tier: a black picture in the right language is not a result.
-    const u = (a.unsupported ? 1 : 0) - (b.unsupported ? 1 : 0);
-    if (u !== 0) return u;
-    const t = tier(a) - tier(b);
-    if (t !== 0) return t;
-    const g = langRankOrder(a) - langRankOrder(b);
-    if (g !== 0) return g;
-    // A progressive source has no ladder and no audio menu, so within a tier
-    // it loses to an HLS one of the same height.
-    const p = (a.progressive ? 1 : 0) - (b.progressive ? 1 : 0);
-    if (p !== 0) return p;
-    // Within a tier keep the server's order. The server ranks by learned
-    // playback outcomes and already weights quality, so a client re-sort by
-    // height would throw that learning away. Array sort is stable.
-    return 0;
-  });
+  // A row the server marks lengthSuspect goes below every other row,
+  // across language groups (APK Ranking.rank). Kept, still pickable.
+  const l = (a.lengthSuspect ? 1 : 0) - (b.lengthSuspect ? 1 : 0);
+  if (l !== 0) return l;
+  // A row this browser cannot decode loses to every row it can, whatever
+  // its tier: a black picture in the right language is not a result.
+  const u = (a.unsupported ? 1 : 0) - (b.unsupported ? 1 : 0);
+  if (u !== 0) return u;
+  const t = tier(a) - tier(b);
+  if (t !== 0) return t;
+  const g = langRankOrder(a) - langRankOrder(b);
+  if (g !== 0) return g;
+  // A progressive source has no ladder and no audio menu, so within a tier
+  // it loses to an HLS one of the same height.
+  const p = (a.progressive ? 1 : 0) - (b.progressive ? 1 : 0);
+  if (p !== 0) return p;
+  // Within a tier keep the server's order. The server ranks by learned
+  // playback outcomes and already weights quality, so a client re-sort by
+  // height would throw that learning away. Array sort is stable.
+  return 0;
+}
+
+export function rankSources(sources) {
+  const sorted = [...sources].sort(compareSources);
   // Then the device's lift: favourites and direct play here
   // (lib/player/weightedOrder.js). A row never leaves its group.
   return liftOrder(sorted, { group: rankGroup, extra: rankExtraCost });
@@ -759,6 +782,7 @@ export function resolveLive(type, id, {
   const cached = prefetched || (refresh ? null : cacheGet(key));
   // A refresh replaces the kept answer: rows the own host did not give again stay (withHeldRows).
   const held = refresh && !prefetched ? cacheGet(key) : null;
+  const heldUntil = held ? heldUntilOf(key) : null;
   if (cached && !prefetched) emit({ type: 'cache-hit', provider: 'list from this session' });
   // See SERVICE_PROBE: only a request that goes to the network is watched.
   let serviceDown = false;
@@ -783,7 +807,7 @@ export function resolveLive(type, id, {
   (cached ? Promise.resolve(cached)
     : refresh
       ? getJsonWithRetry(endpoint(type, id, { season, episode, provider: null, refresh }),
-        { timeoutMs: 120000, signal: ac.signal }).then((d) => { const kept = withHeldRows(d, held); cachePut(key, kept); return kept; })
+        { timeoutMs: 120000, signal: ac.signal }).then((d) => { const kept = withHeldRows(d, held, { heldUntil }); cachePut(key, kept); return kept; })
       : fetchStreamsShared(key, endpoint(type, id, { season, episode })))
     .then((d) => {
       if (settled) return;
