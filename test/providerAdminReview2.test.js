@@ -217,5 +217,5 @@ test('N2: the stamp counts any field not on the excluded list', () => {
     assert.notEqual(cv.streamStamp(base), cv.streamStamp({ ...base, source: { a: 2 } }));
     assert.equal(cv.streamStamp({ ...base, limits: { cooldownMs: 1 } }), cv.streamStamp({ ...base, limits: { cooldownMs: 2 } }));
     assert.notEqual(cv.streamStamp({ ...base, limits: { segmentTimeoutMs: 1 } }), cv.streamStamp({ ...base, limits: { segmentTimeoutMs: 2 } }));
-    assert.ok(cv.streamStamp(base).startsWith('v2:'));
+    assert.ok(cv.isCurrentStamp(cv.streamStamp(base)));
 });
