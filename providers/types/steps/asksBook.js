@@ -14,6 +14,9 @@ const statusOf = (e) => (e && Number.isInteger(e.status) ? e.status : null);
 /** True while the plain ask's 429 pause runs: only the plain ask is asked. */
 const hostPaused = (ctx, cd) => Boolean(cd && cd.hostPause429Ms && hostPauseOf(ctx, cd).get('until') > Date.now());
 
+/** A plain ask answered while the plain ask's 429 pause ran: the pause is over. */
+const endHostPause = (ctx, cd) => { if (cd && cd.hostPause429Ms) hostPauseOf(ctx, cd).set('until', 0); };
+
 /**
  * Whether item `id` is asked now: 'paused' (own 429), 'cooled' (streak, until coolMs ends; then one
  * probe at a time), or 'ask'. A probe marks the item probing until its outcome is booked.
@@ -88,4 +91,4 @@ function bookNoRows(s, ctx, order, infos, rowsFrom, { firstStops }) {
     });
 }
 
-module.exports = { gate, bookItem, hostPaused, bookOrder, bookNoRows, ownCut, statusOf };
+module.exports = { gate, bookItem, hostPaused, endHostPause, bookOrder, bookNoRows, ownCut, statusOf };

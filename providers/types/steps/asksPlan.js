@@ -53,8 +53,14 @@ function listOf(ctx, l, sessionText, answer) {
         // A trial asks the plain ask only: it reads no list and uses no kept one.
         if (ctx.trial) return { ids: [], labels: {}, read: false };
         const ids = sessionText != null ? idsFromText(sessionText, l) : null;
-        if (ids) { if (book) book.set('ids', ids); return { ids, labels: {}, read: true }; }
         const kept = book ? book.get('ids') : null;
+        if (ids) {
+            if (book) book.set('ids', ids);
+            // withKept: the kept list (else the fallback) is asked too, then the read ids it does not hold.
+            // fresh: the ids this call read (a host pause holds the kept list back, not these).
+            if (l.withKept === true) { const first = kept || l.fallback || []; return { ids: [...first, ...ids.filter((x) => !first.includes(x))], labels: {}, read: true, fresh: ids }; }
+            return { ids, labels: {}, read: true };
+        }
         return { ids: kept || l.fallback || [], labels: {}, read: false };
     }
     const list = l.path ? itemAt(answer, l.path, ctx.values || {}) : answer;

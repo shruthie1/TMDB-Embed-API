@@ -321,7 +321,9 @@ const CREDENTIAL = /^(cookie|authorization|proxy-authorization)$/i;
 async function stepRead(s, st, step, req, { retry = true } = {}) {
     const tried = (readOnce) => (retry ? withRetry(s, readOnce) : readOnce());
     if (!s.run.blocks.followMove || originOf(req.url) !== originOf(hostOf(s))) {
-        return tried(() => s.read(req.url, { method: req.method, headers: req.headers, body: req.body }));
+        // Wave 4 source.stepRedirects 'answer': a 3xx is the step's answer (its status), never followed.
+        const own = s.source.stepRedirects === 'answer' ? { followRedirects: false } : {};
+        return tried(() => s.read(req.url, { method: req.method, headers: req.headers, body: req.body, ...own }));
     }
     if (retry && s.run.blocks.retry && s.run.blocks.retry.per === 'hop') return followChain(s, st, step, req, tried);
     return tried(() => followChain(s, st, step, req));

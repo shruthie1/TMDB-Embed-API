@@ -583,6 +583,37 @@ test('flow M22, M29, finding 11: one generic rendition takes the plan language; 
     } finally { await srv.close(); undo(); }
 });
 
+test('flow M41 with stated languages: a dropped rendition does not move the others onto its address', async () => {
+    const undo = withProof();
+    const r = (name, code, uri) => `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="${name}",LANGUAGE="${code}",URI="a/${uri}.m3u8"\n`;
+    const media = r('Telugu', 'te', 'a0') + r('Tamil', 'ta', 'a1') + r('Hindi', 'hi', 'a2');
+    const srv = await flowServer((host, p) => {
+        if (p.endsWith('/a1.m3u8')) return { status: 500, body: '' };
+        if (/\/a[02]\.m3u8$/.test(p)) return { status: 200, body: MEDIA_PL };
+        if (host === 'media.example') return { status: 200, body: MASTER('v/720.m3u8', media).replace('RESOLUTION=1280x720', 'RESOLUTION=1280x720,AUDIO="a"') };
+        return answer([{ url: 'https://media.example/x/master.m3u8', language: 'Telugu' }]);
+    });
+    try {
+        const rec = mastersRec({ languages: { stated: { oneRendition: { genericNames: '^(audio)$', zeroRenditions: false } } }, verify: { audioRenditions: { timeoutMs: 1000 } } }, ['a']);
+        const rows = await run(rec, srv);
+        assert.deepEqual(rows[0].audio.map((a) => [a.language, a.uri && a.uri.split('/').pop()]), [['Telugu', 'a0.m3u8'], ['Hindi', 'a2.m3u8']]);
+    } finally { await srv.close(); undo(); }
+});
+
+test('flow: a master with an untagged rendition of its own stays selectable when no language is known (old: any AUDIO rendition)', async () => {
+    const undo = withProof();
+    const srv = await flowServer((host, p) => {
+        if (p.endsWith('/1.m3u8')) return { status: 200, body: MEDIA_PL };
+        if (host === 'media.example') return { status: 200, body: MASTER('v/720.m3u8', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Audio",URI="a/1.m3u8"\n') };
+        return answer([{ url: 'https://media.example/u/master.m3u8', language: null }]);
+    });
+    try {
+        const rows = await run(mastersRec({ languages: { stated: { oneRendition: { genericNames: '^(audio)$', zeroRenditions: false } } } }, ['a']), srv);
+        assert.deepEqual(rows[0].languages, []);
+        assert.equal(rows[0].selectableAudio, true);
+    } finally { await srv.close(); undo(); }
+});
+
 const SEG = (extra = {}) => ({ firstSegment: { on: ['master', 'file'], disguised: 'mark', refused: 'mark', timeoutMs: 400, ...extra } });
 test('flow M39, M40, M52, M9: disguised and refused rows sink, never vanish; one alternate header profile on 403; host guess then own verdict', async () => {
     const undo = withProof();
@@ -625,6 +656,24 @@ test('flow: checks stop at ctx.leftMs (a 5 s segment cap never runs past a 700 m
         assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0}`);
         assert.equal(rows.length, 1);
         assert.equal(rows[0].byteCheck, undefined);
+    } finally { await srv.close(); undo(); }
+});
+
+test('flow: a master first segment read starts when its text is in hand, so a phase that ends late still marks a refused row', async () => {
+    const undo = withProof();
+    const srv = await flowServer((host, p) => {
+        if (p.endsWith('/720.m3u8')) return { status: 200, body: MEDIA_PL };
+        if (host === 'no.example' && p.endsWith('seg-0.ts')) return { status: 403, body: '', delayMs: 500 };
+        if (p.endsWith('/master.m3u8')) return { status: 200, body: MASTER() };
+        if (p.endsWith('/b')) return 'hang';
+        return answer([{ url: 'https://no.example/x/master.m3u8', language: 'Telugu' }]);
+    });
+    try {
+        const r = mastersRec({ languages: CLAIM, verify: SEG({ timeoutMs: 3000 }) }, ['a', 'b'], 'phased');
+        r.source.sources.phased = { stepMs: 900 };
+        const rows = await run(r, srv, { limits: { budgetMs: 1300 } });
+        assert.equal(rows.length, 1);
+        assert.deepEqual(rows[0].byteCheck, { ok: false, reason: 'segment http 403' }, 'the read began before the phase ended');
     } finally { await srv.close(); undo(); }
 });
 

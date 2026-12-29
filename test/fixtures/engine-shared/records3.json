@@ -26126,7 +26126,7 @@
           "fields": {
             "list": "servers",
             "url": "url",
-            "mastersMax": 17
+            "mastersMax": 33
           },
           "pageProof": {
             "idInAddress": {}
@@ -26145,7 +26145,7 @@
         "outcome": "invalid",
         "invalid": {
           "path": "source.fields.mastersMax",
-          "contains": "1 to 16"
+          "contains": "1 to 32"
         }
       }
     },

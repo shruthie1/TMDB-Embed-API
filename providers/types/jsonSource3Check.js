@@ -541,6 +541,12 @@ function checkBlocks(source, c, ctx = {}) {
         const { HEADERS_MAX, REQUEST_HEADERS_CEILING } = require('./jsonSource2');
         if (!intIn(orig.requestHeadersMax, HEADERS_MAX + 1, REQUEST_HEADERS_CEILING)) c.err(f('requestHeadersMax'), `a whole number ${HEADERS_MAX + 1} to ${REQUEST_HEADERS_CEILING}`);
     }
+    // Wave 4: exactHeaders true = every engine read sends only the headers the record names (GET or HEAD).
+    if (has(orig, 'exactHeaders') && orig.exactHeaders !== true) c.err(f('exactHeaders'), 'true or absent');
+    else if (has(orig, 'exactHeaders') && Array.isArray(orig.requests) && orig.requests.some((r) => isObj(r) && r.method !== undefined && r.method !== 'GET')) c.err(f('exactHeaders'), 'only when every request is a GET');
+    // Wave 4: stepRedirects 'answer' = a find step's 3xx is its answer, never followed (not with hosts.followMove).
+    if (has(orig, 'stepRedirects') && orig.stepRedirects !== 'answer') c.err(f('stepRedirects'), "'answer' or absent");
+    else if (has(orig, 'stepRedirects') && hosts && has(hosts, 'followMove')) c.err(f('stepRedirects'), 'not with hosts.followMove');
     // P0b D7: config fields a request address reads as {config.<field>.<key>}.
     if (has(orig, 'configFields')) configFieldsCheck(orig, c);
     // Private config fields: values that live on this server only ({private.<field>}).
@@ -722,7 +728,7 @@ function engine2View(source) {
     source = held;
     const out = {};
     for (const [k, v] of Object.entries(source)) {
-        if (k === 'requestHeadersMax' || k === 'configFields' || k === 'privateFields') { changed = true; continue; }
+        if (k === 'requestHeadersMax' || k === 'configFields' || k === 'privateFields' || k === 'exactHeaders' || k === 'stepRedirects') { changed = true; continue; }
         if (capabilityBlocks().includes(k)) { changed = true; continue; }
         out[k] = v;
     }

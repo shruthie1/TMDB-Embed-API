@@ -128,7 +128,7 @@ function checkKeys(source, c, { partial = false } = {}) {
         paths(f('fields.kind'), fields.kind, 1);
         if (!partial && source.fileKind === undefined) err(f('fields.kind'), 'needs fileKind');
     }
-    if (has(fields, 'mastersMax') && !intIn(fields.mastersMax, 1, 16)) err(f('fields.mastersMax'), '1 to 16');
+    if (has(fields, 'mastersMax') && !intIn(fields.mastersMax, 1, 32)) err(f('fields.mastersMax'), '1 to 32');
     if (has(fields, 'qualityRule') && !['height', 'widthOrHeight'].includes(fields.qualityRule)) err(f('fields.qualityRule'), "one of 'height', 'widthOrHeight'");
     if (has(fields, 'alsoLink')) {
         const lf = f('fields.alsoLink'); const a = fields.alsoLink;

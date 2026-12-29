@@ -8,12 +8,13 @@ const { codecFromMaster, masterSubtitleFiles, answerSubtitles, durationFrom, wit
 const { probeContainer, fileUrlSuffix, containerFromUrl } = require('./rowsKind');
 const { filesOf, filesProblems, gateReason, sizeText, at: atPath } = require('./rowsAnswer');
 const { sameFileKey, groupSameFile } = require('./rowsPick');
-const { qualityFrom, listedHeight, READERS } = require('./rowsQuality');
+const { qualityFrom, listedHeight, READERS, widthFirstTier } = require('./rowsQuality');
 const { rowTextProblems, usesFilm, filmOf, withText } = require('./rowsText');
 const { mpdUrlOf } = require('./proofMpd');
 const mpdRoute = require('../../../lib/media/routes/mpdRoute');
 const inlineRoute = require('../../../lib/media/routes/inlineRoute');
 const tagged = require('../../../lib/media/masterRow');
+const hls = require('../../../lib/media/hlsManifest');
 const { knownLanguage } = require('../../../utils/streamSchema');
 const { createDropAccount, attach, record: recordDrops } = require('../../../lib/selfheal/dropAccount');
 // jsonSource3 is required when used: it loads the step registry, which loads this part.
@@ -56,7 +57,8 @@ function settingsOf(source) {
         evidenceMpd: route.fromEvidence ? at(source, 'languages', 'oneClaimWins', 'evidence', 'mpd') || null : null,
         inline: route.inline,
         rowText: at(source, 'fields', 'rowText') || null,
-        variant: at(source, 'fields', 'variant') === true,
+        variant: variantOf(source),
+        bare: at(source, 'fields', 'bareRows') === true,
         codecPattern: at(source, 'fields', 'codecPattern') || null,
         durationFrom: at(source, 'fields', 'durationFrom') || null,
         qualityFrom: at(source, 'fields', 'qualityFrom') || null,
@@ -119,7 +121,11 @@ function checkKeys(source, c) {
     const rt = at(source, 'fields', 'rowText');
     if (rt !== undefined) for (const [p, text] of rowTextProblems(rt)) c.err(`source.fields.rowText${p}`, text);
     const vr = at(source, 'fields', 'variant');
-    if (vr !== undefined && vr !== true) c.err('source.fields.variant', 'true (the row carries its ask name)');
+    if (vr !== undefined && vr !== true && !(isObj(vr) && Object.keys(vr).join() === 'plainNamed' && NAME_PATH.test(String(vr.plainNamed)))) {
+        c.err('source.fields.variant', 'true (the row carries its ask name) or { plainNamed: path }');
+    } else if (isObj(vr) && !at(source, 'sources', 'askEach', 'plain')) c.err('source.fields.variant.plainNamed', 'needs sources.askEach.plain');
+    const br = at(source, 'fields', 'bareRows');
+    if (br !== undefined && br !== true) c.err('source.fields.bareRows', 'true or absent');
     const cp = at(source, 'fields', 'codecPattern');
     if (cp !== undefined && !(isObj(cp) && typeof cp.pattern === 'string' && (cp.codec === undefined || typeof cp.codec === 'string'))) c.err('source.fields.codecPattern', '{ pattern, codec }');
     const df = at(source, 'fields', 'durationFrom');
@@ -234,7 +240,11 @@ async function routeRow(s, ctx, link, mpdUrl, parsed) {
     const row = tagged.rowFromMaster(mpdRoute.routeMaster(parsed, routeUrl), routeUrl, { provider: s.rec.id, display: s.label, headers: {}, subtitles: [] });
     if (!row) return null;
     await noteFacts(s, ctx, routeUrl, link, own ? null : plan);
-    const out = { ...row, languages: language ? [language] : [], videoCodec: mpdRoute.statedVideoCodec(parsed) || row.videoCodec || null, dashDirect: true, __noProxy: true };
+    // The route master's one rendition names no language: it takes the row's language (as a stated master's lone
+    // rendition does), and the route serves it as its own rendition, so it can be switched.
+    const audio = (row.audio || []).map((a) => ({ ...a }));
+    if (language && audio.length === 1 && !audio[0].language) Object.assign(audio[0], { language, languageCode: audio[0].languageCode || language });
+    const out = { ...row, audio, selectableAudio: audio.length > 0, languages: language ? [language] : [], videoCodec: mpdRoute.statedVideoCodec(parsed) || row.videoCodec || null, dashDirect: true, __noProxy: true };
     return ctx.settings.durationFrom ? withDuration(out, durationFrom(ctx.settings.durationFrom.filter((n) => n === 'mpd'), { mpd: parsed.duration })) : out;
 }
 
@@ -254,7 +264,7 @@ async function noteFacts(s, ctx, url, link, plan, extra = {}) {
     const t = ctx.title;
     t.facts = t.facts || new Map();
     const listed = plan && plan.listed !== undefined ? plan.listed : link.language;
-    t.facts.set(urlKey(url), { stated: link.language || null, listed: knownLanguage(listed) || null, drop: Boolean(plan && plan.drop),
+    t.facts.set(urlKey(url), { stated: link.language || (typeof link.statedRaw === 'string' ? link.statedRaw : null), listed: knownLanguage(listed) || null, drop: Boolean(plan && plan.drop),
         reason: (plan && plan.reason) || null, linkLabel: link.label || '', ...extra });
     if (usesFilm(rule)) await filmOf(s, ctx);
 }
@@ -470,9 +480,46 @@ function sourceContainer(s, ctx, row) {
     return one.kind;
 }
 
+// fields.variant: true = a row carries its ask name; { plainNamed } = the plain ask's rows carry the name its answer
+// gives at that path (else the plain label).
+function variantOf(source) {
+    const v = at(source, 'fields', 'variant');
+    if (v === true) return true;
+    const plain = at(source, 'sources', 'askEach', 'plain');
+    return isObj(v) && isObj(plain) ? { plainNamed: String(v.plainNamed), plainLabel: plain.label } : false;
+}
+function notePlainName(ctx, reply) {
+    const v = ctx.settings.variant;
+    if (!isObj(v) || ctx.value !== v.plainLabel || !reply || reply.status < 200 || reply.status > 299) return;
+    let root; try { root = JSON.parse(String(reply.text || '')); } catch { return; }
+    const name = atPath(root, v.plainNamed);
+    if (typeof name === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(name)) ctx.title.plainName = name;
+}
+function variantName(ctx) {
+    const v = ctx.settings.variant;
+    if (isObj(v) && ctx.value === v.plainLabel && ctx.title && ctx.title.plainName) return ctx.title.plainName;
+    return ctx.value == null ? 'default' : String(ctx.value);
+}
+
+// fields.bareRows: a row keeps the languages order the record gives (Telugu first: no audioTagsOnly) and a media
+// playlist row takes the height its entry lists. The audio default the master states stays (review F6).
+function bareMediaRow(row, text, link, entries) {
+    if ((row.levels || []).length || !hls.isMedia(String(text || ''))) return row;
+    const listed = entries && entries.quality && link && isObj(link.entry) ? atPath(link.entry, entries.quality) : null;
+    const height = listedHeight(typeof listed === 'string' ? listed : '');
+    if (!height) return row;
+    const quality = tagged.tierOf({ height }) || 'Auto';
+    return { ...row, quality, levels: [{ height, quality, bandwidth: 0, codecs: null }] };
+}
+function bareMarks(row) {
+    const out = { ...row };
+    delete out.audioTagsOnly;
+    return out;
+}
+
 module.exports = {
     name: 'rows',
-    owns: ['playback', 'media.route', 'media.containerProbe', 'fields.codecPattern', 'fields.durationFrom', 'fields.qualityFrom', 'fields.files', 'fields.fileEntries', 'fields.subtitles',
+    owns: ['playback', 'media.route', 'media.containerProbe', 'fields.codecPattern', 'fields.bareRows', 'fields.durationFrom', 'fields.qualityFrom', 'fields.files', 'fields.fileEntries', 'fields.subtitles',
         'fields.rowText', 'fields.variant',
         'subtitles.fromMasterFiles', 'subtitles.asListed', 'pick.sameFile', 'pick.dropCodecs', 'pick.gated', 'pick.countOtherKinds', 'finish.subtitles.onlyWhenNone', 'finish.subtitles.onAnsweringHost'],
     checkKeys,
@@ -480,6 +527,7 @@ module.exports = {
     keepsKinds: (src) => (at(src, 'fields', 'fileEntries') || {}).kinds || null,
     seesEmptyAnswer: (src) => at(src, 'pick', 'gated', 'noUrl') === 'empty',
     steps: {
+        onReply: (s, ctx, reply) => { notePlainName(ctx, reply); return null; },
         onAnswer,
         askSubtitles,
         masterRead: async (s, ctx, { row, text, url, link }) => {
@@ -492,16 +540,22 @@ module.exports = {
             if (st.subtitleFiles) out = { ...out, subtitles: masterSubtitleFiles(text, url, st.subtitleFiles) };
             if (st.rowText && link) await noteFacts(s, ctx, out.url, link, await planOf(link));
             if (st.durationFrom) out = withDuration(out, durationFrom(st.durationFrom, { mediaPlaylist: text, ...planEvidence(link ? await planOf(link) : null) }));
+            if (st.bare) out = bareMediaRow(out, text, link, st.fileEntries);
             if (st.qualityFrom) {
+                // Led by width: each level takes the same width-first tier as the row (a wide 3840x1600 level is 2160p).
+                if (st.qualityFrom[0] === 'width' && Array.isArray(out.levels)) out = { ...out, levels: out.levels.map((l) => ({ ...l, quality: widthFirstTier(l) || l.quality })) };
                 const top = (out.levels || []).reduce((a, b) => ((b.height || 0) > (a ? a.height || 0 : -1) ? b : a), null);
-                out = { ...out, quality: qualityFrom(st.qualityFrom, { level: top, height: top && top.height, listed: out.quality, url }, out.quality || 'Auto') };
+                // listed: the quality the answer gives for this link (fields.fileEntries.quality), else the row's own.
+                const said = st.fileEntries && st.fileEntries.quality && link && isObj(link.entry) ? atPath(link.entry, st.fileEntries.quality) : null;
+                out = { ...out, quality: qualityFrom(st.qualityFrom, { level: top, height: top && top.height, listed: typeof said === 'string' ? said : out.quality, url }, out.quality || 'Auto') };
             }
             return out;
         },
         rowOf: (s, ctx, row) => {
             const st = ctx.settings;
             let out = st.playback && !row.dashDirect ? withPlayback(ctx, row, st.playback) : row;
-            if (st.variant) out = { ...out, variant: ctx.value == null ? 'default' : String(ctx.value) };
+            if (st.variant) out = { ...out, variant: variantName(ctx) };
+            if (st.bare) out = bareMarks(out);
             return st.rowText ? textOf(s, ctx, out, false) : out;
         },
         nameRow: (s, ctx, row) => (ctx.settings.rowText ? textOf(s, ctx, row, true) : row),

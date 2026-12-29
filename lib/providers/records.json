@@ -830,7 +830,7 @@
       "id": "multimovies",
       "label": "VidBolt",
       "group": "VidBolt",
-      "type": "code",
+      "type": "json-source",
       "entry": "getMultimoviesStreams",
       "state": "on",
       "order": null,
@@ -892,8 +892,7 @@
       },
       "heal": {
         "auto": [
-          "host",
-          "path"
+          "host"
         ],
         "path": "rediscover",
         "proof": "own resolve + title proof (VidBolt bases)",
@@ -913,6 +912,312 @@
           "https://raw.githubusercontent.com/mayurgj/nama/main/providers/multimovies.js"
         ],
         "prewarm": true
+      },
+      "limits": {
+        "budgetMs": 15000,
+        "stepTimeoutMs": 12000
+      },
+      "source": {
+        "engine": 3,
+        "accepts": {
+          "movie": true,
+          "tv": true,
+          "id": "tmdb"
+        },
+        "base": "https://vidbolt.xyz",
+        "heal": {
+          "startHost": {
+            "seedField": "bases"
+          }
+        },
+        "requestHeadersMax": 11,
+        "exactHeaders": true,
+        "stepRedirects": "answer",
+        "session": {
+          "request": {
+            "url": {
+              "movie": "{base}/movie/{tmdb}",
+              "tv": "{base}/tv/{tmdb}/{season}/{episode}"
+            },
+            "read": "page",
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+              "Referer": "{base}/",
+              "Sec-Fetch-Dest": "iframe",
+              "Sec-Fetch-Mode": "navigate",
+              "Sec-Fetch-Site": "same-origin"
+            },
+            "value": {
+              "token": {
+                "pattern": "\\bwindow\\.__vbTok\\s*=\\s*(\"(?:[^\"\\\\]|\\\\.)*\")",
+                "decode": "jsonString",
+                "max": 4096
+              }
+            },
+            "markerWithoutValue": {
+              "pattern": "\\bwindow\\.__vbTok\\s*=",
+              "status": 502
+            },
+            "failOn": ">=400 !404",
+            "onError": "continue",
+            "stepMs": 5000
+          }
+        },
+        "statuses": {
+          "notListed": [],
+          "throttled": []
+        },
+        "requests": [
+          {
+            "name": "resolve",
+            "url": {
+              "movie": "{base}/api/resolve?type=movie&id={tmdb}{v.query?}",
+              "tv": "{base}/api/resolve?type=tv&id={tmdb}&season={season}&episode={episode}{v.query?}"
+            },
+            "headers": {
+              "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+              "Referer": "{v.url}",
+              "Accept": "*/*",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Sec-Fetch-Dest": "empty",
+              "Sec-Fetch-Mode": "cors",
+              "Sec-Fetch-Site": "same-origin",
+              "X-VB-Token": "{v.token}"
+            }
+          }
+        ],
+        "sources": {
+          "mode": "phased",
+          "phased": {
+            "stepMs": 12000,
+            "reserveMs": 2500,
+            "lateMs": 20000
+          },
+          "emptyTrust": "plainOrAll",
+          "partialOn": "transient",
+          "askEach": {
+            "as": "server",
+            "fromStep": "resolve",
+            "plain": {
+              "at": "first",
+              "label": "default"
+            },
+            "query": {
+              "each": "&only={v.server}"
+            },
+            "listPath": {
+              "from": "session",
+              "pattern": "\"servers\"\\s*:\\s*(\\[[^\\]]*\\])",
+              "idPattern": "^[a-z0-9_-]{1,32}$",
+              "fallback": [
+                "orion",
+                "callisto",
+                "luna",
+                "vega",
+                "quantum",
+                "quasar"
+              ],
+              "cacheMs": 21600000,
+              "addNamed": "stream.server",
+              "withKept": true
+            }
+          },
+          "sourceCoolDown": {
+            "streak": 3,
+            "coolMs": 3600000,
+            "never": [
+              "callisto"
+            ],
+            "pause429Ms": 60000,
+            "hostPause429Ms": 60000
+          },
+          "partialText": {
+            "unheard": "{id} vidbolt server(s) not heard: {list}",
+            "throttled": "{id} vidbolt 429 back-off, per-server asks skipped"
+          }
+        },
+        "output": "master",
+        "fields": {
+          "list": "stream.sources",
+          "url": "url",
+          "language": "language",
+          "kind": "kind",
+          "mastersMax": 32,
+          "qualityFrom": ["width", "field"],
+          "fileEntries": {
+            "kind": "kind",
+            "kinds": [
+              "mp4"
+            ],
+            "quality": "quality"
+          },
+          "rowText": {
+            "name": "MultiMovies | {quality} | {word}",
+            "title": "MultiMovies · VidBolt · {word}< ({langs})>{note}",
+            "words": {
+              "several": "Multi Audio",
+              "none": "Unknown",
+              "stated": {
+                "Original": "Original"
+              }
+            },
+            "notes": {
+              "tag": " [audio tag disagrees, unverified]",
+              "else": " [duplicate listing, unverified]"
+            },
+            "codesAsWritten": true,
+            "firstLanguage": "Telugu"
+          },
+          "variant": {
+            "plainNamed": "stream.server"
+          },
+          "bareRows": true,
+          "codecPattern": {
+            "pattern": "_h265_",
+            "codec": "hevc"
+          },
+          "durationFrom": [
+            "mp4Head",
+            "mpd",
+            "mediaPlaylist"
+          ],
+          "noReferrer": {
+            "path": "stream.noReferrer",
+            "keep": [
+              "User-Agent"
+            ]
+          }
+        },
+        "pick": {
+          "sameFile": {
+            "key": "sourceKey",
+            "join": "first"
+          },
+          "countOtherKinds": {
+            "keep": [
+              "hls",
+              "mp4"
+            ]
+          }
+        },
+        "playbackHeaders": {
+          "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+          "Referer": "{base}/",
+          "Origin": "{base}"
+        },
+        "subtitles": {
+          "fromMasterFiles": {
+            "idPrefix": "mm-sub"
+          }
+        },
+        "media": {
+          "timeoutMs": 8000,
+          "mediaPlaylistRow": true,
+          "route": {
+            "mpdToHls": {
+              "fromEvidence": true,
+              "fallbackOwnTag": {
+                "tel": "Telugu",
+                "te": "Telugu",
+                "tam": "Tamil",
+                "ta": "Tamil",
+                "kan": "Kannada",
+                "kn": "Kannada",
+                "hin": "Hindi",
+                "hi": "Hindi",
+                "mal": "Malayalam",
+                "ml": "Malayalam"
+              }
+            }
+          },
+          "headerProfiles": {
+            "alternate": {
+              "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+              "Referer": "{base}/",
+              "Origin": "{base}"
+            }
+          }
+        },
+        "languages": {
+          "statedText": {
+            "none": [
+              "Original"
+            ],
+            "noSubtitleWords": true
+          },
+          "stated": {
+            "oneRendition": {
+              "genericNames": "^(audio|audio\\s*\\d+|track\\s*\\d*|default|main|aac|stereo|sound)$",
+              "zeroRenditions": false
+            }
+          },
+          "oneClaimWins": {
+            "language": "Telugu",
+            "acrossAnswers": true,
+            "keepQualityTwins": "file",
+            "evidence": {
+              "mpd": {
+                "host": "sacdn.hakunaymatata.com",
+                "signParams": [
+                  "Policy",
+                  "Signature",
+                  "Key-Pair-Id"
+                ],
+                "codes": {
+                  "tel": "Telugu",
+                  "te": "Telugu",
+                  "tam": "Tamil",
+                  "ta": "Tamil",
+                  "kan": "Kannada",
+                  "kn": "Kannada",
+                  "hin": "Hindi",
+                  "hi": "Hindi",
+                  "mal": "Malayalam",
+                  "ml": "Malayalam"
+                }
+              },
+              "mp4Head": true,
+              "timeoutMs": 2500
+            }
+          }
+        },
+        "verify": {
+          "firstSegment": {
+            "on": [
+              "master",
+              "file"
+            ],
+            "disguised": "mark",
+            "refused": "mark",
+            "timeoutMs": 5000,
+            "tracks": true,
+            "hostGuess": {
+              "cacheMs": 21600000
+            }
+          },
+          "audioRenditions": {
+            "timeoutMs": 8000
+          }
+        },
+        "finish": {
+          "fileLanguages": {
+            "probe": "ts",
+            "from": "firstSegment",
+            "ignoreTags": [
+              "English"
+            ]
+          }
+        },
+        "late": {
+          "lateRows": {
+            "keepMs": 300000,
+            "titlesMax": 500
+          }
+        },
+        "fileKind": "hls",
+        "pageProof": {
+          "idInAddress": {}
+        }
       }
     },
     {

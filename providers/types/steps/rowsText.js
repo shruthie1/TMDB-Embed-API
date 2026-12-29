@@ -94,9 +94,9 @@ function wordOf(langs, facts, words, count) {
     return langs[0] || w.none || 'Unknown';
 }
 
-/** The plan's drop note: the plan dropped a stated language that the row's words do not carry. */
+/** The plan's drop note: the plan dropped a stated language; it stays when a later tag restores that language (unverified). */
 function noteOf(langs, facts, notes) {
-    if (!facts.drop || !facts.listed || langs.includes(facts.listed) || !isObj(notes)) return '';
+    if (!facts.drop || !facts.listed || !isObj(notes)) return '';
     return notes[facts.reason] !== undefined ? notes[facts.reason] : notes.else || '';
 }
 

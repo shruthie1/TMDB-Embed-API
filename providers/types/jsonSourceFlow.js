@@ -132,7 +132,9 @@ function create(record, opts, env) {
             const onTitle = () => { if (!ctl.signal.aborted && !wasCut()) ctl.abort(s.signal.reason); };
             if (s.signal.aborted) onTitle(); else s.signal.addEventListener('abort', onTitle, { once: true });
         }
-        return { ...s, signal: ctl.signal, read: (url, o = {}) => s.read(url, { ...o, ownSignal: ctl.signal }) };
+        // A read with no limit of its own (a step read, not a master read) may take the source's own limit: a slow
+        // answer is what the source outlives the phase for.
+        return { ...s, signal: ctl.signal, read: (url, o = {}) => s.read(url, { ...o, ownSignal: ctl.signal, ...(Number.isInteger(o.timeoutMs) ? {} : { timeoutMs: ms }) }) };
     }
 
     /**
@@ -183,11 +185,13 @@ function create(record, opts, env) {
         // a loser's own abort signal joined to the title's (engine3 SPEC 10 R9).
         // timeoutMs: one read's own limit (media.timeoutMs for a master read); else limits.stepTimeoutMs.
         // ownSignal: a part mode's source that may outlive the title budget (P0b A6) reads on its own limit.
+        // Wave 4 source.exactHeaders: a read carries only the headers the record names (deps.readExact).
+        const readWith = source.exactHeaders === true && typeof d.readExact === 'function' ? d.readExact : d.read;
         const readOnce = async (url, { method = 'GET', headers = {}, body, bytes = false, maxBytes, followRedirects, cancel, timeoutMs, ownSignal } = {}) => {
             if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
             const limit = ownSignal || signal;
             try {
-                return await d.read(url, { signal: cancel ? AbortSignal.any([limit, cancel]) : limit, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
+                return await readWith(url, { signal: cancel ? AbortSignal.any([limit, cancel]) : limit, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
                     ...(bytes ? { bytes: true, maxBytes } : { maxBytes: P.TEXT_MAX }), ...(secretValues.size ? { secretValues: [...secretValues] } : {}),
                     ...(followRedirects === false ? { followRedirects: false } : {}) });
             } catch (e) {
@@ -818,7 +822,8 @@ function create(record, opts, env) {
             const partKind = (l) => !blank(l.kind) && partKinds.includes(String(l.kind).toLowerCase());
             if (w2 && w2.kind) links = links.filter((l) => blank(l.kind) || String(l.kind).toLowerCase() === w2.kind.want || partKind(l));
             // languages.statedText, aliases, oneClaimWins (wave 2 W15, W14).
-            if (w2 && w2.statedText) links = links.map((l) => ({ ...l, language: K.statedName(l.language, w2) }));
+            // statedRaw: the answer's own word, kept for the row text (fields.rowText words.stated) when the rule reads it as no language.
+            if (w2 && w2.statedText) links = links.map((l) => ({ ...l, statedRaw: l.language == null ? null : l.language, language: K.statedName(l.language, w2) }));
             if (w2 && w2.oneClaimWins) links = K.oneClaimWins(links, w2.oneClaimWins, (m) => console.log(`${s.tag} ${m}`));
             // fields.alsoLink (wave 2 W24): one more master after the list, never relayed.
             let also = null;
@@ -839,6 +844,7 @@ function create(record, opts, env) {
             if (!present.length && !also) return entryOn && STEPS.seesEmptyAnswer(source) ? { kind: 'master', links: [], subtitles, proof, [ITEM]: item } : notListed();
             if (!ok.length && !also) throw shapeError(s.label);
             const out = ok.map((l) => giveEntry({ url: l.url, language: str(l.language), label: str(l.label), ...(l.thumbs ? { thumbs: l.thumbs } : {}),
+                ...(typeof l.statedRaw === 'string' ? { statedRaw: l.statedRaw } : {}),
                 ...(w2 && l.codec != null ? { codec: str(l.codec) } : {}), ...(partKinds.length && partKind(l) ? { kind: String(l.kind).toLowerCase() } : {}) }, l));
             if (also && !out.some((l) => l.url === also.url)) out.push(also);
             return { kind: 'master', links: out, subtitles, proof, ...(entryOn ? { [ITEM]: item } : {}) };
@@ -1189,6 +1195,8 @@ function create(record, opts, env) {
                 masterSubtitles: w2.fromMaster ? { idPrefix: subSpec.idPrefix } : null } : {}) });
         if (!row) throw Object.assign(new Error(`${s.label} master has no variants`), { notPlayable: true });
         const fixed = s.source.fields && s.source.fields.languageValue ? knownLanguage(s.source.fields.languageValue) : null;
+        // Wave 4: the master text is in hand; a step part may start its reads of it before the plan wait.
+        if (STEPS.on(s)) STEPS.masterText(s, s.stepCtx, { link, text: r.text, url, headers: rowHeaders });
         // P0b: a plan still being made (link.planWait) is waited for after the read, never before it.
         if (link.planWait) await planOf(link);
         // Wave 4: a step part's language plan (link.plan) replaces the stated language.
@@ -1371,7 +1379,8 @@ function create(record, opts, env) {
         if (w2 && w2.fileLanguages) await fileLanguages(s, w2.fileLanguages, kept.some((m) => m.own) ? kept.filter((m) => !m.own) : kept);
         // sources.partialOn 'transient' (wave 2 W21): only a 5xx, timeout or network error makes the answer partial.
         const counted = w2 && w2.partialOn === 'transient' ? failures.filter(K.isTransient) : failures;
-        if (asSources && counted.length) {
+        // An asked item's master dropped this way makes the answer partial too, when the record says partialOn.
+        if ((asSources || (w2 && w2.partialOn === 'transient')) && counted.length) {
             s.run.partial = true;
             if (counted.some((e) => B.isBudget(s, e)) && !counted.some((e) => !B.isBudget(s, e))) s.run.incomplete = true;
         }
@@ -1450,6 +1459,7 @@ function create(record, opts, env) {
         // Wave 4: step parts run only when this record uses one (STEPS.on); else nothing below changes.
         const stepsOn = STEPS.on(s0);
         if (stepsOn) {
+            if (!opts.trial) STEPS.configCheck(s0);
             s0.stepCtx = Object.freeze({ ids, trial: Boolean(opts.trial), value: null, as: null, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true) });
             const sess = await STEPS.session(s0, s0.stepCtx);
             if (sess && sess.notListed) return quietNotListed(s0, sess.notListed);
@@ -1640,10 +1650,13 @@ function create(record, opts, env) {
             const own = STEPS.modeRunner(s0, s0.stepCtx, mode);
             const parallel = own ? plan.parallel !== false : !['inTurn', 'hedge'].includes(mode);
             const ph = STEPS.startPhase(s0, list, parallel);
-            const ctxOf = (v) => Object.freeze({ ids, trial: Boolean(opts.trial), value: v, as: ask.as, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true) });
+            const ctxOf = (v) => Object.freeze({ ids, trial: Boolean(opts.trial), value: v, as: ask.as, values: st.values, fillHeaders: (h) => P.fillHeaders(s0, st, h, true),
+                pageHeaders: () => ({ ...P.fillHeaders(s0, st, pageSetOf(v), true) }) });
             const infoOf = (i, f) => {
                 const ok = Boolean(f && !f.error && Array.isArray(f.links) && f.links.length && !f.notListed && !f.plainEmpty && !f.dropped);
-                return { value: list[i], ok, links: ok ? f.links : [], error: f && f.error ? f.error : null, ...(f && f.shapeChanged ? { shape: true } : {}) };
+                // heard: the source answered (2xx, no error, not cut), with or without a usable link.
+                const heard = Boolean(f && !f.error && !f.cut);
+                return { value: list[i], ok, heard, links: ok ? f.links : [], error: f && f.error ? f.error : null, ...(f && f.shapeChanged ? { shape: true } : {}) };
             };
             // The find of source i ended (or the phase cut it).
             const lateFind = new Map();
@@ -1666,7 +1679,8 @@ function create(record, opts, env) {
                 if (!ph.done.has(i)) return doneOf(i)(e ? { error: e } : { links: [] });
                 if (!ph.done.get(i).cut || lateSeen.has(i)) return undefined;
                 lateSeen.add(i);
-                const found = lateFind.get(i) || infoOf(i, { error: e || null });
+                // No find end kept: nothing says the source answered (not heard).
+                const found = lateFind.get(i) || { ...infoOf(i, { error: e || null }), heard: false };
                 // Nothing waits for a cut source any more: a part's throw here is logged, never lost silently.
                 return STEPS.sourceDone(s0, ctxOf(list[i]), { ...found, error: found.error || e || null, rows: !e && Array.isArray(rows) ? [...rows] : [], drops: [...(lateDrops.get(i) || [])], late: true })
                     .catch((x) => console.log(`${s0.tag} late source ${list[i]}: step part sourceDone failed: ${clean(s0, String(x && x.message)).slice(0, 120)}`));

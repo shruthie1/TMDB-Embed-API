@@ -89,7 +89,7 @@ const depsOf = (read) => ({ read, imdbOf: async () => null, runtimeMinutes: asyn
  * One title through the flow. answers: { <src>: { masters: [names], delayMs } }, a master name 'x!503'
  * or 'x!404' answers that status on its read. Gives the rows and the heals reported for the title.
  */
-async function oneTitle(id, tmdb, list, answers, session, { calls = 1 } = {}) {
+async function oneTitle(id, tmdb, list, answers, session, { calls = 1, limits = null } = {}) {
     const heals = [];
     partialHeal.onHealed((h) => { if (h.provider === id && h.tmdbId === tmdb) heals.push(h); });
     const src = await localSource((host, p) => {
@@ -97,11 +97,12 @@ async function oneTitle(id, tmdb, list, answers, session, { calls = 1 } = {}) {
         const [, , t, which] = p.split('/');
         const a = answers[which];
         if (!a) return { status: 404, body: 'no' };
+        if (a.status) return { status: a.status, delayMs: a.delayMs || 0, body: 'no' };
         return { status: 200, delayMs: a.delayMs || 0, body: { data: { id: t, sources: a.masters.map((n) => ({ url: `https://media.example/${t}/${n}.m3u8`, language: 'Telugu' })) } } };
     });
     const out = [];
     try {
-        const rec = lateRecord(id, list, session);
+        const rec = { ...lateRecord(id, list, session), ...(limits ? { limits } : {}) };
         for (let i = 0; i < calls; i++) {
             out.push(await quiet(() => jsonSource.create(rec, { deps: depsOf(src.read) }).resolveTitle(tmdb, 'movie')));
             await quiet(() => wait(1200));
@@ -119,6 +120,29 @@ test('D9 baseline: a cut source that answers late with every master built heals 
         assert.deepEqual(names(out[0]), ['a.m3u8']);
         assert.ok(out[0].upstreamError);
         assert.equal(heals.length, 1, 'old: healed');
+    } finally { undo(); }
+});
+
+test('D9 baseline: a source that answered on time with nothing usable was heard; the late one still heals (old rule)', async () => {
+    const undo = STEPS._use([ASK_STUB, CATALOGUE]);
+    try {
+        books._reset();
+        const { out, heals } = await oneTitle('fx4-heal0e', '9108', ['a', 'e', 'b'], { a: { masters: ['a'] }, e: { masters: [] }, b: { masters: ['b'], delayMs: 700 } });
+        assert.deepEqual(names(out[0]), ['a.m3u8']);
+        assert.ok(out[0].upstreamError);
+        assert.equal(heals.length, 1, 'old: healed (an empty answer is not an unheard source)');
+    } finally { undo(); }
+});
+
+test('D9 baseline: a cut source reads on its own limit, not the step read time (old: lateAskMs outlives resolveStepMs)', async () => {
+    const undo = STEPS._use([ASK_STUB, CATALOGUE]);
+    try {
+        books._reset();
+        // b answers at 1.1 s: past the 600 ms step read time, inside the 3 s the phase lets a cut source run.
+        const { out, heals } = await oneTitle('fx4-heal0t', '9109', ['a', 'b'], { a: { masters: ['a'] }, b: { masters: ['b'], delayMs: 1100 } }, {}, { calls: 2, limits: { budgetMs: 5000, stepTimeoutMs: 600 } });
+        assert.deepEqual(names(out[0]), ['a.m3u8']);
+        assert.equal(heals.length >= 1, true, 'old: the late answer heals');
+        assert.deepEqual(names(out[1]).includes('b.m3u8'), true, 'the next call carries the late row');
     } finally { undo(); }
 });
 
@@ -170,6 +194,28 @@ test('D9 (4): a late master dropped on a 4xx still heals; on a 5xx it does not (
     } finally { undo(); }
 });
 
+test('D9 baseline: a cut source whose late 2xx answer holds no link heals (old: late.ok, "0 source(s), none new")', async () => {
+    const undo = STEPS._use([ASK_STUB, CATALOGUE]);
+    try {
+        books._reset();
+        const { out, heals } = await oneTitle('fx4-heal0z', '9109', ['a', 'z'], { a: { masters: ['a'] }, z: { masters: [], delayMs: 700 } });
+        assert.deepEqual(names(out[0]), ['a.m3u8']);
+        assert.ok(out[0].upstreamError);
+        assert.equal(heals.length, 1, 'old: an empty late 2xx answer heals');
+    } finally { undo(); }
+});
+
+test('D9 baseline: a cut source whose late answer is an error does not heal (old: !late.ok)', async () => {
+    const undo = STEPS._use([ASK_STUB, CATALOGUE]);
+    try {
+        books._reset();
+        const { out, heals } = await oneTitle('fx4-heal0x', '9110', ['a', 'x'], { a: { masters: ['a'] }, x: { status: 500, delayMs: 700 } });
+        assert.deepEqual(names(out[0]), ['a.m3u8']);
+        assert.ok(out[0].upstreamError);
+        assert.equal(heals.length, 0, 'old: a late error never heals');
+    } finally { undo(); }
+});
+
 test('D9 (5): the next call carries the kept late row; the same link late again heals again (old rule)', async () => {
     const undo = STEPS._use([ASK_STUB, CATALOGUE]);
     try {
@@ -193,4 +239,35 @@ test('D9 (1, 2) part A marks: finishRows of steps/1asks.js marks skipped asks, n
     assert.deepEqual(thr.skippedAsks, { throttled: true, paused: [] });
     const none = await run({ skipped: { paused: [], cooled: ['d'] }, throttled: false });
     assert.equal(none.skippedAsks, undefined, 'a cooled item is not a back-off skip');
+});
+
+test('config identity: a late row of a call from before a config change is not kept (old: healthGen)', async () => {
+    const undo = STEPS._use([ASK_STUB, CATALOGUE]);
+    let bAsks = 0;
+    const src = await localSource((host, p) => {
+        if (host === 'media.example') return { body: MASTER };
+        const [, , t, which] = p.split('/');
+        const one = (n, delayMs = 0) => ({ status: 200, delayMs, body: { data: { id: t, sources: [{ url: `https://media.example/${t}/${n}.m3u8`, language: 'Telugu' }] } } });
+        if (which === 'a') return one('a');
+        if (which === 'b') { bAsks += 1; return bAsks === 1 ? one('b', 700) : { status: 404, body: 'no' }; }
+        return { status: 404, body: 'no' };
+    });
+    try {
+        books._reset();
+        // The changed field is one the requests read (heal.startHost seedField): review F4, a field no request
+        // reads keeps the books (test/engine4ConfigBooks.test.js).
+        let bases = ['https://api.example'];
+        const base = lateRecord('fx4-cfgid', ['a', 'b']);
+        const rec = { ...base, source: { ...base.source, heal: { startHost: { seedField: 'bases' } } }, config: { bases: ['https://api.example'] } };
+        const deps = { ...depsOf(src.read), healValue: (id, field, fallback) => (field === 'bases' ? bases : fallback) };
+        const call = () => quiet(() => jsonSource.create(rec, { deps }).resolveTitle('9120', 'movie'));
+        const first = await call();
+        assert.deepEqual(names(first), ['a.m3u8']);
+        // The config changes while call 1's late answer is still on its way (it lands at 700 ms).
+        bases = ['https://api2.example'];
+        await call();
+        await quiet(() => wait(1200));
+        const third = await call();
+        assert.deepEqual(names(third), ['a.m3u8'], 'the late row from the old config is not carried');
+    } finally { await src.close(); undo(); }
 });

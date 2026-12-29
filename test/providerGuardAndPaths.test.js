@@ -79,10 +79,13 @@ test('finding 3: a name with no DNS answer, or a private one, cannot be saved', 
     } finally { guard._setLookupForTests(null); }
 });
 
-test('finding 7: multimovies paths save only when the provider uses them, and the provider uses what saves', () => {
+// Review F3 (2026-12-29): the paths are no longer admin fields (the engine record holds them); the switch-back
+// module still reads them through the same rule, so the rule and the module must still agree.
+test('finding 7: multimovies paths pass the rule only when the switch-back module uses them, and it uses what passes', () => {
     const cf = require('../lib/providers/configFields');
     const mm = require('../providers/multimovies');
-    const field = (k) => cf.FIELDS.multimovies.find((f) => f.key === k);
+    const passes = (k, v) => cf.pathRule(k === 'resolvePath' ? 'mmResolvePath' : 'mmPlayerPath')(v);
+    assert.ok(!cf.FIELDS.multimovies.some((f) => f.key === 'resolvePath' || f.key === 'playerPath'));
     const use = (config) => { records.setOverlay([{ id: 'multimovies', changes: { config } }]); };
     const samples = {
         resolvePath: ['/api/resolve', '/api/resolve2', '/v2/api/resolve.php', '/api/resolve?src=2', '/api/{id}', '//x', 'api', '/a b', '/' + 'a'.repeat(250)],
@@ -90,7 +93,7 @@ test('finding 7: multimovies paths save only when the provider uses them, and th
     };
     try {
         for (const v of samples.resolvePath) {
-            const saves = !cf.check(field('resolvePath'), v).error;
+            const saves = passes('resolvePath', v);
             use({ resolvePath: v });
             const used = mm._internal.resolveUrl('27205', 'movie').includes(`${v}?type=movie`);
             assert.equal(saves, used, `resolvePath ${JSON.stringify(v)}: saves ${saves}, used ${used}`);
@@ -98,13 +101,13 @@ test('finding 7: multimovies paths save only when the provider uses them, and th
             if (saves) assert.ok(v.startsWith('/'));
         }
         for (const v of samples.playerPath) {
-            const saves = !cf.check(field('playerPath'), v).error;
+            const saves = passes('playerPath', v);
             use({ playerPath: v });
             const used = mm._internal.playerPath('27205') === v.replace('{id}', '27205');
             assert.equal(saves, used, `playerPath ${JSON.stringify(v)}: saves ${saves}, used ${used}`);
         }
-        assert.ok(cf.check(field('resolvePath'), '/api/resolve?src=2').error, 'the reviewer case is refused');
-        assert.ok(cf.check(field('playerPath'), '/player/watch').error, 'the reviewer case is refused');
+        assert.ok(!passes('resolvePath', '/api/resolve?src=2'), 'the reviewer case is refused');
+        assert.ok(!passes('playerPath', '/player/watch'), 'the reviewer case is refused');
     } finally { records.setOverlay([]); }
 });
 

@@ -397,7 +397,7 @@ test('M18 / M60 / M63: cool-down: streak cools an item, one probe after coolMs, 
     } finally { await src.close(); }
 });
 
-test('M58 / M53: an item 429 pauses that item; a plain 429 asks the plain ask only while it runs', async () => {
+test('M58 / M53: an item 429 pauses that item; a plain 429 asks the plain ask only until it answers again', async () => {
     let plain429 = false;
     const src = await localSource(mediaOr((h, url) => {
         if (url.startsWith('/embed/')) return { status: 200, body: PAGE(['aa', 'bb']) };
@@ -415,10 +415,73 @@ test('M58 / M53: an item 429 pauses that item; a plain 429 asks the plain ask on
         assert.equal(rows.upstreamError, 'fx4-a-429 not heard: aa');
         plain429 = true; src.got.length = 0;
         await fails(run(rec, src.read));
+        // Still limited: the plain ask is asked alone and 429s again.
+        src.got.length = 0;
+        await fails(run(rec, src.read));
+        assert.deepEqual(asked(src), ['default'], 'plain 429: plain only');
+        // The plain ask answers: the pause is over and the held items are asked in the same call (aa: own pause).
         plain429 = false; src.got.length = 0;
         const rows2 = await run(rec, src.read);
-        assert.deepEqual(asked(src), ['default'], 'plain 429: plain only');
-        assert.equal(rows2.upstreamError, 'fx4-a-429 429 back-off, per-server asks skipped');
+        assert.deepEqual(asked(src), ['bb', 'default'], 'plain answered: pause over');
+        assert.equal(rows2.length, 2);
+        assert.equal(rows2.upstreamError, 'fx4-a-429 not heard: aa');
+        // The pause stays ended for the next call.
+        src.got.length = 0;
+        await run(rec, src.read);
+        assert.deepEqual(asked(src), ['bb', 'default']);
+    } finally { await src.close(); }
+});
+
+test('M53 withKept: under the plain 429 pause the items this call read are asked; kept-only items wait for the plain answer', async () => {
+    let plain429 = true;
+    let page = PAGE(['aa', 'kk']);
+    const src = await localSource(mediaOr((h, url) => {
+        if (url.startsWith('/embed/')) return { status: 200, body: page };
+        const v = srcOf(url, 'only');
+        if (v === 'default' && plain429) return { status: 429, body: '' };
+        return answer(v);
+    }));
+    try {
+        const rec = phasedRec('fx4-a-kept429', {}, { partialText: { unheard: '{id} not heard: {list}', throttled: '{id} 429 back-off, per-server asks skipped' } });
+        rec.source.sources.askEach.listPath.withKept = true;
+        await fails(run(rec, src.read));
+        assert.deepEqual(asked(src), ['aa', 'default', 'fa', 'fb', 'kk'], 'no pause yet: fallback, then the read ids');
+        // Paused: the page now names aa and bb; kk is only kept.
+        page = PAGE(['aa', 'bb']); src.got.length = 0;
+        const rows = await run(rec, src.read);
+        assert.deepEqual(asked(src), ['aa', 'bb', 'default'], 'read ids asked under the pause, kept kk held');
+        assert.equal(rows.upstreamError, 'fx4-a-kept429 429 back-off, per-server asks skipped');
+        // The plain ask answers: the held kept item is asked in the same call.
+        plain429 = false; page = PAGE(['aa', 'cc']); src.got.length = 0;
+        await run(rec, src.read);
+        assert.deepEqual(asked(src), ['aa', 'bb', 'cc', 'default'], 'plain answered: kept bb asked too');
+    } finally { await src.close(); }
+});
+
+test('partial: an empty answer with an item that failed (5xx) is marked partial; an asked master dropped on a 5xx marks rows partial with partialOn', async () => {
+    const EMPTY = { status: 200, body: { data: { id: '9041', masters: [] } } };
+    let mode = 'empty';
+    const src = await localSource((h, url) => {
+        if (h === 'media.example') return url.includes('/bb.m3u8') ? { status: 503, body: '' } : { status: 200, body: MASTER };
+        if (url.startsWith('/embed/')) return { status: 200, body: PAGE(['aa', 'bb']) };
+        const v = srcOf(url, 'only');
+        if (mode === 'empty') return v === 'bb' ? { status: 503, body: '' } : EMPTY;
+        // bb lists two masters; one answers 503 (the source itself still gives a row).
+        if (v === 'bb') return { status: 200, body: { data: { id: '9041', masters: [{ url: 'https://media.example/bbok.m3u8' }, { url: 'https://media.example/bb.m3u8' }] } } };
+        return answer(v);
+    });
+    try {
+        const rec = phasedRec('fx4-a-partial', {}, { partialText: { unheard: '{id} not heard: {list}', throttled: '{id} 429 back-off, per-server asks skipped' } });
+        const empty = await run(rec, src.read);
+        assert.equal(empty.length, 0);
+        assert.equal(empty.upstreamError, 'fx4-a-partial not heard: bb', 'a failed item leaves an empty answer partial (old: every non-ok answer is unheard)');
+        mode = 'rows';
+        const whole = await run(rec, src.read);
+        assert.equal(whole.upstreamError, undefined, 'without partialOn one dropped master of an answering item leaves the answer whole');
+        const rec2 = phasedRec('fx4-a-partial2', {}, { partialOn: 'transient', partialText: { unheard: '{id} not heard: {list}' } });
+        const part = await run(rec2, src.read);
+        assert.ok(part.length >= 2);
+        assert.equal(part.upstreamError, 'fx4-a-partial2: some sources were unavailable', 'partialOn: a 5xx master drop marks the answer partial');
     } finally { await src.close(); }
 });
 

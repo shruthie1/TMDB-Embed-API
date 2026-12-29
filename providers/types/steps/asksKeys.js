@@ -96,7 +96,7 @@ function checkList(c, k, src) {
         const l = k.listPath; const lp = `${at}.listPath`;
         if (!isObj(l)) c.err(lp, 'an object { from, ... }');
         else {
-            only(c, lp, l, ['from', 'pattern', 'path', 'idPath', 'label', 'idPattern', 'fallback', 'cacheMs', 'addNamed']);
+            only(c, lp, l, ['from', 'pattern', 'path', 'idPath', 'label', 'idPattern', 'fallback', 'cacheMs', 'addNamed', 'withKept']);
             if (!['session', 'step'].includes(l.from)) c.err(`${lp}.from`, "'session' or 'step'");
             if (l.from === 'session') pattern(c, `${lp}.pattern`, l.pattern);
             if (l.path !== undefined && !isItemPath(l.path)) c.err(`${lp}.path`, 'a dotted path (a step may pick an item: list[field={v.<name>}])');
@@ -105,6 +105,7 @@ function checkList(c, k, src) {
             if (l.fallback !== undefined && !(Array.isArray(l.fallback) && l.fallback.length <= 32 && l.fallback.every((x) => typeof x === 'string' && ID_TEXT.test(x)))) c.err(`${lp}.fallback`, 'up to 32 short names');
             if (l.cacheMs !== undefined && !isMs(l.cacheMs, 1000, DAY)) c.err(`${lp}.cacheMs`, 'ms 1000 to one day');
             if (l.addNamed !== undefined && !PATH.test(l.addNamed)) c.err(`${lp}.addNamed`, 'a dotted path');
+            if (l.withKept !== undefined && (l.withKept !== true || l.from !== 'session')) c.err(`${lp}.withKept`, "true, only with from 'session'");
         }
         if (a.list !== undefined && l && l.fallback !== undefined) c.err(`${lp}.fallback`, 'not with sources.askEach.list');
     }

@@ -137,7 +137,8 @@ test('canary lists are unchanged; the VidBolt label gains one capital letter', (
 test('heal lists are unchanged', () => {
     const { capabilities } = require('../lib/selfheal/runtimeSnapshot');
     for (const id of Object.keys(before.functionMap)) {
-        const want = ['host', 'key', 'path'].filter((k) => before.heal[k].includes(id));
+        // Accepted change 2026-12-29 (review F3): VidBolt on the engine has no path heal (the record holds the paths).
+        const want = ['host', 'key', 'path'].filter((k) => before.heal[k].includes(id) && !(id === 'multimovies' && k === 'path'));
         assert.deepEqual(capabilities(id), { autoHeal: want, catalogLinked: before.heal.catalogLinked.includes(id) }, id);
     }
     const cfg = require('../lib/selfheal/config');

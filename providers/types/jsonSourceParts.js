@@ -385,6 +385,8 @@ const defaultDeps = () => ({
     // P0b C2 (step parts): a raw GET or HEAD with a body stream (a web Response, as global fetch gives), https
     // only, through the address guard on every hop; redirects are followed here, each hop checked again.
     fetch: (url, init) => guardedFetch(url, init),
+    // Wave 4: the read of a record with source.exactHeaders (plainRead).
+    readExact: (url, opts) => plainRead(url, opts),
     // P0b C2: the mp4 tag probe with headers (lib/media/mp4AudioProbe), for a public https address only.
     probeTags: async (url, headers) => {
         if (!httpsUrl(url)) throw Object.assign(new Error('refused address: https only'), { code: 'EBADSCHEME' });
@@ -412,6 +414,45 @@ async function guardedFetch(url, { method = 'GET', headers = {}, signal } = {}) 
         at = next;
     }
     throw Object.assign(new Error('too many redirects'), { code: 'EREDIRECTS' });
+}
+
+/**
+ * Wave 4 (source.exactHeaders): the json-source read through the built-in fetch, so a request carries only the
+ * headers the record names (the node-fetch reader adds Accept and Accept-Encoding). Same answer shape as
+ * safeFetch.read; GET or HEAD; every hop checked (address guard, https, safeFetch.nextHop credential rule).
+ */
+async function plainRead(url, { headers = {}, signal, timeoutMs, bytes = false, maxBytes, method = 'GET', followRedirects, secretValues } = {}) {
+    if (method !== 'GET' && method !== 'HEAD') throw Object.assign(new Error('exact headers: GET or HEAD only'), { code: 'EBADMETHOD' });
+    const sf = require('../../lib/providers/safeFetch');
+    const guard = require('../../lib/net/addressGuard');
+    const host = (u) => { try { return new URL(u).host; } catch { return '?'; } };
+    const all = AbortSignal.any([AbortSignal.timeout(Number(timeoutMs) || 10000), ...(signal ? [signal] : [])]);
+    let at = String(url);
+    let h = { ...headers };
+    for (let hop = 0; hop <= 5; hop++) {
+        if (!sf.schemeOk(at)) throw Object.assign(new Error('refused address: https only'), { code: 'EBADSCHEME' });
+        const res = await guard.guardedFetch(at, { method, headers: h, redirect: 'manual', signal: all });
+        const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+        const retryAfter = res.headers.get('retry-after');
+        if (loc && followRedirects === false) { try { if (res.body) await res.body.cancel(); } catch { /* drained */ } return { status: res.status, text: '', retryAfter, url: at, location: loc }; }
+        if (loc) {
+            const next = new URL(loc, at).href;
+            try { if (res.body) await res.body.cancel(); } catch { /* drained */ }
+            ({ headers: h } = sf.nextHop({ status: res.status, method, headers: h, from: at, to: next, secretValues: secretValues || [] }));
+            at = next;
+            continue;
+        }
+        const max = Number(maxBytes) || (bytes ? 65536 : TEXT_MAX);
+        const chunks = []; let size = 0;
+        if (res.body) {
+            for await (const c of res.body) { chunks.push(Buffer.from(c)); size += c.length; if (size > max) break; }
+        }
+        const buf = Buffer.concat(chunks);
+        if (bytes) return { status: res.status, bytes: buf.subarray(0, max), retryAfter, url: at };
+        if (buf.length > max) throw Object.assign(new Error(`answer larger than ${max} bytes (${host(url)})`), { code: 'ETOOBIG' });
+        return { status: res.status, text: buf.toString('utf8'), retryAfter, url: at };
+    }
+    throw Object.assign(new Error(`too many redirects (${host(url)})`), { code: 'EREDIRECTS' });
 }
 
 module.exports = {

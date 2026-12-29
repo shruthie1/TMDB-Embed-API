@@ -21,18 +21,23 @@ function planList(s, ctx, plan) {
     const set = ctx.settings;
     const t = ctx.title;
     let ids = plan.list.filter((v) => !isPlain(set, v));
+    let fresh = [];
     if (set.listPath) {
         const got = P.listOf(ctx, set.listPath, t.sessionText, plan.answer);
         ids = got.ids;
         t.labels = got.labels;
+        fresh = got.fresh || [];
     }
     // Every item this call knows, asked or not (an answer that names one of them adds nothing).
     t.known = new Set(ids);
     t.skipped = { paused: [], cooled: [] };
     const throttled = Boolean(set.coolDown && !ctx.trial && B.hostPaused(ctx, set.coolDown));
     t.throttled = throttled;
-    if (throttled) ids = [];
-    else if (set.coolDown && !ctx.trial) {
+    // Under the pause the plain ask and the items this call read (listPath.withKept) go out;
+    // the kept items wait for the plain answer (endPause).
+    t.held = throttled ? ids.filter((id) => !fresh.includes(id)) : [];
+    if (throttled) ids = ids.filter((id) => fresh.includes(id));
+    if (set.coolDown && !ctx.trial) {
         ids = ids.filter((id) => {
             const g = B.gate(ctx, set.coolDown, id);
             if (g !== 'ask') t.skipped[g].push(id);
@@ -119,8 +124,9 @@ function itemsAllFailed(set, t) {
     return { failed, why };
 }
 
+// Every item not heard this call: cut, or failed in any way (timeout, 429, 5xx, reset), and those paused.
 function unheardOf(t) {
-    const cut = Object.values(t.infos || {}).filter((i) => i.cut || (i.error && (i.error.name === 'AbortError' || i.error.name === 'TimeoutError' || i.error.status === 429))).map((i) => i.value);
+    const cut = Object.values(t.infos || {}).filter((i) => i.cut || i.error).map((i) => i.value);
     return [...cut, ...t.skipped.paused];
 }
 
@@ -138,6 +144,7 @@ async function finishRows(s, ctx, rows) {
         const unheard = unheardOf(t);
         if (t.throttled && p.throttled && rows.length) rows.upstreamError = fillText(s, p.throttled, []);
         else if (unheard.length && p.unheard && (rows.upstreamError || rows.partialEmpty || t.skipped.paused.length)) rows.upstreamError = fillText(s, p.unheard, unheard);
+        else if (rows.partialEmpty && !rows.upstreamError) rows.upstreamError = `${s.label}: some sources were unavailable`;
     } else if (rows.partialEmpty && !rows.upstreamError) rows.upstreamError = `${s.label}: some sources were unavailable`;
     markSkipped(rows, t);
     return rows;
@@ -172,6 +179,27 @@ async function hostsFailed(s, ctx, info) {
     return H.walkFailed(s, ctx.settings, info, ctx.leftMs());
 }
 
+/**
+ * The plain ask answered (2xx) while the plain ask's 429 pause ran (phased): the limit is over, so the pause
+ * ends and the items held back by it are asked in this call, each through its own gate.
+ */
+function endPause(s, ctx, reply) {
+    const set = ctx.settings;
+    const t = ctx.title;
+    if (!t.throttled || !t.addRun || ctx.trial || !isPlain(set, ctx.value) || reply.status < 200 || reply.status > 299) return;
+    if (set.challenge && H.challenged(set.challenge, reply)) return;
+    if (J3().isThrottleAnswer(s, reply)) return;
+    B.endHostPause(ctx, set.coolDown);
+    t.throttled = false;
+    const held = t.held || [];
+    t.held = [];
+    for (const id of held) {
+        const g = B.gate(ctx, set.coolDown, id);
+        if (g !== 'ask') { t.skipped[g].push(id); continue; }
+        for (const v of P.crossed([id], set.times)) t.addRun(v);
+    }
+}
+
 /** listPath.addNamed (phased): an answer that names an item this call does not know asks it once. */
 function addNamed(ctx, reply) {
     const set = ctx.settings;
@@ -196,6 +224,7 @@ async function onReply(s, ctx, reply) {
     if (why) return { blocked: why };
     // A reply that is not JSON (empty, cut, a page) did not answer: the walk goes on to the next host.
     if (set.pairs && jsonText(reply.text)) H.noteAnswer(ctx, J3().hostOf(s), reply.status);
+    endPause(s, ctx, reply);
     addNamed(ctx, reply);
     return null;
 }

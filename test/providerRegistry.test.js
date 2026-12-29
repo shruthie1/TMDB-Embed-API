@@ -157,7 +157,10 @@ test('soak 1: the registry wrapper keeps titleEmpty on the [] + upstreamError th
     const mm = require('../providers/multimovies');
     const real = mm.getMultimoviesStreams;
     mm.getMultimoviesStreams = async () => Object.assign([], { upstreamError: 'multimovies vidbolt server(s) not heard: vega(cut)', titleEmpty: true });
-    t.after(() => { mm.getMultimoviesStreams = real; });
+    // Wave 4: multimovies is a json-source record; the old code (patched above) runs on the switch back.
+    const env = process.env.PROVIDER_ENGINE_LEGACY;
+    process.env.PROVIDER_ENGINE_LEGACY = 'multimovies';
+    t.after(() => { mm.getMultimoviesStreams = real; if (env === undefined) delete process.env.PROVIDER_ENGINE_LEGACY; else process.env.PROVIDER_ENGINE_LEGACY = env; });
     const p = reg.getProvider('multimovies');
     for (let i = 0; i < 5; i++) {
         await assert.rejects(p.fetch({ tmdbId: '1496785', type: 'movie' }), (e) => e.titleEmpty === true);

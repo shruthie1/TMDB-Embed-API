@@ -148,7 +148,8 @@ function settingsOf(src) {
     const out = {
         claim: claim ? { language: knownLanguage(claim.language), twins: claim.keepQualityTwins === 'file', codes: codesOf(claim),
             mpd: claim.evidence && claim.evidence.mpd ? { host: claim.evidence.mpd.host, signParams: claim.evidence.mpd.signParams } : null,
-            mp4Head: Boolean(claim.evidence && claim.evidence.mp4Head), timeoutMs: (claim.evidence && claim.evidence.timeoutMs) || 2500 } : null,
+            mp4Head: Boolean(claim.evidence && claim.evidence.mp4Head), timeoutMs: (claim.evidence && claim.evidence.timeoutMs) || 2500,
+            entryQuality: isObj(Fi.fileEntries) && typeof Fi.fileEntries.quality === 'string' ? Fi.fileEntries.quality : null } : null,
         statedText: isObj(L.statedText) ? { none: (L.statedText.none || []).map((x) => String(x).toLowerCase()), subtitleWords: Boolean(L.statedText.noSubtitleWords) } : { none: [], subtitleWords: false },
         stated: statedOn(src) && isObj(L.stated.oneRendition) ? { genericNames: L.stated.oneRendition.genericNames || '^$' } : null,
         fromItems: isObj(L.fromItems) ? L.fromItems : null,
@@ -161,6 +162,9 @@ function settingsOf(src) {
     return Object.values(out).some((v, i) => i !== 1 && v) ? out : null;
 }
 
+// The source a noReferrer answer belongs to: its ask value (the same in every call point of it), else its state.
+const refKey = (s, ctx) => (ctx.value != null ? `v:${ctx.value}` : s);
+
 // ---- small shared pieces ----------------------------------------------------------------------
 
 const log = (s, m) => console.log(`${s.tag} ${m}`);
@@ -171,7 +175,7 @@ const hostOf = (u) => { try { return new URL(u).host; } catch { return '?'; } };
 
 function stateOf(ctx) {
     const t = ctx.title;
-    if (!t.proof) t.proof = { order: [], answers: new Map(), evidence: new Map(), planP: null, mastered: new Set(), early: new Map(), guesses: new Map(), noRef: new WeakMap(), items: null, byFile: new Map(), tags: new Map(), lengths: new Map() };
+    if (!t.proof) t.proof = { order: [], answers: new Map(), evidence: new Map(), planP: null, mastered: new Set(), early: new Map(), guesses: new Map(), noRef: new Map(), items: null, byFile: new Map(), tags: new Map(), lengths: new Map() };
     return t.proof;
 }
 
@@ -194,10 +198,13 @@ const fileKeyOf = (u) => { try { const x = new URL(u); return `${x.hostname}${x.
 const fileTagBook = (ctx) => ctx.books.book('fileTags', { ttlMs: FILE_TAGS_MS, max: 2000 });
 const isFileLink = (link, found) => Boolean(link && (/^(mp4|file)$/i.test(String(link.kind || '')) || (found && found.kind === 'files') || fileUrl(link.url)));
 
+// A file entry's own quality (fields.fileEntries.quality) when the link has none (output master).
+const entryQuality = (c, l) => (c.entryQuality && l && isObj(l.entry) ? at(l.entry, c.entryQuality) || null : null);
+
 function planOpts(ctx, files) {
     const c = ctx.settings.claim;
     return { language: c.language, codes: c.codes, twins: c.twins, keyOf, statedOf: (l) => statedOf(ctx, l),
-        isFile: (l) => files.has(keyOf(l)) || isFileLink(l, null), qualityOf: (l) => l.quality || null };
+        isFile: (l) => files.has(keyOf(l)) || isFileLink(l, null), qualityOf: (l) => l.quality || entryQuality(c, l) };
 }
 
 // ---- evidence: each source's own tag, started at its answer, never holding the reads -----------
@@ -215,12 +222,14 @@ function startEvidence(s, ctx, link, file) {
     const k = keyOf(link);
     if (!k || st.evidence.has(k)) return;
     const cap = Math.max(1, capOf(ctx, c.timeoutMs));
-    const headers = rowHeadersOf(s, ctx, link.headers || {});
+    // The evidence reads send the headers its row will send: the page set (noReferrer: the kept ones), the link's own on top.
+    const page = typeof ctx.pageHeaders === 'function' ? ctx.pageHeaders() || {} : {};
+    const headers = rowHeadersOf(s, ctx, { ...page, ...(link.headers || {}) }, link.url);
     const mpd = c.mpd ? mpdUrlOf(link.url, c.mpd) : null;
     // B8: the length the evidence read states (MPD duration, mp4 mvhd) goes on the plan; no extra request.
     const length = (sec, source) => { if (sec > 0) st.lengths.set(k, { durationSec: sec, durationSource: source }); };
     if (mpd) {
-        st.evidence.set(k, mpdTag(mpd, { fetch: fetchOf(s), headers, timeoutMs: cap, remember: mpdLength })
+        st.evidence.set(k, mpdTag(mpd, { fetch: fetchOf(s), headers: { ...page }, timeoutMs: cap, remember: mpdLength })
             .then((m) => { if (m && m.ok) length(m.durationSec, 'mpd'); return m; }));
     } else if (c.mp4Head && file && statedOf(ctx, link) === c.language) {
         // Only a code in the table is evidence; anything else leaves no entry (no evidence, never a guess).
@@ -304,7 +313,7 @@ function altOf(ctx) {
 function rowHeadersOf(s, ctx, headers, url = null) {
     let h = { ...(headers || {}) };
     const nr = ctx.settings.noReferrer;
-    if (nr && stateOf(ctx).noRef.get(s)) h = Object.fromEntries(Object.entries(h).filter(([k]) => nr.keep.some((x) => x.toLowerCase() === k.toLowerCase())));
+    if (nr && stateOf(ctx).noRef.get(refKey(s, ctx))) h = Object.fromEntries(Object.entries(h).filter(([k]) => nr.keep.some((x) => x.toLowerCase() === k.toLowerCase())));
     const alt = altOf(ctx);
     if (alt && url && !ctx.trial) h = headerProfile.headerBook().apply(url, h, alt);
     return h;
@@ -321,13 +330,39 @@ function guessOf(s, ctx, url, check) {
 
 const mark = (row, reason) => { row.byteCheck = { ok: false, reason }; };
 
+// The first segment read of a master starts when its text is in hand (masterText), not after the language plan:
+// a phase that ends late must not leave the read no time. segmentCheck takes it when the row's headers are the same.
+function masterText(s, ctx, m) {
+    const seg = ctx.settings.segment;
+    if (!seg || !seg.on.includes('master') || m.text == null) return;
+    const st = stateOf(ctx);
+    if (!st.segEarly) st.segEarly = new Map();
+    if (st.segEarly.has(m.url)) return;
+    const cap = capOf(ctx, seg.timeoutMs);
+    if (cap <= 0) return;
+    const headers = rowHeadersOf(s, ctx, m.headers, m.url);
+    const tracks = Boolean(seg.tracks || (ctx.settings.file && ctx.settings.file.from === 'firstSegment'));
+    const read = firstSegment({ text: m.text, url: m.url, headers: headers || {}, altHeaders: altOf(ctx), capMs: cap, fetch: fetchOf(s), tracks,
+        ...(ctx.trial ? { book: headerProfile.createHeaderBook() } : {}) });
+    st.segEarly.set(m.url, { headers: JSON.stringify(headers || {}), read });
+}
+
+function takeEarly(ctx, row) {
+    const st = stateOf(ctx);
+    const e = st.segEarly && st.segEarly.get(row.url);
+    if (!e) return null;
+    st.segEarly.delete(row.url);
+    return e.headers === JSON.stringify(row.headers || {}) ? e.read : null;
+}
+
 // One read of the first segment (master) or the first bytes (file); its verdict marks the row, never drops it.
 async function segmentCheck(s, ctx, row, text) {
     const seg = ctx.settings.segment;
     const cap = capOf(ctx, seg.timeoutMs);
     const tracks = Boolean(seg.tracks || (ctx.settings.file && ctx.settings.file.from === 'firstSegment'));
-    if (cap <= 0) { log(s, `first segment unchecked for ${s.title.tmdbId}: no time left (${hostOf(row.url)}), row unmarked`); return null; }
-    const read = firstSegment({ text, url: row.url, headers: row.headers || {}, altHeaders: altOf(ctx), capMs: cap, fetch: fetchOf(s), tracks,
+    const early = text != null ? takeEarly(ctx, row) : null;
+    if (!early && cap <= 0) { log(s, `first segment unchecked for ${s.title.tmdbId}: no time left (${hostOf(row.url)}), row unmarked`); return null; }
+    const read = early || firstSegment({ text, url: row.url, headers: row.headers || {}, altHeaders: altOf(ctx), capMs: cap, fetch: fetchOf(s), tracks,
         ...(ctx.trial ? { book: headerProfile.createHeaderBook() } : {}) });
     const top = text != null ? (hls.parseLevels(text, row.url)[0] || {}).url : null;
     const guess = top ? guessOf(s, ctx, top, () => read.then((v) => (v.verdict === DISGUISED ? true : v.verdict === OK ? false : null))) : null;
@@ -358,10 +393,15 @@ async function deadCheck(s, ctx, row) {
 
 const planLanguage = (ctx, link) => (link.plan ? (link.plan.drop ? null : knownLanguage(link.plan.language)) : statedOf(ctx, link));
 
-function setLanguages(row, audio) {
+// uris: the rendition address of each audio entry, so an entry joins the master's own entry for that rendition
+// (a dropped rendition must not shift the others onto the wrong address).
+function setLanguages(row, audio, uris = []) {
     const c = (l) => knownLanguage(l) || l;
-    row.audio = audio.map((a, i) => ({ ...(row.audio[i] || {}), ...a, language: a.language ? c(a.language) : null }));
+    const own = (i) => (uris[i] ? row.audio.find((x) => x.uri === uris[i]) : row.audio[i]) || {};
+    row.audio = audio.map((a, i) => ({ ...own(i), ...a, language: a.language ? c(a.language) : null }));
     row.languages = claimFirst([...new Set(row.audio.map((a) => a.language).filter(Boolean))], { language: 'Telugu' });
+    // A rendition of its own (uri) can be chosen, tagged or not (masterRow trackName 'raw', the old servers).
+    if (row.audio.some((x) => x.uri)) row.selectableAudio = true;
 }
 
 async function audioOf(s, ctx, row, text, link) {
@@ -372,7 +412,8 @@ async function audioOf(s, ctx, row, text, link) {
         dead = await deadRenditions(renditions.map((m) => m.url), { fetch: fetchOf(s), headers: row.headers || {}, timeoutMs: Math.max(1, capOf(ctx, a.timeoutMs)), log: (m) => log(s, m) });
     }
     if (ctx.settings.stated && !isMediaPlaylist(text)) {
-        setLanguages(row, renditionAudio(text, row.url, { dead, stamp: planLanguage(ctx, link), genericNames: ctx.settings.stated.genericNames }));
+        const kept = renditions.filter((m) => !(dead && m.url && dead.has(m.url))).map((m) => m.url || null);
+        setLanguages(row, renditionAudio(text, row.url, { dead, stamp: planLanguage(ctx, link), genericNames: ctx.settings.stated.genericNames }), kept);
         row.languageSource = row.languages.length ? 'record' : row.languageSource;
     } else if (dead && dead.size) {
         const gone = new Set(renditions.filter((m) => dead.has(m.url)).map((m) => m.url));
@@ -420,7 +461,7 @@ async function onReply(s, ctx, reply) {
     if (!nr || reply.status < 200 || reply.status > 299) return null;
     let root = null;
     try { root = JSON.parse(reply.text); } catch { return null; }
-    if (at(root, nr.path) === true) stateOf(ctx).noRef.set(s, true);
+    if (at(root, nr.path) === true) stateOf(ctx).noRef.set(refKey(s, ctx), true);
     return null;
 }
 
@@ -428,7 +469,7 @@ async function onReply(s, ctx, reply) {
 // so its own head read, master read, length reads, byte check and the rows send no other header.
 function keptHeaders(s, ctx) {
     const nr = ctx.settings.noReferrer;
-    if (!nr || !stateOf(ctx).noRef.get(s)) return null;
+    if (!nr || !stateOf(ctx).noRef.get(refKey(s, ctx))) return null;
     // C5: the engine's filled page set for this source (askEach.playbackHeaders, else playbackHeaders).
     const page = ctx.pageHeaders();
     const kept = Object.fromEntries(Object.entries(page).filter(([k, v]) => v && nr.keep.some((x) => x.toLowerCase() === k.toLowerCase())));
@@ -525,7 +566,7 @@ async function checkRow(s, ctx, row) {
     const seg = ctx.settings.segment;
     // An HLS row built without a master read gets the same dead first segment check as a master row.
     if (seg && hlsRow(out)) await deadCheck(s, ctx, out);
-    if (seg && seg.on.includes('file')) await segmentCheck(s, ctx, out, null);
+    if (seg && seg.on.includes('file')) await fileCheckOnce(s, ctx, st, out);
     const f = ctx.settings.file;
     if (f && f.defaultTagRule && hlsRow(out)) fileTsTagsOf(ctx, out, label || out.languages[0] || null);
     // The mp4 tag probe of a cold file starts with its source's rows, before the subtitle wait (finishRows reads it).
@@ -533,6 +574,21 @@ async function checkRow(s, ctx, row) {
         startProbe(st.early, out.url, out.headers, s.d.probeTags);
     }
     return out;
+}
+
+// A file listed by several answers is read once per title; every row of it takes the first row's verdict.
+async function fileCheckOnce(s, ctx, st, row) {
+    if (!st.fileChecks) st.fileChecks = new Map();
+    const first = st.fileChecks.get(row.url);
+    if (!first) {
+        const p = segmentCheck(s, ctx, row, null);
+        st.fileChecks.set(row.url, { row, p });
+        return p;
+    }
+    await first.p;
+    if (first.row.byteCheck) row.byteCheck = { ...first.row.byteCheck };
+    row.headers = { ...first.row.headers };
+    return null;
 }
 
 // ---- once per title ---------------------------------------------------------------------------
@@ -637,6 +693,6 @@ module.exports = {
     takes,
     checkKeys,
     settingsOf,
-    steps: { askPlan, sourceDone, onReply, onAnswer, masterRead, checkRow, finishRows },
+    steps: { askPlan, sourceDone, onReply, onAnswer, masterText, masterRead, checkRow, finishRows },
     _test: { phasePlan, isLate, rowHeadersOf, shapeTracks },
 };

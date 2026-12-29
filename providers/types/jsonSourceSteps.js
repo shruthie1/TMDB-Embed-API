@@ -17,7 +17,7 @@ const STEPS_DIR = path.join(__dirname, 'steps');
 // The call points, in the order a title runs them.
 // P0b added askValues, sourceDone, onReply, nameRow, findTitle and askSubtitles at the end (the order of the first ten is unchanged).
 const POINTS = Object.freeze(['session', 'askPlan', 'hostOrder', 'onHost', 'hostsFailed', 'onAnswer', 'masterRead', 'rowOf', 'checkRow', 'finishRows',
-    'askValues', 'sourceDone', 'onReply', 'nameRow', 'findTitle', 'askSubtitles']);
+    'askValues', 'sourceDone', 'onReply', 'nameRow', 'findTitle', 'askSubtitles', 'masterText']);
 // P0b: block hooks a part may bring (jsonSourceHooks lists them beside the engine's own).
 const HOOK_KINDS = Object.freeze(['decode']);
 const HOOK_TAKES = Object.freeze(['root', 'value', 'body']);
@@ -272,6 +272,41 @@ const modeOwner = (m) => current().modes[m] || null;
 // ---- call points -----------------------------------------------------------------
 
 const partsOf = (s) => (s && s.run && isObj(s.run.blocks.parts) ? s.run.blocks.parts : null);
+// A record's config identity: the values, as healed now, of the config fields its source reads (named as a
+// field or seedField value, a configFields or heal.fields key, or a {config.x} / {heal.x} placeholder). A change
+// since the record's last title clears its books, as a host heal does, so a late answer of a title from before
+// the change is not kept (sameConfig). A field no request reads (an admin toggle) keeps learnt pauses and lists.
+const IDENTITY = new Map();
+const READ_FIELDS = new WeakMap();
+function readFields(rec) {
+    if (READ_FIELDS.has(rec)) return READ_FIELDS.get(rec);
+    const names = new Set();
+    const walk = (v) => {
+        if (Array.isArray(v)) { v.forEach(walk); return; }
+        if (typeof v === 'string') { for (const m of v.matchAll(/\{(?:config|heal)\.([A-Za-z0-9_]+)/g)) names.add(m[1]); return; }
+        if (!isObj(v)) return;
+        for (const [k, x] of Object.entries(v)) {
+            if ((k === 'field' || k === 'seedField') && typeof x === 'string') names.add(x);
+            if ((k === 'configFields' || k === 'fields') && isObj(x)) Object.keys(x).forEach((n) => names.add(n));
+            walk(x);
+        }
+    };
+    walk(rec.source);
+    const out = Object.keys(rec.config).filter((k) => names.has(k)).sort();
+    READ_FIELDS.set(rec, out);
+    return out;
+}
+function configCheck(s) {
+    const cfg = s && s.rec && s.rec.config;
+    const d = s && s.d;
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg) || !d || typeof d.healValue !== 'function') return;
+    let id;
+    try { id = JSON.stringify(readFields(s.rec).map((k) => [k, d.healValue(s.rec.id, k, cfg[k])])); } catch { return; }
+    const was = IDENTITY.get(s.rec.id);
+    IDENTITY.set(s.rec.id, id);
+    if (was !== undefined && was !== id) Books().clearRecord(s.rec.id);
+}
+
 /** True when this title runs at least one part. */
 const on = (s) => Boolean(partsOf(s));
 
@@ -537,6 +572,11 @@ async function masterRead(s, ctx, m) {
     return row;
 }
 
+/** Wave 4: a master's text is in hand, before the language plan wait: { link, text, url, headers }. Nothing back. */
+function masterText(s, ctx, m) {
+    for (const p of running(s, 'masterText')) p.steps.masterText(s, ctxFor(s, p, ctx), m);
+}
+
 /** The rows of one source: rowOf on each row, then checkRow on each row (rows at once). Same array back. */
 async function sourceRows(s, ctx, rows) {
     const shaping = [...running(s, 'rowOf')];
@@ -661,7 +701,7 @@ function findsTitle(source) {
 module.exports = {
     POINTS, STEPS_DIR, PART_FILE, loadFrom, _use,
     baseView, heldPaths, checkAll, settingsOf, valuesBefore, pageValues, givesList, queryValues, keptKinds, modeOwner, ownerOf,
-    on, session, askPlan, modeRunner, hostOrder, onHost, hostsFailed, onAnswer, masterRead, sourceRows, finishRows,
+    on, configCheck, session, askPlan, modeRunner, hostOrder, onHost, hostsFailed, onAnswer, masterText, masterRead, sourceRows, finishRows,
     askValues, sourceDone, onReply, nameRow, findTitle, askSubtitles, partHeaders, findsTitle, provesTitle, seesEmptyAnswer, endsAtDeadline, runs, returning, partHooks, startPhase, phaseOf, noteDrops,
     parts: () => current().parts,
 };

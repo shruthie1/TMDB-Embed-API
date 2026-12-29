@@ -35,7 +35,8 @@ function deferred() {
 /** The on-time end of a source: what it answered (2xx, links), and a heal slot when the phase cut it. */
 function onTime(ctx, info) {
     const st = stateOf(ctx);
-    st.infos[info.value] = { ok: info.ok, cut: Boolean(info.cut) };
+    // failed: an error not from the phase cut. A source that answered with nothing usable was heard.
+    st.infos[info.value] = { ok: info.ok, cut: Boolean(info.cut), failed: Boolean(info.error) && !info.cut };
     if (info.ok) for (const l of info.links) if (l && l.url) st.seen.add(keyOf(l.url));
     if (info.cut && !st.cut[info.value]) st.cut[info.value] = deferred();
 }
@@ -44,14 +45,15 @@ function onTime(ctx, info) {
 const blipIn = (drops) => Array.isArray(drops) && drops.some((d) => d && d.transient);
 
 /**
- * The late end of a cut source: keep its new rows; true when it healed: a 2xx answer and no new master
+ * The late end of a cut source: keep its new rows; true when it healed: a 2xx answer (links or none) and no new master
  * dropped on a blip. New = not among this call's own on-time links; rows already in the returned answer
  * (a carried late row) count as built but are not kept again.
  */
 async function lateEnd(s, ctx, info) {
     const set = ctx.settings.late;
     const st = stateOf(ctx);
-    if (ctx.trial || !ctx.sameConfig() || !info.ok) return false;
+    // A late 2xx answer with no usable link was heard: none new, it heals (info.heard).
+    if (ctx.trial || !ctx.sameConfig() || !(info.ok || info.heard)) return false;
     const drops = Array.isArray(info.drops) ? info.drops : [];
     // An error with no master drop failed elsewhere (not its reads): no heal.
     if (info.error && !drops.length) return false;
@@ -94,11 +96,11 @@ async function sourceDone(s, ctx, info) {
 
 /**
  * The partial answer heals when no ask was left out for a back-off (skipped: the ask part's mark),
- * every source not heard on time was cut by the phase (none failed), no master of this call was
+ * every source not heard on time was cut by the phase (none failed; an empty 2xx answer was heard), no master of this call was
  * dropped on a blip, and each cut source then healed. Waits in the background; reports once.
  */
 function watchHeal(s, ctx, st, skipped) {
-    const unheard = Object.entries(st.infos).filter(([, i]) => !i.ok);
+    const unheard = Object.entries(st.infos).filter(([, i]) => !i.ok && (i.cut || i.failed));
     if (skipped || !unheard.length || unheard.some(([, i]) => !i.cut)) return;
     Promise.all([ctx.returnedUrls(), ...unheard.map(([v]) => st.cut[v].p)]).then(([anchors, ...oks]) => {
         if (!ctx.sameConfig()) return;

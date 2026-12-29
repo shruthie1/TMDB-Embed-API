@@ -136,8 +136,8 @@ test('values the form can save are values installed apps accept; others are refu
     bad('vidrift', 'moviePath', '/e/{tmdb}');
     bad('vidrift', 'moviePath', '//evil.example/{id}');
     bad('vidrift', 'moviePath', '/a/../{id}');
-    assert.ok(APK.path(ok('multimovies', 'resolvePath', '/api/v2/resolve')));
-    bad('multimovies', 'resolvePath', '/api/{id}');
+    // Review F3 (2026-12-29): VidBolt paths are record edits, not admin fields; apps keep the served resolvePath.
+    assert.ok(!cf.fieldsOf('multimovies').some((x) => x.key === 'resolvePath' || x.key === 'playerPath'));
     assert.ok(APK.endpoint(ok('hubcloud', 'base', 'https://hdplay4u.example')));
     bad('hubcloud', 'base', 'https://a.example/#x');
     ok('hubcloud', 'budgetMs', 9000);

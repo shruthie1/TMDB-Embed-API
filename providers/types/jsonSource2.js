@@ -213,6 +213,8 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
     };
     // Request header sets (not playbackHeaders) take the record's own cap.
     const requestCap = v3 ? v3.requestHeadersMax(orig) : HEADERS_MAX;
+    const readNames = v3 ? [...v3.valuesBefore(orig)] : [];
+    const readValue = (x) => { const m = /^\{v\.([A-Za-z][A-Za-z0-9]{0,19})\}$/.exec(x); return Boolean(m && readNames.includes(m[1])); };
     const headerSet = (field, v, opts, max = HEADERS_MAX) => {
         if (!isObj(v)) return c.err(field, 'must be an object of header names and values');
         const entries = Object.entries(v);
@@ -224,7 +226,8 @@ function checkSourceV2(c, source, { partial = false, maxEngine = require('./json
             if (!/^[A-Za-z0-9-]{1,40}$/.test(k)) { c.err(hf, 'bad header name'); continue; }
             if (BAD_HEADER.test(k)) { c.err(hf, 'this header is set by the engine or refused (Cookie, Authorization, Host, Content-Length, Content-Type, Transfer-Encoding, Connection, Range)'); continue; }
             if (typeof x !== 'string' || x.length > 300 || /[\r\n\u2028\u2029\u0000-\u001f\u007f]/.test(x)) { c.err(hf, 'value must be one line up to 300 characters'); continue; }
-            const viaSecret = x.includes('{secret.') || x.includes('{private.');
+            // A value read in this call ({v.<name>} alone, the name a value step gives) is not a stored secret.
+            const viaSecret = x.includes('{secret.') || x.includes('{private.') || readValue(x);
             if (!viaSecret && (/key|token|secret|passw|session|signature|auth|cookie|bearer|credential/i.test(k) || looksSecret(x))) { c.err(hf, 'looks like a secret: name it in source.secrets and use {secret.<name>}'); continue; }
             if (x.includes('{') || x.includes('}')) tpl(hf, x, opts);
         }

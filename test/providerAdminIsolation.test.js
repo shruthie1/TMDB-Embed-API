@@ -130,7 +130,7 @@ test('finding 2: a castletv draft test keeps the live host heal in resolve-confi
 test('finding 4: a multimovies draft test does not clear live provider state', async () => {
     const metrics = require('../lib/runtime/metrics').metrics;
     metrics.providerHealth.multimovies = { ...(metrics.providerHealth.multimovies || {}), consecutiveMisses: 3 };
-    const r = await draftTest('multimovies', { config: { resolvePath: '/api/resolve2' } });
+    const r = await draftTest('multimovies', { config: { bases: [up] } }); // paths are not admin fields (review F3)
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(metrics.providerHealth.multimovies.consecutiveMisses, 3);
     assert.equal(globalThis.__stubMultimoviesCleared, undefined, 'the provider module of this process never ran');

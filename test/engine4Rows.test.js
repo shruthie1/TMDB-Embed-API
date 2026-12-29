@@ -411,6 +411,21 @@ test('flow M30 M32 M33 S6 C6: master rows take width-first quality, codec from u
     } finally { await src.close(); }
 });
 
+test('flow: qualityFrom width then field: a 3840 wide master is 2160p; a master with no size takes the quality its answer entry lists', async () => {
+    const UHD = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=3840x1600', 'v0.m3u8'].join('\n');
+    const NORES = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2000000', 'v0.m3u8'].join('\n');
+    const src = await localSource((host, p) => (host === 'media.example' ? { body: p.startsWith('/uhd/') ? UHD : NORES }
+        : answerOf([{ url: 'https://media.example/uhd/master.m3u8', language: 'Telugu', kind: 'hls', quality: '1080p' },
+            { url: 'https://media.example/nores/master.m3u8', language: 'Telugu', kind: 'hls', quality: '480p' }])));
+    try {
+        const rec = masterRec('fx4-rows-qlisted', { fields: { list: 'masters', url: 'url', language: 'language', qualityFrom: ['width', 'field'], fileEntries: { kind: 'kind', kinds: ['mp4'], quality: 'quality' } } });
+        assert.equal(errorOf(rec), null);
+        const rows = await resolveWith(rec, depsOf(src.read));
+        const by = Object.fromEntries(rows.map((r) => [new URL(r.url).pathname.split('/')[1], r.quality]));
+        assert.deepEqual(by, { uhd: '2160p', nores: '480p' });
+    } finally { await src.close(); }
+});
+
 const MEDIA_PL = ['#EXTM3U', '#EXT-X-TARGETDURATION:10', '#EXTINF:10.0,', 's0.ts', '#EXTINF:10.0,', 's1.ts', '#EXTINF:4.25,', 's2.ts', '#EXT-X-ENDLIST'].join('\n');
 test('flow M47: a finished one-level playlist gives the row its length and source', async () => {
     const src = await localSource((host) => (host === 'media.example' ? { body: MEDIA_PL } : answerOf([{ url: 'https://media.example/one/index.m3u8', language: 'Telugu' }])));
@@ -468,6 +483,10 @@ test('flow M46: a signed MPD gets the route row from the plan (no master read, n
         assert.match(route.url, /&l=Telugu/);
         assert.equal(route.videoCodec, 'hevc');
         assert.equal(route.dashDirect, true);
+        // The route's one untagged rendition carries the plan's language, and it can be switched (old dashJob: streamFromMaster stamp, selectable).
+        assert.equal(route.audio.length, 1);
+        assert.equal(route.audio[0].language, 'Telugu');
+        assert.equal(route.selectableAudio, true);
         assert.deepEqual(route.headers, {});
         assert.deepEqual(src.seen.filter((u) => u.includes('sacdn')), [mpdUrl], 'the MPD is read once, no master read of it');
         assert.ok(!verified.some((u) => u.includes('/mm/hls/')), 'no byte check on the route row');
@@ -790,6 +809,42 @@ test('flow R4.1: an answer with master and mp4 file entries gives both rows; the
     } finally { await src.close(); }
 });
 
+test('flow R4.1b: a stated word the language rule reads as no language ("Original") still names a row with no language (old multimovies.js:590)', async () => {
+    const list = [{ url: 'https://media.example/o.m3u8', language: 'Original' }, { url: 'https://media.example/t.m3u8', language: 'Telugu' }];
+    const src = await localSource((host) => (host === 'media.example' ? { body: MIXED_MASTER } : answerOf(list)));
+    try {
+        const text = { name: '{label} | {quality} | {word}', title: '{label} · {word}< ({langs})>', words: { none: 'Unknown', stated: { Original: 'Original' } } };
+        const rec = masterRec('fx4-rows-orig', { fields: { list: 'masters', url: 'url', language: 'language', rowText: text }, languages: { statedText: { none: ['Original'] } } });
+        assert.equal(errorOf(rec), null);
+        const rows = await resolveWith(rec, depsOf(src.read));
+        const orig = rows.find((r) => r.url === 'https://media.example/o.m3u8');
+        assert.deepEqual(orig.languages, [], 'no language guessed from the word');
+        assert.equal(orig.title, 'fx4-rows-orig · Original');
+        assert.equal(rows.find((r) => r.url === 'https://media.example/t.m3u8').title, 'fx4-rows-orig · Telugu (Telugu)');
+    } finally { await src.close(); }
+});
+
+test('rows text: a dropped claim keeps its note when a later tag restores that language (old labelFromSegment keeps the note)', () => {
+    const TXT = require('../providers/types/steps/rowsText');
+    const notes = { tag: ' [audio tag disagrees, unverified]', else: ' [duplicate listing, unverified]' };
+    assert.equal(TXT.noteOf(['Telugu'], { drop: true, listed: 'Telugu', reason: 'duplicate' }, notes), ' [duplicate listing, unverified]');
+    assert.equal(TXT.noteOf([], { drop: true, listed: 'Telugu', reason: 'tag' }, notes), ' [audio tag disagrees, unverified]');
+    assert.equal(TXT.noteOf(['Telugu'], { drop: false, listed: 'Telugu' }, notes), '');
+    assert.equal(TXT.noteOf([], { drop: true, listed: null }, notes), '');
+});
+
+test('flow: qualityFrom led by width labels each level the same way (old tierOf for row and levels, multimovies.js:584, 609)', async () => {
+    const WIDE = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=3840x1600\nv/4k.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=1920x800\nv/hd.m3u8\n';
+    const src = await localSource((host) => (host === 'media.example' ? { body: WIDE } : answerOf([{ url: 'https://media.example/w.m3u8', language: 'Telugu' }])));
+    try {
+        const rows = await resolveWith(masterRec('fx4-rows-wide', { fields: { list: 'masters', url: 'url', language: 'language', qualityFrom: ['width', 'field'] } }), depsOf(src.read));
+        assert.equal(rows[0].quality, '2160p');
+        assert.deepEqual(rows[0].levels.map((l) => l.quality), ['2160p', '1080p']);
+        const plain = await resolveWith(masterRec('fx4-rows-wide2', { fields: { list: 'masters', url: 'url', language: 'language' } }), depsOf(src.read));
+        assert.deepEqual(plain[0].levels.map((l) => l.quality), ['1440p', '1080p'], 'without the rule the levels keep the shared tier');
+    } finally { await src.close(); }
+});
+
 test('flow R4.2: file row titles carry the file size (old castletv.js:331, 354)', async () => {
     let data = { videos: [{ url: 'https://cdn.example/a.m3u8', resolution: 3, size: 1500000000 }, { url: 'https://cdn.example/b.m3u8', resolution: 2, size: 700000000 },
         { url: 'https://cdn.example/c.m3u8', resolution: 1 }] };
@@ -860,5 +915,21 @@ test('flow R4.5 (B6): subtitles beside the item reach every file row when the it
         const rows = await resolveWith(rec, depsOf(src.read));
         assert.equal(rows.length, 2);
         for (const r of rows) assert.deepEqual(r.subtitles.map((x) => [x.url, x.lang]), [['https://subs.example/te.vtt', 'Telugu'], ['https://subs.example/x.srt', 'Tamil']]);
+    } finally { await src.close(); }
+});
+
+test('flow: bareRows keeps the default audio track the master states (review F6)', async () => {
+    const TWO = ['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Hindi",LANGUAGE="hi",URI="hi.m3u8"',
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Telugu",LANGUAGE="te",DEFAULT=YES,AUTOSELECT=YES,URI="te.m3u8"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720,AUDIO="a"', 'v/720.m3u8'].join('\n');
+    const src = await localSource((host) => (host === 'media.example' ? { body: TWO } : answerOf([{ url: 'https://media.example/two/master.m3u8', language: 'Telugu' }])));
+    try {
+        const rec = masterRec('fx4-rows-baredefault', { fields: { list: 'masters', url: 'url', language: 'language', bareRows: true } });
+        assert.equal(errorOf(rec), null);
+        const rows = await resolveWith(rec, depsOf(src.read));
+        assert.equal(rows.length, 1);
+        const te = rows[0].audio.find((a) => /telugu/i.test(a.language || a.name || ''));
+        assert.equal(te && te.default, true, JSON.stringify(rows[0].audio));
+        assert.notEqual(rows[0].audio.find((a) => /hindi/i.test(a.language || '')).default, true, 'no default the master did not state');
     } finally { await src.close(); }
 });
