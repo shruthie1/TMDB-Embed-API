@@ -455,17 +455,20 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
 
     /**
      * A row's own subtitle list that landed after its start (finish.subtitles.keepLate, LateSubtitles):
-     * the rows get it, and the row on screen shows it through the same path as a late OpenSubtitles
-     * list (lateSubs). The media item is not touched, so playback goes on.
+     * the rows get it after the subtitles they already have, no file twice (LateSubtitles.joined), and the
+     * row on screen shows it through the same path as a late OpenSubtitles list (lateSubs). The media item
+     * is not touched, so playback goes on.
      */
     private val lateRowSubs: (Set<String>, List<com.chitram.app.data.SubtitleRef>) -> Unit = { urls, list ->
         viewModelScope.launch {
-            sources = sources.map { if (it.url in urls && it.subtitles.isEmpty()) it.copy(subtitles = list) else it }
+            val join = com.chitram.app.engine.LateSubtitles::joined
+            sources = sources.map { s -> if (s.url in urls) join(s.subtitles, list)?.let { s.copy(subtitles = it) } ?: s else s }
             val c = current
-            if (c != null && c.url in urls && c.subtitles.isEmpty()) {
-                val withSubs = c.copy(subtitles = list)
+            val joined = c?.takeIf { it.url in urls }?.let { join(it.subtitles, list) }
+            if (c != null && joined != null) {
+                val withSubs = c.copy(subtitles = joined)
                 current = withSubs
-                android.util.Log.i("Chitram", "[subs] ${c.provider}: ${list.size} row subtitle(s) landed after the start")
+                android.util.Log.i("Chitram", "[subs] ${c.provider}: ${joined.size - c.subtitles.size} row subtitle(s) landed after the start")
                 if (phase == Phase.Playing) lateSubs(withSubs, subs)
             }
         }

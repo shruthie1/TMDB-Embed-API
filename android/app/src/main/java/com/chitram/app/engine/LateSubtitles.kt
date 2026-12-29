@@ -12,7 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * a subtitle answer that lands after finish.subtitles.waitMs is not dropped. The rows never wait
  * longer than waitMs. When the answer lands it is kept by row url, and every listener (the player)
  * gets it, so the row on screen shows it with no restart. A later play of the same row takes it at
- * once ([join]). Kept 30 minutes, at most [MAX_ROWS] row urls. Generic: any record may opt in.
+ * once ([join]). A late list joins after the subtitles a row already has, no file twice. Kept 30 minutes, at most [MAX_ROWS] row urls. Generic: any record may opt in.
  */
 object LateSubtitles {
     private const val KEEP_MS = 30 * 60 * 1000L
@@ -47,9 +47,23 @@ object LateSubtitles {
         byUrl[url]?.takeIf { it.until > now() }?.subs
     }
 
-    /** [row] with its kept late list when it has no subtitles of its own; else [row] itself. */
+    /** [row] with its kept late list joined after its own subtitles ([joined]); else [row] itself. */
     fun join(row: Source): Source =
-        if (row.subtitles.isNotEmpty()) row else forUrl(row.url)?.let { row.copy(subtitles = it) } ?: row
+        forUrl(row.url)?.let { joined(row.subtitles, it) }?.let { row.copy(subtitles = it) } ?: row
+
+    /**
+     * A row's [own] subtitles, then the [more] files it does not have (same url once), Telugu, English, then the
+     * rest, each in its order. Null when [more] adds nothing: the row keeps its list as it is. Twin of the server's
+     * languagesLater.lateSubsFor and jsonSourceFind.subtitlesFinish (streamSchema's subtitle order).
+     */
+    fun joined(own: List<SubtitleRef>, more: List<SubtitleRef>): List<SubtitleRef>? {
+        val have = own.mapTo(HashSet()) { it.url }
+        val add = more.filter { it.url !in have }
+        if (add.isEmpty()) return null
+        return (own + add).sortedBy { rank(it) }
+    }
+
+    private fun rank(s: SubtitleRef): Int = when (s.lang) { "Telugu" -> 0; "English" -> 1; else -> 2 }
 
     /** Tests only. */
     internal fun clear() { synchronized(byUrl) { byUrl.clear() }; listeners.clear() }

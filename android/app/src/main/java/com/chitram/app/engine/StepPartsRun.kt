@@ -256,8 +256,10 @@ class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
         val look = lookup(rec, t, a.ask, a.host)
         val sourceUrl = firstText(item, fields["url"]) ?: throw Shape("no ${str(fields["url"]) ?: "url"} in a here answer")
 
-        // Subtitles: the answer's own; else (finish.subtitles.onlyWhenNone) the subtitle request on the answering host,
-        // asked now and waited for at most finish.subtitles.waitMs once the rows are built.
+        // Subtitles: the answer's own, joined by the subtitle request on the answering host (no file twice), asked now.
+        // The rows wait for it at most finish.subtitles.waitMs once they are built; with onlyWhenNone and an answer
+        // that has its own, they do not wait at all: a list already in joins now, a later one joins late (keepLate).
+        // Twin of the server's steps/4rows.js askSubtitles { late } and jsonSourceFind.subtitlesFinish.
         val own = subtitlesOf(Grammar.at(item, str(obj(fields["subtitles"])?.get("path")) ?: "subtitles"), obj(fields["subtitles"])?.get("url"),
             obj(fields["subtitles"])?.get("lang"), str(obj(fields["subtitles"])?.get("idPrefix")) ?: rec.id)
         val fin = obj(obj(src["finish"])?.get("subtitles"))
@@ -265,7 +267,8 @@ class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
         // finish.subtitles.keepLate (rev-app recheck 6): the ask runs outside this title's scope, so the rows
         // still return at waitMs, and a late answer reaches the rows through LateSubtitles.
         val keepLate = fin?.get("keepLate") == JsonPrimitive(true)
-        val asked: Deferred<List<SubtitleRef>>? = if (subReq != null && (own.isEmpty() || fin?.get("onlyWhenNone") != JsonPrimitive(true)))
+        val noWait = own.isNotEmpty() && fin?.get("onlyWhenNone") == JsonPrimitive(true)
+        val asked: Deferred<List<SubtitleRef>>? = if (subReq != null)
             (if (keepLate) LateSubtitles.scope else this).async {
                 try { subtitleRequest(http, src, subReq, t, look) } catch (e: CancellationException) { throw e } catch (e: Exception) { log("$tag subtitles failed: ${e.message}"); emptyList() }
             } else null
@@ -303,11 +306,11 @@ class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
         } ?: rec.label
         log("$tag got ${variants.size} stream(s) for ${t.tmdbId} ($label, $container, ${a.host.origin})")
         val waitMs = (fin?.get("waitMs") as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
-        val inTime = if (own.isEmpty()) asked?.let { withTimeoutOrNull(waitMs) { it.await() } } else null
-        val subtitles = own.ifEmpty { inTime.orEmpty() }
-        if (keepLate && own.isEmpty() && asked != null && inTime == null) {
+        val inTime = asked?.let { if (noWait) it.takeIf { d -> d.isCompleted }?.await() else withTimeoutOrNull(waitMs) { it.await() } }
+        val subtitles = inTime?.let { LateSubtitles.joined(own, it) } ?: own
+        if (keepLate && asked != null && inTime == null) {
             val urls = variants.map { it.first }
-            log("$tag ${t.tmdbId} subtitles: not answered within $waitMs ms; kept for the rows when they land")
+            log("$tag ${t.tmdbId} subtitles: not answered within ${if (noWait) 0 else waitMs} ms; kept for the rows when they land")
             LateSubtitles.scope.launch { LateSubtitles.landed(urls, asked.await()) }
         } else asked?.cancel()
         variants.mapIndexed { i, (url, quality) ->
