@@ -741,16 +741,23 @@ export function useHls({ videoRef, stream, onFatal, onHlsReady, onAliveNoFrame, 
         }
         // A media segment refused before the first frame (fatalPolicy.segmentRefusalGuard): the
         // row ends now, not at the fatal, the stale refresh or the 20 s switch limit.
-        const refusedLabel = refusals.onError(data, {
-          framed: firstFrame, levels: hls.levels?.length || 1, audioTracks: hls.audioTracks || [], want: wantLangRef.current,
+        const refused = refusals.onError(data, {
+          framed: firstFrame, levels: hls.levels?.length || 1, audioTracks: hls.audioTracks || [],
+          audioTrack: hls.audioTrack, want: wantLangRef.current,
         });
-        if (refusedLabel) {
-          console.info(`[switch] ${stream?.provider || 'source'} segments refused ${refusedLabel} before a frame, failing over`);
+        if (refused?.audioTrack != null) {
+          // The playing track refused its segments: the next track of the wanted language now.
+          console.info(`[switch] ${stream?.provider || 'source'} audio track ${hls.audioTrack} refused before a frame, trying track ${refused.audioTrack}`);
+          try { hls.audioTrack = refused.audioTrack; } catch { /* torn down */ }
+          return;
+        }
+        if (refused?.end) {
+          console.info(`[switch] ${stream?.provider || 'source'} segments refused ${refused.end} before a frame, failing over`);
           fellBack = true; // the row is left: no later direct verdict
           clearTimeout(frameTimer);
           stopByteWatch();
           try { hls.stopLoad(); } catch { /* torn down */ }
-          cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'segmentsRefused', reason: `segments refused ${refusedLabel}` }, hls, stream);
+          cbRef.current.onFatal?.({ fatal: true, type: 'networkError', details: 'segmentsRefused', reason: `segments refused ${refused.end}` }, hls, stream);
           return;
         }
         if (mode === 'direct' && isEarlyFailure(data, firstFrame)) {

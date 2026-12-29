@@ -130,17 +130,23 @@ export function audioSegmentFailCounter(count = AUDIO_SEGMENT_FAILS) {
 /**
  * Refused segment guard (APK PlayPolicy.segmentRefused, FailPolicy.onSegmentRefused).
  * 1322273 (2026-12-29, live web): media segments answered 403 from +1.7 s after a pick.
- * hls.js 1.7 does not retry a 4xx fragment: it raises a NON-fatal fragLoadError and moves
- * to another level, so the player waited for the fatal (+11 s), refreshed the link, and
- * left the row at the 20 s switch limit.
+ * hls.js 1.7 does not retry a 4xx video fragment: it raises a NON-fatal fragLoadError and
+ * moves to another level. A refused audio fragment it retries on the SAME track (20:16 run:
+ * the one Telugu fragment 403 at +3.6, +7.2 and +12.7 s, the other Telugu track never asked),
+ * and the last failure is fatal.
  *
- * Counts only fragLoadError with HTTP 403, 404 or 410 on a video ('main') or audio
- * fragment before the first frame. Playlists, captions, timeouts, network errors (no
- * status), 429 and 5xx never count. The row ends once nothing in it could still play:
- * every video level has refused a segment (`row.levels`, 1 when unknown), or every audio
- * track of the wanted language has (`row.want`: the language order, Telugu first; all
- * tracks when none carries it; one rendition when `row.audioTracks` is empty). A refused
- * alternate audio track, or one level of several, leaves the row to hls.js. Fires once.
+ * Counts only fragLoadError with HTTP 403, 404 or 410 on a video ('main') or audio fragment
+ * before the first frame. Playlists, captions, timeouts, network errors (no status), 429 and
+ * 5xx never count. Answers:
+ *   { end: label }      the row ends now: every video level refused (`row.levels`, 1 when
+ *                       unknown), every audio track of the wanted language refused (`row.want`,
+ *                       Telugu first; all tracks when none carries it; one rendition when
+ *                       `row.audioTracks` is empty), or a refusal hls.js made fatal (it tries
+ *                       nothing more).
+ *   { audioTrack: id }  the refused track was playing and another track of the wanted language
+ *                       is not refused yet: try that one now instead of hls.js's retries.
+ *   null                keep the row: one level of several, or a track that is not playing.
+ * Ends once.
  */
 export const SEGMENT_REFUSED_CODES = new Set([403, 404, 410]);
 
@@ -162,23 +168,28 @@ export function segmentRefusalGuard() {
       const code = Number(data?.response?.code) || 0;
       if (!SEGMENT_REFUSED_CODES.has(code)) return null;
       const frag = data?.frag;
-      const level = frag?.level ?? 0;
-      let done = false;
-      if (frag?.type === 'main') {
+      if (frag?.type !== 'main' && frag?.type !== 'audio') return null;
+      const level = frag.level ?? 0;
+      let done = Boolean(data.fatal);
+      if (frag.type === 'main') {
         main.add(level);
-        done = main.size >= Math.max(1, Number(row.levels) || 1);
-      } else if (frag?.type === 'audio') {
+        done = done || main.size >= Math.max(1, Number(row.levels) || 1);
+      } else {
         audio.add(level);
         const tracks = (Array.isArray(row.audioTracks) ? row.audioTracks : []).map((t, i) => ({ ...t, id: t?.id ?? i }));
         if (!tracks.length) done = true;
-        else {
+        else if (!done) {
           const needed = neededTracks(tracks, row.want);
-          done = needed.some((t) => t.id === level) && needed.every((t) => audio.has(t.id));
+          const playing = row.audioTrack ?? null;
+          if (!needed.some((t) => t.id === level) && level !== playing) return null;
+          const next = needed.find((t) => !audio.has(t.id));
+          if (next) return level === playing || playing == null ? { audioTrack: next.id } : null;
+          done = true;
         }
       }
       if (!done) return null;
       fired = true;
-      return `http ${code} ${frag.type}/${level}`;
+      return { end: `http ${code} ${frag.type}/${level}` };
     },
   };
 }
