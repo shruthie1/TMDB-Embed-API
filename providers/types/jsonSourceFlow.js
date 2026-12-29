@@ -30,6 +30,8 @@ const D = require('./jsonSourceDelegate');
 const STEPS = require('./jsonSourceSteps');
 // Wave 3 steps (catalogue search API, sealed bodies, last good rows).
 const W3 = () => require('./jsonSourceSearch');
+// Title signal -> { fns, on }: the one abort listener all the title's outliving sources share (onTitleEnd).
+const TITLE_END = new WeakMap();
 const hls = require('../../lib/media/hlsManifest');
 const { fromLegacy } = require('../../lib/providers/contract');
 const { scrubError } = require('../../lib/providers/secretScrub');
@@ -119,22 +121,42 @@ function create(record, opts, env) {
         return Object.assign(lim, opts.limits || {});
     }
 
+    /** fn runs when the title signal aborts; one listener per signal however many sources wait. Gives the undo. */
+    function onTitleEnd(signal, fn) {
+        let w = TITLE_END.get(signal);
+        if (!w) {
+            const fns = new Set();
+            const on = () => { TITLE_END.delete(signal); for (const f of [...fns]) f(); };
+            w = { fns, on };
+            TITLE_END.set(signal, w);
+            signal.addEventListener('abort', on, { once: true });
+        }
+        w.fns.add(fn);
+        return () => {
+            w.fns.delete(fn);
+            if (!w.fns.size && TITLE_END.get(signal) === w) { TITLE_END.delete(signal); signal.removeEventListener('abort', w.on); }
+        };
+    }
+
     /**
      * P0b A6: the title state of a source that may read on its own time limit. Until the phase cuts it, the
      * title budget still ends its reads (A12: a source done before the phase end must not hold the call past
-     * the budget); once cut, only its own limit (ms from its start) does.
+     * the budget); once cut, only its own limit (ms from its start) does. The title signal carries one listener
+     * for all its sources (onTitleEnd): a title asks every source at once, and one listener each went past
+     * the limit of 10 (MaxListenersExceededWarning, VidBolt 11 sources). release() drops this source when it ends.
      */
     function outlived(s, ms, wasCut) {
         const ctl = new AbortController();
         const own = AbortSignal.timeout(ms);
         own.addEventListener('abort', () => ctl.abort(own.reason), { once: true });
+        let release = () => {};
         if (s.signal) {
             const onTitle = () => { if (!ctl.signal.aborted && !wasCut()) ctl.abort(s.signal.reason); };
-            if (s.signal.aborted) onTitle(); else s.signal.addEventListener('abort', onTitle, { once: true });
+            if (s.signal.aborted) onTitle(); else release = onTitleEnd(s.signal, onTitle);
         }
         // A read with no limit of its own (a step read, not a master read) may take the source's own limit: a slow
         // answer is what the source outlives the phase for.
-        return { ...s, signal: ctl.signal, read: (url, o = {}) => s.read(url, { ...o, ownSignal: ctl.signal, ...(Number.isInteger(o.timeoutMs) ? {} : { timeoutMs: ms }) }) };
+        return { s: { ...s, signal: ctl.signal, read: (url, o = {}) => s.read(url, { ...o, ownSignal: ctl.signal, ...(Number.isInteger(o.timeoutMs) ? {} : { timeoutMs: ms }) }) }, release };
     }
 
     /**
@@ -1503,7 +1525,11 @@ function create(record, opts, env) {
         const pageSetOf = (value) => (ask && ask.playbackHeaders && isObj(ask.playbackHeaders[value]) ? ask.playbackHeaders[value] : s0.source.playbackHeaders);
         // more (part modes only): { at } the place of a source a part added (A5); { outliveMs } its own time limit (A6).
         const tail = async (value, cancel, done = null, more = null) => {
-            const base = more && more.outliveMs ? outlived(s0, more.outliveMs, more.wasCut || (() => false)) : s0;
+            if (!(more && more.outliveMs)) return sourceTail(s0, value, cancel, done, more);
+            const own = outlived(s0, more.outliveMs, more.wasCut || (() => false));
+            try { return await sourceTail(own.s, value, cancel, done, more); } finally { own.release(); }
+        };
+        const sourceTail = async (base, value, cancel, done, more) => {
             const sv = B.forSource(base, cancel);
             const s = sv === s0 ? { ...s0 } : sv;
             s.ev = { moved: null, id: false, lengthOk: false };   // R6-a: this source's proof

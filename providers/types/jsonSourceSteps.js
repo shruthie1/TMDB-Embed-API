@@ -273,7 +273,8 @@ const modeOwner = (m) => current().modes[m] || null;
 
 const partsOf = (s) => (s && s.run && isObj(s.run.blocks.parts) ? s.run.blocks.parts : null);
 // A record's config identity: the values, as healed now, of the config fields its source reads (named as a
-// field or seedField value, a configFields or heal.fields key, or a {config.x} / {heal.x} placeholder). A change
+// field or seedField value, a configFields or heal.fields key, or a {config.x} / {heal.x} placeholder), the
+// source itself and the heal start host (below). A change
 // since the record's last title clears its books, as a host heal does, so a late answer of a title from before
 // the change is not kept (sameConfig). A field no request reads (an admin toggle) keeps learnt pauses and lists.
 const IDENTITY = new Map();
@@ -296,12 +297,25 @@ function readFields(rec) {
     READ_FIELDS.set(rec, out);
     return out;
 }
+// What the requests read beyond config: the record's source (a record edit moves a path) and, with a heal
+// start host, the address a title starts from (a host heal that expires goes back to the listed address
+// without onHostApplied).
+const SOURCE_SUM = new WeakMap();
+function sourceSum(rec) {
+    if (!SOURCE_SUM.has(rec)) SOURCE_SUM.set(rec, require('crypto').createHash('sha256').update(JSON.stringify(rec.source)).digest('hex'));
+    return SOURCE_SUM.get(rec);
+}
+function startHostOf(s) {
+    const b = s.run && s.run.blocks;
+    if (!b || !(b.healMove || b.startHost)) return null;
+    return require('./jsonSource3').startOf(s.rec, b, s.d);
+}
 function configCheck(s) {
     const cfg = s && s.rec && s.rec.config;
     const d = s && s.d;
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg) || !d || typeof d.healValue !== 'function') return;
     let id;
-    try { id = JSON.stringify(readFields(s.rec).map((k) => [k, d.healValue(s.rec.id, k, cfg[k])])); } catch { return; }
+    try { id = JSON.stringify([readFields(s.rec).map((k) => [k, d.healValue(s.rec.id, k, cfg[k])]), sourceSum(s.rec), startHostOf(s)]); } catch { return; }
     const was = IDENTITY.get(s.rec.id);
     IDENTITY.set(s.rec.id, id);
     if (was !== undefined && was !== id) Books().clearRecord(s.rec.id);
