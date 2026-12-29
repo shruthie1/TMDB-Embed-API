@@ -32,6 +32,8 @@ test.before(async () => {
             seen.push({ method: req.method, url: req.url, body, type: req.headers['content-type'] || null });
             const m = /^\/r(\d{3})$/.exec(req.url);
             if (m) { res.writeHead(Number(m[1]), { location: '/echo' }); return res.end(); }
+            const big = /^\/big\/(\d+)$/.exec(req.url);
+            if (big) return res.end('#EXTM3U\n' + '#EXTINF:6.0,\nseg.ts\n'.repeat(Math.ceil(Number(big[1]) / 19)));
             if (req.url === '/to-http') { res.writeHead(307, { location: 'http://127.0.0.1:1/echo' }); return res.end(); }
             res.setHeader('content-type', 'application/json');
             res.end(JSON.stringify({ method: req.method, body }));
@@ -92,4 +94,16 @@ test('a plain read is unchanged: GET, no body', async () => {
     seen.length = 0;
     const r = await safe.read(`${up}/echo`, {});
     assert.deepEqual(JSON.parse(r.text), { method: 'GET', body: '' });
+});
+
+test('read: text over maxBytes fails; with cut (a playlist read) it is cut at a whole line and marked cut', async () => {
+    const MiB = 1024 * 1024;
+    await assert.rejects(safe.read(`${up}/big/${2 * MiB}`, { maxBytes: MiB, timeoutMs: 5000 }), (e) => e.code === 'ETOOBIG');
+    const whole = await safe.read(`${up}/big/${2 * MiB}`, { maxBytes: 4 * MiB, cut: true, timeoutMs: 5000 });
+    assert.equal(whole.cut, undefined);
+    assert.ok(whole.text.length > 2 * MiB - 19);
+    const cut = await safe.read(`${up}/big/${5 * MiB}`, { maxBytes: 4 * MiB, cut: true, timeoutMs: 5000 });
+    assert.equal(cut.cut, true);
+    assert.ok(cut.text.length <= 4 * MiB && cut.text.length > 4 * MiB - 64, String(cut.text.length));
+    assert.ok(cut.text.endsWith('\n') && /^(#EXTINF:6.0,|seg.ts)$/.test(cut.text.trimEnd().split('\n').pop()), 'cut at a whole line');
 });

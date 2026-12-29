@@ -15,6 +15,9 @@ const FORM_ENGINE = 2;
 const ENGINE_DEFAULTS = Object.freeze({ budgetMs: 12000, stepTimeoutMs: 10000 });
 const HEAD_BYTES = 65535;
 const TEXT_MAX = 1024 * 1024;
+// A playlist read (master, media playlist, length read): a long film's media playlist nears 1 MiB (906,121 bytes
+// recorded). Up to 4 MiB it is read whole; past that it is cut (read.cut) and its row stays without a length.
+const PLAYLIST_MAX = 4 * 1024 * 1024;
 const FILES_MAX = 40;
 const MASTERS_MAX = 8;
 const DEFAULT_STATUSES = Object.freeze({ notListed: [404], throttled: [429], expired: [] });
@@ -425,7 +428,7 @@ async function guardedFetch(url, { method = 'GET', headers = {}, signal } = {}) 
  * headers the record names (the node-fetch reader adds Accept and Accept-Encoding). Same answer shape as
  * safeFetch.read; GET or HEAD; every hop checked (address guard, https, safeFetch.nextHop credential rule).
  */
-async function plainRead(url, { headers = {}, signal, timeoutMs, bytes = false, maxBytes, method = 'GET', followRedirects, secretValues } = {}) {
+async function plainRead(url, { headers = {}, signal, timeoutMs, bytes = false, maxBytes, cut = false, method = 'GET', followRedirects, secretValues } = {}) {
     if (method !== 'GET' && method !== 'HEAD') throw Object.assign(new Error('exact headers: GET or HEAD only'), { code: 'EBADMETHOD' });
     const sf = require('../../lib/providers/safeFetch');
     const guard = require('../../lib/net/addressGuard');
@@ -453,6 +456,7 @@ async function plainRead(url, { headers = {}, signal, timeoutMs, bytes = false, 
         }
         const buf = Buffer.concat(chunks);
         if (bytes) return { status: res.status, bytes: buf.subarray(0, max), retryAfter, url: at };
+        if (buf.length > max && cut) return { status: res.status, text: sf.cutText(buf, max), retryAfter, url: at, cut: true };
         if (buf.length > max) throw Object.assign(new Error(`answer larger than ${max} bytes (${host(url)})`), { code: 'ETOOBIG' });
         return { status: res.status, text: buf.toString('utf8'), retryAfter, url: at };
     }
@@ -460,7 +464,7 @@ async function plainRead(url, { headers = {}, signal, timeoutMs, bytes = false, 
 }
 
 module.exports = {
-    ENGINE_VERSION, FORM_ENGINE, ENGINE_DEFAULTS, HEAD_BYTES, TEXT_MAX, FILES_MAX, MASTERS_MAX, DEFAULT_STATUSES, LIMIT_RANGE, clampLimit,
+    ENGINE_VERSION, FORM_ENGINE, ENGINE_DEFAULTS, HEAD_BYTES, TEXT_MAX, PLAYLIST_MAX, FILES_MAX, MASTERS_MAX, DEFAULT_STATUSES, LIMIT_RANGE, clampLimit,
     FORBIDDEN, PATH, QUALITY_WORD, isObj, blank, notListed, at, pathFor, firstOf, httpsUrl, httpsLink, str, sameNumber, sameText,
     rscText, objectAt, keepFiles, shapeError, subtitlesOf, subtitlesOf2, resolveLink, shapeTags, fileRow, heightOf, throttled,
     listedOrigins, withoutAddress, secretValue, secretValuesOf, clean, ownSecrets, carriesSecret, itemHolds, secretHostOk, checkedHeaders, fillHeaders,

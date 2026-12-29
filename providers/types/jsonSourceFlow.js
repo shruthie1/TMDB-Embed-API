@@ -41,6 +41,11 @@ const PARTS = [require('./jsonSourceOneRequest'), require('./jsonSourceFind'), r
 
 const { isObj, blank, httpsUrl } = P;
 
+// A read's size limit: bytes as asked; text TEXT_MAX; a playlist read (playlist: true) PLAYLIST_MAX, cut past it.
+const textLimit = (bytes, maxBytes, playlist) => (bytes ? { bytes: true, maxBytes } : playlist ? { maxBytes: P.PLAYLIST_MAX, cut: true } : { maxBytes: P.TEXT_MAX });
+// A cut playlist keeps its row but gives no length: no ENDLIST line stays in it (every length read needs one).
+const playlistRead = (res) => (res && res.cut === true && typeof res.text === 'string' ? { ...res, text: res.text.replace(/^#EXT-X-ENDLIST[^\n]*\n?/gm, '') } : res);
+
 
 // ---- the resolver -----------------------------------------------------------------------------
 
@@ -155,9 +160,9 @@ function create(record, opts, env) {
         s.run = B.runState(rec, blocks, d);
         s.run.on = Boolean(blocks);
         if (!profile.secrets) {
-            s.read = async (url, { headers = {}, bytes = false, maxBytes, timeoutMs } = {}) => {
+            s.read = async (url, { headers = {}, bytes = false, maxBytes, timeoutMs, playlist = false } = {}) => {
                 if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
-                return d.read(url, { signal, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(bytes ? { bytes: true, maxBytes } : { maxBytes: P.TEXT_MAX }) });
+                return playlistRead(await d.read(url, { signal, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...textLimit(bytes, maxBytes, playlist) }));
             };
             return s;
         }
@@ -167,13 +172,13 @@ function create(record, opts, env) {
         // ownSignal: a part mode's source that may outlive the title budget (P0b A6) reads on its own limit.
         // Wave 4 source.exactHeaders: a read carries only the headers the record names (deps.readExact).
         const readWith = source.exactHeaders === true && typeof d.readExact === 'function' ? d.readExact : d.read;
-        const readOnce = async (url, { method = 'GET', headers = {}, body, bytes = false, maxBytes, followRedirects, cancel, timeoutMs, ownSignal } = {}) => {
+        const readOnce = async (url, { method = 'GET', headers = {}, body, bytes = false, maxBytes, followRedirects, cancel, timeoutMs, ownSignal, playlist = false } = {}) => {
             if (!httpsUrl(url)) throw Object.assign(new Error(`refused address: https only (${label})`), { code: 'EBADSCHEME' });
             const limit = ownSignal || signal;
             try {
-                return await readWith(url, { signal: cancel ? AbortSignal.any([limit, cancel]) : limit, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
-                    ...(bytes ? { bytes: true, maxBytes } : { maxBytes: P.TEXT_MAX }), ...(secretValues.size ? { secretValues: [...secretValues] } : {}),
-                    ...(followRedirects === false ? { followRedirects: false } : {}) });
+                return playlistRead(await readWith(url, { signal: cancel ? AbortSignal.any([limit, cancel]) : limit, headers, timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : lim.stepTimeoutMs, ...(method !== 'GET' ? { method, body } : {}),
+                    ...textLimit(bytes, maxBytes, playlist), ...(secretValues.size ? { secretValues: [...secretValues] } : {}),
+                    ...(followRedirects === false ? { followRedirects: false } : {}) }));
             } catch (e) {
                 // An engine error never holds the request address (review B1): a reader may copy it in.
                 throw scrubError(P.withoutAddress(e, url), [...secretValues], { record: rec });

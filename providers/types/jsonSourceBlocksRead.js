@@ -324,7 +324,7 @@ async function inBudget(s, promise) {
 
 /** perSource: one master's length; 'mismatch' drops it, 'shorter' marks it. */
 async function lengthOf(s, item, want, headers) {   // headers: the read headers (L7)
-    const rc = await require('../../lib/media/masterRow').runtimeCheck(item.text, item.url, want, (u) => s.read(u, { headers }));
+    const rc = await require('../../lib/media/masterRow').runtimeCheck(item.text, item.url, want, (u) => s.read(u, { headers, playlist: true }));
     const verdict = rc.verdict === 'mismatch' ? lengthVerdict(s.lengthRule, rc.seconds, want) : rc.verdict;
     if (verdict === 'ok') { s.run.lengthOk = true; if (s.ev) s.ev.lengthOk = true; }
     if (verdict === 'shorter') markShorter(s, item.row, rc.seconds, want);

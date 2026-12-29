@@ -446,6 +446,50 @@ test('flow M47: a finished one-level playlist gives the row its length and sourc
     } finally { await src.close(); }
 });
 
+// A reader with safeFetch.read's size rule: text over maxBytes fails (ETOOBIG), or with cut is cut at a whole line.
+const sizeLimited = (read) => {
+    const safe = require('../lib/providers/safeFetch');
+    const r = async (url, o = {}) => {
+        const res = await read(url, o);
+        if (o.bytes || typeof res.text !== 'string' || !o.maxBytes) return res;
+        const buf = Buffer.from(res.text, 'utf8');
+        if (buf.length <= o.maxBytes) return res;
+        if (o.cut) return { ...res, text: safe.cutText(buf, o.maxBytes), cut: true };
+        throw Object.assign(new Error(`answer larger than ${o.maxBytes} bytes`), { code: 'ETOOBIG' });
+    };
+    r.fetch = read.fetch;
+    return r;
+};
+// A long media playlist of about `bytes` bytes: 6 s segments, finished (ENDLIST).
+const longPlaylist = (bytes) => {
+    const seg = (i) => `#EXTINF:6.000000,\nhttps://seg.example/long/film/part-${String(i).padStart(7, '0')}.ts\n`;
+    const n = Math.ceil(bytes / seg(0).length);
+    return { text: `#EXTM3U\n#EXT-X-TARGETDURATION:6\n${Array.from({ length: n }, (_, i) => seg(i)).join('')}#EXT-X-ENDLIST\n`, seconds: n * 6 };
+};
+test('flow M48: a playlist up to 4 MiB is read whole with its length; past 4 MiB the row stays without a length', async () => {
+    let pl = longPlaylist(1.5 * 1024 * 1024);
+    const src = await localSource((host) => (host === 'media.example' ? { body: pl.text } : answerOf([{ url: 'https://media.example/one/index.m3u8', language: 'Telugu' }])));
+    try {
+        const rec = (id) => masterRec(id, { fields: { list: 'masters', url: 'url', language: 'language', durationFrom: ['mediaPlaylist'] }, media: { mediaPlaylistRow: true } });
+        assert.ok(Buffer.byteLength(pl.text) > 1024 * 1024 && Buffer.byteLength(pl.text) < 4 * 1024 * 1024);
+        let rows = await resolveWith(rec('fx4-rows-big1'), depsOf(sizeLimited(src.read)));
+        assert.equal(rows.length, 1, 'a 1.5 MiB playlist keeps its row');
+        assert.equal(rows[0].durationSec, pl.seconds);
+        pl = longPlaylist(5 * 1024 * 1024);
+        rows = await resolveWith(rec('fx4-rows-big2'), depsOf(sizeLimited(src.read)));
+        assert.equal(rows.length, 1, 'a 5 MiB playlist keeps its row');
+        assert.ok(!(rows[0].durationSec > 0), `no length from a cut playlist (got ${rows[0].durationSec})`);
+    } finally { await src.close(); }
+});
+
+test('flow M49: a length read of a cut playlist (read.cut) is unknown, never a wrong film', async () => {
+    const tagged = require('../lib/media/masterRow');
+    const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720\nhttps://media.example/v/720.m3u8\n';
+    const part = longPlaylist(64 * 1024).text.replace('#EXT-X-ENDLIST\n', '');
+    const rc = await tagged.runtimeCheck(master, 'https://media.example/m.m3u8', 150, async () => ({ status: 200, text: part, cut: true }));
+    assert.deepEqual(rc, { verdict: 'unknown', seconds: null });
+});
+
 test('flow M20 C19: rows of one file are joined; first kept, or first with the languages in order', async () => {
     const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720\nv/720.m3u8\n';
     const list = [{ url: 'https://media.example/f/abc~x1.m3u8?t=1', language: 'Telugu' }, { url: 'https://media.example/f/abc~x2.m3u8?t=2', language: 'Tamil' },

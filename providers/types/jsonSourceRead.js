@@ -221,7 +221,7 @@ module.exports = function install(flow) {
         let r; let url = link.url;
         let rowHeaders = headers;
         // media.timeoutMs (wave 2 C7): the master read's own time limit.
-        const mt = stepKeys && stepKeys.mediaTimeoutMs ? { timeoutMs: stepKeys.mediaTimeoutMs } : {};
+        const mt = { playlist: true, ...(stepKeys && stepKeys.mediaTimeoutMs ? { timeoutMs: stepKeys.mediaTimeoutMs } : {}) };
         const baseOrigin = (() => { try { return new URL(B.hostOf(s)).origin; } catch { return null; } })();
         // hosts.relays.onlyListedOrigins (wave 2 W26): a master off the page host and the relays is read directly.
         const listed = () => { try { const o = new URL(link.url).origin; return o === baseOrigin || (found.relays || []).includes(o); } catch { return false; } };

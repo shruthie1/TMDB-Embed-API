@@ -107,7 +107,7 @@ module.exports = function install(flow) {
 
     /** A master's length under the record's length rule (the smallest variant, one read). */
     async function masterLength(s, text, url, want, headers) {
-        const rc = await tagged.runtimeCheck(text, url, want, (u) => s.read(u, { headers }));
+        const rc = await tagged.runtimeCheck(text, url, want, (u) => s.read(u, { headers, playlist: true }));
         return { ...rc, oneLevel: rc.verdict, verdict: rc.verdict === 'mismatch' ? tagged.lengthVerdict(s.lengthRule, rc.seconds, want) : rc.verdict };
     }
 
@@ -119,7 +119,7 @@ module.exports = function install(flow) {
             const url = found.links[0].url;
             const host = new URL(url).hostname;
             if (hosts.length && !hosts.includes(host)) console.log(`${s.tag} master on a new host ${host} for ${s.desc}`);
-            master = await s.read(url, { headers });
+            master = await s.read(url, { headers, playlist: true });
             // An expired link from the finder: one fresh finder answer, then stop.
             if (!s.statuses.expired.includes(master.status) || attempt === 1) break;
             console.log(`${s.tag} master ${master.status} for ${s.desc}: finder read again for a fresh link`);
