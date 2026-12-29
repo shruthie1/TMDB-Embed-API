@@ -6,6 +6,55 @@ each decision. This file carries only the things that must not be re-litigated.
 
 Do not duplicate `AGENTS.md` content here; update it there instead.
 
+## Owner requirements
+
+Read this before any plan, brief or design. Copy the rules that apply into every
+subagent brief. If code or a doc says the opposite, this list wins: fix the code
+or the doc, and tell the owner. Only the owner changes this list.
+
+**Where streams come from**
+
+- **R1. The app stands alone.** It finds and plays streams itself, with our
+  server down, also on the first start after install.
+- **R2. The web stands alone.** It finds streams through its own host. A browser
+  cannot read the source sites, so the web's host does it.
+- **R3. Our server is only the fallback** for both, used when they fail or find
+  nothing.
+- **R4. Play direct from the source.** Use a proxy only for a server proven to
+  need it. `needsProxy` is set by hand. No automatic retry through our server.
+
+**How servers are built**
+
+- **R5. One engine design, one set of records.** Server, web and app follow the
+  same records and give the same rows. No second engine and no old versions kept
+  beside it once the new one is proven.
+- **R6. A server is data.** A new server, address or setting is a record, not an
+  app update. Records ship inside the app and refresh from the network. Never
+  download code at run time.
+- **R7. Generic steps only.** A difference between servers is a setting or an
+  opt-in step. No server names in engine code.
+- **R8. NetMirror stays separate** and runs only from the app.
+
+**What viewers get**
+
+- **R9. No working server may break.** Never lose a stream, language, subtitle,
+  quality or header. Move one server at a time, with a way back.
+- **R10. Telugu first,** then favourites, then admin order, then ranking.
+  Favourites are set in admin, never by viewers.
+- **R11. A failed server falls through to the next one.**
+- **R12. Web and app change together.** Installed apps keep working.
+
+**Before you say a server is done,** answer each one with evidence, or write
+`unverified` and why:
+
+1. Does the app find and play it with our server blocked?
+2. Does the web find it with our server blocked?
+3. Does our server still give it as the fallback?
+4. Are languages, subtitles, quality and headers the same or better?
+5. Is it only a record, with no server name in engine code?
+
+A server that needs our server is not done. List it as a gap.
+
 ## Non-negotiables
 
 1. **Never lose audio or video information to save latency.**

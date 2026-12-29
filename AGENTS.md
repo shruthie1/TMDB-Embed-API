@@ -4,6 +4,10 @@ Operational context for anyone (human or agent) working in this repo. Everything
 here is MEASURED unless it says otherwise. Dates are when the measurement was
 taken; re-measure before trusting an old number.
 
+**Owner requirements R1 to R12 are in `CLAUDE.md`. Read them first, every agent.**
+The app and the web each stand alone, our server is only the fallback, and there
+is one engine design. They win over anything below.
+
 ## Running it
 
 | Piece | Port | How |

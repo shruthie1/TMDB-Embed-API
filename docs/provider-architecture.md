@@ -30,7 +30,7 @@ Evidence is static reading unless a line says measured.
 | `favourite` | `true` or `false` | Set by an admin. Lifts the provider for every viewer. Default `false` |
 | `needs` | `{tmdb, imdb, title, movie, series}` | Ids and titles it supports |
 | `hosts` | list of `{url, role}`, 10 at most | Roles: `api`, `player`, `site`, `mirror`, `candidate` |
-| `source` | map | Addresses, patterns and headers of a data type. Server only, never sent to clients |
+| `source` | map | Addresses, patterns and headers of a data type. Sent to apps that can run it (`lib/providers/clientDoc.js`). A record with private fields is not sent yet: a gap against R1 in `CLAUDE.md` |
 | `config` | map | Shipped providers: the address and path settings the code reads, listed in `lib/providers/configFields.js` |
 | `limits` | `{budgetMs, stepTimeoutMs}` for data types, `{segmentTimeoutMs}` for code providers | Clamped to safe ranges. `segmentTimeoutMs` is 5000 to 60000: the APK ignores less than 5000 |
 | `checks` | `{titleProof, runtime}` | How it proves the right film |
@@ -156,7 +156,7 @@ registry is empty; Atlantic and Silverline use the defaults.
 `jsonSourceFlow.js`. A step part is one numbered file in `steps/`. It names the record keys it owns, checks
 them, gives their settings and runs at those call points. `jsonSourceSteps.js` reads the keys from the part,
 so a new part needs no edit to a shared file. A part does nothing for a record that writes none of its keys.
-Parts run on the server only, and step code names no server (owner rule 2026-12-26: generic steps, opt-in per record).
+Parts run on the server only today. That is a gap: the app and the web must run them too (R1, R2 in `CLAUDE.md`). Step code names no server (owner rule 2026-12-26: generic steps, opt-in per record).
 
 | Part | Job |
 |---|---|
