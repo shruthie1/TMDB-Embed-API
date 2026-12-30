@@ -52,3 +52,15 @@ test('the app shipped list carries every flag, false when missing', () => {
     assert.match(line('netmirror'), /audioHalf = true\)/);
     assert.match(line('hubcloud'), /retryFirst404 = false, rankLast = false, audioHalf = false\)/);
 });
+
+test('the player flags do not change a stream stamp: a deploy that adds them keeps saved rows', () => {
+    const cv = require('../lib/providers/contentVersion');
+    const all = require('../lib/providers/records').all();
+    const flagged = all.filter((r) => ['retryFirst404', 'rankLast', 'audioHalf'].some((f) => f in r.client));
+    assert.ok(flagged.length > 0);
+    for (const r of flagged) {
+        const { retryFirst404, rankLast, audioHalf, ...client } = r.client;
+        assert.equal(cv.streamStamp(r), cv.streamStamp({ ...r, client }), r.id);
+        assert.notEqual(cv.streamStamp(r), cv.streamStamp({ ...r, client: { ...r.client, muxedTs: !r.client.muxedTs } }), `${r.id}: muxedTs still counts`);
+    }
+});
