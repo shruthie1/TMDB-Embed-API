@@ -80,7 +80,7 @@ export default function TvBar({
   // the pair's tracks yet). useNative only turns on native controls; hls.js
   // still plays the stream and fills audioTracks.
   onAddAudio, playingLanguages = null, wantLang = null,
-  sourcesPending = false, onClose, onCheckSources, checkingSources = false,
+  sourcesPending = false, onClose,
   // "Refresh sources" (useRefreshSources): first in the Server row.
   refreshSources = null,
   fit: fitIn = 'width', onSetFit,
@@ -287,13 +287,6 @@ export default function TvBar({
               <SourceLabel source={s} lead={playingLanguage} />
             </button>
           ))}
-          {sources.some(s => s.incomplete) && onCheckSources && (
-            <button type="button" className="tvbar-btn focusable" data-focus=""
-                    disabled={checkingSources} aria-busy={checkingSources || undefined}
-                    onClick={() => { onCheckSources(); rearm.current(); }}>
-              {checkingSources ? 'Checking sources…' : 'Check for more sources'}
-            </button>
-          )}
           {sourcesPending && <span className="tvbar-note">finding more…</span>}
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { fireEvent, render, cleanup } from '@testing-library/react';
-import VideoMenu, { streamCount, netmirrorNote } from '../../components/player/VideoMenu';
+import VideoMenu, { streamCount } from '../../components/player/VideoMenu';
 
 vi.mock('../../components/Icon', () => ({ default: () => null }));
 window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
@@ -11,18 +11,6 @@ describe('APK sheet wording', () => {
   it('pluralises streams', () => {
     expect(streamCount(1)).toBe('1 stream');
     expect(streamCount(3)).toBe('3 streams');
-  });
-  it('says what a NetMirror check found', () => {
-    expect(netmirrorNote(0, 0)).toBe('No NetMirror streams for this title');
-    expect(netmirrorNote(1, 4)).toBe('3 added');
-    expect(netmirrorNote(2, 2)).toBe('No new streams');
-  });
-  it('shows the check result under the Check row once checking ends', () => {
-    const nm = (i) => ({ id: `nm${i}`, label: 'NetMirror', quality: '720p', source: { id: `nm${i}`, provider: 'NetMirror', languages: ['Telugu'] } });
-    const props = { open: true, currentId: 'nm0', onCheckSources: () => {}, provider: 'NetMirror', onProvider: () => {} };
-    const view = render(<VideoMenu {...props} choices={[nm(0)]} checkingSources />);
-    view.rerender(<VideoMenu {...props} choices={[nm(0), nm(1)]} checkingSources={false} />);
-    expect(view.getByRole('menuitem', { name: 'Check for more streams' }).textContent).toContain('1 added');
   });
   it('re-tapping the playing row only closes the sheet (A2)', () => {
     const pick = vi.fn(), toggle = vi.fn();

@@ -156,13 +156,8 @@ describe('TvBar CSS contract', () => {
 });
 
 
-it('offers the same bounded source continuation on the TV browser without switching playback', () => {
-  const onCheckSources=vi.fn(),onPickSource=vi.fn();
-  const props={sources:[{id:'nm',provider:'NetMirror',incomplete:true}],onCheckSources,onPickSource};
-  let view=render(<TvBar {...props}/>);
+it('marks a row with more sources pending and offers no browser check button', () => {
+  const view=render(<TvBar sources={[{id:'nm',provider:'NetMirror',incomplete:true}]} onPickSource={vi.fn()}/>);
   expect(view.container.textContent).toContain('More sources pending');
-  fireEvent.click(view.getByRole('button',{name:'Check for more sources'}));
-  expect(onCheckSources).toHaveBeenCalledTimes(1);expect(onPickSource).not.toHaveBeenCalled();
-  view.rerender(<TvBar {...props} checkingSources/>);
-  expect(view.getByRole('button',{name:'Checking sources…'}).disabled).toBe(true);
+  expect(view.queryByRole('button',{name:/Check for more|Checking sources/})).toBeNull();
 });

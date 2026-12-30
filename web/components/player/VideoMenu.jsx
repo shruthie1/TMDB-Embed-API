@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { menuLanguages, orderMenuChoices } from '../../lib/player/menuOrder';
 import Icon from '../Icon';
 import MenuRow, { LanguageLine, languageLineText } from './MenuRow';
@@ -33,18 +33,9 @@ import { getPrefs } from '../../lib/prefs';
 /** APK PlayerVm.streamCount: "1 stream", "N streams". */
 export const streamCount = (n) => (n === 1 ? '1 stream' : `${n} streams`);
 
-/**
- * APK netmirrorCheck: what a finished NetMirror check found, so the tap is
- * never silent. `before`/`after` are NetMirror row counts around the check.
- */
-export function netmirrorNote(before, after) {
-  if (!after) return 'No NetMirror streams for this title';
-  return after > before ? `${after - before} added` : 'No new streams';
-}
-
 export default function VideoMenu({
   choices = [], currentId, currentSource = null, onPick,
-  open, onToggle, onTouch, onCheckSources, checkingSources = false,
+  open, onToggle, onTouch,
   provider: providerProp, onProvider,
   // "Refresh sources" (useRefreshSources): the list's first row.
   refresh = null,
@@ -59,14 +50,6 @@ export default function VideoMenu({
   const setProvider = controlled ? onProvider : setOwnProvider;
   const [focusLabel, setFocusLabel] = useState(null);
   useEffect(() => { if (!open) { setProvider(null); setFocusLabel(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Result line under "Check for more streams" (APK netmirrorNote).
-  const netmirrorCount = choices.filter(c => (c.source?.provider || c.label || '').toLowerCase() === 'netmirror').length;
-  const checkStart = useRef(null);
-  const [note, setNote] = useState(null);
-  useEffect(() => {
-    if (checkingSources) { checkStart.current = netmirrorCount; setNote(null); }
-    else if (checkStart.current != null) { setNote(netmirrorNote(checkStart.current, netmirrorCount)); checkStart.current = null; }
-  }, [checkingSources]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!choices.length) return null;
 
   // Name and ceiling, nothing else. The ceiling used to carry the language
@@ -99,7 +82,6 @@ export default function VideoMenu({
   const badge = selectedIndex >= 0
     ? (choices[selectedIndex]?.source?.serverLabel || labels[selectedIndex])
     : (currentSource || labels[0]);
-  const incomplete = choices.some(c => c.source?.incomplete);
   const only = false;
   // The record's group wins: a saved row or an older server may still say
   // MultiMovies. Else the row's group, else the record label ("VidRock").
@@ -107,8 +89,6 @@ export default function VideoMenu({
     || providerLabel(c.source?.provider) || c.source?.provider || c.label || 'Stream';
   const groups = new Map();
   orderMenuChoices(choices).forEach(c => { const name = providerName(c); if (!groups.has(name)) groups.set(name, []); groups.get(name).push(c); });
-  if (onCheckSources && ![...groups.keys()].some(k => k.toLowerCase() === 'netmirror')) groups.set('NetMirror', []);
-  const isNetmirror = provider?.toLowerCase() === 'netmirror';
   const providerRows = groups.get(provider) || [];
   const goBack = () => { setFocusLabel(provider); setProvider(null); };
   // At most three languages, no "+N" (lib/player/languageSummary.js, APK
@@ -168,7 +148,7 @@ export default function VideoMenu({
           )}
           {!provider && [...groups].map(([name, rows]) => (
             <MenuRow key={name} label={name} {...describe(rows)} oneLine dim={refresh?.running} selected={rows.some(c => choices.indexOf(c) === selectedIndex)}
-              onClick={() => { if (rows.length === 1 && rows[0].embed) { if (choices.indexOf(rows[0]) === selectedIndex) onToggle?.(); else onPick?.(rows[0]); } else { setFocusLabel(null); setProvider(name); if (!rows.length && name.toLowerCase() === 'netmirror') onCheckSources?.(); } }} />
+              onClick={() => { if (rows.length === 1 && rows[0].embed) { if (choices.indexOf(rows[0]) === selectedIndex) onToggle?.(); else onPick?.(rows[0]); } else { setFocusLabel(null); setProvider(name); } }} />
           ))}
           {provider && providerRows.map(c => {
             const i = choices.indexOf(c);
@@ -177,18 +157,6 @@ export default function VideoMenu({
               onClick={() => (i === selectedIndex ? onToggle?.() : onPick?.(c))} />;
           })}
           {provider && !providerRows.length && <p className="pmenu-note">No streams found in current results.</p>}
-          {(incomplete || isNetmirror) && onCheckSources && (
-            <button role="menuitem" className="pmenu-item focusable" data-focus=""
-                    disabled={checkingSources} aria-busy={checkingSources || undefined}
-                    aria-label={checkingSources ? 'Checking sources…' : 'Check for more streams'}
-                    onClick={onCheckSources}>
-              <span className="pmenu-marker" aria-hidden="true">{checkingSources && <span className="pmenu-spin" />}</span>
-              <span className="pmenu-copy">
-                <span className="pmenu-text">{checkingSources ? 'Checking sources…' : 'Check for more streams'}</span>
-                <span className="pmenu-meta">{note || 'Current playback continues'}</span>
-              </span>
-            </button>
-          )}
         </PlayerMenu>
       )}
     </div>

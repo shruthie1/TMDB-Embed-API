@@ -279,7 +279,7 @@ export default function PlayerControls({
   videoRef, hls, title, logo = null, subtitle, onClose, busy = false,
   visible = true, onReveal, onHide, onMenuChange, menuOpen = null, tv = false,
   sources = [], currentSource, currentSourceId = null, onPickSource, sourcesPending = false,
-  labels = null, onCheckSources, checkingSources = false, onPickLanguage, audioSources = sources,
+  labels = null, onPickLanguage, audioSources = sources,
   refreshSources = null,
   audioSync = null,
   subs = [], subStatus = 'loading', currentSub = null, onPickSub, subLoading = false,
@@ -728,7 +728,6 @@ export default function PlayerControls({
     <>
           <VideoMenu choices={videoList} currentId={currentSourceId}
                      currentSource={currentSource} lead={playingLanguage}
-                     onCheckSources={onCheckSources} checkingSources={checkingSources}
                      refresh={refreshSources}
                      onPick={(c) => {
                        openMenu(null);

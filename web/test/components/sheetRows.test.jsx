@@ -289,10 +289,3 @@ describe('partial NetMirror source coverage', () => {
   });
 });
 
-it('offers explicit continuation without picking a source and disables it while checking', () => {
-  const onCheckSources=vi.fn(),onPickSource=vi.fn();
-  const props={sources:[{id:'nm-1',provider:'NetMirror',masterUrl:'https://x/nm.mp4',quality:'720p',incomplete:true}],currentSourceId:'nm-1',onCheckSources,onPickSource};
-  let view=openServers(props);fireEvent.click(view.getByRole('menuitem',{name:'Check for more streams'}));
-  expect(onCheckSources).toHaveBeenCalledTimes(1);expect(onPickSource).not.toHaveBeenCalled();
-  view.unmount();view=openServers({...props,checkingSources:true});expect(view.getByRole('menuitem',{name:'Checking sources…'}).disabled).toBe(true);
-});

@@ -16,13 +16,10 @@ describe('compact provider stream list', () => {
     expect(view.getByRole('menu',{name:'Server'})).toBeTruthy();
     expect(document.activeElement.textContent).toContain('NetMirror');
   });
-  it('checks an empty provider on demand and keeps its retry action clickable',()=>{
-    const check=vi.fn();
-    const view=render(<VideoMenu open choices={[{id:'ct',label:'CastleTV',source:{provider:'CastleTV'}}]} onCheckSources={check}/>);
-    fireEvent.click(view.getByRole('menuitemradio',{name:/NetMirror/}));
-    expect(check).toHaveBeenCalledTimes(1);
-    fireEvent.click(view.getByRole('menuitem',{name:'Check for more streams'}));
-    expect(check).toHaveBeenCalledTimes(2);
+  it('lists no empty NetMirror group and no check row in the browser',()=>{
+    const view=render(<VideoMenu open choices={[{id:'ct',label:'CastleTV',source:{provider:'CastleTV'}}]}/>);
+    expect(view.queryByRole('menuitemradio',{name:/NetMirror/})).toBeNull();
+    expect(view.queryByRole('menuitem',{name:/Check for more/})).toBeNull();
   });
   it('names a group from the provider record, also when a saved row still says MultiMovies; an unknown provider keeps the row group',()=>{
     const choices=[
