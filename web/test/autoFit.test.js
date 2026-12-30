@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { normalizeFit, AUTOFIT, BarMemory, BarTracker, DEFAULT_FIT, memoryKey, safePar, resolveFit, widthCut, RATIOS, fitBox, frameVote, scanFrame, shouldSample, videoStyle } from '../lib/player/autoFit';
+import { normalizeFit, AUTOFIT, BarMemory, BarTracker, DEFAULT_FIT, memoryKey, safePar, resolveFit, RATIOS, fitBox, frameVote, scanFrame, shouldSample, videoStyle } from '../lib/player/autoFit';
 
 /**
  * Picture fit from the real picture (baked bars removed), web side.
@@ -79,7 +79,6 @@ describe('default fit (shared fixture): always Fit width on the real picture', (
     it(c.name, () => {
       const [top, bottom, left, right] = c.bars || [0, 0, 0, 0];
       const a = { stageW: c.stage[0], stageH: c.stage[1], videoW: c.video[0], videoH: c.video[1], bars: { top, bottom, left, right } };
-      expect(widthCut(a)).toBeCloseTo(c.cut, 3);
       for (const mode of [DEFAULT_FIT, 'auto']) {
         expect(resolveFit({ mode, ...a })).toBe(c.want);
         const o = fitBox({ mode, ...a });

@@ -63,13 +63,6 @@ export const DEFAULT_FIT = 'width';
  */
 export const normalizeFit = (mode) => (MODES.includes(mode) ? mode : DEFAULT_FIT);
 
-/** Share of the visible picture height that filling the width cuts. */
-export function widthCut({ stageW, stageH, videoW, videoH, bars }) {
-  if (!stageW || !stageH || !videoW || !videoH) return 0;
-  const o = fitBox({ mode: 'width', stageW, stageH, videoW, videoH, bars });
-  return o.picture.h > 0 ? (o.cut.top + o.cut.bottom) / o.picture.h : 0;
-}
-
 /** The fit a mode means here: an old 'auto' (or unknown) value is Fit width; others stay. */
 export function resolveFit({ mode }) {
   return normalizeFit(mode);
