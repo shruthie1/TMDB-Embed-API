@@ -48,6 +48,22 @@ class V126Test {
         assertSame(netmirror, HybridPair.candidate(vaplayer, listOf(vaplayer, netmirror), "Telugu", allCodecs, null))
     }
 
+    @Test fun audioHalvesComeFromTheRecordsInShippedOrder() {
+        // Castle stays first whatever order the rows arrive in (shipped record order).
+        assertSame(castle, HybridPair.candidate(vaplayer, listOf(vaplayer, netmirror, castle), "Telugu", allCodecs, null))
+        val hub = row("hubcloud-0", "hubcloud", listOf("Telugu"))
+        assertNull("not an audio half by default", HybridPair.candidate(vaplayer, listOf(vaplayer, hub), "Telugu", allCodecs, null))
+        try {
+            com.chitram.app.data.ProviderRecords.use(com.chitram.app.data.ProviderRecords.parse(kotlinx.serialization.json.Json.parseToJsonElement(
+                """[{"id":"castletv","client":{"audioHalf":false}},{"id":"hubcloud","client":{"audioHalf":true}}]""")))
+            // Castle is no longer a half; hubcloud is. netmirror ships before hubcloud, so it is preferred.
+            assertSame(hub, HybridPair.candidate(vaplayer, listOf(vaplayer, castle, hub), "Telugu", allCodecs, null))
+            assertSame(netmirror, HybridPair.candidate(vaplayer, listOf(vaplayer, hub, castle, netmirror), "Telugu", allCodecs, null))
+        } finally {
+            com.chitram.app.data.ProviderRecords.resetToShipped()
+        }
+    }
+
     @Test fun noPairWhenThePictureAlreadyHasTelugu() {
         val tel = row("mapple-0", "mapple", listOf("Telugu", "Hindi"))
         assertNull(HybridPair.candidate(tel, listOf(tel, castle), "Telugu", allCodecs, null))

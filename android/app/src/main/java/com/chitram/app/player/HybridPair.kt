@@ -40,24 +40,26 @@ object HybridPair {
      * offset correction (OFFSET_US = 0), so a short half is refused, not padded.
      */
     const val DURATION_TOLERANCE_S = 15
-    private val AUDIO_HALVES = listOf("castletv", "netmirror")
+    /** Ids whose record says `client.audioHalf`, in record order (shipped order first): the earlier one is preferred. */
+    private fun audioHalves(): List<String> = com.chitram.app.data.ProviderRecords.all().filter { it.audioHalf }.map { it.id }
     private val AUDIO_MIME = mapOf("mp4a" to "audio/mp4a-latm", "ac-3" to "audio/ac3", "ec-3" to "audio/eac3", "opus" to "audio/opus")
 
     /**
      * The Telugu (`want`) row to pair with [current], or null. Offered only when
-     * the picture has no `want` audio, the audio row is Castle or NetMirror, and
+     * the picture has no `want` audio, the audio row's record is an audio half, and
      * the device decodes both the picture's video and the audio row's audio.
      */
     fun candidate(current: Source, sources: List<Source>, want: String, codecs: CodecSupport, audioDecoders: Set<String>?): Source? {
         if (current.hybrid || current.unsupported) return null
         if (current.languages.any { Ranking.sameLanguage(it, want) }) return null
         if (!codecs.anyVariantPlays(current.videoCodec, current.codecString, current.levels)) return null
+        val halves = audioHalves()
         return sources.asSequence()
             .filter { it.id != current.id && !it.unsupported && !it.hybrid }
             .filter { !it.provider.equals(current.provider, true) }
             .filter { s -> s.languages.any { Ranking.sameLanguage(it, want) } }
             .filter { audioDecodes(it.codecString, audioDecoders) }
-            .mapNotNull { s -> AUDIO_HALVES.indexOf(s.provider.lowercase()).takeIf { it >= 0 }?.let { it to s } }
+            .mapNotNull { s -> halves.indexOf(s.provider.lowercase()).takeIf { it >= 0 }?.let { it to s } }
             .sortedBy { it.first }
             .firstOrNull()?.second
     }

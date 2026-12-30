@@ -120,7 +120,7 @@ object AddAudio {
 
     /**
      * [onDevicePath]: the on-device merge is available, so rows resolved on this
-     * device are donors too. AUDIO_HALVES (H13) does not limit these donors.
+     * device are donors too. The audioHalf records (H13) do not limit these donors.
      */
     fun donors(sources: List<Source>, language: String, current: Source?, failed: Set<String> = emptySet(), onDevicePath: Boolean = false): List<Source> {
         val rows = AudioChoice.index(sources).entries.firstOrNull { Ranking.sameLanguage(it.key, language) }?.value.orEmpty()
