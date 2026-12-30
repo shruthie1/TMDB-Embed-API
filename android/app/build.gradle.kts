@@ -23,8 +23,8 @@ android {
         applicationId = "com.chitram.app"
         minSdk = 25
         targetSdk = 35
-        versionCode = 130
-        versionName = "1.2.117"
+        versionCode = 131
+        versionName = "1.2.118"
         // A repo JSON file as a Java string literal for buildConfigField.
         fun jsonField(path: String): String = "\"" + rootProject.file(path).readText()
             .replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
