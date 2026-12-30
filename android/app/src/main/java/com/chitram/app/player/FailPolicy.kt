@@ -121,17 +121,17 @@ object FailPolicy {
     fun bytesCame(alive: Boolean, delivered: Boolean, lastBytesAt: Long, playStartedAt: Long): Boolean =
         alive || delivered || (lastBytesAt > 0 && lastBytesAt >= playStartedAt)
 
-    /** Wait before the one vidout segment retry ([segmentRetryOnce]). */
+    /** Wait before the one first-segment retry ([segmentRetryOnce]). */
     const val SEGMENT_RETRY_MS = 2_000L
 
     /**
-     * vidout only (2026-12-20 review, 1654581): a cold first segment answered 404
-     * twice, then 200 about a minute later (one measurement). Its first 404 before a
-     * frame replays the same row once after [SEGMENT_RETRY_MS]; a second 404 goes to
-     * [onSegmentRefused]. Every other provider, and vidout 403/410, fail over at once.
+     * A record with `client.retryFirst404` (2026-12-20 review, 1654581: a cold first
+     * segment answered 404 twice, then 200 about a minute later, one measurement). Its
+     * first 404 before a frame replays the same row once after [SEGMENT_RETRY_MS]; a
+     * second 404 goes to [onSegmentRefused]. Every other provider, and 403/410, fail over at once.
      */
     fun segmentRetryOnce(provider: String?, httpCode: Int?, retried: Boolean): Boolean =
-        provider.equals("vidout", ignoreCase = true) && httpCode == 404 && !retried
+        httpCode == 404 && !retried && com.chitram.app.data.ProviderRecords.get(provider)?.retryFirst404 == true
 
     /**
      * 1.2.83: a row picked by hand that fails before it really played (StallSwitch.PLAY_RESET_MS)

@@ -116,6 +116,20 @@ class ReviewFixes1220Test {
 
     // ---- vidout: one retry on a cold-segment 404 ----------------------------
 
+    @Test fun firstSegmentRetryComesFromTheRecordFlag() {
+        try {
+            val served = com.chitram.app.data.ProviderRecords.parse(kotlinx.serialization.json.Json.parseToJsonElement(
+                """[{"id":"vidout","client":{"retryFirst404":false}},{"id":"vidrock","client":{"retryFirst404":true}}]"""))
+            com.chitram.app.data.ProviderRecords.use(served)
+            assertFalse(FailPolicy.segmentRetryOnce("vidout", 404, retried = false))
+            assertTrue(FailPolicy.segmentRetryOnce("vidrock", 404, retried = false))
+            assertFalse("only once", FailPolicy.segmentRetryOnce("vidrock", 404, retried = true))
+            assertFalse(FailPolicy.segmentRetryOnce("vidrock", 403, retried = false))
+        } finally {
+            com.chitram.app.data.ProviderRecords.resetToShipped()
+        }
+    }
+
     @Test fun vidout404GetsOneRetryOthersFailOverAtOnce() {
         assertTrue(FailPolicy.segmentRetryOnce("vidout", 404, retried = false))
         assertTrue(FailPolicy.segmentRetryOnce("VIDOUT", 404, retried = false))
