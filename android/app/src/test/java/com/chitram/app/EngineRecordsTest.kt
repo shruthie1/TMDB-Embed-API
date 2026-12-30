@@ -118,20 +118,10 @@ class EngineRecordsTest {
      * clears the rows kept for it. With no `providers` list served, the record run is the shipped one.
      */
     @Test fun theRecordTheAppRunsIsInTheFingerprint() {
-        // sha256("$provider|${enabled}|${route}|${served section text, or -}|engine:${record text}").
-        fun hash(c: com.chitram.app.resolve.ResolveConfig, p: String, record: String?) = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$p|${c.enabled(p)}|${c.routeTable.providers[p]?.apk}|${c.sections[p] ?: "-"}${record?.let { "|engine:$it" } ?: ""}".toByteArray())
-            .joinToString("") { "%02x".format(it) }
         val shipped = cfg(null)
-        // An id with no record: its served section text only ("{}" for mapple here, "-" when not served).
-        assertEquals(hash(shipped, "mapple", null), shipped.fingerprint("mapple"))
-        assertEquals(hash(shipped, "fx-files", null), shipped.fingerprint("fx-files"))
-        // No providers served: the shipped records run, and the record's text joins the section.
+        // No providers served: the shipped records run, and the record's text is part of the fingerprint.
         assertEquals(com.chitram.app.resolve.ResolveConfig.engineEntries(null, null), shipped.engineEntries)
-        val entry = shipped.engineEntries.getValue("vidrift")
-        assertEquals(hash(shipped, "vidrift", entry), shipped.fingerprint("vidrift"))
-        assertTrue("the record counts", hash(shipped, "vidrift", null) != shipped.fingerprint("vidrift"))
-
+        assertTrue("the record counts", shipped.copy(engineEntries = shipped.engineEntries - "vidrift").fingerprint("vidrift") != shipped.fingerprint("vidrift"))
         val vidrift = Json.parseToJsonElement(com.chitram.app.data.ShippedEngineRecords.LIST.first { "\"id\":\"vidrift\"" in it }).jsonObject
         // Served at a version newer than the shipped records, so the served record is the one run.
         val newer = com.chitram.app.data.ShippedEngineRecords.VERSION + 1

@@ -111,6 +111,16 @@ data class NetmirrorConfig(
 )
 
 /**
+ * The served sections by name. toString shows only their names: sections carry keys
+ * (healField secrets), and a logged config must never show them.
+ */
+class ServedSections(private val map: Map<String, JsonObject> = emptyMap()) : Map<String, JsonObject> by map {
+    override fun toString(): String = "ServedSections(${map.keys.joinToString(",")})"
+    override fun equals(other: Any?): Boolean = other is Map<*, *> && map == other
+    override fun hashCode(): Int = map.hashCode()
+}
+
+/**
  * `tmdb.apiKey` (2026-12-19): the key the phone uses to ask TMDB for an IMDb id
  * when our server is down (ImdbLookup). Added by the server at serve time only.
  * toString never shows the key, so a logged config cannot leak it.
@@ -184,7 +194,7 @@ data class ResolveConfig(
     /** The `source` of each record in [engineEntries], by id (the record run, else the served entry). */
     val engineSources: Map<String, JsonObject> = SHIPPED_ENGINE_SOURCES,
     /** Every object section of the served document, by name (empty: nothing served). */
-    val sections: Map<String, JsonObject> = emptyMap(),
+    val sections: ServedSections = ServedSections(),
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
@@ -224,21 +234,78 @@ data class ResolveConfig(
     private fun route(provider: String): String? = routeTable.providers[provider]?.apk
 
     /**
-     * Changes when anything this provider runs with changes: on/off, route word, the served section
-     * text (any field, read by the app or not) and the engine record's whole text. Same document,
-     * same fingerprint.
+     * Changes when what this provider runs with changes: on/off, the route word, the engine
+     * record's text, and the value of each section field the record reads (or the built-in
+     * resolver's parsed config). A field the app does not read never counts; a bad served value
+     * counts as the shipped one, so a served document with the shipped values gives the default.
+     * Only the hash leaves this function: the input holds key values and is never kept or logged.
      */
     fun fingerprint(provider: String): String {
+        val src = engineSources[provider]
+        val used = if (src != null) readFields(provider, src) else builtInConfig(provider)?.toString() ?: "-"
         val record = engineEntries[provider]?.let { "|engine:$it" } ?: ""
-        val section = "${sections[provider] ?: "-"}$record"
-        return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${route(provider)}|$section".toByteArray())
+        return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${route(provider)}|$used$record".toByteArray())
             .joinToString("") { "%02x".format(it) }
+    }
+
+    /** The parsed config of a built-in resolver (data/ResolveConfig typed classes), or null. */
+    private fun builtInConfig(provider: String): Any? = when (provider) {
+        "mapple" -> mapple; "vaplayer" -> vaplayer; "netmirror" -> netmirror; else -> null
+    }
+
+    /**
+     * `name=value` for each section field [src] reads: secret and pair fields (`field`, `seedField`),
+     * heal.fields, configFields and `{config.<name>}` tokens; and every field of a section it names
+     * as `settings` (a hand-over catalogue page).
+     */
+    private fun readFields(id: String, src: JsonObject): String {
+        val names = sortedSetOf<String>()
+        val settings = sortedSetOf<String>()
+        fun walk(e: JsonElement?, key: String?) {
+            when (e) {
+                is JsonObject -> for ((k, v) in e) {
+                    if ((k == "fields" && key == "heal") || k == "configFields") (v as? JsonObject)?.keys?.let { names += it }
+                    walk(v, k)
+                }
+                is JsonArray -> e.forEach { walk(it, key) }
+                is JsonPrimitive -> if (e.isString) {
+                    when (key) { "field", "seedField" -> names += e.content; "settings" -> settings += e.content }
+                    CONFIG_TOKEN.findAll(e.content).forEach { names += it.groupValues[1] }
+                }
+                else -> {}
+            }
+        }
+        walk(src, null)
+        val own = names.joinToString("|") { "$it=${usedField(id, it) ?: "-"}" }
+        val pages = settings.joinToString("|") { s ->
+            val keys = (sections[s]?.keys.orEmpty() + (SHIPPED_SECTIONS[s] as? JsonObject)?.keys.orEmpty()).toSortedSet()
+            "@$s{" + keys.joinToString("|") { "$it=${usedField(s, it) ?: "-"}" } + "}"
+        }
+        return "$own$pages"
+    }
+
+    /**
+     * The value of field [field] of section [id] the app uses: the served one when present and of
+     * the shipped value's shape (a text, a number or flag, a non-empty list, an object), else the shipped one.
+     */
+    private fun usedField(id: String, field: String): JsonElement? {
+        val shipped = (SHIPPED_SECTIONS[id] as? JsonObject)?.get(field)
+        val served = sections[id]?.get(field) ?: return shipped
+        fun shape(e: JsonElement): String = when (e) {
+            is JsonObject -> "o"; is JsonArray -> "a"; is kotlinx.serialization.json.JsonNull -> "n"
+            is JsonPrimitive -> if (e.isString) "s" else "p"
+        }
+        val good = served !is kotlinx.serialization.json.JsonNull && (shipped == null || shape(served) == shape(shipped)) &&
+            !(served is JsonArray && served.isEmpty()) && !(served is JsonPrimitive && served.isString && served.content.isBlank())
+        return if (good) served else shipped
     }
 
     companion object {
         /** Owner 2026-11-22: the Telugu workhorses that resolve on the device. */
         val DEFAULT_PREWARM = setOf("mapple", "vidrift", "multimovies", "castletv", "netmirror")
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+        /** `{config.<name>...}` in a source text: the section field <name> it reads. */
+        private val CONFIG_TOKEN = Regex("\\{config\\.([A-Za-z][A-Za-z0-9]*)")
         /** The sections the APK ships with its engine records (ServedConfig reads the same text). */
         private val SHIPPED_SECTIONS: JsonObject by lazy {
             runCatching { json.parseToJsonElement(com.chitram.app.data.ShippedEngineRecords.SECTIONS) as JsonObject }.getOrDefault(JsonObject(emptyMap()))
@@ -286,7 +353,7 @@ data class ResolveConfig(
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
                 deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,
                 // `tmdb` stays out: its key lives in TmdbAuth only, so toString never shows it.
-                sections = root.filterValues { it is JsonObject }.mapValues { it.value as JsonObject } - "tmdb",
+                sections = ServedSections(root.filterValues { it is JsonObject }.mapValues { it.value as JsonObject } - "tmdb"),
             ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
         }
 

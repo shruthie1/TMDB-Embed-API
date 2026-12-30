@@ -54,7 +54,8 @@ low.m3u8
         // The app's hubcloud record reads its own base (no served seed field), so that host is warmed.
         assertTrue("hdplay4u.net" in config.hosts())
         assertTrue("hubcloud" in config.prewarm)
-        assertNotEquals(ResolveConfig().fingerprint("hubcloud"), config.fingerprint("hubcloud"))
+        // base, budgetMs and prewarm are not read by the app's hubcloud record: same fingerprint.
+        assertEquals(ResolveConfig().fingerprint("hubcloud"), config.fingerprint("hubcloud"))
         val disabled = ResolveConfig.parse("""{"hubcloud":{"enabled":false}}""")
         assertFalse(disabled.enabled("hubcloud"))
         assertFalse("https://hdplay4u.net".substringAfter("://") in disabled.hosts())

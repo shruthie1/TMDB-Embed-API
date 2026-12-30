@@ -101,18 +101,58 @@ class SettingsFromRecordsTest {
         assertFalse("hdplay4u.net" in off.hosts())
     }
 
-    // C3: the fingerprint follows the served section text.
-    @Test fun aServedSectionEditChangesThatServersFingerprintOnly() {
+    // C3: the fingerprint hashes what the app uses: record text, on/off, route, and each section field
+    // the record (or the built-in config) reads, served when good, else shipped.
+    private fun editedWeb(id: String, field: String, v: kotlinx.serialization.json.JsonElement): ResolveConfig {
         val web = Json.parseToJsonElement(webText).jsonObject
-        fun edited(id: String, field: String, v: String) = ResolveConfig.parse(JsonObject(web + (id to JsonObject(
-            ((web[id] as? JsonObject) ?: JsonObject(emptyMap())) + (field to JsonPrimitive(v))))).toString())
+        return ResolveConfig.parse(JsonObject(web + (id to JsonObject(((web[id] as? JsonObject) ?: JsonObject(emptyMap())) + (field to v)))).toString())
+    }
+    private val allIds: List<String> by lazy { (ResolveConfig().providers.keys + ResolveConfig().engineEntries.keys + ids).distinct() }
+
+    @Test fun theShippedDocumentsGiveTheDefaultFingerprintForEveryProvider() {
+        val d = ResolveConfig()
+        for ((n, c) in listOf("web" to ResolveConfig.parse(webText), "builtin" to ResolveConfig.parse(builtinText)))
+            assertEquals(n, allIds.filter { d.fingerprint(it) != c.fingerprint(it) }, emptyList<String>())
+        val web = ResolveConfig.parse(webText)
+        assertEquals("same doc, same fingerprint", allIds.map { web.fingerprint(it) }, allIds.map { ResolveConfig.parse(webText).fingerprint(it) })
+    }
+
+    @Test fun aBadServedValueLeavesTheFingerprintAtTheDefault() {
+        for (name in listOf("vidrift", "onetouchtv"))
+            for (bad in listOf("https://", "https://user:pass@bad.example", "https://bad.example/?query=1", "https://bad.example/#fragment", "https://bad.example/path"))
+                assertEquals("$name $bad", ResolveConfig().fingerprint(name), ResolveConfig.parse("""{"$name":{"bases":["$bad"]}}""").fingerprint(name))
+        // A read field of the wrong shape (castletv seed hosts as one string, an empty list) is not used: the shipped value is.
+        val d = ResolveConfig.parse(webText)
+        assertEquals(d.fingerprint("castletv"), editedWeb("castletv", "bases", JsonPrimitive("https://x.example")).fingerprint("castletv"))
+        assertEquals(d.fingerprint("castletv"), editedWeb("castletv", "bases", kotlinx.serialization.json.JsonArray(emptyList())).fingerprint("castletv"))
+        assertEquals(d.fingerprint("onetouchtv"), editedWeb("onetouchtv", "iv", JsonPrimitive(5)).fingerprint("onetouchtv"))
+    }
+
+    @Test fun anUnreadFieldChangesNothingAndAReadFieldChangesOnlyItsServer() {
         val base = ResolveConfig.parse(webText)
-        assertEquals("same doc, same fingerprint", ids.map { base.fingerprint(it) }, ids.map { ResolveConfig.parse(webText).fingerprint(it) })
-        for ((id, field) in listOf("vidrock" to "bases", "castletv" to "extra", "mapple" to "encryptEndpoint")) {
-            val e = edited(id, field, "x-" + id)
-            assertNotEquals(id, base.fingerprint(id), e.fingerprint(id))
-            for (o in ids - id) assertEquals("$id edit leaves $o", base.fingerprint(o), e.fingerprint(o))
+        for ((id, field) in listOf("vidout" to "userAgent", "vidout" to "catalogue", "vidrock" to "bases", "castletv" to "extra", "hubcloud" to "budgetMs"))
+            assertEquals("$id.$field unread", base.fingerprint(id), editedWeb(id, field, JsonPrimitive("x-$id")).fingerprint(id))
+        assertEquals("prewarm unread", base.fingerprint("castletv"), editedWeb("castletv", "prewarm", JsonPrimitive(false)).fingerprint("castletv"))
+        for ((id, field) in listOf("vidrock" to "key", "onetouchtv" to "iv", "mapple" to "encryptEndpoint")) {
+            val e = editedWeb(id, field, JsonPrimitive("abcdefghijklmnop"))
+            assertNotEquals("$id.$field read", base.fingerprint(id), e.fingerprint(id))
+            for (o in allIds - id) assertEquals("$id edit leaves $o", base.fingerprint(o), e.fingerprint(o))
         }
+        val moved = editedWeb("castletv", "bases", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("https://castle.moved.example"))))
+        assertNotEquals(base.fingerprint("castletv"), moved.fingerprint("castletv"))
+    }
+
+    @Test fun noKeyValueIsInTheConfigText() {
+        val web = Json.parseToJsonElement(webText).jsonObject
+        val keys = listOf("onetouchtv" to "key", "onetouchtv" to "iv", "vidrock" to "key", "castletv" to "keySuffix", "hubcloud" to "sealSecrets")
+            .flatMap { (id, f) -> when (val v = (web[id] as? JsonObject)?.get(f)) {
+                is kotlinx.serialization.json.JsonArray -> v.map { id + "." + f to (it as JsonPrimitive).content }
+                is JsonPrimitive -> listOf(id + "." + f to v.content)
+                else -> emptyList() } }
+        assertTrue(keys.size >= 5)
+        val c = ResolveConfig.parse(webText)
+        val text = c.toString() + com.chitram.app.resolve.ResolveConfigStore.Lease("x", c, c.fingerprint("x")).toString() + allIds.joinToString { c.fingerprint(it) }
+        for ((name, v) in keys) assertFalse(name, text.contains(v))
     }
 
     // C1: every field the typed classes held reaches the engine through ServedConfig, served first, else shipped.

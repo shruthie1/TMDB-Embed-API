@@ -27,10 +27,10 @@ class MmSelfHealingTest {
     @Test fun fingerprintIgnoresDeliveryMetadataButTracksEndpointParserAndHeaderChanges() {
         val a=ResolveConfig()
         assertEquals(a.fingerprint("vidout"),a.copy(version=999,ttlSec=60,prewarm=emptySet()).fingerprint("vidout"))
-        // Any served vidout field counts: the fingerprint hashes the served section text.
+        // The app's vidout record reads neither userAgent nor catalogue from the section: no change.
         val served=ResolveConfig.parse("""{"vidout":{"userAgent":"old-UA","catalogue":"https://old.example/hls"}}""")
-        assertNotEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"new-UA","catalogue":"https://old.example/hls"}}""").fingerprint("vidout"))
-        assertNotEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"old-UA","catalogue":"https://new.example/hls"}}""").fingerprint("vidout"))
+        assertEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"new-UA","catalogue":"https://old.example/hls"}}""").fingerprint("vidout"))
+        assertEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"old-UA","catalogue":"https://new.example/hls"}}""").fingerprint("vidout"))
         val cfg=ResolveConfig.parse("""{"vidout":{"enabled":false,"base":"https://new.example","userAgent":"new-UA","budgetMs":7000,"catalogue":"https://catalog.example/hls"}}""")
         assertFalse(cfg.enabled("vidout"));assertEquals(listOf("https://new.example"),cfg.served("vidout","base"))
         assertEquals(listOf("7000"),cfg.served("vidout","budgetMs"))
@@ -41,7 +41,8 @@ class MmSelfHealingTest {
         server.dispatcher=object: Dispatcher(){override fun dispatch(r:RecordedRequest):MockResponse {
             seen+=r.path.orEmpty()
             return when(r.path){
-                "/config" -> MockResponse().setBody("""{"vidout":{"userAgent":"new-UA"}}""")
+                // A change the app uses (the route word): vidout's unread userAgent would not count.
+                "/config" -> MockResponse().setBody("""{"vidout":{"userAgent":"new-UA"},"routes":{"vidout":{"apk":"proxy"}}}""")
                 "/old" -> MockResponse().setBody("old").setBodyDelay(3,TimeUnit.SECONDS)
                 else -> MockResponse().setBody("new")
             }

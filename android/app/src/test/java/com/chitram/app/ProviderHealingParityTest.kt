@@ -26,9 +26,11 @@ class ProviderHealingParityTest {
         // Warm-up follows what the app's engine record reads: onetouchtv's served front (heal.fields).
         // The served vidrift and onetouchtv bases are not read by the app records, so they are not warmed.
         assertTrue(c.hosts().contains("front.example"))
-        for(name in listOf("vidrift","onetouchtv","castletv"))assertNotEquals(name,ResolveConfig().fingerprint(name),c.fingerprint(name))
+        for(name in listOf("onetouchtv","castletv"))assertNotEquals(name,ResolveConfig().fingerprint(name),c.fingerprint(name))
+        // The app's vidrift record reads none of these served fields.
+        assertEquals(ResolveConfig().fingerprint("vidrift"),c.fingerprint("vidrift"))
         assertNotEquals(c.fingerprint("onetouchtv"),ResolveConfig.parse(doc.replace("\"iv\":\"1234567890123456\"","\"iv\":\"abcdefghijklmnop\"")).fingerprint("onetouchtv"))
-        assertNotEquals(c.fingerprint("vidrift"),ResolveConfig.parse(doc.replace("/v/{id}","/next/{id}")).fingerprint("vidrift"))
+        assertEquals(c.fingerprint("vidrift"),ResolveConfig.parse(doc.replace("/v/{id}","/next/{id}")).fingerprint("vidrift"))
         // Bad served values never change the record the app runs, and a non-https front is never warmed.
         val bad=ResolveConfig.parse("""{"vidrift":{"moviePath":"//bad/{id}","tvPath":"/wrong/{id}"},"onetouchtv":{"front":"http://bad.example","key":"short","iv":"short"},"castletv":{"apiVersions":{"video":"../../bad"}}}""")
         for(name in listOf("vidrift","onetouchtv","castletv"))assertEquals(name,ResolveConfig().engineEntries[name],bad.engineEntries[name])
@@ -41,6 +43,7 @@ class ProviderHealingParityTest {
                 val parsed=ResolveConfig.parse("""{"$name":{"bases":["$bad"]}}""")
                 // A bad served base never becomes a warm-up host and never changes the record the app runs.
                 assertTrue(name,parsed.hosts().none { it.contains("bad.example") })
+                assertEquals(ResolveConfig().fingerprint(name),parsed.fingerprint(name))
                 assertEquals(ResolveConfig().engineEntries[name],parsed.engineEntries[name])
             }
         }
