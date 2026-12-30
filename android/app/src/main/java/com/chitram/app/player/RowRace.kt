@@ -108,11 +108,16 @@ object RowRace {
 
     // ---- Which rows race -------------------------------------------------------
 
-    /** NetMirror and newtv are never fetched from here (CLAUDE.md rule 5); VaPlayer links are single-use. */
-    private val NEVER = Regex("netmirror|newtv|vaplayer", RegexOption.IGNORE_CASE)
+    /** newtv is never fetched from here (CLAUDE.md rule 5). */
+    private val NEWTV = Regex("newtv", RegexOption.IGNORE_CASE)
+    private val ID_SPLIT = Regex("[^a-z0-9]+")
+
+    /** A name part has a record with `client.race == false` (web twin rowNeverRaced). */
+    private fun recordNeverRaced(name: String?): Boolean =
+        name.orEmpty().lowercase().split(ID_SPLIT).any { it.isNotEmpty() && com.chitram.app.data.ProviderRecords.get(it)?.race == false }
 
     fun neverRaced(s: Source): Boolean =
-        NEVER.containsMatchIn(s.provider) || NEVER.containsMatchIn(s.onDevice.orEmpty()) ||
+        recordNeverRaced(s.provider) || recordNeverRaced(s.onDevice) || NEWTV.containsMatchIn(s.provider) || NEWTV.containsMatchIn(s.onDevice.orEmpty()) ||
             s.netmirrorCatalog != null || s.id.startsWith("netmirror-", ignoreCase = true) || s.segmentToken != null
 
     /** Host the bytes really come from: the direct url, or the upstream inside a proxy wrapper. */

@@ -69,6 +69,26 @@ class RowRaceTest {
         assertEquals(listOf("a", "b"), RowRace.hedgeRows(rows, rows[0], "Telugu", false).rows.map { it.id })
     }
 
+    @Test fun neverRacedComesFromTheRecordRaceFlag() {
+        // Shipped: netmirror and vaplayer race false; newtv, catalogue and token rows never race.
+        assertTrue(RowRace.neverRaced(row("n", "NetMirror")))
+        assertTrue(RowRace.neverRaced(row("v", "x", onDevice = "VaPlayer")))
+        assertTrue(RowRace.neverRaced(row("t", "NetmirrorNewTV")))
+        assertTrue(RowRace.neverRaced(row("p", "newtv-primevideo")))
+        assertTrue(RowRace.neverRaced(row("c", "castletv").copy(segmentToken = "tok")))
+        assertTrue(RowRace.neverRaced(row("netmirror-12", "castletv")))
+        assertFalse(RowRace.neverRaced(row("h", "hubcloud")))
+        try {
+            com.chitram.app.data.ProviderRecords.use(com.chitram.app.data.ProviderRecords.parse(kotlinx.serialization.json.Json.parseToJsonElement(
+                """[{"id":"hubcloud","client":{"race":false}},{"id":"vaplayer","client":{"race":true}}]""")))
+            assertTrue(RowRace.neverRaced(row("h", "hubcloud")))
+            assertFalse(RowRace.neverRaced(row("v", "vaplayer")))
+            assertTrue("netmirror stays off", RowRace.neverRaced(row("n", "netmirror")))
+        } finally {
+            com.chitram.app.data.ProviderRecords.resetToShipped()
+        }
+    }
+
     @Test fun oneRowPerProviderAndHostAtMostTwoBesideTheHead() {
         val rows = listOf(row("a", "castletv"), row("a2", "castletv", host = "z.example"), row("b", "hubcloud", host = "a.example"),
             row("c", "mapple"), row("d", "vidout"), row("e", "insertunit"))
