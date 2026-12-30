@@ -86,10 +86,6 @@ export function upgradeLangs(stored) {
   return old ? [...langs, 'en'] : langs;
 }
 
-export function hasPrefs() {
-  try { return Boolean(localStorage.getItem(KEY)); } catch { return false; }
-}
-
 /**
  * Stored prefs; an old `providers` field is ignored. `langs: []` is a real
  * choice (Skip): no preference, so every language counts. Nothing stored

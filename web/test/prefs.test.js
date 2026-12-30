@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from 'vitest';
-import { getPrefs, savePrefs, hasPrefs, parseLangs, prefsQuery, effectiveLangs,
+import { getPrefs, savePrefs, parseLangs, prefsQuery, effectiveLangs,
          DEFAULT_PREFS, INDIA_PROVIDERS } from '../lib/prefs';
 import { homeRows, dedupeRows } from '../lib/homeRows';
 
@@ -8,7 +8,6 @@ beforeEach(() => { localStorage.clear(); });
 
 describe('prefs', () => {
   it('starts with nothing chosen, which means all six languages, English last', () => {
-    expect(hasPrefs()).toBe(false);
     expect(getPrefs()).toEqual({ langs: [] });
     expect(effectiveLangs(getPrefs())).toEqual(['te', 'ta', 'hi', 'ml', 'kn', 'en']);
   });
@@ -16,7 +15,6 @@ describe('prefs', () => {
   it('saves in the fixed order (Telugu first), drops unknown codes, and ignores an old providers field', () => {
     // APK LanguagePrefs.saveChosen: te, ta, hi, ml, kn, en, not tap order.
     expect(savePrefs({ langs: ['hi', 'xx', 'te', 'hi'], providers: [8] })).toEqual({ langs: ['te', 'hi'] });
-    expect(hasPrefs()).toBe(true);
     expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: ['te', 'hi'], v: 2 });
     expect(getPrefs()).toEqual({ langs: ['te', 'hi'] });
     localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['ta'], providers: [8] }));
@@ -35,7 +33,7 @@ describe('prefs', () => {
 
   it('stores Skip as an empty choice that still counts as answered', () => {
     savePrefs({ langs: [] });
-    expect(hasPrefs()).toBe(true);
+    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: [], v: 2 });
     expect(getPrefs()).toEqual({ langs: [] });
     expect(effectiveLangs(getPrefs())).toEqual(DEFAULT_PREFS.langs);
     localStorage.setItem('chitram:prefs:v1', '{bad');
