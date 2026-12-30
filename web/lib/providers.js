@@ -180,6 +180,11 @@ export function rowNeverRaced(name) {
   return providerIds(name).some((id) => providerRecord(id)?.client.race === false);
 }
 
+/** True when any known id in the name says rank last (record client.rankLast). */
+export function rowRankLast(name) {
+  return providerIds(name).some((id) => providerRecord(id)?.client.rankLast === true);
+}
+
 /** Muxed rows take languages from the TS PMT tags. One exact id only. */
 export function providerMuxedTs(name) {
   return providerRecord(name)?.client.muxedTs === true;

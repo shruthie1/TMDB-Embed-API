@@ -31,7 +31,7 @@ import { preferFullLength } from './player/lengthFacts';
 import { titleKey, getSlot, hasSlot, peekSlot, putSlot, dropTitle, slotUntil, PARTIAL_CACHE_TTL_MS, STREAM_CACHE_TTL_MS } from './streamCache';
 import { clearPlaylists } from './player/playlistCache';
 import { rowThumbnails } from './player/seekThumbs';
-import { rowProviderOnWeb } from './providers';
+import { rowProviderOnWeb, rowRankLast } from './providers';
 import { liftOrder } from './player/weightedOrder';
 import { segmentTimeoutOf } from './player/segmentLimit';
 
@@ -565,6 +565,10 @@ export function compareSources(a, b) {
   if (t !== 0) return t;
   const g = langRankOrder(a) - langRankOrder(b);
   if (g !== 0) return g;
+  // A server whose record says rankLast goes after the other rows of its
+  // tier (record client.rankLast; APK Ranking.baseRank).
+  const r = (rowRankLast(a.provider) ? 1 : 0) - (rowRankLast(b.provider) ? 1 : 0);
+  if (r !== 0) return r;
   // A progressive source has no ladder and no audio menu, so within a tier
   // it loses to an HLS one of the same height.
   const p = (a.progressive ? 1 : 0) - (b.progressive ? 1 : 0);
@@ -591,8 +595,12 @@ export function rankGroup(s) {
   return [s.lengthSuspect ? 1 : 0, s.unsupported ? 1 : 0, sourceTier(s) <= 2 ? 'te' : 'other', langRankOrder(s)].join('|');
 }
 
-/** Inside Telugu, passing a better tier costs 0.5 a tier; an HLS row passed by a progressive one, 0.5. */
+/**
+ * Inside Telugu, passing a better tier costs 0.5 a tier; an HLS row passed by a progressive one, 0.5.
+ * A rankLast row never passes a row without the flag (APK Ranking.rank).
+ */
 export function rankExtraCost(row, above) {
+  if (rowRankLast(row.provider) && !rowRankLast(above.provider)) return Infinity;
   let c = 0;
   const tr = sourceTier(row);
   const ta = sourceTier(above);
