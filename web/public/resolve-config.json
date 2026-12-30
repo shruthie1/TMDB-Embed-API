@@ -298,7 +298,8 @@
       },
       "client": {
         "race": true,
-        "muxedTs": true
+        "muxedTs": true,
+        "audioHalf": true
       },
       "type": "json-source",
       "source": {
@@ -642,7 +643,8 @@
       },
       "client": {
         "race": false,
-        "muxedTs": false
+        "muxedTs": false,
+        "audioHalf": true
       }
     },
     {
@@ -1513,7 +1515,8 @@
       },
       "client": {
         "race": true,
-        "muxedTs": false
+        "muxedTs": false,
+        "retryFirst404": true
       },
       "type": "json-source",
       "source": {
@@ -2277,7 +2280,8 @@
       },
       "client": {
         "race": false,
-        "muxedTs": false
+        "muxedTs": false,
+        "rankLast": true
       }
     },
     {
@@ -2476,5 +2480,5 @@
       }
     }
   ],
-  "revision": "c99957a9ed59371f"
+  "revision": "4b4c3493e33a13cb"
 }

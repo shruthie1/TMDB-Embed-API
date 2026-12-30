@@ -31,7 +31,7 @@ const isOrder = (v) => v === null || (typeof v === 'number' && Number.isFinite(v
 const BLANK = Object.freeze({
   label: null, group: null, order: null, state: 'off',
   surfaces: { web: true, apk: true }, resolveOn: 'both',
-  needsProxy: { web: false, apk: false }, client: { race: true, muxedTs: false },
+  needsProxy: { web: false, apk: false }, client: { race: true, muxedTs: false, retryFirst404: false, rankLast: false, audioHalf: false },
   favourite: false,
 });
 
@@ -42,6 +42,11 @@ function merge(base, live) {
     const v = l[key] && typeof l[key] === 'object' ? l[key] : {};
     return { [a]: pick(v[a], isBool, base[key][a]), [b]: pick(v[b], isBool, base[key][b]) };
   };
+  // A flag missing from the base (a shipped record without it) is false.
+  const flags = (key, ...names) => {
+    const v = l[key] && typeof l[key] === 'object' ? l[key] : {};
+    return Object.fromEntries(names.map((n) => [n, pick(v[n], isBool, base[key][n] === true)]));
+  };
   return {
     id: base.id,
     label: pick(l.label, isText, base.label),
@@ -51,7 +56,8 @@ function merge(base, live) {
     surfaces: pair('surfaces', 'web', 'apk'),
     resolveOn: pick(l.resolveOn, (v) => RESOLVE_ON.has(v), base.resolveOn),
     needsProxy: pair('needsProxy', 'web', 'apk'),
-    client: pair('client', 'race', 'muxedTs'),
+    // retryFirst404, rankLast, audioHalf: optional record flags (missing means false in records.json).
+    client: { ...pair('client', 'race', 'muxedTs'), ...flags('client', 'retryFirst404', 'rankLast', 'audioHalf') },
     // Admin setting (owner 2026-12-26): its rows get the favourite lift in
     // the weighted order (lib/player/weightedOrder.js). Missing means false.
     favourite: pick(l.favourite, isBool, base.favourite),

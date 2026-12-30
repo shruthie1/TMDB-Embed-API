@@ -16,7 +16,8 @@
   },
   "client": {
    "race": true,
-   "muxedTs": true
+   "muxedTs": true,
+   "audioHalf": true
   },
   "type": "json-source",
   "source": {
@@ -360,7 +361,8 @@
   },
   "client": {
    "race": false,
-   "muxedTs": false
+   "muxedTs": false,
+   "audioHalf": true
   }
  },
  {
@@ -1231,7 +1233,8 @@
   },
   "client": {
    "race": true,
-   "muxedTs": false
+   "muxedTs": false,
+   "retryFirst404": true
   },
   "type": "json-source",
   "source": {
@@ -1995,7 +1998,8 @@
   },
   "client": {
    "race": false,
-   "muxedTs": false
+   "muxedTs": false,
+   "rankLast": true
   }
  },
  {

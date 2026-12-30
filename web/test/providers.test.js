@@ -133,6 +133,22 @@ describe('off', () => {
 });
 
 describe('bad data', () => {
+  it('reads the optional client flags: shipped value when missing or not a boolean', () => {
+    expect(providerRecord('vidout').client).toMatchObject({ retryFirst404: true, rankLast: false, audioHalf: false });
+    expect(providerRecord('vaplayer').client.rankLast).toBe(true);
+    expect(providerRecord('castletv').client.audioHalf).toBe(true);
+    expect(providerRecord('netmirror').client.audioHalf).toBe(true);
+    expect(providerRecord('hubcloud').client).toMatchObject({ retryFirst404: false, rankLast: false, audioHalf: false });
+    const map = mergeLive([
+      live('vidout', { client: { race: true, muxedTs: false } }),
+      live('vaplayer', { client: { race: false, muxedTs: false, rankLast: 'yes' } }),
+      live('hubcloud', { client: { race: true, muxedTs: false, audioHalf: true, retryFirst404: 1 } }),
+    ]);
+    expect(map.get('vidout').client.retryFirst404).toBe(true);
+    expect(map.get('vaplayer').client.rankLast).toBe(true);
+    expect(map.get('hubcloud').client).toMatchObject({ audioHalf: true, retryFirst404: false });
+  });
+
   it('keeps the shipped value for each bad or missing field', () => {
     const map = mergeLive([
       { id: 'vidrock', label: '', group: 7, state: 'maybe', surfaces: { web: 'yes' }, client: { race: 'no', muxedTs: false } },

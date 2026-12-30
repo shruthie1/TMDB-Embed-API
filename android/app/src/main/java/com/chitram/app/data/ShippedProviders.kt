@@ -13,24 +13,30 @@ data class ProviderRecord(
     val needsProxy: Boolean,
     val race: Boolean,
     val muxedTs: Boolean,
+    /** client.retryFirst404: a first segment 404 is retried once. Missing in records.json means false. */
+    val retryFirst404: Boolean = false,
+    /** client.rankLast: this server's rows rank last. Missing means false. */
+    val rankLast: Boolean = false,
+    /** client.audioHalf: a row can be one half of an audio + video pair. Missing means false. */
+    val audioHalf: Boolean = false,
 )
 
 internal object ShippedProviders {
     val LIST: List<ProviderRecord> = listOf(
-        ProviderRecord(id = "castletv", label = "CastleTV", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = true),
-        ProviderRecord(id = "netmirror", label = "NetMirror", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = false, muxedTs = false),
-        ProviderRecord(id = "hubcloud", label = "HubCloud", group = "HubCloud", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "multimovies", label = "VidBolt", group = "VidBolt", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "vidrift", label = "Vidrift", group = "Vidrift", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "vidrock", label = "VidRock", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = true),
-        ProviderRecord(id = "vidout", label = "VIDOUT", group = "VIDOUT", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "gdmirror", label = "GD mirror", group = "GD mirror", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "cineverse", label = "Cineverse", group = "Cineverse", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "onetouchtv", label = "OneTouchTV", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "showsst", label = "ShowsSt", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "mapple", label = "Mapple", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "vaplayer", label = "VaPlayer", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = false, muxedTs = false),
-        ProviderRecord(id = "atlantic", label = "Atlantic", group = "Atlantic", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
-        ProviderRecord(id = "silverline", label = "Silverline", group = "Silverline", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false),
+        ProviderRecord(id = "castletv", label = "CastleTV", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = true, retryFirst404 = false, rankLast = false, audioHalf = true),
+        ProviderRecord(id = "netmirror", label = "NetMirror", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = false, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = true),
+        ProviderRecord(id = "hubcloud", label = "HubCloud", group = "HubCloud", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "multimovies", label = "VidBolt", group = "VidBolt", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "vidrift", label = "Vidrift", group = "Vidrift", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "vidrock", label = "VidRock", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = true, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "vidout", label = "VIDOUT", group = "VIDOUT", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = true, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "gdmirror", label = "GD mirror", group = "GD mirror", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "cineverse", label = "Cineverse", group = "Cineverse", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "onetouchtv", label = "OneTouchTV", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "showsst", label = "ShowsSt", group = null, order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "mapple", label = "Mapple", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "vaplayer", label = "VaPlayer", group = null, order = null, on = true, resolveOn = "device", needsProxy = false, race = false, muxedTs = false, retryFirst404 = false, rankLast = true, audioHalf = false),
+        ProviderRecord(id = "atlantic", label = "Atlantic", group = "Atlantic", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
+        ProviderRecord(id = "silverline", label = "Silverline", group = "Silverline", order = null, on = true, resolveOn = "both", needsProxy = false, race = true, muxedTs = false, retryFirst404 = false, rankLast = false, audioHalf = false),
     )
 }

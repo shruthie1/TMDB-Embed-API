@@ -33,7 +33,7 @@ test('F5: limits are served only with client.engineLimits and a served source', 
 test('E: castletv serves the app engine 25 s and 12 s steps; the server keeps 20 s', () => {
     const c = providerList().find((p) => p.id === 'castletv');
     assert.deepEqual(c.limits, { budgetMs: 25000, stepTimeoutMs: 12000 });
-    assert.deepEqual(c.client, { race: true, muxedTs: true }, 'the opt-in is not served');
+    assert.deepEqual(c.client, { race: true, muxedTs: true, audioHalf: true }, 'the opt-in is not served');
     assert.deepEqual(records.runLimits(records.get('castletv')), { budgetMs: 20000, stepTimeoutMs: 12000 });
     const bad = publicRecord({ ...records.get('castletv'), client: { race: true, muxedTs: true, engineLimits: { budgetMs: 'x' } } });
     assert.equal(bad.limits, undefined, 'only numbers are served');

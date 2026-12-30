@@ -143,6 +143,7 @@
       "client": {
         "race": true,
         "muxedTs": true,
+        "audioHalf": true,
         "engineLimits": {
           "budgetMs": 25000,
           "stepTimeoutMs": 12000
@@ -531,7 +532,8 @@
       "routeCheckedAt": "2026-12-19",
       "client": {
         "race": false,
-        "muxedTs": false
+        "muxedTs": false,
+        "audioHalf": true
       },
       "languages": {
         "from": "stream",
@@ -1841,7 +1843,8 @@
       ],
       "client": {
         "race": true,
-        "muxedTs": false
+        "muxedTs": false,
+        "retryFirst404": true
       },
       "languages": {
         "from": "stream",
@@ -2972,7 +2975,8 @@
       "routeCheckedAt": "2026-12-19",
       "client": {
         "race": false,
-        "muxedTs": false
+        "muxedTs": false,
+        "rankLast": true
       },
       "languages": {
         "from": "stream",
