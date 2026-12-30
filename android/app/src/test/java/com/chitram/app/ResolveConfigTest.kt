@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -100,7 +101,7 @@ class ResolveConfigTest {
         assertEquals("T!BgJB", cfg.castletv.keySuffix)
         assertEquals("https://vidbolt.xyz", cfg.multimovies.bases.first())
         assertEquals("/api/resolve", cfg.multimovies.resolvePath)
-        assertTrue(cfg.routes.isEmpty())
+        assertEquals(com.chitram.app.player.RouteTable.BAKED, cfg.routeTable)
     }
 
     @Test fun vmHealFirstKeepsOrder() {
@@ -119,7 +120,10 @@ class ResolveConfigTest {
         assertEquals("T!BgJB", cfg.castletv.keySuffix)
         assertEquals("https://vidbolt.xyz", cfg.multimovies.bases.first())
         assertEquals("/api/resolve", cfg.multimovies.resolvePath)
-        assertEquals(mapOf("castletv" to "device", "vaplayer" to "device", "mapple" to "off", "multimovies" to "direct"), cfg.routes)
+        // A bad word ("fast", a bare string) keeps the baked word.
+        assertEquals(mapOf("castletv" to "device", "vaplayer" to "device", "mapple" to "off", "multimovies" to "direct", "vidrock" to "direct", "showsst" to "direct"),
+            listOf("castletv", "vaplayer", "mapple", "multimovies", "vidrock", "showsst").associateWith { cfg.routeTable.providers[it]?.apk })
+        assertFalse(cfg.enabled("mapple"))
     }
 
     @Test fun serverBuiltInFileParses() {

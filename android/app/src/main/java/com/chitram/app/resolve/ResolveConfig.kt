@@ -204,9 +204,10 @@ data class ResolveConfig(
     val vidrift: VidriftConfig = VidriftConfig(),
     val onetouchtv: OneTouchConfig = OneTouchConfig(),
     val disabled: Set<String> = emptySet(),
-    /** routes.<provider>.apk: off | direct | proxy | device. Invalid or missing entries are left out. */
-    val routes: Map<String, String> = emptyMap(),
-    /** The whole `routes` block over the baked table (DirectRoute's proxy-only decision, player/RouteTable.kt). */
+    /**
+     * The whole `routes` block over the baked table: DirectRoute's proxy-only decision and the
+     * apk word `off` in [enabled] (player/RouteTable.kt reads none as off too).
+     */
     val routeTable: com.chitram.app.player.RouteTable = com.chitram.app.player.RouteTable.BAKED,
     /**
      * On-device providers resolved when a details page opens (prewarm.md), so Play
@@ -252,8 +253,11 @@ data class ResolveConfig(
         return urls.mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.distinct()
     }
 
-    fun enabled(provider: String): Boolean = provider !in disabled && routes[provider] != "off" && providers[provider]?.on != false &&
+    fun enabled(provider: String): Boolean = provider !in disabled && route(provider) != "off" && providers[provider]?.on != false &&
         (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
+
+    /** The apk route word for [provider]: off, direct, proxy or device (served block over the baked table). */
+    private fun route(provider: String): String? = routeTable.providers[provider]?.apk
 
     fun fingerprint(provider: String): String {
         val typed: Any? = when(provider) {
@@ -265,7 +269,7 @@ data class ResolveConfig(
         // A typed section beside it still counts (the record reads served config fields).
         val record = engineEntries[provider]?.let { "engine:$it" }
         val section: Any = if (typed != null && record != null) "$typed|$record" else typed ?: record ?: "builtin"
-        return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${routes[provider]}|$section".toByteArray())
+        return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${route(provider)}|$section".toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
 
@@ -319,7 +323,6 @@ data class ResolveConfig(
                 showsst = if ((root.int("version") ?: d.version) >= 6)
                     (root["showsst"] as? JsonObject)?.let { showsst(it) } ?: d.showsst else d.showsst,
                 disabled = PREWARM_SECTIONS.filter { (root[it] as? JsonObject)?.bool("enabled") == false }.toSet(),
-                routes = (root["routes"] as? JsonObject)?.let { routes(it) } ?: d.routes,
                 routeTable = d.routeTable.merge(root["routes"] as? JsonObject),
                 // No boolean `prewarm` (absent section, field missing, a string or a number):
                 // the built-in default, never false. A config saved before the flag existed
@@ -402,13 +405,6 @@ data class ResolveConfig(
 
         private fun prewarmFlag(root: JsonObject, n: String): Boolean? =
             (root[n] as? JsonObject)?.prim("prewarm")?.takeIf { !it.isString }?.booleanOrNull
-
-        /** Spec words and the server's code words both accepted (none = off, on-device = device). */
-        private val APK_ROUTE = mapOf("off" to "off", "none" to "off", "direct" to "direct", "proxy" to "proxy", "device" to "device", "on-device" to "device")
-
-        private fun routes(o: JsonObject): Map<String, String> = o.mapNotNull { (p, v) ->
-            (v as? JsonObject)?.str("apk")?.let { APK_ROUTE[it.lowercase()] }?.let { p to it }
-        }.toMap()
 
         private fun mapple(o: JsonObject): MappleConfig {
             val d = MappleConfig()

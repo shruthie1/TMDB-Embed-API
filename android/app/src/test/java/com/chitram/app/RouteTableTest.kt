@@ -81,7 +81,7 @@ class RouteTableTest {
         assertTrue("baked vidrock row kept", DirectRoute.proxyOnly("vidrock", "https://vercetti.org/a.m3u8"))
         assertFalse("a surface word is not a route", DirectRoute.proxyOnly("castletv", "https://img1.hscow.com/a.m3u8"))
         // The old reader still gets its words: nothing is switched off.
-        assertEquals("proxy", cfg.routes["hubcloud"])
+        assertEquals("proxy", cfg.routeTable.providers["hubcloud"]?.apk)
         assertTrue(cfg.enabled("castletv"))
     }
 

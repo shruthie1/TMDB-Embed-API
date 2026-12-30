@@ -120,7 +120,7 @@ class EngineRecordsTest {
     @Test fun theRecordTheAppRunsIsInTheFingerprint() {
         // 86b1840 formula: sha256("$provider|${enabled}|${route}|$section").
         fun hash(c: com.chitram.app.resolve.ResolveConfig, p: String, section: Any) = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$p|${c.enabled(p)}|${c.routes[p]}|$section".toByteArray()).joinToString("") { "%02x".format(it) }
+            .digest("$p|${c.enabled(p)}|${c.routeTable.providers[p]?.apk}|$section".toByteArray()).joinToString("") { "%02x".format(it) }
         val shipped = cfg(null)
         // An id with no record: as before (its typed section, or "builtin").
         assertEquals(hash(shipped, "mapple", shipped.mapple), shipped.fingerprint("mapple"))
