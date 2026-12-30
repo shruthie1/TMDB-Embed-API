@@ -36,7 +36,7 @@ Evidence is static reading unless a line says measured.
 | `limits` | `{budgetMs, stepTimeoutMs}` for data types, `{segmentTimeoutMs}` for code providers | Clamped to safe ranges. `segmentTimeoutMs` is 5000 to 60000: the APK ignores less than 5000 |
 | `checks` | `{titleProof, runtime}` | How it proves the right film |
 | `languages` | `{from, mayArriveLate}` | `from`: `master`, `file`, `page`, `api` |
-| `client` | `{race, muxedTs}` | Replaces the hard-coded `NEVER_RACED` and `PMT_TAGGED` lists |
+| `client` | `{race, muxedTs, retryFirst404?, rankLast?, audioHalf?}` | How the players treat this server's rows. The last three are optional and off when missing: retry a first-segment 404 once (app), rank last, audio half of a pair (app). They stay out of the stream stamp, so saved rows survive a change |
 | `heal` | `{method, verifyTitle}` | How a moved site is found again |
 | `publicParams` | map | Decode values the app needs. Public by design, as today |
 | `secretRef` | text | Name of a server env value. The value is never stored or served |
