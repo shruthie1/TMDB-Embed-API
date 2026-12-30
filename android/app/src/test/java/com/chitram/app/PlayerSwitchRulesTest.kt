@@ -55,7 +55,7 @@ class PlayerSwitchRulesTest {
         assertEquals("a working row is cut by buffering carried from the previous row", null, shipped)
     }
 
-    // ---- NetMirror: unchangedTarget keeps the old unchangedNetmirrorRetry answers ----
+    // ---- NetMirror: unchangedTarget gives the answers of the removed NetMirror-only rule ----
 
     private val codecs = CodecSupport { _, _ -> true }
     private fun parse(row: String) = Api.json.decodeFromString(StreamsResponse.serializer(),
@@ -65,12 +65,12 @@ class PlayerSwitchRulesTest {
         val nm = Ranking.toSource(parse("""{"url":"https://vm.example/ts-proxy?url=a","provider":"NetMirror","container":"mp4",
             "directUrl":"https://bcdn.example/a.mp4","directHeaders":{"Referer":"https://r/"},"route":{"web":"proxy","apk":"direct"}}"""), 0, codecs)!!
         val playing = DirectRoute.forPlay(nm)
-        assertEquals(FailPolicy.unchangedNetmirrorRetry(playing, nm), FailPolicy.unchangedTarget(playing, nm))
+        assertTrue(FailPolicy.unchangedTarget(playing, nm))
         val old = Ranking.toSource(RawStream(url = "https://fixture/nm.m3u8", provider = "NetMirror", languages = listOf("Telugu")), 0, codecs)!!
-        for (fresh in listOf(old.copy(), old.copy(url = "https://fixture/renewed.m3u8"), old.copy(segmentToken = "t2"), old.copy(headers = mapOf("Referer" to "x"))))
-            assertEquals("$fresh", FailPolicy.unchangedNetmirrorRetry(old, fresh), FailPolicy.unchangedTarget(old, fresh))
-        // Direct both times, same direct url: old rule compared proxy-vs-direct (false); new compares proxy-vs-proxy.
-        println("[measure] direct->direct same target: old=${FailPolicy.unchangedNetmirrorRetry(playing, playing)} new=${FailPolicy.unchangedTarget(playing, playing)}")
+        for ((fresh, same) in listOf(old.copy() to true, old.copy(url = "https://fixture/renewed.m3u8") to false,
+                old.copy(segmentToken = "t2") to false, old.copy(headers = mapOf("Referer" to "x")) to false))
+            assertEquals("$fresh", same, FailPolicy.unchangedTarget(old, fresh))
+        // Direct both times, same direct url: compared proxy-vs-proxy, so the same target.
         assertTrue(FailPolicy.unchangedTarget(playing, playing))
     }
 }

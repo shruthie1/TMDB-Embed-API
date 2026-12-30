@@ -23,19 +23,11 @@ object FailPolicy {
     /**
      * A VM row of a provider whose record says `resolveOn: both` and that the device can
      * resolve has a device twin. NetMirror is `both` but never a twin: its VM row is not
-     * re-resolved on the device (unchangedNetmirrorRetry, StartRace).
+     * re-resolved on the device (unchangedTarget, StartRace).
      */
     private fun deviceTwin(provider: String): Boolean = provider != "netmirror" &&
         com.chitram.app.data.ProviderRecords.get(provider)?.resolveOn == "both" &&
         com.chitram.app.resolve.OnDeviceResolver.nameFor(provider) != null
-
-    /** A CDN timeout cannot be repaired by attaching the identical NetMirror URL again. */
-    fun unchangedNetmirrorRetry(previous: Source, fresh: Source): Boolean {
-        // A row playing direct is compared in its proxied form (DirectRoute).
-        val prev = DirectRoute.proxyOf(previous)
-        return prev.provider.equals("netmirror", true) && fresh.provider.equals("netmirror", true) &&
-            prev.url == fresh.url && prev.headers == fresh.headers && prev.segmentToken == fresh.segmentToken
-    }
 
     /**
      * multimovies-slow-rca.md fix 3: a mapple re-resolve that returned the very

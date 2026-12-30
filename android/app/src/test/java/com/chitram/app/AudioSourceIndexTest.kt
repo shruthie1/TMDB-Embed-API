@@ -33,8 +33,8 @@ class AudioSourceIndexTest {
     }
     @Test fun unchangedNetmirrorTargetAdvancesButRenewedUrlRemainsEligible() {
         val old=source("NetMirror",listOf("Telugu"))
-        assertTrue(com.chitram.app.player.FailPolicy.unchangedNetmirrorRetry(old,old.copy()))
-        assertFalse(com.chitram.app.player.FailPolicy.unchangedNetmirrorRetry(old,old.copy(url="https://fixture/renewed.m3u8")))
+        assertTrue(com.chitram.app.player.FailPolicy.unchangedTarget(old,old.copy()))
+        assertFalse(com.chitram.app.player.FailPolicy.unchangedTarget(old,old.copy(url="https://fixture/renewed.m3u8")))
         val alternative=source("Other",listOf("Telugu"))
         assertEquals(alternative,PlayPolicy.nextAlive(AudioChoice.candidates(listOf(old,alternative),"Telugu",setOf(old.id)),setOf(old.id),"Telugu",null))
     }

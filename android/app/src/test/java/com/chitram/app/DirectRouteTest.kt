@@ -155,7 +155,7 @@ class DirectRouteTest {
         val nm = Ranking.toSource(parse("""{"url":"https://vm.example/ts-proxy?url=a","provider":"NetMirror","container":"mp4",
             "directUrl":"https://bcdn.example/a.mp4","directHeaders":{"Referer":"https://r/"},"route":{"web":"proxy","apk":"direct"}}"""), 0, codecs)!!
         val playing = DirectRoute.forPlay(nm)
-        assertTrue(FailPolicy.unchangedNetmirrorRetry(playing, nm))
+        assertTrue(FailPolicy.unchangedTarget(playing, nm))
     }
 
     @Test fun logLineIsGreppable() {
