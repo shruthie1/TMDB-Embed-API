@@ -212,7 +212,7 @@ data class ResolveConfig(
     val routeTable: com.chitram.app.player.RouteTable = com.chitram.app.player.RouteTable.BAKED,
     /**
      * On-device providers resolved when a details page opens (prewarm.md), so Play
-     * reuses that work. `<provider>.prewarm` in each section; no boolean `prewarm`
+     * reuses that work. `<provider>.prewarm` in the section of each server with a record; no boolean `prewarm`
      * (field or section missing, bad type) means the built-in default.
      */
     val prewarm: Set<String> = DEFAULT_PREWARM,
@@ -281,8 +281,6 @@ data class ResolveConfig(
     companion object {
         /** Owner 2026-11-22: the Telugu workhorses that resolve on the device. */
         val DEFAULT_PREWARM = setOf("mapple", "vidrift", "multimovies", "castletv", "netmirror")
-        /** Sections that may carry `prewarm` (every on-device provider). */
-        private val PREWARM_SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidrift", "showsst", "onetouchtv", "vidout", "hubcloud")
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
         private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidout", "hubcloud", "showsst", "vidrift", "onetouchtv")
 
@@ -298,6 +296,7 @@ data class ResolveConfig(
         fun parse(text: String): ResolveConfig {
             val root = json.parseToJsonElement(text) as? JsonObject ?: return ResolveConfig()
             val d = ResolveConfig()
+            val providers = com.chitram.app.data.ProviderRecords.parse(root["providers"])
             return ResolveConfig(
                 version = root.int("version") ?: d.version,
                 ttlSec = root.long("ttlSec")?.coerceIn(60, 7 * 86400L) ?: d.ttlSec,
@@ -332,10 +331,11 @@ data class ResolveConfig(
                 // No boolean `prewarm` (absent section, field missing, a string or a number):
                 // the built-in default, never false. A config saved before the flag existed
                 // (6 h ttl) left every provider off (phone 1.2.48, 2026-11-22).
-                prewarm = PREWARM_SECTIONS.filter { n -> prewarmFlag(root, n) ?: (n in DEFAULT_PREWARM) }.toSet(),
-                prewarmExplicit = PREWARM_SECTIONS.any { prewarmFlag(root, it) != null },
+                // Read from the section of every server with a record (shipped or served).
+                prewarm = providers.keys.filter { n -> prewarmFlag(root, n) ?: (n in DEFAULT_PREWARM) }.toSet(),
+                prewarmExplicit = providers.keys.any { prewarmFlag(root, it) != null },
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
-                providers = com.chitram.app.data.ProviderRecords.parse(root["providers"]),
+                providers = providers,
                 engineEntries = engineEntries(root["providers"], root.int("version")),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
                 deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,

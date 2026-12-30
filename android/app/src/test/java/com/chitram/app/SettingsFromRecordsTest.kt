@@ -70,6 +70,15 @@ class SettingsFromRecordsTest {
         assertEquals(listOf(false, true, true), docs.values.map { it.prewarmExplicit })
     }
 
+    @Test fun aServedPrewarmFlagIsReadForEveryServerWithARecord() {
+        val web = Json.parseToJsonElement(webText).jsonObject
+        fun with(id: String, v: Boolean) = ResolveConfig.parse(JsonObject(web + (id to JsonObject(
+            ((web[id] as? JsonObject) ?: JsonObject(emptyMap())) + ("prewarm" to JsonPrimitive(v))))).toString())
+        assertTrue("vidrock" in with("vidrock", true).prewarm)
+        assertFalse("mapple" in with("mapple", false).prewarm)
+        assertFalse("no record, no prewarm", "nosuchserver" in with("nosuchserver", true).prewarm)
+    }
+
     // C2: warm-up hosts from the records; nothing the typed code warmed is lost.
     @Test fun warmUpHostsKeepEveryHostTheTypedCodeWarmed() {
         val old = listOf("mapple.fun", "vaplayer.ru", "streamdata.vaplayer.ru", "nextgencloudfabric.com", "api.hlowb.com", "vidbolt.xyz",
