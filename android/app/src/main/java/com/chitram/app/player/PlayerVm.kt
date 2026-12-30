@@ -2893,6 +2893,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         }
         // One-language master (oneAudioLanguage): the file's languages are the master's, not the one loaded.
         val master = inMaster(source)
+        // A muxed row lists two or more languages (TsAudioSwap.wanted), so it never reaches this guard.
+        if (loneTagUnproven(source.languages, master, t.groups, languageTrial ?: desiredAudio())) { fileAudio.remove(source.id); return }
         fileAudio[source.id] = fileLanguages(t.groups, tagsOnly = current?.audioTagsOnly == true).plus(master).distinctBy { Ranking.canonLang(it) ?: it.lowercase() }
         val loaded = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group ->
             (0 until group.length).filter { group.isTrackSupported(it) }.mapNotNull { i ->
@@ -3605,6 +3607,20 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             audio.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group -> (0 until group.length).mapNotNull { i ->
                 val f = group.getTrackFormat(i); Ranking.trackLanguage(f.language, if (tagsOnly) null else f.label) } }
                 .filter(AudioChoice::knownLanguage).distinctBy { it.lowercase() }
+
+        /**
+         * One file tag alone is no proof of another language (VidBolt 1322273: a lone "eng" tag on
+         * Telugu speech). True when the row lists no language, the master names none, the file has
+         * exactly one audio track and its tag is not [want]: the row stays as listed (Unknown, as on
+         * the web, whose useHls lists no muxed track under two) and the play sends no langOk.
+         * A lone tag that is [want] still counts.
+         */
+        internal fun loneTagUnproven(listed: List<String>, master: List<String>, audio: List<Tracks.Group>, want: String?): Boolean {
+            if (listed.isNotEmpty() || master.isNotEmpty()) return false
+            if (audio.filter { it.type == C.TRACK_TYPE_AUDIO }.sumOf { it.length } != 1) return false
+            val tag = fileLanguages(audio, tagsOnly = false).singleOrNull() ?: return false
+            return !Ranking.sameLanguage(tag, want)
+        }
 
         /** True when the tracks are not known yet, or a supported track is in [language]. */
         internal fun carries(audio: List<Tracks.Group>, language: String, tagsOnly: Boolean = false): Boolean {
