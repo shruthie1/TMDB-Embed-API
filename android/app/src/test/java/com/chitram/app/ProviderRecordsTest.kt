@@ -136,6 +136,25 @@ class ProviderRecordsTest {
         assertNull(served("""{"id":"multimovies","group":null}""")["multimovies"]!!.group)
     }
 
+    @Test fun clientFlagsAreReadAndAnOldServedListKeepsTheShippedValues() {
+        // An old served document has no retryFirst404, rankLast or audioHalf: the shipped values stay.
+        val old = served("""{"id":"vidout","client":{"race":true}},{"id":"vaplayer","client":{"race":false}},{"id":"castletv","client":{"race":true,"muxedTs":true}},{"id":"netmirror"}""")
+        assertTrue(old["vidout"]!!.retryFirst404)
+        assertTrue(old["vaplayer"]!!.rankLast)
+        assertTrue(old["castletv"]!!.audioHalf)
+        assertTrue(old["netmirror"]!!.audioHalf)
+        assertEquals(ProviderRecords.SHIPPED, old)
+        // A served value wins over the shipped one.
+        val now = served("""{"id":"vidout","client":{"retryFirst404":false}},{"id":"hubcloud","client":{"retryFirst404":true,"rankLast":true,"audioHalf":true}}""")
+        assertFalse(now["vidout"]!!.retryFirst404)
+        assertTrue(now["hubcloud"]!!.retryFirst404)
+        assertTrue(now["hubcloud"]!!.rankLast)
+        assertTrue(now["hubcloud"]!!.audioHalf)
+        // A bad value keeps the shipped one.
+        val bad = served("""{"id":"vaplayer","client":{"rankLast":"no","audioHalf":null,"retryFirst404":1}}""")["vaplayer"]
+        assertEquals(ProviderRecords.SHIPPED["vaplayer"], bad)
+    }
+
     @Test fun badEntriesAndListsAreSkipped() {
         assertEquals(ProviderRecords.SHIPPED, ProviderRecords.parse(null))
         assertEquals(ProviderRecords.SHIPPED, ProviderRecords.parse(Json.parseToJsonElement("""{"id":"castletv"}""")))

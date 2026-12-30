@@ -104,6 +104,9 @@ object ProviderRecords {
             needsProxy = (o["needsProxy"] as? JsonObject)?.bool("apk") ?: d.needsProxy,
             race = client?.bool("race") ?: d.race,
             muxedTs = client?.bool("muxedTs") ?: d.muxedTs,
+            retryFirst404 = client?.bool("retryFirst404") ?: d.retryFirst404,
+            rankLast = client?.bool("rankLast") ?: d.rankLast,
+            audioHalf = client?.bool("audioHalf") ?: d.audioHalf,
         )
     }
 
