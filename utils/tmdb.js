@@ -1,5 +1,5 @@
 const fetch = (...args) => import('node-fetch').then(m => m.default(...args));
-const { getTmdbApiKey } = require('./tmdbKey');
+const { getTmdbApiKey, tmdbError } = require('./tmdbKey');
 
 const cache = {
   imdbByTmdb: new Map(),
@@ -14,9 +14,11 @@ async function tmdbFetchJson(url) {
   if (!apiKey) throw new Error('TMDB_API_KEY missing');
   const sep = url.includes('?') ? '&' : '?';
   const full = `${url}${sep}api_key=${apiKey}`;
-  const res = await fetch(full, { timeout: 15000 });
+  // The error never holds `full` (its query carries the key): only safe text leaves here.
+  let res;
+  try { res = await fetch(full, { timeout: 15000 }); } catch (e) { throw tmdbError(e, apiKey); }
   if (!res.ok) throw Object.assign(new Error(`TMDB request failed ${res.status}`), { tmdbStatus: res.status });
-  return res.json();
+  try { return await res.json(); } catch (e) { throw tmdbError(e, apiKey); }
 }
 async function getExternalIds(type, tmdbId) {
   const key = `${type}:${tmdbId}`;

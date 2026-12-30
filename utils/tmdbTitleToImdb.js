@@ -64,7 +64,7 @@ async function tmdbTitleToImdbId(title, year, type) {
     const extData = await extRes.json();
     return set(extData.imdb_id || null);
   } catch (err) {
-    console.warn(`[tmdb-verify] lookup failed: ${err.message}`);
+    console.warn(`[tmdb-verify] lookup failed: ${require('./tmdbKey').tmdbSafeText(err && err.message, apiKey)}`);
     return set(null);
   }
 }

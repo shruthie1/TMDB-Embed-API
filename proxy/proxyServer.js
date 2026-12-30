@@ -596,7 +596,7 @@ function pipeUpstream(resp, res, label, stallMs = BODY_STALL_MS) {
         settled = true;
         if (err) {
             console.warn(`[${label}] upstream body failed: ${err.message}`);
-            if (!res.headersSent) res.status(502).json({ error: `upstream body failed: ${err.message}` });
+            if (!res.headersSent) res.status(502).json({ error: `upstream body failed: ${require('../lib/providers/secretScrub').scrubText(err.message)}` });
             else res.destroy(err);
         }
         // Reached only when the body never ended: an error, or a client that
@@ -815,7 +815,7 @@ function createProxyRoutes(app) {
             res.send(rewritten);
         } catch (e) {
             if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);
-            res.status(500).json({ error: e.message });
+            res.status(500).json({ error: require('../lib/providers/secretScrub').scrubText(e.message) });
         }
     });
 
@@ -1185,7 +1185,7 @@ function createProxyRoutes(app) {
             if (gone.signal.aborted) { console.log(`[proxy] client gone, upstream cancelled (ts-proxy#${reqId}, before headers)`); return; }
             if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);
             if (debug) console.log('[ts-proxy] exception', e.message);
-            if (!res.headersSent) res.status(500).json({ error: e.message });
+            if (!res.headersSent) res.status(500).json({ error: require('../lib/providers/secretScrub').scrubText(e.message) });
         }
     });
 
@@ -1209,7 +1209,7 @@ function createProxyRoutes(app) {
             pipeUpstream(resp, res, 'sub-proxy');
         } catch (e) {
             if (addressGuard.isRefusal(e)) return addressGuard.sendRefused(res);
-            res.status(500).json({ error: e.message });
+            res.status(500).json({ error: require('../lib/providers/secretScrub').scrubText(e.message) });
         }
     });
 }
