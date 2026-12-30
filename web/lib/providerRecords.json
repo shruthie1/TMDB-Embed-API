@@ -1314,7 +1314,7 @@
       ]
      },
      {
-      "match": "\\/(e|v|embed)\\/[a-z0-9]+$",
+      "match": "\\/(e|v|embed)\\/[a-z0-9]+$|\\/tt[0-9]+\\/?\\s*$",
       "in": "link",
       "then": "skip",
       "onlyFor": [
