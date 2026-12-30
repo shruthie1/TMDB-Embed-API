@@ -35,7 +35,7 @@ vi.mock('../../lib/player/useResolve', () => ({
     return {
       requestKey: 1, stream: { masterUrl: row.masterUrl }, sources: resolveState.rows || [row], currentSource: row.provider, currentSourceId: row.id,
       sourcesPending: false, morePending: false, error: null, serviceDown: false, sameNameFilm: null,
-      mergeSources: noop, replaceSource: noop, replaceSources: noop, requestedAt: 0,
+      replaceSource: noop, replaceSources: noop, requestedAt: 0,
       load: (...a) => resolveState.load?.(...a), switchSource: noop, setError: noop, stop: noop, raceVerdict: () => null,
       hedgeHeadBytes: noop, hedgeHeadFailed: noop, lateHedge: noop,
     };

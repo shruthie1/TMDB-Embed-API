@@ -399,40 +399,10 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
 
 
   /**
-   * Fold in sources fetched on demand, without disturbing what is playing.
-   *
-   * `sources` has one writer - this hook - so the settings sheet asks for a
-   * refresh rather than setting state itself. Existing entries are updated in
-   * place instead of replaced, so switching source does not reset the picker
-   * under the viewer's finger.
-   */
-  const mergeSources = useCallback((found, request) => {
-    if (!found?.length) return;
-    // Rows join under the request their job was started for. A job of an
-    // older title or episode must not add rows to this list.
-    if (request == null || request !== requestRef.current) return;
-    setSources(prev => {
-      const merged = [...prev];
-      for (const src of found) {
-        // Same identity rule as onDone (provider + url + quality). Matching on
-        // the provider NAME alone kept one row per provider, but NetMirror
-        // ships a film as several rows - one per audio language / platform -
-        // so a later row overwrote the earlier one and its language vanished.
-        const at = merged.findIndex(m => sameSource(m, src));
-        const entry = { ...src, best: bestLabel(src.variants, src.bestResolution), request };
-        if (at === -1) merged.push(entry);
-        else merged[at] = { ...merged[at], ...entry };
-      }
-      return merged;
-    });
-    setSourcesPending(false);
-  }, []);
-
-  /**
    * Put a fresh signed url on an EXISTING row, keeping its id and position.
    *
-   * mergeSources matches rows by url, so a renewed url would land as a second
-   * copy of the same server. See lib/player/staleRefresh.js.
+   * Rows are matched by url (sameSource), so a renewed url would land as a
+   * second copy of the same server. See lib/player/staleRefresh.js.
    */
   const replaceSource = useCallback((id, fresh) => {
     if (id == null || !fresh?.masterUrl) return;
@@ -550,6 +520,6 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
 
   return { requestKey, stream, sources, currentSource, currentSourceId, sourcesPending, morePending, error, serviceDown,
            sameNameFilm,
-           mergeSources, replaceSource, replaceSources, requestedAt,
+           replaceSource, replaceSources, requestedAt,
            load, switchSource, setError, stop, raceVerdict, hedgeHeadBytes, hedgeHeadFailed, lateHedge };
 }

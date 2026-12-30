@@ -411,7 +411,7 @@ export function toSource(s, i = 0) {
   const languages = Array.isArray(s.languages) ? s.languages : [];
   return {
     // Aggregate and supplemental NetMirror replies have different indexes.
-    // Identify a catalog/quality row by the same URL identity used by mergeSources.
+    // Identify a catalog/quality row by its URL identity (sameSource in useResolve).
     id: String(s.provider || '').toLowerCase() === 'netmirror'
       ? `netmirror-${encodeURIComponent(JSON.stringify([s.url, s.quality || 'Auto']))}`
       : `${s.provider || 'src'}-${i}`,

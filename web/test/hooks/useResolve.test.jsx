@@ -164,33 +164,12 @@ describe('bestLabel()', () => {
   });
 });
 
-describe('useResolve — mergeSources (late providers, e.g. NetMirror fetched on its own)', () => {
-  const nf = { provider: 'NetMirror', masterUrl: 'https://x/nf.m3u8', quality: 'Auto', languages: ['Telugu'] };
-  const pv = { provider: 'NetMirror', masterUrl: 'https://x/pv.m3u8', quality: 'Auto', languages: ['Hindi'] };
-
-  it('keeps every row of a provider that ships several (Netflix AND Prime)', () => {
-    // Matching on the provider NAME alone made the Prime row overwrite the
-    // Netflix one, so a title on two platforms showed one.
-    const api = harness();
-    act(() => api.mergeSources([nf, pv], 'movie/13/0/0'));
-    expect(api.sources.map((s) => s.masterUrl)).toEqual([nf.masterUrl, pv.masterUrl]);
-  });
-
-  it('updates a row it already has in place instead of duplicating it', () => {
-    const api = harness();
-    act(() => api.mergeSources([nf], 'movie/13/0/0'));
-    act(() => api.mergeSources([{ ...nf, languages: ['Telugu', 'Hindi'] }], 'movie/13/0/0'));
-    expect(api.sources).toHaveLength(1);
-    expect(api.sources[0].languages).toEqual(['Telugu', 'Hindi']);
-  });
-});
-
 describe('useResolve — replaceSource (an expired signed url renewed)', () => {
   it('swaps the url on the same row, keeping its id and place', () => {
     const api = harness();
     const castle = { id: 'CastleTV-0', provider: 'CastleTV', masterUrl: 'https://x/c.m3u8' };
     const otv = { id: 'OneTouchTV-11', provider: 'OneTouchTV', masterUrl: 'https://x/old.m3u8' };
-    act(() => api.mergeSources([castle, otv], 'movie/13/0/0'));
+    act(() => api.replaceSources([castle, otv], null, 'movie/13/0/0'));
     act(() => api.replaceSource('OneTouchTV-11',
       { id: 'OneTouchTV-0', provider: 'OneTouchTV', masterUrl: 'https://x/new.m3u8' }));
     expect(api.sources.map((s) => [s.id, s.masterUrl])).toEqual([
@@ -235,16 +214,6 @@ describe('useResolve — row ids stay put while the list grows', () => {
   });
 });
 
-it('NetMirror continuation appends rows, clears pending coverage, and preserves the playing file', () => {
-  const api=harness({mediaType:'tv',tmdbId:80,season:2,episode:1});
-  const mp4={id:'nm-mp4',provider:'NetMirror',masterUrl:'https://cdn/english.mp4',quality:'1080p',variants:[],incomplete:true};
-  const hls={id:'nm-hls',provider:'NetMirror',masterUrl:'https://cdn/multi.m3u8',quality:'Auto',variants:[],languages:['Telugu']};
-  act(()=>emit.fn.onDone({...mp4,sources:[mp4]}));const playing=api.stream;
-  act(()=>api.mergeSources([{...mp4,incomplete:false},hls],'tv/80/2/1'));
-  expect(api.sources.map(s=>s.masterUrl)).toEqual([mp4.masterUrl,hls.masterUrl]);expect(api.sources[0].incomplete).toBe(false);
-  expect(api.stream).toBe(playing);expect(api.currentSourceId).toBe('nm-mp4');
-});
-
 describe('useResolve — the full list still pending (784572, 2026-12-21)', () => {
   it('morePending follows the ?full=1 follow-up and resets on a new load', () => {
     const api = harness({ mediaType: 'movie', tmdbId: 79 });
@@ -279,14 +248,14 @@ describe('useResolve: rows that join later carry the request their job was start
   }
   it('a HubCloud row arriving late lends its tiles', () => {
     const { api } = tvHarness();
-    act(() => api.mergeSources([castle], 'tv/80/2/1'));
-    act(() => api.mergeSources([hub], 'tv/80/2/1'));
+    act(() => emit.fn.onDone({ ...castle, sources: [castle] }));
+    act(() => emit.fn.onMore([castle, hub]));
     const playing = api.sources.find((r) => r.id === 'castletv-0');
     expect(thumbCandidates(playing, api.sources, api.requestKey).map((c) => c.row.id)).toEqual(['hubcloud-0']);
   });
   it('after a refresh borrowing still works', () => {
     const { api } = tvHarness();
-    act(() => api.mergeSources([castle], 'tv/80/2/1'));
+    act(() => emit.fn.onDone({ ...castle, sources: [castle] }));
     act(() => api.replaceSources([castle, hub], 'castletv-0', 'tv/80/2/1'));
     expect(api.sources.every((r) => r.request === 'tv/80/2/1')).toBe(true);
     const playing = api.sources.find((r) => r.id === 'castletv-0');
@@ -294,9 +263,8 @@ describe('useResolve: rows that join later carry the request their job was start
   });
   it('a late row of the previous episode is refused', () => {
     const { api, to } = tvHarness(1);
-    act(() => api.mergeSources([castle], 'tv/80/2/1'));
+    act(() => emit.fn.onDone({ ...castle, sources: [castle] }));
     to(2);
-    act(() => api.mergeSources([hub], 'tv/80/2/1'));          // a lookup started for episode 1
     act(() => api.replaceSources([castle, hub], null, 'tv/80/2/1'));   // a refresh started for episode 1
     expect(api.requestKey).toBe('tv/80/2/2');
     expect(api.sources.some((r) => r.id === 'hubcloud-0')).toBe(false);
