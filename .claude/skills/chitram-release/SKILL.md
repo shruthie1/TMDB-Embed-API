@@ -82,19 +82,21 @@ Never run `pm2 save`: the PM2 dump belongs to the fleet.
 
 ## 6. Web (Vercel)
 
-Write down the current build first, for rollback. Then deploy:
+The project builds from the repo root (Root Directory `web`): the site's own stream
+search packs the engine. Never deploy from inside `web/`. Use a clean export, run in
+Mumbai (`bom1`; Silverline gives US addresses nothing), test, then switch the addresses.
 
 ```bash
-cd web
-vercel inspect chtrm2.vercel.app 2>&1 | grep 'Fetched deployment'     # old build
-vercel --prod --yes 2>&1 | tee /tmp/vercel-deploy.txt
-grep -Eo 'https://chtrm-[a-z0-9]+-[a-z0-9-]+\.vercel\.app' /tmp/vercel-deploy.txt | head -1
-vercel alias set <that url> chtrm2.vercel.app
-vercel inspect chtrm2.vercel.app 2>&1 | grep 'Fetched deployment'     # must name the new build
+vercel inspect chtrm2.vercel.app 2>&1 | grep 'Fetched deployment'     # old build, for rollback
+D=<empty folder>; git archive HEAD | tar -x -C $D --exclude 'android/*' --exclude 'releases/*' --exclude vercel.json --exclude '.claude/*'
+mkdir -p $D/.vercel && cp web/.vercel/project.json $D/.vercel/        # projectName must be chtrm
+cd $D && vercel deploy --prod --skip-domain --yes --regions bom1 2>&1 | tee ../vercel-deploy.txt
+grep -Eo 'chtrm-[a-z0-9]+-[a-z0-9-]+\.vercel\.app' ../vercel-deploy.txt | head -1
 ```
 
-The last stdout line of `vercel --prod` is not the URL: use the grep. `chtrm2`
-is a manual alias.
+Smoke-test that address (`x-own-streams` in the answer says who found each server), then
+alias both `chtrm2.vercel.app` and `chtrm.vercel.app` to it and inspect both. A build that
+fails in `next/font` is a one-off Google Fonts answer: run it again.
 
 ## 7. Publish the APK (owner's go-ahead)
 
