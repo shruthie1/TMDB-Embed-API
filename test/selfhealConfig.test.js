@@ -226,7 +226,7 @@ test('M5 remote host lists: https only, at most 10, netmirror.domains capped at 
 test('prewarm: /api/resolve-config passes boolean prewarm through (built-in v8 defaults), drops bad values', async () => {
     const shipped = path.join(__dirname, '..', 'routes', 'resolve-config.json');
     const snap = createConfig({ builtin: shipped }).snapshot();
-    assert.equal(snap.version, 20);
+    assert.equal(snap.version, 21);
     const on = Object.keys(snap).filter((k) => snap[k] && snap[k].prewarm === true).sort();
     assert.deepStrictEqual(on, ['castletv', 'mapple', 'multimovies', 'netmirror', 'vidrift']);
     for (const k of ['vaplayer', 'showsst', 'onetouchtv', 'vidout']) assert.strictEqual(snap[k].prewarm, false, k);
