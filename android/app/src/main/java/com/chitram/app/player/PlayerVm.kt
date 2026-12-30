@@ -1622,13 +1622,17 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         resolveJob?.cancel()
         // 1.2.54: the viewer picked this row: its re-resolve tries now, past NetMirror's own cooldown.
         val tap = s.id == manualPickId
+        // R3: an own view is re-resolved as its server row's own stream (StartRace.freshOwn), read here on Main.
+        val listNow = sources
+        val server = StartRace.ownServer(s, ownFor, listNow)
+        var own: StartRace.Companion.Fresh? = null
         resolveJob = viewModelScope.launch(if (tap) com.chitram.app.resolve.UserTap() else kotlin.coroutines.EmptyCoroutineContext) {
             val want = desiredAudio()
             val trial = languageTrial
             val dead = tried.toSet()
             // Resolver CPU work and the rank off Main (see OnDeviceResolver.launchAll).
             // A throw in the device resolve goes to the next row; it must not end the coroutine with the row stopped.
-            val (rows, fresh) = try { withContext(Dispatchers.Default) { val rows = g.onDevice.resolveAll(key, r.type, r.id, r.season, r.episode, g.codecs, want, fresh = true, title = r.title, originalLang = r.originalLang); val eligible = trial?.let { AudioChoice.candidates(rows, it, dead) } ?: rows; rows to (eligible.find { it.id == s.id } ?: Ranking.rank(eligible, want).firstOrNull { it.id !in dead }) } }
+            val (rows, fresh) = try { withContext(Dispatchers.Default) { val rows = g.onDevice.resolveAll(key, r.type, r.id, r.season, r.episode, g.codecs, want, fresh = true, title = r.title, originalLang = r.originalLang); val eligible = trial?.let { AudioChoice.candidates(rows, it, dead) } ?: rows; if (server != null) { own = StartRace.freshOwn(server, rows, listNow, r.runtimeMin); rows to own?.pick?.takeIf { p -> trial == null || AudioChoice.candidates(listOf(p), trial, dead).isNotEmpty() } } else rows to (eligible.find { it.id == s.id } ?: Ranking.rank(eligible, want).firstOrNull { it.id !in dead }) } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { android.util.Log.w("Chitram", "recover: re-resolve of ${s.provider} threw", e); if (request == r) failover("$reason, re-resolve failed", pos, why); return@launch }
             if (request != r) return@launch
@@ -1647,8 +1651,10 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (fresh.id != s.id) tried += s.id
-            // The merge runs off Main, in join order; a new title meanwhile drops it.
-            joinSources(r) { list -> Ranking.merge(list, rows, want, null) to Unit } ?: return@launch
+            // The merge runs off Main, in join order; a new title meanwhile drops it. An own view adds only unpaired rows.
+            val add = own?.add ?: rows
+            joinSources(r) { list -> Ranking.merge(list, add, want, null) to Unit } ?: return@launch
+            own?.let { ownFor = ownFor + it.own }
             play(fresh, pos)
             notice = ""
         }
@@ -1659,9 +1665,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
      * replayed the same dead URL). The device resolves it fresh first; the same target
      * again is not played, the row on screen stays. A new URL plays as a normal pick.
      */
-    private fun repickFresh(row: Source, dead: Source, language: String?) {
-        val r = request ?: return
-        val name = row.onDevice?.let { OnDeviceResolver.nameFor(it) } ?: return
+    private fun repickFresh(row: Source, dead: Source, language: String?): Boolean {
+        val r = request ?: return false
+        // R3: [row] may be a server row whose own view ([dead]) gave no answer: its device side is [dead]'s.
+        val name = StartRace.repickName(row, dead)
+        if (name == null) { silentPicks.remove(row.id); return false } // a normal pick plays it
+        val listNow = sources
+        val server = StartRace.ownServer(row, ownFor, listNow)
         val stay = current
         notice = "Reconnecting to ${label(row)}…"
         android.util.Log.i("Chitram", "[switch] ${row.provider} picked again after no answer: resolving a fresh URL first")
@@ -1672,20 +1682,35 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { android.util.Log.w("Chitram", "[switch] fresh resolve of ${row.provider} threw", e); null }
             if (request != r) return@launch
-            val fresh = rows?.find { it.id == row.id }
+            val own = server?.let { StartRace.freshOwn(it, rows.orEmpty(), listNow, r.runtimeMin) }
+            val fresh = if (server != null) own?.pick else rows?.find { it.id == row.id }
             if (fresh == null || FailPolicy.unchangedTarget(dead, fresh)) {
+                if (server != null) {
+                    // The own stream still gives nothing: the server's own stream is the fallback (R3, R11); a tap always plays.
+                    android.util.Log.i("Chitram", "[switch] ${row.provider}: own stream ${if (fresh == null) "gone" else "same target again"}; server stream instead")
+                    silentPicks.remove(row.id)
+                    ownFor[server.id]?.let { tried += it.id }
+                    manualPickId = server.id
+                    manualFallback = if (framed) current?.let { it to player.currentPosition.coerceAtLeast(0) } else null
+                    beginAskedSwitch()
+                    play(server, audioLanguage = language ?: selectedAudioLanguage)
+                    notice = "Switching to ${label(server)}…"
+                    return@launch
+                }
                 android.util.Log.i("Chitram", "[switch] ${row.provider}: ${if (fresh == null) "no fresh row" else "same target again"}; staying on ${stay?.provider}")
                 notice = "${label(row)} still gives no answer. Staying on ${stay?.let { label(it) } ?: "this server"}."
                 return@launch
             }
             silentPicks.remove(row.id)
-            joinSources(r) { list -> Ranking.merge(list, rows, want, null) to Unit } ?: return@launch
+            joinSources(r) { list -> Ranking.merge(list, own?.add ?: rows.orEmpty(), want, null) to Unit } ?: return@launch
+            own?.let { ownFor = ownFor + it.own }
             manualPickId = fresh.id
             manualFallback = if (framed) current?.let { it to player.currentPosition.coerceAtLeast(0) } else null
             beginAskedSwitch()
             play(fresh, audioLanguage = language ?: selectedAudioLanguage)
             notice = "Switching to ${label(fresh)}…"
         }
+        return true
     }
 
     /**
@@ -3453,7 +3478,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
                         return
                     }
                     val row = (pick as? PlayPolicy.Pick.Instead)?.row ?: source
-                    silentPicks[row.id]?.let { dead -> repickFresh(row, dead, language); return }
+                    silentPicks[row.id]?.let { dead -> if (repickFresh(row, dead, language)) return }
                     if (row.id != source.id) android.util.Log.i("Chitram", "[switch] ${source.provider} picked by hand is refused; playing ${row.provider}")
                     manualPickId = row.id
                     manualFallback = if (framed) current?.let { it to player.currentPosition.coerceAtLeast(0) } else null

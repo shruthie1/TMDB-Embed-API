@@ -148,4 +148,54 @@ class AppOwnRowsWinTest {
         assertEquals(listOf("v1"), first.vm.map { it.id })
         assertEquals("v2", first.backups["d2"]?.id)
     }
+
+    // ---- review round 2: N1 dead tap, N2 re-resolve ----
+
+    /** N1: a pick of v opened its own stream, which gave no answer (silentPicks[v] = the own view); the next tap must play. */
+    @Test fun aSecondTapOnASilentOwnStreamPlays() {
+        val v = row("v", "silverline", false, url = "https://vm.example/s/master.m3u8")
+        val d = row("d", "silverline", true, url = "https://cdn.example/s/master.m3u8?sig=1")
+        val list = listOf(v)
+        val own = mapOf("v" to d)
+        val dead = StartRace.ownView(v, own, emptySet(), emptySet())!!
+        // f146556 took the resolver from the tapped row only: a server row has none, so the tap did nothing.
+        assertNotNull(StartRace.repickName(v, dead))
+        assertEquals(v, StartRace.ownServer(v, own, list))
+        // The device gives the same dead target again: the server's own stream plays (the fallback).
+        val same = StartRace.freshOwn(v, listOf(d.copy(id = "device-silverline")), list)
+        assertTrue(com.chitram.app.player.FailPolicy.unchangedTarget(dead, same.pick!!))
+        val choose = vmSrc.substringAfter("silentPicks[row.id]?.let { dead ->").take(60)
+        assertTrue(choose.contains("if (repickFresh(row, dead, language)) return"))
+        val repick = body("private fun repickFresh(")
+        assertTrue(repick.contains("play(server, audioLanguage"))
+        // A new device target plays as v's own stream, under v's id.
+        val fresh = StartRace.freshOwn(v, listOf(d.copy(id = "device-silverline", url = "https://cdn.example/s/master.m3u8?sig=2")), list).pick!!
+        assertEquals("v", fresh.id)
+        assertTrue(fresh.onDevice != null)
+    }
+
+    /** N2: the own view failed, its server backup is the same file; the re-resolve plays the row that pairs with v. */
+    @Test fun aReResolvedOwnStreamPlaysItsOwnFileUnderTheRowsId() {
+        val v = row("v", "silverline", false, url = "https://cdn.example/a/master.m3u8?sig=vm")
+        val v2 = row("v2", "silverline", false, url = "https://cdn.example/b/master.m3u8?sig=vm", quality = "720p")
+        val list = listOf(v, v2)
+        val own = mapOf("v" to row("d", "silverline", true, url = "https://cdn.example/a/master.m3u8?sig=1"))
+        val playing = StartRace.ownView(v, own, emptySet(), emptySet())!!
+        assertEquals(v, StartRace.ownServer(playing, own, list))
+        // Fresh rows: another file ranked first, then v's file, then a mirror with no server row.
+        val other = row("device-silverline-b", "silverline", true, url = "https://cdn.example/b/master.m3u8?sig=2", quality = "720p")
+        val mine = row("device-silverline", "silverline", true, url = "https://cdn.example/a/master.m3u8?sig=2")
+        val mirror = row("device-silverline-m", "silverline", true, url = "https://mirror.example/m/master.m3u8", langs = listOf("Hindi"))
+        val f = StartRace.freshOwn(v, listOf(other, mine, mirror), list)
+        assertEquals("v", f.pick!!.id)
+        assertEquals(mine.url, f.pick!!.url)
+        assertEquals(mapOf("v" to mine.id, "v2" to other.id), f.own.mapValues { it.value.id })
+        assertEquals(listOf(mirror.id), f.add.map { it.id })
+        val merged = Ranking.merge(list, f.add, "Telugu")
+        assertEquals(setOf("v", "v2", mirror.id), merged.map { it.id }.toSet())
+        val rr = body("private fun reresolve(")
+        assertTrue(rr.contains("StartRace.freshOwn(server, rows, listNow, r.runtimeMin)"))
+        assertTrue(rr.contains("val add = own?.add ?: rows"))
+        assertTrue(rr.contains("ownFor = ownFor + it.own"))
+    }
 }

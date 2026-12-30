@@ -258,6 +258,30 @@ class StartRace(
         }
 
         /**
+         * The server row behind [row] when [row] is an own view (id of a listed server row with an own
+         * device stream, [own]), or [row] itself when it is that server row. Null: a plain row.
+         */
+        fun ownServer(row: Source, own: Map<String, Source>, list: List<Source>): Source? =
+            if (row.id !in own) null else list.firstOrNull { it.id == row.id && it.onDevice == null } ?: row.takeIf { it.onDevice == null }
+
+        /** The device resolver for a second tap on [row] after [dead] gave no answer: [row]'s, else (a server row and its own view) [dead]'s. */
+        fun repickName(row: Source, dead: Source): String? =
+            (row.onDevice ?: dead.onDevice)?.let { com.chitram.app.resolve.OnDeviceResolver.nameFor(it) }
+
+        /**
+         * A fresh device resolve for the own view of [server] (re-resolve, second tap). [pick]: the fresh
+         * row that pairs with [server] ([pairs]), as an own view under its id, or null (none pairs: never
+         * another file or quality). [add]: fresh rows with no listed server row (no duplicate of a paired
+         * row). [own]: the refreshed pairs.
+         */
+        data class Fresh(val pick: Source?, val add: List<Source>, val own: Map<String, Source>)
+
+        fun freshOwn(server: Source, fresh: List<Source>, list: List<Source>, runtimeMin: Int? = null): Fresh {
+            val lead = deviceLeads(list.filter { it.onDevice == null }, fresh, vmShown = true, runtimeMin = runtimeMin)
+            return Fresh(lead.own[server.id]?.let { richer(it, server, runtimeMin).copy(id = server.id) }, lead.device, lead.own)
+        }
+
+        /**
          * R3 at the moment a row is opened (PlayerVm.play, the hedge's probes): a VM row with an own
          * device stream ([own]) that has not failed ([tried]; [twinTried]: the device side of its
          * server already failed this title) plays the device stream, with the richer facts of the
