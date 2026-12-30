@@ -203,6 +203,7 @@ data class ResolveConfig(
     val showsst: ShowsstConfig = ShowsstConfig(),
     val vidrift: VidriftConfig = VidriftConfig(),
     val onetouchtv: OneTouchConfig = OneTouchConfig(),
+    /** Every section of the served document that says `enabled:false`, whatever its name. */
     val disabled: Set<String> = emptySet(),
     /**
      * The whole `routes` block over the baked table: DirectRoute's proxy-only decision and the
@@ -253,8 +254,12 @@ data class ResolveConfig(
         return urls.mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.distinct()
     }
 
-    fun enabled(provider: String): Boolean = provider !in disabled && route(provider) != "off" && providers[provider]?.on != false &&
-        (provider != "vidout" || vidout.enabled) && (provider != "hubcloud" || hubcloud.enabled)
+    /**
+     * On/off: the record (`providers[p].on`), the apk route word `off`, and a section `enabled:false`.
+     * The section read stays: a server that retired a provider sends `{enabled:false}` and no
+     * `providers` entry (clientDoc.js configDoc), so this app's shipped record would stay on.
+     */
+    fun enabled(provider: String): Boolean = provider !in disabled && route(provider) != "off" && providers[provider]?.on != false
 
     /** The apk route word for [provider]: off, direct, proxy or device (served block over the baked table). */
     private fun route(provider: String): String? = routeTable.providers[provider]?.apk
@@ -322,7 +327,7 @@ data class ResolveConfig(
                 // sections remain backwards compatible with old/offline config.
                 showsst = if ((root.int("version") ?: d.version) >= 6)
                     (root["showsst"] as? JsonObject)?.let { showsst(it) } ?: d.showsst else d.showsst,
-                disabled = PREWARM_SECTIONS.filter { (root[it] as? JsonObject)?.bool("enabled") == false }.toSet(),
+                disabled = root.filterValues { (it as? JsonObject)?.bool("enabled") == false }.keys,
                 routeTable = d.routeTable.merge(root["routes"] as? JsonObject),
                 // No boolean `prewarm` (absent section, field missing, a string or a number):
                 // the built-in default, never false. A config saved before the flag existed

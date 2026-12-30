@@ -44,7 +44,7 @@ class SettingsFromRecordsTest {
     // C4: on/off for the shipped doc and the static copy; a section `enabled:false` still turns a provider off.
     @Test fun onOffIsTheSameForTheShippedDocAndTheStaticCopy() {
         for ((n, c) in docs) assertEquals(n, emptyList<String>(), ids.filter { !c.enabled(it) })
-        for (p in typedTen) {
+        for (p in ids) {
             assertFalse("$p section off", ResolveConfig.parse("""{"version":20,"$p":{"enabled":false}}""").enabled(p))
             assertTrue("$p section on", ResolveConfig.parse("""{"version":20,"$p":{"enabled":true}}""").enabled(p))
         }
