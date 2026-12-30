@@ -364,7 +364,8 @@ data class ResolveConfig(
                 engineSources = sourcesOf(runs),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
                 deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,
-                sections = root.filterValues { it is JsonObject }.mapValues { it.value as JsonObject },
+                // `tmdb` stays out: its key lives in TmdbAuth only, so toString never shows it.
+                sections = root.filterValues { it is JsonObject }.mapValues { it.value as JsonObject } - "tmdb",
             ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
         }
 
