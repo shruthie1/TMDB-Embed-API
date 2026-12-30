@@ -393,7 +393,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         // Phased parts: a page session plus phased asks runs whole in PhasedRun.
         if (versionOf(source) >= 3 && PhasedParts.runs(source)) return PhasedRun.of(client, deps).resolve(rec, t, onLate, onHealed)
         // Step parts: a source whose rows are built from its answer runs whole in StepPartsRun.
-        if (versionOf(source) >= 3 && StepParts.runs(source)) return StepPartsRun(client, deps).resolve(rec, t)
+        if (versionOf(source) >= 3 && StepParts.runs(source)) return StepPartsRun(client).resolve(rec, t)
         // Engine defaults, then source.budgetMs / stepTimeoutMs, then record limits (SourceSpec.limits).
         val budget = rec.limits.budgetMs
         val step = rec.limits.stepTimeoutMs
@@ -2310,7 +2310,6 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
         private val FALLBACK_ID = Regex("^[A-Za-z0-9._-]{1,40}$")
         private val QUALITY_WORD = Regex("^(2160|1440|1080|720|480|360)$")
         private val NON_ASCII = Regex("[^\\x00-\\x7f]+")
-        private val NAME_TOKEN = Regex("""\{([^{}]*)\}""")
 
         // Spec 3.4 address guard for engine records (fix brief R4): Node lib/net/addressGuard.js
         // isPublicAddress, range for range. A code resolver's own guard is unchanged.
@@ -2407,7 +2406,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
                 each(pk["item"], "item")
                 eachOf(pk["episodes"] as? JsonObject)
             }
-            return ts.flatMap { t -> NAME_TOKEN.findAll(t).map { it.groupValues[1] } }.toSet()
+            return ts.flatMap { t -> TOKEN.findAll(t).map { it.groupValues[1] } }.toSet()
         }
         private const val MAX_REDIRECTS = 5
         private val ARRAY_INDEX = Regex("^(0|[1-9][0-9]{0,9})$")
@@ -2612,7 +2611,6 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
             is JsonArray -> v.joinToString(",") { if (it is JsonNull) "" else jsString(it) }
             is JsonObject -> "[object Object]"
         }
-        private fun jsStringOrNull(v: JsonElement?): String? = if (v == null || v is JsonNull) null else jsString(v)
 
         private fun jsNumberText(raw: String): String = raw.toDoubleOrNull()?.takeIf { it.isFinite() }?.let(Grammar::jsNumber) ?: raw
 

@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * here answer gives the rows. A later ask that fails is skipped. With noRowsError 'firstSource'
  * only the first ask's failure is the run's failure.
  */
-class StepPartsRun(client: OkHttpClient, private val deps: EngineDeps) {
+class StepPartsRun(client: OkHttpClient) {
     /** The engine guard (https, public address); media reads cut at the bound, not refused. */
     private val base = JsonSourceEngine.guarded(client, cutBodies = true)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }

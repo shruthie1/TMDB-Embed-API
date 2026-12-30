@@ -24,7 +24,6 @@ class WasmModule private constructor(
     private val memMaxPages: Int,
     private val globalInit: LongArray,
     private val exports: Map<String, Int>, // name -> function index (functions only)
-    private val memoryExport: String?,
     private val data: List<Pair<Int, ByteArray>>,
     private val start: Int,
 ) {
@@ -64,7 +63,6 @@ class WasmModule private constructor(
             var memMax = MAX_PAGES
             val globals = ArrayList<Long>()
             val exports = HashMap<String, Int>()
-            var memExport: String? = null
             val data = ArrayList<Pair<Int, ByteArray>>()
             var start = -1
             while (!r.done()) {
@@ -99,7 +97,6 @@ class WasmModule private constructor(
                         val kind = r.u8()
                         val idx = r.u32()
                         if (kind == 0) exports[name] = idx
-                        if (kind == 2) memExport = name
                     }
                     8 -> start = r.u32()
                     10 -> repeat(r.u32()) {
@@ -127,7 +124,7 @@ class WasmModule private constructor(
                 if (r.pos != end) r.pos = end
             }
             if (bodies.size != funcTypes.size) throw WasmException("function/code count mismatch")
-            return WasmModule(types, funcTypes, bodies, memMin, minOf(memMax, MAX_PAGES), globals.toLongArray(), exports, memExport, data, start)
+            return WasmModule(types, funcTypes, bodies, memMin, minOf(memMax, MAX_PAGES), globals.toLongArray(), exports, data, start)
         }
 
         /** 16 MB is far more than a decrypt needs; a module asking for more is refused. */
