@@ -102,6 +102,20 @@ test('full=1 in the same process joins the run the early answer left going: no s
   assert.equal(calls['silverline:4104'], 1);
 });
 
+test('onRows hears each server whose rows land, before the answer', async () => {
+  plan[4105] = {
+    vidout: async () => { await sleep(100); return [stream('vidout', 'Hindi')]; },
+    showsst: async () => { await sleep(300); return []; },
+  };
+  const heard = [];
+  const t0 = Date.now();
+  const r = await callRoute(routes.aggregate, { params: { type: 'movie', tmdbId: '4105' }, query: {} },
+    { only, earlyAnswer: { ...EARLY, onRows: (name, n) => heard.push([name, n, Date.now() - t0]) } });
+  assert.deepEqual(heard.map(([n, c]) => [n, c]), [['vidout', 1]]);
+  assert.ok(heard[0][2] < 250, `heard at ${heard[0][2]} ms`);
+  assert.deepEqual(r.body.streams.map((x) => x.provider), ['vidout']);
+});
+
 test('makes no outbound network call', () => {
   assert.deepStrictEqual(outbound, []);
 });

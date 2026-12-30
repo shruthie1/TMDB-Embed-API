@@ -111,11 +111,12 @@ test('F2: a partial own answer stays partial in the merged body when a late own 
   const { agg } = make({ own: body, vm: answer([row('showsst', 1)]) });
   const r = await agg();
   assert.equal(r.body.partial, true);
-  // The VM has the late server's rows: they are used, the answer is complete.
+  // The VM has the late server's rows: they are listed, and the answer is still partial (review 3, D1:
+  // test/webOwnPartialLate.test.js), so the full=1 follow-up brings that server's own rows.
   const b2 = answer([row('silverline', 1)], { partial: true });
   b2.body.providerTimings.vidout = null;
   const r2 = await make({ own: b2, vm: answer([row('showsst', 1), row('vidout', 1)]) }).agg();
-  assert.notEqual(r2.body.partial, true);
+  assert.equal(r2.body.partial, true);
   assert.deepEqual(r2.body.streams.map((s) => s.provider).sort(), ['showsst', 'silverline', 'vidout']);
 });
 

@@ -47,7 +47,8 @@ test('own Telugu at 100 ms, VM at 40 ms: the own row leads and the list goes out
 test('own nothing by the head start: the VM rows go out then, partial, and the own rows follow in full=1', async () => {
   const { agg } = make({ own: () => wait(1500, answer([row('silverline', 1)])), vm: () => wait(40, answer([vmRow('castletv', 1, 'Telugu')])) });
   const { r, ms } = await agg();
-  assert.ok(ms >= 290 && ms < 450, `out at ${ms} ms (head start 200 + hand-over 100)`);
+  // The own run has no rows by the head start: the hold ends there (review 3), not after the hand-over.
+  assert.ok(ms >= 190 && ms < 290, `out at ${ms} ms (head start 200)`);
   assert.deepEqual(titles(r), ['castletv vm 1 Telugu']);
   assert.equal(r.body.partial, true);
   assert.match(r.headers['x-own-streams'], /^own=late/);
@@ -104,9 +105,25 @@ test('no row is lost across the partial first list and the full=1 follow-up', as
   assert.deepEqual(full.body.ownSettledKept, ['silverline']);
 });
 
-test('a VM answer that lands late in the head start is held only to its end, not a head start more', async () => {
+test('a VM answer that lands after the head start, no own rows yet: it goes out at once', async () => {
   const { agg } = make({ own: () => wait(1500, answer([row('silverline', 1)])), vm: () => wait(250, answer([vmRow('castletv', 1, 'Telugu')])) });
   const { r, ms } = await agg();
-  assert.ok(ms >= 290 && ms < 420, `out at ${ms} ms (the hold ends at 300)`);
+  assert.ok(ms >= 240 && ms < 340, `out at ${ms} ms (the VM landed at 250, past the head start)`);
   assert.deepEqual(titles(r), ['castletv vm 1 Telugu']);
+});
+
+test('own rows landed in the engine by the head start: the hold runs on through the hand-over and the own row leads', async () => {
+  const own = (a) => { setTimeout(() => a.onRows && a.onRows(), 150); return wait(260, answer([row('silverline', 1)])); };
+  const { agg } = make({ own, vm: () => wait(40, answer([vmRow('castletv', 1, 'Hindi')])) });
+  const { r, ms } = await agg();
+  assert.ok(ms >= 255 && ms < 340, `out at ${ms} ms`);
+  assert.deepEqual(titles(r), ['silverline 1 Telugu', 'castletv vm 1 Hindi']);
+});
+
+test('own rows landed but the engine is past the hand-over too: the VM rows go out at head start + hand-over', async () => {
+  const own = (a) => { setTimeout(() => a.onRows && a.onRows(), 100); return wait(1500, answer([row('silverline', 1)])); };
+  const { agg } = make({ own, vm: () => wait(40, answer([vmRow('castletv', 1, 'Telugu')])) });
+  const { r, ms } = await agg();
+  assert.ok(ms >= 290 && ms < 420, `out at ${ms} ms (head start 200 + hand-over 100)`);
+  assert.match(r.headers['x-own-streams'], /^own=late/);
 });
