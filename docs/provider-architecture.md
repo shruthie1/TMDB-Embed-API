@@ -323,7 +323,6 @@ Telugu first stays a fixed rule. Inside each language group, order is weighted.
   fetch, axios and node-fetch, redirects, and pooled http and undici sockets opened outside a provider run.
   Only public DNS answers are used; a name is refused when none is public. NAT64 (64:ff9b::/96) is judged
   by the IPv4 address inside. A refusal is a normal failed request.
-- MultiMovies resolve and player paths use one rule (`configFields.pathRule`) at save and in the provider.
 - Undo (of an edit or a turn-off) keeps a provider `on` only when the content it returns to served live
   right before the edit: it was `on` with that hash, it answered live (health `lastOkAt`) after that
   content was put in place and under 24 h before the edit, the edit is under 24 h old, and no test of

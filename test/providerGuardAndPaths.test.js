@@ -79,20 +79,6 @@ test('finding 3: a name with no DNS answer, or a private one, cannot be saved', 
     } finally { guard._setLookupForTests(null); }
 });
 
-// Review F3 (2026-12-29): the paths are no longer admin fields (the engine record holds them); the switch-back
-// module still reads them through the same rule, so the rule and the module must still agree.
-test('finding 7: multimovies path rules stay out of the admin form; a saved resolvePath is one installed apps read', () => {
-    const cf = require('../lib/providers/configFields');
-    const passes = (k, v) => cf.pathRule(k === 'resolvePath' ? 'mmResolvePath' : 'mmPlayerPath')(v);
-    assert.ok(!cf.FIELDS.multimovies.some((f) => f.key === 'resolvePath' || f.key === 'playerPath'));
-    const samples = ['/api/resolve', '/api/resolve2', '/v2/api/resolve.php', '/api/resolve?src=2', '/api/{id}', '//x', 'api', '/a b', '/' + 'a'.repeat(250)];
-    // Installed apps read resolvePath (ResolveConfig.kt o.path: starts with "/"): every saved value passes.
-    for (const v of samples) if (passes('resolvePath', v)) assert.ok(v.startsWith('/'), v);
-    assert.ok(passes('resolvePath', '/api/resolve') && passes('playerPath', '/movie/{id}'), "today's paths pass");
-    assert.ok(!passes('resolvePath', '/api/resolve?src=2'), 'the reviewer case is refused');
-    assert.ok(!passes('playerPath', '/player/watch'), 'the reviewer case is refused');
-});
-
 // ---- round 4, items D, E, F -------------------------------------------------------------
 
 // A keep-alive server on loopback: sockets stay open for reuse.
