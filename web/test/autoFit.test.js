@@ -228,7 +228,7 @@ describe('web and APK use the same values', () => {
   it('default mode is Fit width on both, and an old saved Auto reads as Fit width', () => {
     expect(DEFAULT_FIT).toBe('width');
     const store = read('../../android/app/src/main/java/com/chitram/app/data/Store.kt');
-    expect(store).toMatch(/fun fitFor\(isTv: Boolean\): VideoFit = VideoFit\.FitWidth\b/);
+    expect(store).toMatch(/fun fitFor\(\): VideoFit = VideoFit\.FitWidth\b/);
     expect(store).not.toMatch(/^\s*Auto\(/m);
     expect(store).toMatch(/"Auto" -> FitWidth/);
   });

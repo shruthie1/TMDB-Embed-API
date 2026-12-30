@@ -77,7 +77,7 @@ const strip = (text) => { const { revision, ...rest } = JSON.parse(text); return
 
 // ---- the field list and what installed apps parse ----------------------------------
 
-test('every shipped value passes its own check, and the list names only fields the code reads', () => {
+test('every shipped value passes its own check, and the list names only fields the code reads', async () => {
     const cf = require('../lib/providers/configFields');
     const records = require('../lib/providers/records');
     for (const [id, fields] of Object.entries(cf.FIELDS)) {
@@ -94,16 +94,17 @@ test('every shipped value passes its own check, and the list names only fields t
     const src = (id) => fs.readFileSync(path.join(__dirname, '..', 'providers', `${id}.js`), 'utf8');
     for (const id of ['castletv', 'multimovies', 'vidrift', 'vidrock', 'onetouchtv', 'showsst', 'vaplayer']) {
         for (const f of cf.FIELDS[id]) {
-            if (id === 'vidrift' && f.key !== 'bases') continue; // below: the heal and the app read the paths
+            if (id === 'vidrift' && f.key !== 'bases') continue; // below: the heal and older installed apps read the paths
             assert.match(src(id), new RegExp(`cfg\\(\\s*'${id}'\\s*,\\s*'${f.key}'`), `${id}.${f.key} is read with cfg()`);
         }
     }
     // Vidrift's rows come from the engine (2026-12-30, no finder left): its heal reads moviePath through
-    // its cfg (lib/selfheal/vidrift.js read), and installed apps read both paths from the served config.
+    // its cfg (lib/selfheal/vidrift.js read). Apps 1.2.112 and older read both paths from the served
+    // config, so it must keep them; newer apps run the engine record and do not.
     const heal = fs.readFileSync(path.join(__dirname, '..', 'lib', 'selfheal', 'vidrift.js'), 'utf8');
-    const app = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'chitram', 'app', 'resolve', 'ResolveConfig.kt'), 'utf8');
+    const vidriftServed = JSON.parse(await served()).vidrift;
     assert.match(heal, /read\('moviePath'/);
-    for (const f of cf.FIELDS.vidrift.filter((x) => x.key !== 'bases')) assert.match(app, new RegExp(`template\\("${f.key}"`), `vidrift.${f.key} is read by the app`);
+    for (const f of cf.FIELDS.vidrift.filter((x) => x.key !== 'bases')) assert.equal(vidriftServed[f.key], cf.shippedValue(records.shippedOf('vidrift'), f), `vidrift.${f.key} stays served for older apps`);
     // A json-source record has no code file: its type's fields sit in the
     // record's source, which the engine reads on every call (records.get).
     for (const id of ['atlantic', 'silverline']) {
