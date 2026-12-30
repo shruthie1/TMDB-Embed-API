@@ -1041,13 +1041,10 @@ class OnDeviceResolver(
         /** Ids with their own code in the app: an engine record never takes one of them over. */
         private val BUILT_IN = setOf(MAPPLE, VAPLAYER, NETMIRROR)
         /**
-         * Ids whose compiled resolver was removed once their engine 3 record was proven. A served record
-         * for one of them older than engine 3 is replaced by the record shipped in the app (an engine 3
-         * record), never run: the app has no compiled code to fall back to, and our server stays the last fallback.
+         * The shipped engine 3 record for [name], or null. Parsed once. A served record older than
+         * engine 3 for an id shipped here is replaced by this one, never run: the app has no compiled
+         * code to fall back to, and our server stays the last fallback.
          */
-        private val ENGINE_ONLY = setOf("vidout", "vidrift", "hubcloud", "showsst", "onetouchtv", CASTLE, MULTIMOVIES)
-
-        /** The shipped engine 3 record for [name], or null. Parsed once. */
         private val shippedEngine3: Map<String, com.chitram.app.engine.EngineRecord> by lazy {
             com.chitram.app.data.ShippedEngineRecords.LIST.mapNotNull { text ->
                 runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull()
@@ -1059,7 +1056,7 @@ class OnDeviceResolver(
         internal fun engineFor(name: String, served: List<com.chitram.app.engine.EngineRecord>): com.chitram.app.engine.EngineRecord? {
             if (name in BUILT_IN) return null
             val r = served.firstOrNull { it.id == name } ?: return null
-            if (name in ENGINE_ONLY && com.chitram.app.engine.JsonSourceEngine.versionOf(r.source) < 3) return shippedEngine3[name]
+            if (com.chitram.app.engine.JsonSourceEngine.versionOf(r.source) < 3) shippedEngine3[name]?.let { return it }
             return r
         }
         const val NOTE_NOT_ON_NETMIRROR = "Not on NetMirror"

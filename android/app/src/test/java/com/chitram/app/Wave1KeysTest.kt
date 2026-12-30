@@ -129,7 +129,13 @@ class Wave1KeysTest {
         assertTrue("an engine 1 record falls back to the shipped engine 3 record", fallback != null && fallback !== e1 && JsonSourceEngine.versionOf(fallback.source) >= 3)
         assertNull("no record served: no device rows (our server is the fallback)", OnDeviceResolver.engineFor("vidout", emptyList<EngineRecord>()))
         assertNull("other built-ins stay compiled", OnDeviceResolver.engineFor("netmirror", listOf(e3.copy(id = "netmirror"))))
-        assertSame("a non built-in id runs its record", e1, OnDeviceResolver.engineFor("silverline", listOf(e1)))
+        // Every id with a shipped engine 3 record gets it in place of an older served one (from the records, no name list).
+        for (id in listOf("silverline", "vidrock", "gdmirror", "cineverse", "atlantic")) {
+            val got = OnDeviceResolver.engineFor(id, listOf(e1.copy(id = id)))
+            assertTrue("$id: an older served record runs as the shipped engine 3 one", got != null && got !== e1 && got.id == id && JsonSourceEngine.versionOf(got.source) >= 3)
+        }
+        val custom = e1.copy(id = "fxcustom")
+        assertSame("an id the app does not ship runs its record", custom, OnDeviceResolver.engineFor("fxcustom", listOf(custom)))
     }
 
     /** The RSC scan finds what the old pattern found, and a large chunk no longer overflows the stack. */
