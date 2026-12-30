@@ -193,6 +193,11 @@ class AppOwnRowsWinTest {
         assertEquals(listOf(mirror.id), f.add.map { it.id })
         val merged = Ranking.merge(list, f.add, "Telugu")
         assertEquals(setOf("v", "v2", mirror.id), merged.map { it.id }.toSet())
+        // A device row already on the list (a failed server row's twin) still gets its fresh link, though it pairs with v2.
+        val stale = other.copy(url = "https://cdn.example/b/master.m3u8?sig=old")
+        val g = StartRace.freshOwn(v, listOf(other, mine, mirror), list + stale)
+        assertEquals(listOf(other.id, mirror.id), g.add.map { it.id })
+        assertEquals(other.url, Ranking.merge(list + stale, g.add, "Telugu").single { it.id == other.id }.url)
         val rr = body("private fun reresolve(")
         assertTrue(rr.contains("StartRace.freshOwn(server, rows, listNow, r.runtimeMin)"))
         assertTrue(rr.contains("val add = own?.add ?: rows"))

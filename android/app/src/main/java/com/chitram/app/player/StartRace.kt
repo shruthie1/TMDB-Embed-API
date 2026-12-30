@@ -272,13 +272,15 @@ class StartRace(
          * A fresh device resolve for the own view of [server] (re-resolve, second tap). [pick]: the fresh
          * row that pairs with [server] ([pairs]), as an own view under its id, or null (none pairs: never
          * another file or quality). [add]: fresh rows with no listed server row (no duplicate of a paired
-         * row). [own]: the refreshed pairs.
+         * row), and fresh copies of listed device rows (the merge renews their link by id). [own]: the refreshed pairs.
          */
         data class Fresh(val pick: Source?, val add: List<Source>, val own: Map<String, Source>)
 
         fun freshOwn(server: Source, fresh: List<Source>, list: List<Source>, runtimeMin: Int? = null): Fresh {
             val lead = deviceLeads(list.filter { it.onDevice == null }, fresh, vmShown = true, runtimeMin = runtimeMin)
-            return Fresh(lead.own[server.id]?.let { richer(it, server, runtimeMin).copy(id = server.id) }, lead.device, lead.own)
+            val listed = list.mapTo(HashSet()) { it.id }
+            val add = fresh.filter { f -> f.id in listed || lead.device.any { it.id == f.id } }
+            return Fresh(lead.own[server.id]?.let { richer(it, server, runtimeMin).copy(id = server.id) }, add, lead.own)
         }
 
         /**
