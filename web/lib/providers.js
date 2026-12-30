@@ -17,7 +17,6 @@ import { weightsOf } from './player/lift';
 
 const ID = /^[a-z0-9]{2,30}$/;
 const STATES = new Set(['off', 'testing', 'on']);
-const RESOLVE_ON = new Set(['server', 'device', 'both']);
 const LIVE_URL = '/api/resolve-config';
 const LIVE_TIMEOUT_MS = 10000;
 
@@ -30,8 +29,8 @@ const isOrder = (v) => v === null || (typeof v === 'number' && Number.isFinite(v
 /** A record a provider unknown to the shipped list starts from. */
 const BLANK = Object.freeze({
   label: null, group: null, order: null, state: 'off',
-  surfaces: { web: true, apk: true }, resolveOn: 'both',
-  needsProxy: { web: false, apk: false }, client: { race: true, muxedTs: false, retryFirst404: false, rankLast: false, audioHalf: false },
+  surfaces: { web: true, apk: true },
+  client: { race: true, muxedTs: false, retryFirst404: false, rankLast: false, audioHalf: false },
   favourite: false,
 });
 
@@ -54,8 +53,6 @@ function merge(base, live) {
     order: pick(l.order, isOrder, base.order),
     state: pick(l.state, (v) => STATES.has(v), base.state),
     surfaces: pair('surfaces', 'web', 'apk'),
-    resolveOn: pick(l.resolveOn, (v) => RESOLVE_ON.has(v), base.resolveOn),
-    needsProxy: pair('needsProxy', 'web', 'apk'),
     // retryFirst404, rankLast, audioHalf: optional record flags (missing means false in records.json).
     client: { ...pair('client', 'race', 'muxedTs'), ...flags('client', 'retryFirst404', 'rankLast', 'audioHalf') },
     // Admin setting (owner 2026-12-26): its rows get the favourite lift in
