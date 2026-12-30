@@ -479,7 +479,12 @@ function createFetchFunction(providerInfo) {
       if (droppedAll) out.droppedAll = true;
       // `notListed`: the provider's catalogue answered that it lacks this
       // title. The caller keeps such an empty out of the breaker count.
-      if (result.notListed === true && out.length === 0) out.notListed = true;
+      // Its `why` and `seen` (what the answer was) go along for the log and the answer.
+      if (result.notListed === true && out.length === 0) {
+        out.notListed = true;
+        if (typeof result.why === 'string' && result.why) out.why = result.why;
+        if (typeof result.seen === 'string' && result.seen) out.seen = result.seen;
+      }
       return out;
 
     } catch (e) {
