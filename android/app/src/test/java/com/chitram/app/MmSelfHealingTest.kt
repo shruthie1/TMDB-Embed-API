@@ -27,8 +27,10 @@ class MmSelfHealingTest {
     @Test fun fingerprintIgnoresDeliveryMetadataButTracksEndpointParserAndHeaderChanges() {
         val a=ResolveConfig()
         assertEquals(a.fingerprint("vidout"),a.copy(version=999,ttlSec=60,prewarm=emptySet()).fingerprint("vidout"))
-        assertNotEquals(a.fingerprint("vidout"),a.copy(vidout=a.vidout.copy(userAgent="new-UA")).fingerprint("vidout"))
-        assertNotEquals(a.fingerprint("vidout"),a.copy(vidout=a.vidout.copy(catalogue="https://new.example/hls")).fingerprint("vidout"))
+        // Any served vidout field counts: the fingerprint hashes the served section text.
+        val served=ResolveConfig.parse("""{"vidout":{"userAgent":"old-UA","catalogue":"https://old.example/hls"}}""")
+        assertNotEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"new-UA","catalogue":"https://old.example/hls"}}""").fingerprint("vidout"))
+        assertNotEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"old-UA","catalogue":"https://new.example/hls"}}""").fingerprint("vidout"))
         val cfg=ResolveConfig.parse("""{"vidout":{"enabled":false,"base":"https://new.example","userAgent":"new-UA","budgetMs":7000,"catalogue":"https://catalog.example/hls"}}""")
         assertFalse(cfg.enabled("vidout"));assertEquals("https://new.example",cfg.vidout.base)
         assertEquals(7000L,cfg.vidout.budgetMs)

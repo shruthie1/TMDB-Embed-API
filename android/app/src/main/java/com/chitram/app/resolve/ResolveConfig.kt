@@ -278,16 +278,14 @@ data class ResolveConfig(
     /** The apk route word for [provider]: off, direct, proxy or device (served block over the baked table). */
     private fun route(provider: String): String? = routeTable.providers[provider]?.apk
 
+    /**
+     * Changes when anything this provider runs with changes: on/off, route word, the served section
+     * text (any field, read by the app or not) and the engine record's whole text. Same document,
+     * same fingerprint.
+     */
     fun fingerprint(provider: String): String {
-        val typed: Any? = when(provider) {
-            "mapple" -> mapple; "vaplayer" -> vaplayer; "netmirror" -> netmirror
-            "castletv" -> castletv; "multimovies" -> multimovies; "vidout" -> vidout; "hubcloud" -> hubcloud; "showsst" -> showsst; "vidrift" -> vidrift; "onetouchtv" -> onetouchtv
-            else -> null
-        }
-        // The engine record the app runs for this id: its whole text, so any edit changes the fingerprint.
-        // A typed section beside it still counts (the record reads served config fields).
-        val record = engineEntries[provider]?.let { "engine:$it" }
-        val section: Any = if (typed != null && record != null) "$typed|$record" else typed ?: record ?: "builtin"
+        val record = engineEntries[provider]?.let { "|engine:$it" } ?: ""
+        val section = "${sections[provider] ?: "-"}$record"
         return java.security.MessageDigest.getInstance("SHA-256").digest("$provider|${enabled(provider)}|${route(provider)}|$section".toByteArray())
             .joinToString("") { "%02x".format(it) }
     }

@@ -27,8 +27,8 @@ class ProviderHealingParityTest {
         // The served vidrift and onetouchtv bases are not read by the app records, so they are not warmed.
         assertTrue(c.hosts().contains("front.example"))
         for(name in listOf("vidrift","onetouchtv","castletv"))assertNotEquals(name,ResolveConfig().fingerprint(name),c.fingerprint(name))
-        assertNotEquals(c.fingerprint("onetouchtv"),c.copy(onetouchtv=c.onetouchtv.copy(iv="abcdefghijklmnop")).fingerprint("onetouchtv"))
-        assertNotEquals(c.fingerprint("vidrift"),c.copy(vidrift=c.vidrift.copy(moviePath="/next/{id}")).fingerprint("vidrift"))
+        assertNotEquals(c.fingerprint("onetouchtv"),ResolveConfig.parse(doc.replace("\"iv\":\"1234567890123456\"","\"iv\":\"abcdefghijklmnop\"")).fingerprint("onetouchtv"))
+        assertNotEquals(c.fingerprint("vidrift"),ResolveConfig.parse(doc.replace("/v/{id}","/next/{id}")).fingerprint("vidrift"))
         val bad=ResolveConfig.parse("""{"vidrift":{"moviePath":"//bad/{id}","tvPath":"/wrong/{id}"},"onetouchtv":{"front":"http://bad.example","key":"short","iv":"short"},"castletv":{"apiVersions":{"video":"../../bad"}}}""")
         assertEquals(VidriftConfig(),bad.vidrift);assertEquals(OneTouchConfig(),bad.onetouchtv);assertEquals(CastleApiVersions(),bad.castletv.apiVersions)
     }
@@ -37,7 +37,9 @@ class ProviderHealingParityTest {
         for(name in listOf("vidrift","onetouchtv")){
             for(bad in listOf("https://","https://user:pass@bad.example","https://bad.example/?query=1","https://bad.example/#fragment","https://bad.example/path")){
                 val parsed=ResolveConfig.parse("""{"$name":{"bases":["$bad"]}}""")
-                assertEquals(ResolveConfig().fingerprint(name),parsed.fingerprint(name))
+                // A bad served base never becomes a warm-up host and never changes the record the app runs.
+                assertTrue(name,parsed.hosts().none { it.contains("bad.example") })
+                assertEquals(ResolveConfig().engineEntries[name],parsed.engineEntries[name])
             }
             val mixed=ResolveConfig.parse("""{"$name":{"bases":["https://","https://valid.example/","https://valid.example"]}}""")
             val bases=if(name=="vidrift")mixed.vidrift.bases else mixed.onetouchtv.bases

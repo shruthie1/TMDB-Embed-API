@@ -102,7 +102,7 @@ class SettingsFromRecordsTest {
     }
 
     // C3: the fingerprint follows the served section text.
-    @org.junit.Ignore("C3 pending") @Test fun aServedSectionEditChangesThatServersFingerprintOnly() {
+    @Test fun aServedSectionEditChangesThatServersFingerprintOnly() {
         val web = Json.parseToJsonElement(webText).jsonObject
         fun edited(id: String, field: String, v: String) = ResolveConfig.parse(JsonObject(web + (id to JsonObject(
             ((web[id] as? JsonObject) ?: JsonObject(emptyMap())) + (field to JsonPrimitive(v))))).toString())
