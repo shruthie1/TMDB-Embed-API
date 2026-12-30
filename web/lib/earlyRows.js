@@ -1,4 +1,4 @@
-import { PREF_LANGS, prefsQuery, cleanLangs, OLD_ALL_LANGS, PREFS_VERSION } from './prefs';
+import { PREF_LANGS, prefsQuery, langsInOrder, OLD_ALL_LANGS, PREFS_VERSION } from './prefs';
 import { HOME_TTL_MS } from './homeCache';
 
 /**
@@ -9,8 +9,8 @@ import { HOME_TTL_MS } from './homeCache';
  * request. The hero art waits on the Top 10 row, so its image started even
  * later. Started from the HTML these answers are in hand by hydration.
  *
- * The script builds the SAME url fetchRow builds (prefsQuery of the stored,
- * cleaned languages, with prefs.js upgradeLangs' English step) and leaves a promise per url; getJson (lib/api.js)
+ * The script builds the SAME url fetchRow builds (prefsQuery of the stored
+ * languages, cleaned and in the fixed order, with prefs.js upgradeLangs' English step) and leaves a promise per url; getJson (lib/api.js)
  * takes it once. Any mismatch just means a normal fetch.
  *
  * When the hero row lands (Top 10 if the hero row fails), the script also
@@ -34,7 +34,7 @@ export const EARLY_ROW_KINDS = ['hero', 'top10', 'recent', 'series'];
 export const EARLY_ROWS_SCRIPT = `(function(){try{
 var codes=${JSON.stringify(PREF_LANGS.map(l => l.code))},l=[];
 try{var p=JSON.parse(localStorage.getItem('chitram:prefs:v1')||'null');
-(p&&p.langs||[]).forEach(function(c){c=String(c).trim().toLowerCase();if(codes.indexOf(c)>=0&&l.indexOf(c)<0)l.push(c);});
+var s=(p&&p.langs||[]).map(function(c){return String(c).trim().toLowerCase();});l=codes.filter(function(c){return s.indexOf(c)>=0;});
 var o=${JSON.stringify(OLD_ALL_LANGS)};if(p&&!((p.v||0)>=${PREFS_VERSION})&&l.length===o.length&&o.every(function(c){return l.indexOf(c)>=0;}))l.push('en');}catch(e){}
 var q0=l.length?new URLSearchParams({langs:l.join(',')}).toString():'',q=q0?'?'+q0:'';
 var h=null;try{var r0=localStorage.getItem('chitram:home:v2');var s0=r0&&r0.length<=${2 * 1024 * 1024}&&JSON.parse(r0);if(s0&&s0.version===2&&s0.query===q0)h=s0;}catch(x){}
@@ -75,7 +75,7 @@ return{ok:r.ok,status:r.status,body:b};});}).catch(function(){return null;}).fin
 
 /** The url the script requests for one row; kept in step by the tests. */
 export function earlyRowUrl(kind, langs) {
-  const q = prefsQuery({ langs: cleanLangs(langs) });
+  const q = prefsQuery({ langs: langsInOrder(langs) });
   return `/api/rows/${kind}${q ? `?${q}` : ''}`;
 }
 

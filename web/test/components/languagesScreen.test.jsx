@@ -11,7 +11,7 @@ import LanguagesPage from '../../app/settings/languages/page';
 /**
  * The languages picker as the inner Settings screen "Languages" (was a
  * dialog behind the Languages tab). Same stored data, same rules: every
- * language with Telugu first when nothing is saved, tap order is rank order,
+ * language with Telugu first when nothing is saved, saved in the fixed order,
  * Save needs one language, Cancel keeps the saved choice.
  */
 const chip = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
@@ -43,7 +43,7 @@ describe('Languages screen', () => {
     for (const l of ALL) expect(chip(l).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('saves tap order, fires the refresh event and returns to Settings', () => {
+  it('saves the fixed order (Telugu first, not tap order), fires the refresh event and returns to Settings', () => {
     const seen = [];
     const onSave = (e) => seen.push(e.detail);
     window.addEventListener(PREFS_EVENT, onSave);
@@ -55,8 +55,8 @@ describe('Languages screen', () => {
     fireEvent.click(chip('Telugu'));
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
     window.removeEventListener(PREFS_EVENT, onSave);
-    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: ['hi', 'te'], v: 2 });
-    expect(seen.at(-1).langs).toEqual(['hi', 'te']);
+    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: ['te', 'hi'], v: 2 });
+    expect(seen.at(-1).langs).toEqual(['te', 'hi']);
     expect(router.back).toHaveBeenCalledTimes(1);
   });
 

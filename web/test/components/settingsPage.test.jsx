@@ -32,7 +32,8 @@ describe('Settings screen', () => {
     expect(groups).toEqual(['Language']);
     const row = langRow();
     expect(row.querySelector('.settings-row-label').textContent).toBe('Languages');
-    expect(row.querySelector('.settings-row-value').textContent).toBe('Telugu, Hindi +2');
+    // Saved in the fixed order (te, ta, hi, ml), not the order given.
+    expect(row.querySelector('.settings-row-value').textContent).toBe('Telugu, Tamil +2');
     expect(row.hasAttribute('data-focus')).toBe(true);
     // Nothing invented: no update button, no Version, no Playback group on web.
     expect(screen.queryByText('App updates')).toBeNull();

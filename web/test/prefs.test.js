@@ -13,12 +13,24 @@ describe('prefs', () => {
     expect(effectiveLangs(getPrefs())).toEqual(['te', 'ta', 'hi', 'ml', 'kn', 'en']);
   });
 
-  it('saves in order, drops unknown codes, and ignores an old providers field', () => {
-    savePrefs({ langs: ['hi', 'xx', 'te', 'hi'], providers: [8] });
+  it('saves in the fixed order (Telugu first), drops unknown codes, and ignores an old providers field', () => {
+    // APK LanguagePrefs.saveChosen: te, ta, hi, ml, kn, en, not tap order.
+    expect(savePrefs({ langs: ['hi', 'xx', 'te', 'hi'], providers: [8] })).toEqual({ langs: ['te', 'hi'] });
     expect(hasPrefs()).toBe(true);
-    expect(getPrefs()).toEqual({ langs: ['hi', 'te'] });
+    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1'))).toEqual({ langs: ['te', 'hi'], v: 2 });
+    expect(getPrefs()).toEqual({ langs: ['te', 'hi'] });
     localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['ta'], providers: [8] }));
     expect(getPrefs()).toEqual({ langs: ['ta'] });
+  });
+
+  it('reads a list saved in tap order in the fixed order, Telugu first', () => {
+    localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['en', 'hi', 'ta', 'te'], v: 2 }));
+    expect(getPrefs()).toEqual({ langs: ['te', 'ta', 'hi', 'en'] });
+    // From before English: the old five in any order still gain English, last.
+    localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['kn', 'ml', 'hi', 'ta', 'te'] }));
+    expect(getPrefs()).toEqual({ langs: ['te', 'ta', 'hi', 'ml', 'kn', 'en'] });
+    localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['ta', 'te'] }));
+    expect(getPrefs()).toEqual({ langs: ['te', 'ta'] });
   });
 
   it('stores Skip as an empty choice that still counts as answered', () => {

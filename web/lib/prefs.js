@@ -57,6 +57,15 @@ export function cleanLangs(list) {
   return out;
 }
 
+/**
+ * Known codes in the fixed order (te, ta, hi, ml, kn, en), not tap order, so
+ * Telugu stays first in rows and audio. APK twin: LanguagePrefs.saveChosen.
+ */
+export function langsInOrder(list) {
+  const picked = new Set(cleanLangs(list));
+  return PREF_LANGS.map(l => l.code).filter(c => picked.has(c));
+}
+
 /** Parse `te,ta,hi` from a query string. Empty or junk gives the default. */
 export function parseLangs(str) {
   const out = cleanLangs(String(str || '').split(','));
@@ -66,11 +75,12 @@ export function parseLangs(str) {
 /**
  * A stored record from before English: exactly the old five means all, so
  * English joins last. Anything else, or a record saved by this build, stays.
+ * Read in the fixed order (langsInOrder), whatever order it was saved in.
  * Mirrored in lib/earlyRows.js EARLY_ROWS_SCRIPT; the APK twin is
  * LanguagePrefs.langs().
  */
 export function upgradeLangs(stored) {
-  const langs = cleanLangs(stored?.langs);
+  const langs = langsInOrder(stored?.langs);
   if ((stored?.v || 0) >= PREFS_VERSION) return langs;
   const old = langs.length === OLD_ALL_LANGS.length && OLD_ALL_LANGS.every(c => langs.includes(c));
   return old ? [...langs, 'en'] : langs;
@@ -105,7 +115,7 @@ export function effectiveLangs(prefs) {
 }
 
 export function savePrefs({ langs }) {
-  const next = { langs: cleanLangs(langs) };
+  const next = { langs: langsInOrder(langs) };
   try { localStorage.setItem(KEY, JSON.stringify({ ...next, v: PREFS_VERSION })); } catch { /* private mode */ }
   try { window.dispatchEvent(new CustomEvent(PREFS_EVENT, { detail: next })); } catch { /* server */ }
   return next;

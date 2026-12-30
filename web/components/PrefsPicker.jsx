@@ -29,7 +29,8 @@ export function showApkLink(ua, tv) {
 
 /**
  * Settings > Languages: the preferred-languages picker as an inner screen.
- * Tap order is saved as rank order (rows follow it); the UI shows no numbers.
+ * Saved in the fixed order, Telugu first (prefs.js langsInOrder, as the APK),
+ * not tap order; the UI shows no numbers.
  *
  * Nothing saved, or an old empty Skip choice, opens with every language
  * selected, Telugu first, since that is what the rows already use. Save needs

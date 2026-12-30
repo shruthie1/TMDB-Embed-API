@@ -56,8 +56,8 @@ function channelsOf(t) {
 export function audioLanguageOrder(pick = null, langs = []) {
   const label = (code) => PREF_LANGS.find(l => l.code === code)?.label || code;
   // English counts only when it is the one saved language. With any Indian
-  // language saved it is left out wherever it sits: the Languages screen saves
-  // tap order, so English can land before a re-added Tamil, and a Tamil film
+  // language saved it is left out wherever it sits: a caller may pass any
+  // order, so English can land before Tamil, and a Tamil film
   // with Tamil and English tracks must still start in Tamil. English films keep
   // today's start: a Telugu dub first, else the manifest default (2026-12-25).
   const audible = (list) => (list.length > 1 ? list.filter(c => c !== 'en') : list);

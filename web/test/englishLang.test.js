@@ -30,18 +30,19 @@ describe('English in the language list', () => {
   it('a saved list of exactly the old five, in any order, means all: it gains English, once', () => {
     localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: OLD_FIVE }));
     expect(getPrefs()).toEqual({ langs: SIX });
+    // Read in the fixed order, Telugu first, whatever order it was saved in.
     localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['ta', 'te', 'kn', 'ml', 'hi'] }));
-    expect(getPrefs()).toEqual({ langs: ['ta', 'te', 'kn', 'ml', 'hi', 'en'] });
+    expect(getPrefs()).toEqual({ langs: SIX });
     // Stored back, so a later choice without English stays without it.
-    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1')).langs).toEqual(['ta', 'te', 'kn', 'ml', 'hi', 'en']);
+    expect(JSON.parse(localStorage.getItem('chitram:prefs:v1')).langs).toEqual(SIX);
     savePrefs({ langs: OLD_FIVE });
     expect(getPrefs()).toEqual({ langs: OLD_FIVE });
   });
 
-  it('any other saved list stays as chosen', () => {
-    for (const langs of [['te'], ['te', 'hi'], ['ta', 'te', 'hi', 'ml'], []]) {
+  it('any other saved list keeps its languages, read in the fixed order', () => {
+    for (const [langs, read] of [[['te'], ['te']], [['te', 'hi'], ['te', 'hi']], [['ta', 'te', 'hi', 'ml'], ['te', 'ta', 'hi', 'ml']], [[], []]]) {
       localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs }));
-      expect(getPrefs()).toEqual({ langs });
+      expect(getPrefs()).toEqual({ langs: read });
     }
   });
 
@@ -187,7 +188,7 @@ describe('English and the audio order', () => {
     expect(audioLanguageOrder(null, [])).toEqual(['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada']);
     expect(audioLanguageOrder(null, SIX)).toEqual(['Telugu', 'Tamil', 'Hindi', 'Malayalam', 'Kannada']);
     expect(audioLanguageOrder(null, ['te', 'en'])).toEqual(['Telugu']);
-    // Review: the web saves tap order. Tamil removed and re-added sits after
+    // Any order given (prefs.js now saves and reads the fixed order): Tamil after
     // English; a Tamil film with Tamil and English tracks must start in Tamil.
     expect(audioLanguageOrder(null, ['te', 'hi', 'ml', 'kn', 'en', 'ta'])).toEqual(['Telugu', 'Hindi', 'Malayalam', 'Kannada', 'Tamil']);
     expect(audioLanguageOrder(null, ['en', 'te'])).toEqual(['Telugu']);

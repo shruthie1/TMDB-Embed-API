@@ -95,6 +95,17 @@ describe('early home rows', () => {
     expect(takeEarly(`/api/rows/recent?${q}`)).toBeNull();
   });
 
+  it('reads a list saved in tap order in the fixed order, as getPrefs does', async () => {
+    localStorage.setItem('chitram:prefs:v1', JSON.stringify({ langs: ['hi', 'en', 'te'], v: 2 }));
+    const seen = [];
+    globalThis.fetch = vi.fn(async (u) => { seen.push(u); return { ok: true, status: 200, json: async () => ({}) }; });
+    run();
+    const q = prefsQuery(getPrefs());
+    expect(q).toBe('langs=te%2Chi%2Cen');
+    expect(seen[0]).toBe(`/api/rows/hero?${q}`);
+    expect(earlyRowUrl('hero', ['hi', 'en', 'te'])).toBe(`/api/rows/hero?${q}`);
+  });
+
   it('starts the first hero backdrop at high priority, with the hero url', async () => {
     const made = [];
     const Orig = globalThis.Image;
