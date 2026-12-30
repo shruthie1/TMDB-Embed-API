@@ -21,9 +21,10 @@ describe('picture fit is silent', () => {
     expect(src).not.toMatch(/Stretch — ignores the aspect ratio/);
   });
 
-  it('still persists the choice', () => {
-    // Silencing the toast must not stop the mode being remembered.
-    expect((src.match(/localStorage\.setItem\('chitram\.fit'/g) || []).length).toBe(2);
+  it('does not save the choice', () => {
+    // A hand choice holds for this film only (owner, 2026-12-25). Nothing reads
+    // a saved fit back, so nothing writes one.
+    expect(src).not.toMatch(/chitram\.fit/);
   });
 
   it('keeps the notices that are NOT self-evident', () => {

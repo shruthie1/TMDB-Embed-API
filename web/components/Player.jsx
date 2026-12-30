@@ -1142,14 +1142,11 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // screen is wider than the film (owner, 2026-12-25: the old 10% crop limit
   // left side bars on phones). Re-placed on every resize and rotation.
   // A hand choice holds for this film only: the previous choice is
-  // deliberately not restored. An old 'auto' value means Fit width.
-  //
-  // The value is still WRITTEN on change, so nothing else that reads
-  // chitram.fit breaks; it is simply not read back at startup.
+  // deliberately not restored, so the choice is not saved. An old 'auto'
+  // value means Fit width.
   const cycleFit = useCallback(() => {
     setFit(f => {
       const next = { width: 'contain', contain: 'cover', cover: 'fill', fill: 'width' }[normalizeFit(f)];
-      try { localStorage.setItem('chitram.fit', next); } catch { /* private mode */ }
       // No toast. A fit change is the most self-evident action in the player -
       // the picture visibly reframes - so naming it puts a card over the very
       // frame the viewer is looking at to judge the change.
@@ -1162,14 +1159,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
    *
    * cycleFit only advances to the next one, which suits a single icon button.
    * The TV bar shows all three at once, so it needs to pick one directly - and
-   * the persistence and the notice have to happen either way, so both paths go
-   * through here.
+   * both paths go through here.
    */
   const applyFit = useCallback((next) => {
     if (!['auto', 'width', 'contain', 'cover', 'fill'].includes(next)) return;
     const mode = normalizeFit(next);
     setFit(mode);
-    try { localStorage.setItem('chitram.fit', mode); } catch { /* private mode */ }
     // Silent, like cycleFit: the reframe is its own feedback, and the settings
     // sheet already shows which mode is selected.
   }, []);
