@@ -18,7 +18,6 @@ import { useTvScrub, useTvScrubState } from '../lib/player/useTvScrub';
 import { forgetProvider, rememberProvider, playedTimer } from '../lib/lastProvider';
 import { lateTeluguTarget, preferredState } from '../lib/player/lateTelugu';
 import useAudioSync from '../lib/player/useAudioSync';
-import useNetmirrorSources from '../lib/player/useNetmirrorSources';
 import useSwitchGuard from '../lib/player/useSwitchGuard';
 import useStaleRefresh from '../lib/player/staleRefresh';
 import useRepick from '../lib/player/repick';
@@ -187,8 +186,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     mediaType: title.mediaType, tmdbId: title.tmdbId, season, episode,
     runtimeRef: firstPickRuntimeRef, raceRef: raceCtxRef,
   });
-  const { stream, sources, currentSource, currentSourceId, sourcesPending, error,
-          mergeSources } = resolve;
+  const { stream, sources, currentSource, currentSourceId, sourcesPending, error } = resolve;
   const online = useNetworkStatus();
   // True when the error on screen was set while offline: the connection
   // coming back then retries everything (offlineAction 'retryAll').
@@ -1184,28 +1182,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   // mid-interaction is the classic player annoyance.
   const [menuOpen, setMenuOpen] = useState(false);
 
-  /**
-   * NetMirror, as its own flow.
-   *
-   * The backend skips NetMirror in the main list whenever Castle's demux
-   * already offers Telugu (apiServer.js GATED_BY_DEMUX): NetMirror takes 5-22s
-   * and rate limits per IP, and the first picture should not wait on it. But
-   * that dropped it entirely - each NetMirror row is a different audio
-   * language / platform (Netflix Telugu, Prime Hindi...), and none of them
-   * reached the Source list.
-   *
-   * So ask for it separately, once per title, after playback has started, and
-   * merge whatever comes back. The picture never waits; the rows appear when
-   * they land. When the main list already carried NetMirror this is a cache
-   * hit on the server and merges onto the same rows.
-   *
-   * Keyed on whether a stream EXISTS, not on the stream object: a source
-   * switch replaces the object, and must not re-ask or cancel this.
-   */
-  const netmirrorSources = useNetmirrorSources({
-    hasStream: Boolean(stream), mediaType: title.mediaType, tmdbId: title.tmdbId,
-    season, episode, mergeSources,
-  });
   // Buffering keeps the bar up, so a stall shows where playback is instead
   // of a frozen picture with nothing on it.
   const [stalled, setStalled] = useState(false);
@@ -2784,8 +2760,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           currentSourceId={currentSourceId}
           onPickSource={pickTvSource}
           sourcesPending={sourcesPending}
-          onCheckSources={netmirrorSources.check}
-          checkingSources={netmirrorSources.loading}
           refreshSources={refreshSources}
           audioTracks={menuAudioTracks}
           currentAudio={hls.currentAudio}
@@ -2836,8 +2810,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
           currentSource={currentSource}
           currentSourceId={currentSourceId}
           sourcesPending={sourcesPending}
-          onCheckSources={netmirrorSources.check}
-          checkingSources={netmirrorSources.loading}
           refreshSources={refreshSources}
           onPickSource={pickSource}
           levels={hls.levels}
@@ -2939,7 +2911,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       {sourceChooserOpen && (
         <div className="player-loading-menu" onClick={closeSourceChooser}>
           <VideoMenu choices={videoChoices(sources)} currentId={currentSourceId} currentSource={currentSource}
-            open onToggle={closeSourceChooser} onCheckSources={netmirrorSources.check} checkingSources={netmirrorSources.loading}
+            open onToggle={closeSourceChooser}
             refresh={refreshSources}
             onPick={choice => { closeSourceChooser(); if (choice.source) pickFromLoading(choice.source.id); }} />
         </div>
