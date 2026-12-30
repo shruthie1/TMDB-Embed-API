@@ -14,6 +14,7 @@ import { clearSegments } from './segmentCache';
 import { hedgeRows, runHedge, raceMark, clearRaceMarks, latePlan, lateDueAt } from './startRace';
 import { requestKeyOf, keepRequest, playableFor } from './seekPreviewRules';
 import { nextSameNameFilm } from './lengthFacts';
+import { ownSlot } from './ownRows';
 
 // The VM failed or found nothing: OneTouchTV resolved in this browser. Rows a
 // details-page prewarm already kept (30 min) cost no request; a prewarm still
@@ -297,7 +298,7 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
               const at = merged.findIndex(m => sameSource(m, src));
               const entry = { ...src, best: bestLabel(src.variants, null),
                 audioTracks: src.audioTracks ?? [], codecs: src.codecs ?? null, request };
-              if (at === -1) merged.push(entry);
+              if (at === -1) { const j = ownSlot(merged, entry); if (j >= 0) merged.splice(j, 0, entry); else merged.push(entry); }
               else merged[at] = { ...merged[at], ...entry };
             }
             return sinkLengthSuspect(clearRaceMarks(merged));
@@ -338,7 +339,9 @@ export function useResolve({ mediaType, tmdbId, season = 0, episode = 0, runtime
               let id = entry.id;
               for (let n = 2; id != null && taken.has(id); n++) id = `${src.id}~${n}`;
               taken.add(id);
-              merged.push({ ...entry, id });
+              // R3: an own row goes in front of its server's row, which stays as the fallback.
+              const j = ownSlot(merged, entry);
+              if (j >= 0) merged.splice(j, 0, { ...entry, id }); else merged.push({ ...entry, id });
             } else merged[at] = { ...merged[at], ...entry, ...keptTags(merged[at], entry), id: merged[at].id ?? entry.id };
           }
           // Rows appended here land after a lengthSuspect row: sink it again.

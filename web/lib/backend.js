@@ -467,6 +467,9 @@ export function toSource(s, i = 0) {
     // the ranking treats it as the top tier.
     hybrid: Boolean(s.hybrid),
     subtitles: Array.isArray(s.subtitles) ? s.subtitles : [],
+    // The web host found this row itself (lib/web/ownStreams.js playRouteOf): it leads the
+    // server's row of its server (lib/player/ownRows.js). Only on own rows.
+    ...(s.playRoute ? { playRoute: s.playRoute } : {}),
     // Seek-bar thumbnails (docs/api/thumbnails.md), read through /api/thumbs.
     thumbnails: rowThumbnails(s.thumbnails),
     // The video codec the backend measured ("hevc", "avc", ...; null when not
