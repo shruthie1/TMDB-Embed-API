@@ -28,7 +28,7 @@ data class Source(
     val videoCodec: String?,
     val codecString: String?,
     val unsupported: Boolean,
-    /** Set for a row resolved on this device (mapple, VaPlayer); null for backend rows. */
+    /** Set for a row resolved on this device (its resolver's name); null for backend rows. */
     val onDevice: String? = null,
     /** Sent on every player request for this row (provider Referer/Origin). */
     val headers: Map<String, String> = emptyMap(),
@@ -511,8 +511,8 @@ object Ranking {
         return lifted(base, group) { i, j ->
             val row = base[i]; val above = base[j]
             when {
-                // On-device vaplayer keeps today's rule: it goes after the other rows.
-                row.onDevice == VAPLAYER && above.onDevice != VAPLAYER -> Double.POSITIVE_INFINITY
+                // An on-device row whose record says rankLast keeps today's rule: it goes after the other rows.
+                rankLast(row) && !rankLast(above) -> Double.POSITIVE_INFINITY
                 else -> (if (tiers[i] <= 2 && tiers[j] <= 2) TIER_COST * maxOf(0, tiers[i] - tiers[j]) else 0.0) +
                     (if (row.progressive && !above.progressive) HLS_COST else 0.0)
             }
@@ -564,9 +564,9 @@ object Ranking {
                 .thenBy { langRankOrder(it) }
                 // A row whose bytes were refused sinks inside its tier (server: "row sinks").
                 .thenBy { if (it.bytesRefused) 1 else 0 }
-                // Same tier: on-device vaplayer goes after mapple and the backend
-                // rows (its token is bound to an IP that can change under CGNAT).
-                .thenBy { if (it.onDevice == VAPLAYER) 1 else 0 }
+                // Same tier: an on-device rankLast row goes after the other device and
+                // backend rows (client.rankLast: its token is bound to an IP that can change under CGNAT).
+                .thenBy { if (rankLast(it)) 1 else 0 }
                 .thenBy { if (it.progressive) 1 else 0 },
             // Within a tier the server's order stands (web backend.js rankSources):
             // the server ranks by learned playback outcomes and already weights
@@ -727,7 +727,8 @@ object Ranking {
         return mergeMore(changed, more.copy(streams = more.streams.filterIndexed { i, _ -> i !in absorbed }), preferred, codecs, pin, manual) to updated
     }
 
-    const val VAPLAYER = "VaPlayer"
+    /** An on-device row whose record says `client.rankLast`. [Source.onDevice] holds the resolver's name; records match it ignoring case. */
+    fun rankLast(s: Source): Boolean = s.onDevice != null && ProviderRecords.get(s.onDevice)?.rankLast == true
 
     /** Server menu labels: "CastleTV 1", "CastleTV 2" when a name repeats. */
     fun labels(sources: List<Source>): List<String> {

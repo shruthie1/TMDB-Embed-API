@@ -186,7 +186,15 @@ class WeightedOrderTest {
 
     @Test fun vaplayerStillGoesAfterTheOtherRows() {
         Favourites.set(setOf("vaplayer"))
-        assertEquals(listOf("castletv-720p", "VaPlayer-1080p"), rank(row("castletv", "720p"), row("VaPlayer", "1080p", device = Ranking.VAPLAYER)))
+        assertEquals(listOf("castletv-720p", "VaPlayer-1080p"), rank(row("castletv", "720p"), row("VaPlayer", "1080p", device = "VaPlayer")))
+    }
+
+    @Test fun rankLastComesFromTheRecord() {
+        ProviderRecords.use(ProviderRecords.parse(Api.json.parseToJsonElement(
+            """[{"id":"mapple","client":{"rankLast":true}},{"id":"vaplayer","client":{"rankLast":false}}]""")))
+        // mapple now goes after the other rows; VaPlayer no longer does.
+        assertEquals(listOf("castletv-1080p", "mapple-1080p"), rank(row("castletv", "1080p"), row("mapple", "1080p", device = "mapple")))
+        assertEquals(listOf("VaPlayer-1080p", "castletv-1080p"), rank(row("VaPlayer", "1080p", device = "VaPlayer"), row("castletv", "1080p")))
     }
 
     @Test fun aDeviceRowCountsAsDirect() {
