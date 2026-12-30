@@ -136,7 +136,8 @@ module.exports = function install(flow) {
                 header: (n) => (typeof res.header === 'function' ? res.header(n) : null) });
             if (r) throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status} challenge page (${r.blocked})`), { status: res.status, blocked: true });
         }
-        if (s.statuses.notListed.includes(res.status)) return notListed(step.name === 'request' ? null : `${step.name} HTTP ${res.status}`);
+        // `seen`: what the answer was, kept beside the shared `why` (the APK gives the same why) for the log and the answer.
+        if (s.statuses.notListed.includes(res.status)) return { ...notListed(step.name === 'request' ? null : `${step.name} HTTP ${res.status}`), seen: `${step.name} HTTP ${res.status}` };
         if (res.status !== 200) throw Object.assign(new Error(`${s.label} ${step.name} HTTP ${res.status}`), { status: res.status });
         const text = String(res.text == null ? '' : res.text);
         const script = s.run.on && step.extract && step.extract.from === 'script';
@@ -159,7 +160,7 @@ module.exports = function install(flow) {
             }
             throw e;
         }
-        if (root == null) return notListed(last ? null : `${step.name} has no data`);
+        if (root == null) return { ...notListed(last ? null : `${step.name} has no data`), seen: emptySeen(step, kindOf, type, res.status, text) };
         if (typeof root !== 'object') throw shapeError(s.label);
         // P0b D4: a step part's ask (findTitle api.ask) takes the answer as it is: no choose, no take.
         if (rootOnly) { keepHanded(st, step, req, res); return { root, url: res.url || req.url }; }
@@ -187,6 +188,12 @@ module.exports = function install(flow) {
             st.values[n] = v;
         }
         return { root, url: res.url || req.url };
+    }
+
+    /** An answer that held no data, named: its step, status, size and the start key it lacked. */
+    function emptySeen(step, kindOf, type, status, text) {
+        const key = kindOf === 'next-rsc' && step.extract ? pathFor(step.extract.startKey, type) : null;
+        return `${step.name} HTTP ${status}, ${text.length} bytes, ${key ? `no "${key}"` : 'no data'}`;
     }
 
     const ONE_VALUE = /^\{v\.([a-z][a-zA-Z0-9]{0,19})\}$/;

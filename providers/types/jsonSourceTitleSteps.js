@@ -79,7 +79,7 @@ module.exports = function install(flow) {
             for (let i = 0; i < split; i++) {
                 let r;
                 try { r = await stepAt(s0, ids, st, steps[i], false); } catch (e) { r = tagValue(e); }
-                if (r.notListed) return quietNotListed(s0, r.why || 'not in its answer');
+                if (r.notListed) return quietNotListed(s0, r.why || 'not in its answer', r.seen);
                 if (r.dropped) return droppedAll(s0, [{ stage: null, reasons: r.dropped }]);
                 common = { root: r.root, answerUrl: r.url };
             }
@@ -142,7 +142,7 @@ module.exports = function install(flow) {
             const found = await findOnce();
             // plan.readInTurn: wait for the sources before this one; one of them won = this one stops here.
             if (more && more.turn) await waitTurn(s, value, more.turn, cancel);
-            if (found.notListed) return Object.assign(quietNotListed(s, found.why || 'not in its answer'), found.shapeChanged ? { shapeChanged: found.shapeChanged } : {});
+            if (found.notListed) return Object.assign(quietNotListed(s, found.why || 'not in its answer', found.seen), found.shapeChanged ? { shapeChanged: found.shapeChanged } : {});
             if (found.plainEmpty) { console.log(`${s.tag} no links in the answer for ${s.desc}`); return []; }
             // pick.dropWhen dropped every link: no rows, no error (wave 1 K11 joins these).
             if (found.dropped) {

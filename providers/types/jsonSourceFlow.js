@@ -258,9 +258,12 @@ function create(record, opts, env) {
         }
         return names;
     }
-    function quietNotListed(s, why) {
-        console.log(`${s.tag} not listed ${s.desc}: ${why}`);
-        return rowsNotListed(why || undefined);
+    // seen: what the answer was (jsonSourceFind emptySeen), for the log and the answer; `why` stays the shared text.
+    function quietNotListed(s, why, seen = null) {
+        console.log(`${s.tag} not listed ${s.desc}: ${why}${seen ? ` (${seen})` : ''}`);
+        const rows = rowsNotListed(why || undefined);
+        if (seen) rows.seen = String(seen);
+        return rows;
     }
 
     /** The one title start. Every error of a profile with secrets is scrubbed of the record's secret values (review B1). */
