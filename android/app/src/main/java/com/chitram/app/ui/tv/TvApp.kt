@@ -42,8 +42,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
@@ -120,6 +118,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import com.chitram.app.ui.common.full
 import com.chitram.app.ui.common.TvScale
 import com.chitram.app.ui.common.Rank
 import com.chitram.app.ui.common.Attribution
@@ -1084,7 +1083,7 @@ private fun TvDetail(nav: Nav, type: String, id: Long) {
         // and bleeds under the nav; the "Back"/wordmark sit over it. A tall top fade
         // (same stops as the home hero: bg .85 -> transparent over the top ~26%) eases
         // the art's top edge into the page so there is no hard cut. scrimBottom fades
-        // the bottom, scrimLeft keeps the poster/text column legible. The art fills
+        // the bottom, a left fade keeps the poster/text column legible. The art fills
         // most of the height so its bottom edge lands deep in scrimBottom's opaque zone.
         // 2026-11-24 (owner): the art fills the whole screen, and the scrims sit only
         // where text sits (left column, bottom edge), so the right and top stay clear.
@@ -1392,9 +1391,6 @@ private fun TvCastCard(c: Credit, modifier: Modifier = Modifier, onClick: () -> 
         c.character?.let { Text(it, color = Tok.textMuted, fontSize = TvWeb.PERSON_ROLE.pxSp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
-
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 // ── Person, search, list ────────────────────────────────────────────
 

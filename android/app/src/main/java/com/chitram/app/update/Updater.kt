@@ -341,12 +341,6 @@ class Updater(
 
 /** Copy shared by phone and TV. No em or en dashes, no exclamation marks. */
 object UpdateText {
-    fun title(r: Release) = "Update to ${r.versionName}"
-    fun version(name: String) = "Version $name"
-    const val MANDATORY = "This version is no longer supported. Update to keep watching."
-    const val PERMISSION_PHONE = "Allow Chitram to install updates: open settings, turn on \"Allow from this source\", then come back."
-    const val PERMISSION_TV = "Allow Chitram to install updates. On Fire TV: Settings > My Fire TV > Developer options > " +
-        "Apps from Unknown Sources (or Install unknown apps > Chitram), turn it on, then press Try again."
     const val DISMISS = "Dismiss update"
     fun progress(done: Long, total: Long): String = "Downloading ${pct(done, total)}%"
     fun pct(done: Long, total: Long): Int = if (total <= 0) 0 else ((done * 100) / total).toInt().coerceIn(0, 100)

@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -119,6 +118,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.selected
+import com.chitram.app.ui.common.full
 import com.chitram.app.ui.common.Btn
 import com.chitram.app.ui.common.PageEnd
 import com.chitram.app.ui.common.Rank
@@ -997,9 +997,6 @@ private fun CastCard(p: Credit, onClick: () -> Unit) {
 }
 
 // ---- Grids: Person, Search, My list ---------------------------------
-
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 @Composable
 private fun TitleGrid(header: LazyGridScope.() -> Unit, titles: List<Title>, nav: Nav, onOpen: (Title) -> Unit = { nav.open(it) }, footer: LazyGridScope.() -> Unit = {}) {

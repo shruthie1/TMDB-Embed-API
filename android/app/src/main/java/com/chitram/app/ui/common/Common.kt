@@ -3,6 +3,8 @@ package com.chitram.app.ui.common
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -82,8 +84,11 @@ object Tok {
     val radiusLg = RoundedCornerShape(16.dp)
     val pill = RoundedCornerShape(999.dp)
     val scrimBottom = Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.7f), bg))
-    val scrimLeft = Brush.horizontalGradient(listOf(bg, bg.copy(alpha = 0.75f), Color.Transparent))
 }
+
+/** A grid item that spans the whole row (headers, footers), on phone and TV grids. */
+internal fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 /**
  * One focus language for every D-pad / keyboard target, the same as the web
