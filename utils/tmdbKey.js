@@ -6,7 +6,8 @@ function getTmdbApiKey() {
     return config.tmdbApiKeys[idx];
   }
   // Fallback legacy single value (config or env)
-  return config.tmdbApiKey || process.env.TMDB_API_KEY || null;
+  // Last: the web host's name for the same key (web/lib/catalog.js), so its own run's lookups work.
+  return config.tmdbApiKey || process.env.TMDB_API_KEY || process.env.TMDB_V3_KEY || null;
 }
 
 module.exports = { getTmdbApiKey };
