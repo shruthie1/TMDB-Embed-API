@@ -14,7 +14,7 @@ test('admin settings fields come from the records, unchanged', () => {
     const cf = require('../lib/providers/configFields');
     assert.deepEqual(Object.keys(cf.FIELDS).sort(), ['castletv', 'cineverse', 'gdmirror', 'hubcloud', 'multimovies', 'onetouchtv', 'showsst', 'vaplayer', 'vidout', 'vidrift', 'vidrock']);
     assert.deepEqual(Object.keys(cf.LOCKED).sort(), ['mapple', 'netmirror']);
-    assert.deepEqual(cf.fieldsOf('hubcloud').map((f) => [f.key, f.kind, f.in, f.min, f.max]), [['base', 'endpoint', 'config', undefined, undefined], ['budgetMs', 'ms', 'config', 1000, 12000]]);
+    assert.deepEqual(cf.fieldsOf('hubcloud').map((f) => [f.key, f.kind, f.in, f.min, f.max]), [['base', 'endpoint', 'config', undefined, undefined]]);
     assert.deepEqual(cf.fieldsOf('gdmirror').map((f) => [f.key, f.in]), [['base', 'source']]);
     assert.deepEqual(cf.fieldsOf('onetouchtv')[1], { key: 'front', kind: 'origins', label: 'Front site', help: 'Sent as the Referer. One address.', in: 'config', max: 1, single: true });
     assert.equal(cf.fieldsOf('vidrift'), cf.fieldsOf('vidrift'), 'one list per provider');

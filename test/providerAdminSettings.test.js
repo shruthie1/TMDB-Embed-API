@@ -119,11 +119,14 @@ test('every shipped value passes its own check, and the list names only fields t
     assert.deepEqual(Object.keys(cf.LOCKED).sort(), ['mapple', 'netmirror']);
 });
 
-// Gap found 2026-12-29 (pre-existing since HubCloud moved to the engine, 3d3058a): the admin "Time limit"
-// field (config.budgetMs) is not read by the engine, which takes record.limits.budgetMs. Engine work.
-test('hubcloud: the admin time limit (config.budgetMs) reaches the engine', { todo: 'engine reads record.limits only' }, () => {
+// Gap found 2026-12-29 (since HubCloud moved to the engine, 3d3058a): the engine takes record.limits.budgetMs,
+// never config.budgetMs. C7 (2026-12-30): config.budgetMs left the admin page; it stays served for old apps
+// (test/adminHiddenFields.test.js). The time limit an admin sets is the record's limits.
+test('hubcloud: the time limit is the record limits, not an admin config field', () => {
     const records = require('../lib/providers/records');
-    assert.match(JSON.stringify(records.shippedOf('hubcloud').source), /budgetMs/);
+    const cf = require('../lib/providers/configFields');
+    assert.ok(!cf.fieldsOf('hubcloud').some((f) => f.key === 'budgetMs'));
+    assert.equal(records.runLimits(records.shippedOf('hubcloud')).budgetMs, 12000);
 });
 
 // The parse rules of android ResolveConfig.kt, written out: every value the form can save must pass them.
@@ -150,8 +153,6 @@ test('values the form can save are values installed apps accept; others are refu
     bad('castletv', 'bases', ['https://a.example', 'https://a.example/']);
     assert.ok(APK.hosts(ok('castletv', 'bases', ['https://api.new.example'])));
     assert.ok(APK.vidrift(ok('vidrift', 'moviePath', '/e/movie/{id}?x=1'), 'moviePath'));
-    assert.ok(APK.vidrift(ok('vidrift', 'tvPath', '/e/tv/{id}/{s}/{e}'), 'tvPath'));
-    bad('vidrift', 'tvPath', '/e/tv/{id}');
     bad('vidrift', 'moviePath', '/e/{tmdb}');
     bad('vidrift', 'moviePath', '//evil.example/{id}');
     bad('vidrift', 'moviePath', '/a/../{id}');
@@ -159,8 +160,6 @@ test('values the form can save are values installed apps accept; others are refu
     assert.ok(!cf.fieldsOf('multimovies').some((x) => x.key === 'resolvePath' || x.key === 'playerPath'));
     assert.ok(APK.endpoint(ok('hubcloud', 'base', 'https://hdplay4u.example')));
     bad('hubcloud', 'base', 'https://a.example/#x');
-    ok('hubcloud', 'budgetMs', 9000);
-    bad('hubcloud', 'budgetMs', 15000);
     const m = ok('showsst', 'mirrors', [{ api: 'https://q.example/', player: 'https://p.example' }]);
     assert.deepEqual(m, [{ api: 'https://q.example', player: 'https://p.example' }]);
     bad('showsst', 'mirrors', [{ api: 'https://q.example', player: 'https://p.example/x' }]);
@@ -178,7 +177,7 @@ test('the private-address guard and the secret check apply to every address sett
         const v = await schema.validateChanges(records.get('castletv'), { config: { bases: ['https://10.1.2.3'] } }, { shipped: true });
         assert.equal(v.ok, false);
         assert.match(JSON.stringify(v.errors), /not a public address/);
-        const s = await schema.validateChanges(records.get('vidout'), { config: { catalogue: 'https://cat.example/list?token=' + 'a1B2c3D4'.repeat(5) } }, { shipped: true });
+        const s = await schema.validateChanges(records.get('vidout'), { config: { base: 'https://cat.example/list?token=' + 'a1B2c3D4'.repeat(5) } }, { shipped: true });
         assert.equal(s.ok, false);
         assert.match(JSON.stringify(s.errors), /secret/);
         const k = await schema.validateChanges(records.get('vidrock'), { config: { key: 'abc' } }, { shipped: true });

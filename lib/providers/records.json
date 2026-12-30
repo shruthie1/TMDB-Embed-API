@@ -605,15 +605,6 @@
           "label": "Player site",
           "help": "Where the player page and its Referer come from.",
           "in": "config"
-        },
-        {
-          "key": "budgetMs",
-          "kind": "ms",
-          "label": "Time limit",
-          "help": "Longest wait for links, in milliseconds.",
-          "in": "config",
-          "min": 1000,
-          "max": 12000
         }
       ],
       "label": "HubCloud",
@@ -1317,23 +1308,6 @@
           "needs": [
             "id"
           ]
-        },
-        {
-          "key": "tvPath",
-          "kind": "path",
-          "label": "Episode page path",
-          "help": "{id} TMDB id, {s} season, {e} episode.",
-          "in": "config",
-          "placeholders": [
-            "id",
-            "s",
-            "e"
-          ],
-          "needs": [
-            "id",
-            "s",
-            "e"
-          ]
         }
       ],
       "label": "Vidrift",
@@ -1790,13 +1764,6 @@
           "kind": "endpoint",
           "label": "Site address",
           "help": "Film pages are read from here.",
-          "in": "config"
-        },
-        {
-          "key": "catalogue",
-          "kind": "endpoint",
-          "label": "Catalogue address",
-          "help": "The list of titles this source has.",
           "in": "config"
         }
       ],
