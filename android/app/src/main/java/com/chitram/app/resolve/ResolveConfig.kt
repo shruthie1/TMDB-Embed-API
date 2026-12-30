@@ -110,54 +110,6 @@ data class NetmirrorConfig(
     val playerTtlMs: Long = 30_000,
 )
 
-/** CastleTV API host list (VM heal first when the VM served it) and the AES key suffix. */
-data class CastleApiVersions(val search: String = "v1.1.0", val details: String = "v1.9.9", val video: String = "v2.0.1")
-data class VidriftConfig(val bases: List<String> = listOf("https://embed.vidrift.net", "https://embed.vidrift.in"), val moviePath: String = "/embed/movie/{id}", val tvPath: String = "/embed/tv/{id}/{s}/{e}")
-data class OneTouchConfig(val bases: List<String> = listOf("https://api3.devcorp.me"), val front: String = "https://onetouchtv.xyz", val key: String = "im72charPasswordofdInitVectorStm", val iv: String = "im72charPassword")
-
-data class CastleConfig(
-    val bases: List<String> = listOf("https://api.hlowb.com"),
-    val keySuffix: String = "T!BgJB",
-    val apiVersions: CastleApiVersions = CastleApiVersions(),
-)
-
-/** VidBolt hosts (VM heal first when the VM served it) and the JSON resolve path. */
-data class MultiMoviesConfig(
-    val bases: List<String> = listOf("https://vidbolt.xyz", "https://vidbolt.pro"),
-    val resolvePath: String = "/api/resolve",
-)
-
-data class VidoutConfig(
-    val enabled: Boolean = true,
-    val base: String = "https://vidout.pages.dev",
-    val catalogue: String = "https://raw.githubusercontent.com/Watchout2025/api/refs/heads/main/hls",
-    val userAgent: String = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    val budgetMs: Long = 12_000,
-    val stepTimeoutMs: Long = 6000,
-)
-
-data class HubcloudConfig(
-    val enabled: Boolean = true,
-    /** hdplay4u.tv answers 301 to this host since 2026-12-23 (measured from the VM). */
-    val base: String = "https://hdplay4u.net",
-    val userAgent: String = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    val budgetMs: Long = 12_000L,
-    /** `sealSecrets`: X for the `__PA_PLAY__.k` v2 blob, 64 lowercase hex each, first is current. Shared with the server. */
-    val sealSecrets: List<String> = listOf("f7329be5140bfa12d1865b74cb5b39a310bf83344e86a977dce89065d549f926"),
-)
-
-/** One showsst mirror: its API host and its player host. */
-data class ShowsstMirror(val api: String, val player: String)
-
-data class ShowsstConfig(val mirrors: List<ShowsstMirror> = MIRRORS) {
-    companion object {
-        val MIRRORS = listOf(
-            ShowsstMirror("https://q.vidgold.vip", "https://vidqueen.st"),
-            ShowsstMirror("https://m.vidgold.vip", "https://player.vidmario.net"),
-        )
-    }
-}
-
 /**
  * `tmdb.apiKey` (2026-12-19): the key the phone uses to ask TMDB for an IMDb id
  * when our server is down (ImdbLookup). Added by the server at serve time only.
@@ -198,13 +150,6 @@ data class ResolveConfig(
     val mapple: MappleConfig = MappleConfig(),
     val vaplayer: VaplayerConfig = VaplayerConfig(),
     val netmirror: NetmirrorConfig = NetmirrorConfig(),
-    val castletv: CastleConfig = CastleConfig(),
-    val multimovies: MultiMoviesConfig = MultiMoviesConfig(),
-    val vidout: VidoutConfig = VidoutConfig(),
-    val hubcloud: HubcloudConfig = HubcloudConfig(),
-    val showsst: ShowsstConfig = ShowsstConfig(),
-    val vidrift: VidriftConfig = VidriftConfig(),
-    val onetouchtv: OneTouchConfig = OneTouchConfig(),
     /** Every section of the served document that says `enabled:false`, whatever its name. */
     val disabled: Set<String> = emptySet(),
     /**
@@ -305,14 +250,13 @@ data class ResolveConfig(
             is JsonObject -> e.values.flatMap { urlsIn(it) }
             else -> emptyList()
         }
-        private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidout", "hubcloud", "showsst", "vidrift", "onetouchtv")
 
         /**
-         * A JSON object with at least one known provider section. A 200 such as
-         * `{"error":"x"}` is not a config and must not be cached (review M8).
+         * A JSON object with at least one section named by a record this APK ships (built-in
+         * resolvers included). A 200 such as `{"error":"x"}` is not a config and must not be cached (review M8).
          */
         fun hasConfigShape(text: String): Boolean = runCatching {
-            (json.parseToJsonElement(text) as? JsonObject)?.let { o -> SECTIONS.any { o[it] is JsonObject } } == true
+            (json.parseToJsonElement(text) as? JsonObject)?.let { o -> com.chitram.app.data.ProviderRecords.SHIPPED.keys.any { o[it] is JsonObject } } == true
         }.getOrDefault(false)
 
         /** Defaults overlaid with whatever valid fields `text` carries. Throws only on non-JSON. */
@@ -327,29 +271,6 @@ data class ResolveConfig(
                 mapple = (root["mapple"] as? JsonObject)?.let { mapple(it) } ?: d.mapple,
                 vaplayer = (root["vaplayer"] as? JsonObject)?.let { vaplayer(it) } ?: d.vaplayer,
                 netmirror = (root["netmirror"] as? JsonObject)?.let { netmirror(it) } ?: d.netmirror,
-                castletv = (root["castletv"] as? JsonObject)?.let { o ->
-                    val versions = (o["apiVersions"] as? JsonObject)
-                    fun version(k: String, fallback: String) = versions?.str(k)?.takeIf { Regex("v[0-9]+(?:\\.[0-9]+){1,3}").matches(it) } ?: fallback
-                    CastleConfig(bases = o.hosts("bases") ?: d.castletv.bases, keySuffix = o.str("keySuffix") ?: d.castletv.keySuffix,
-                        apiVersions = CastleApiVersions(version("search",d.castletv.apiVersions.search),version("details",d.castletv.apiVersions.details),version("video",d.castletv.apiVersions.video)))
-                } ?: d.castletv,
-                multimovies = (root["multimovies"] as? JsonObject)?.let { o ->
-                    MultiMoviesConfig(bases = o.hosts("bases") ?: d.multimovies.bases, resolvePath = o.path("resolvePath") ?: d.multimovies.resolvePath)
-                } ?: d.multimovies,
-                vidout = (root["vidout"] as? JsonObject)?.let { vidout(it) } ?: d.vidout,
-                hubcloud = (root["hubcloud"] as? JsonObject)?.let { o ->
-                    HubcloudConfig(o.bool("enabled") ?: d.hubcloud.enabled, endpoint(o,"base",d.hubcloud.base),
-                        agent(o,d.hubcloud.userAgent),o.long("budgetMs")?.coerceIn(1000,12_000) ?: d.hubcloud.budgetMs,
-                        // An absent, empty or all-invalid list keeps the built-in secret.
-                        o.strings("sealSecrets")?.map { it.lowercase() }?.filter { Regex("[0-9a-f]{64}").matches(it) }
-                            ?.distinct()?.take(8)?.takeIf { it.isNotEmpty() } ?: d.hubcloud.sealSecrets)
-                } ?: d.hubcloud,
-                vidrift = (root["vidrift"] as? JsonObject)?.let { vidrift(it) } ?: d.vidrift,
-                onetouchtv = (root["onetouchtv"] as? JsonObject)?.let { onetouchtv(it) } ?: d.onetouchtv,
-                // v5 documents still advertise retired ShowsSt endpoints. Other
-                // sections remain backwards compatible with old/offline config.
-                showsst = if ((root.int("version") ?: d.version) >= 6)
-                    (root["showsst"] as? JsonObject)?.let { showsst(it) } ?: d.showsst else d.showsst,
                 disabled = root.filterValues { (it as? JsonObject)?.bool("enabled") == false }.keys,
                 routeTable = d.routeTable.merge(root["routes"] as? JsonObject),
                 // No boolean `prewarm` (absent section, field missing, a string or a number):
@@ -396,50 +317,6 @@ data class ResolveConfig(
         private val TMDB_V4 = Regex("^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
         /** A TMDB v3 key (32 hex) or a v4 read token (JWT). */
         fun validTmdbKey(k: String): Boolean = TMDB_V3.matches(k) || (k.length <= 2048 && TMDB_V4.matches(k))
-
-        private fun JsonObject.apiBases(key: String): List<String>? = strings(key)?.filter {
-            runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null &&
-                u.query == null && u.fragment == null && (u.path.isNullOrEmpty() || u.path == "/") }.getOrDefault(false)
-        }?.map { it.trimEnd('/') }?.distinct()?.take(2)?.takeIf { it.isNotEmpty() }
-
-        private fun vidrift(o: JsonObject): VidriftConfig {
-            val d = VidriftConfig()
-            fun template(key: String, fallback: String): String = o.str(key)?.takeIf {
-                it.startsWith("/") && !it.startsWith("//") && it.contains("{id}") && !it.contains("..") && !it.replace("{id}", "").replace("{s}", "").replace("{e}", "").contains(Regex("[{}]")) &&
-                    Regex("[A-Za-z0-9/{}/_.?=&-]+").matches(it) && (key != "tvPath" || (it.contains("{s}") && it.contains("{e}")))
-            } ?: fallback
-            return VidriftConfig(o.apiBases("bases") ?: d.bases,template("moviePath",d.moviePath),template("tvPath",d.tvPath))
-        }
-        private fun onetouchtv(o: JsonObject): OneTouchConfig {
-            val d = OneTouchConfig()
-            return OneTouchConfig(o.apiBases("bases") ?: d.bases,o.str("front")?.takeIf { runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null && u.query == null && u.fragment == null && (u.path.isNullOrEmpty() || u.path == "/") }.getOrDefault(false) }?.trimEnd('/') ?: d.front,
-                o.str("key")?.takeIf { it.toByteArray().size == 32 } ?: d.key,
-                o.str("iv")?.takeIf { it.toByteArray().size == 16 } ?: d.iv)
-        }
-
-        private fun showsst(o: JsonObject): ShowsstConfig {
-            fun origin(value: String?): String? = value?.takeIf {
-                runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null &&
-                    u.fragment == null && u.query == null && (u.path.isNullOrEmpty() || u.path == "/") }.getOrDefault(false)
-            }?.trimEnd('/')
-            val mirrors = (o["mirrors"] as? JsonArray).orEmpty().mapNotNull { item ->
-                val pair = item as? JsonObject ?: return@mapNotNull null
-                val api = origin(pair.str("api")) ?: return@mapNotNull null
-                val player = origin(pair.str("player")) ?: return@mapNotNull null
-                ShowsstMirror(api, player)
-            }.distinctBy { it.api }.take(2)
-            return ShowsstConfig(mirrors.takeIf { it.isNotEmpty() } ?: ShowsstConfig.MIRRORS)
-        }
-
-        private fun endpoint(o: JsonObject, key: String, fallback: String): String = o.str(key)?.takeIf {
-            runCatching { val u = java.net.URI(it); u.scheme == "https" && u.host != null && u.userInfo == null && u.fragment == null }.getOrDefault(false)
-        }?.trimEnd('/') ?: fallback
-        private fun agent(o: JsonObject, fallback: String): String = o.str("userAgent")?.takeIf { it.length <= 600 && !it.contains('\r') && !it.contains('\n') } ?: fallback
-        private fun vidout(o: JsonObject): VidoutConfig {
-            val d=VidoutConfig()
-            return VidoutConfig(o.bool("enabled") ?: d.enabled,endpoint(o,"base",d.base),endpoint(o,"catalogue",d.catalogue),agent(o,d.userAgent),
-                o.long("budgetMs")?.coerceIn(1000,60_000) ?: d.budgetMs,o.long("stepTimeoutMs")?.coerceIn(500,20_000) ?: d.stepTimeoutMs)
-        }
 
         private fun prewarmFlag(root: JsonObject, n: String): Boolean? =
             (root[n] as? JsonObject)?.prim("prewarm")?.takeIf { !it.isString }?.booleanOrNull

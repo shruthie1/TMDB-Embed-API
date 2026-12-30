@@ -23,13 +23,12 @@ class ShowsstSelfHealingTest {
         """{"version":6,"showsst":{"mirrors":[{"api":"$api","player":"$player"}]}}"""
 
 
-    @Test fun badPairsFallBackAndOldConfigCannotRestoreRetiredShowsstEndpoints() {
+    @Test fun badPairsNeverChangeTheRecordTheAppRuns() {
         for (bad in listOf("http://plain.example", "https://user:pass@bad.example", "https://bad.example/path", "https://bad.example/#fragment")) {
-            assertEquals(ResolveConfig().showsst,ResolveConfig.parse(doc(api=bad)).showsst)
-            assertEquals(ResolveConfig().showsst,ResolveConfig.parse(doc(player=bad)).showsst)
+            assertEquals(ResolveConfig().engineEntries["showsst"],ResolveConfig.parse(doc(api=bad)).engineEntries["showsst"])
+            assertEquals(ResolveConfig().engineEntries["showsst"],ResolveConfig.parse(doc(player=bad)).engineEntries["showsst"])
         }
-        assertEquals(ResolveConfig().showsst,ResolveConfig.parse("""{"showsst":{"mirrors":[]}}""").showsst)
-        assertEquals(ResolveConfig().showsst,ResolveConfig.parse(doc().replace("\"version\":6","\"version\":5")).showsst)
+        assertTrue(ResolveConfig.parse(doc(api="http://plain.example")).hosts().none { it == "plain.example" })
     }
 
 
@@ -39,9 +38,9 @@ class ShowsstSelfHealingTest {
             if(available) MockResponse().setBody(doc()) else MockResponse().setResponseCode(503)}
         val kv=MemoryKeyValue()
         val first=ResolveConfigStore(client,"$base/config",kv)
-        assertEquals("https://new.example",first.refresh().showsst.mirrors.first().api)
+        assertTrue(first.refresh().sections.getValue("showsst").toString().contains("https://new.example"))
         available=false
-        assertEquals("https://new.example",ResolveConfigStore(client,"$base/config",kv).refresh().showsst.mirrors.first().api)
+        assertTrue(ResolveConfigStore(client,"$base/config",kv).refresh().sections.getValue("showsst").toString().contains("https://new.example"))
     }
 
 
@@ -49,7 +48,6 @@ class ShowsstSelfHealingTest {
     @Test fun explicitPairsParseAndChangeFingerprintsAndDnsHosts() {
         val a = ResolveConfig.parse(doc())
         assertTrue(ResolveConfig.hasConfigShape(doc()))
-        assertEquals(listOf(ShowsstMirror("https://new.example", "https://player.example")), a.showsst.mirrors)
         assertTrue(a.hosts().containsAll(listOf("new.example", "player.example")))
         assertNotEquals(a.fingerprint("showsst"), ResolveConfig.parse(doc(player="https://new-player.example")).fingerprint("showsst"))
         assertNotEquals(a.fingerprint("showsst"), ResolveConfig.parse(doc(api="https://other.example")).fingerprint("showsst"))

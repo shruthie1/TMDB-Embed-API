@@ -173,7 +173,7 @@ class ImdbLookupTest {
             clock += ResolveConfigStore.VM_MAX_AGE_MS + 1
             val s = store()
             val cfg = s.refresh()
-            assertEquals(listOf("https://remote.castle"), cfg.castletv.bases)
+            assertEquals(listOf("https://remote.castle"), cfg.served("castletv", "bases"))
             assertEquals(key, cfg.tmdb.apiKey)
             assertEquals(key, store().current().tmdb.apiKey)
         } finally { vmServer.shutdown() }

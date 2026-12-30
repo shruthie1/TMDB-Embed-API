@@ -32,9 +32,9 @@ class MmSelfHealingTest {
         assertNotEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"new-UA","catalogue":"https://old.example/hls"}}""").fingerprint("vidout"))
         assertNotEquals(served.fingerprint("vidout"),ResolveConfig.parse("""{"vidout":{"userAgent":"old-UA","catalogue":"https://new.example/hls"}}""").fingerprint("vidout"))
         val cfg=ResolveConfig.parse("""{"vidout":{"enabled":false,"base":"https://new.example","userAgent":"new-UA","budgetMs":7000,"catalogue":"https://catalog.example/hls"}}""")
-        assertFalse(cfg.enabled("vidout"));assertEquals("https://new.example",cfg.vidout.base)
-        assertEquals(7000L,cfg.vidout.budgetMs)
-        assertEquals("https://catalog.example/hls",cfg.vidout.catalogue)
+        assertFalse(cfg.enabled("vidout"));assertEquals(listOf("https://new.example"),cfg.served("vidout","base"))
+        assertEquals(listOf("7000"),cfg.served("vidout","budgetMs"))
+        assertEquals(listOf("https://catalog.example/hls"),cfg.served("vidout","catalogue"))
     }
     @Test fun obsoleteLookupIsCancelledBeforeItsNextStepAndCannotOverwriteTheCache()= runBlocking {
         val seen=CopyOnWriteArrayList<String>()

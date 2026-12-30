@@ -90,15 +90,14 @@ class EngineCipherPartsTest {
     }
 
     @Test fun configDefaultsKeepTheValuesTheResolversHad() {
-        val d = ResolveConfig()
-        assertEquals("https://hdplay4u.net", d.hubcloud.base)
-        assertEquals("T!BgJB", d.castletv.keySuffix)
-        assertEquals(32, d.onetouchtv.key.length); assertEquals(16, d.onetouchtv.iv.length)
-        assertEquals(1, d.hubcloud.sealSecrets.size)
-        assertTrue(d.hubcloud.sealSecrets.single().matches(Regex("^[a-f0-9]{64}$")))
-        val a = "a".repeat(64); val b = "b".repeat(64)
-        assertEquals(listOf(a, b), ResolveConfig.parse("""{"hubcloud":{"sealSecrets":["$a","not-hex","${b.uppercase()}"]}}""").hubcloud.sealSecrets)
-        assertEquals(d.hubcloud.sealSecrets, ResolveConfig.parse("""{"hubcloud":{"sealSecrets":[]}}""").hubcloud.sealSecrets)
-        assertEquals(d.hubcloud.sealSecrets, ResolveConfig.parse("""{"hubcloud":{"sealSecrets":"$a"}}""").hubcloud.sealSecrets)
+        // The sections this APK ships hold the values the typed defaults had; the engine reads them (ServedConfig).
+        fun shipped(id: String, f: String) = com.chitram.app.engine.ServedConfig.shippedField(id, f)
+        assertEquals("https://hdplay4u.net", (shipped("hubcloud", "base") as JsonPrimitive).content)
+        assertTrue(shipped("castletv", "keySuffix") is JsonPrimitive)
+        assertEquals(32, (shipped("onetouchtv", "key") as JsonPrimitive).content.length)
+        assertEquals(16, (shipped("onetouchtv", "iv") as JsonPrimitive).content.length)
+        val seals = shipped("hubcloud", "sealSecrets") as kotlinx.serialization.json.JsonArray
+        assertEquals(1, seals.size)
+        assertTrue((seals.single() as JsonPrimitive).content.matches(Regex("^[a-f0-9]{64}$")))
     }
 }

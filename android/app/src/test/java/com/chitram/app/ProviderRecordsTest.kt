@@ -113,7 +113,7 @@ class ProviderRecordsTest {
         for (p in listOf("castletv", "vidrift", "mapple")) assertFalse(p, cfg.enabled(p))
         assertTrue(cfg.enabled("netmirror"))
         assertNotEquals(ResolveConfig().fingerprint("castletv"), cfg.fingerprint("castletv"))
-        assertTrue(cfg.hosts().none { it in ResolveConfig().castletv.bases.map { b -> java.net.URI(b).host } })
+        assertTrue(cfg.hosts().none { it == "api.hlowb.com" })
         ProviderRecords.use(cfg.providers)
         assertNull(row("CastleTV"))
         assertNull(row("vidrift"))
@@ -167,7 +167,7 @@ class ProviderRecordsTest {
         assertFalse(served("""{"id":"newone","label":"New One"}""")["newone"]!!.on)
         // A bad list never breaks the rest of the config.
         val cfg = ResolveConfig.parse("""{"version":8,"castletv":{"keySuffix":"k"},"providers":"oops"}""")
-        assertEquals("k", cfg.castletv.keySuffix)
+        assertEquals(listOf("k"), cfg.served("castletv", "keySuffix"))
         assertEquals(ProviderRecords.SHIPPED, cfg.providers)
     }
 

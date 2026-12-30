@@ -122,7 +122,7 @@ class HubcloudNoServerTest {
         val a0 = System.currentTimeMillis()
         val rowsA = withContext(outA) { odA.resolveAll("hubcloud", "movie", TMDB, 0, 0, codecs, "Telugu") }
         log("A default-imdbFor rows=${rowsA.size} in ${System.currentTimeMillis() - a0}ms configSource=${cfgA.source()} tmdbKey=${cfgA.current().tmdb} failed=${outA.failed} skipped=${outA.skipped} note=${outA.note}")
-        log("A hubcloud cfg enabled=${cfgA.current().hubcloud.enabled} base=${cfgA.current().hubcloud.base} budget=${cfgA.current().hubcloud.budgetMs} secrets=${cfgA.current().hubcloud.sealSecrets.size}")
+        log("A hubcloud cfg enabled=${cfgA.current().enabled("hubcloud")} base=${com.chitram.app.engine.ServedConfig.field("hubcloud", "base")} budget=${com.chitram.app.engine.ServedConfig.field("hubcloud", "budgetMs")} secrets=${(com.chitram.app.engine.ServedConfig.field("hubcloud", "sealSecrets") as? kotlinx.serialization.json.JsonArray)?.size}")
         for (r in rowsA) log("A row ${r.label} langs=${r.languages} audio=${r.audioLanguages} levels=${r.levels.map { it.height }} host=${java.net.URI(r.url).host} incomplete=${r.incomplete}")
         dumpHits("A")
         val tmdbAt = hits.firstOrNull { it.host == "api.themoviedb.org" }

@@ -1,9 +1,7 @@
 package com.chitram.app
 
 import com.chitram.app.data.MemoryKeyValue
-import com.chitram.app.resolve.CastleConfig
 import com.chitram.app.resolve.HostBook
-import com.chitram.app.resolve.MultiMoviesConfig
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol

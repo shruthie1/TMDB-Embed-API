@@ -115,6 +115,25 @@ class SettingsFromRecordsTest {
         }
     }
 
+    // C1: every field the typed classes held reaches the engine through ServedConfig, served first, else shipped.
+    @Test fun everyFieldTheTypedClassesHeldReachesTheEngineFromTheServedSection() {
+        val held = mapOf("castletv" to listOf("bases", "keySuffix", "apiVersions"), "multimovies" to listOf("bases", "resolvePath"),
+            "vidout" to listOf("base", "catalogue", "userAgent", "budgetMs", "stepTimeoutMs"), "hubcloud" to listOf("base", "userAgent", "budgetMs", "sealSecrets"),
+            "showsst" to listOf("mirrors"), "vidrift" to listOf("bases", "moviePath", "tvPath"), "onetouchtv" to listOf("bases", "front", "key", "iv"))
+        val web = Json.parseToJsonElement(webText).jsonObject
+        try {
+            com.chitram.app.engine.ServedConfig.use(webText)
+            for ((id, fields) in held) for (f in fields) {
+                val served = (web[id] as? JsonObject)?.get(f)
+                val want = served ?: com.chitram.app.engine.ServedConfig.shippedField(id, f)
+                assertTrue("$id.$f equal", want == com.chitram.app.engine.ServedConfig.field(id, f))
+            }
+            val moved = JsonObject(web + ("castletv" to JsonObject((web["castletv"] as JsonObject) + ("bases" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("https://castle.moved.example")))))))
+            com.chitram.app.engine.ServedConfig.use(moved.toString())
+            assertTrue(com.chitram.app.engine.ServedConfig.field("castletv", "bases").toString().contains("castle.moved.example"))
+        } finally { com.chitram.app.engine.ServedConfig.use("{}") }
+    }
+
     // C1: a document is a config when it carries a section of a record this app knows.
     @Test fun configShapeStillAcceptsEverySectionTheTypedCodeAccepted() {
         for (p in typedTen) assertTrue(p, ResolveConfig.hasConfigShape("""{"$p":{}}"""))

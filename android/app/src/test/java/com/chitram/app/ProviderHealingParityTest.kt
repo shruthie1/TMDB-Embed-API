@@ -21,16 +21,18 @@ class ProviderHealingParityTest {
     @Test fun allPublishedNativeSectionsParseAndFingerprintTheirEndpointAndProtocolFields(){
         val doc="""{"vidrift":{"bases":["https://drift.example"],"moviePath":"/v/{id}","tvPath":"/s/{id}/{s}/{e}"},"onetouchtv":{"bases":["https://ott.example"],"front":"https://front.example","key":"12345678901234567890123456789012","iv":"1234567890123456"},"castletv":{"apiVersions":{"search":"v3.1.0","details":"v3.2.0","video":"v3.3.0"}}}"""
         val c=ResolveConfig.parse(doc)
-        assertEquals("/v/{id}",c.vidrift.moviePath);assertEquals("https://ott.example",c.onetouchtv.bases.single())
-        assertEquals("v3.3.0",c.castletv.apiVersions.video)
+        assertEquals(listOf("/v/{id}"),c.served("vidrift","moviePath"));assertEquals(listOf("https://ott.example"),c.served("onetouchtv","bases"))
+        assertEquals("v3.3.0",(c.sections.getValue("castletv")["apiVersions"] as kotlinx.serialization.json.JsonObject)["video"].let { (it as kotlinx.serialization.json.JsonPrimitive).content })
         // Warm-up follows what the app's engine record reads: onetouchtv's served front (heal.fields).
         // The served vidrift and onetouchtv bases are not read by the app records, so they are not warmed.
         assertTrue(c.hosts().contains("front.example"))
         for(name in listOf("vidrift","onetouchtv","castletv"))assertNotEquals(name,ResolveConfig().fingerprint(name),c.fingerprint(name))
         assertNotEquals(c.fingerprint("onetouchtv"),ResolveConfig.parse(doc.replace("\"iv\":\"1234567890123456\"","\"iv\":\"abcdefghijklmnop\"")).fingerprint("onetouchtv"))
         assertNotEquals(c.fingerprint("vidrift"),ResolveConfig.parse(doc.replace("/v/{id}","/next/{id}")).fingerprint("vidrift"))
+        // Bad served values never change the record the app runs, and a non-https front is never warmed.
         val bad=ResolveConfig.parse("""{"vidrift":{"moviePath":"//bad/{id}","tvPath":"/wrong/{id}"},"onetouchtv":{"front":"http://bad.example","key":"short","iv":"short"},"castletv":{"apiVersions":{"video":"../../bad"}}}""")
-        assertEquals(VidriftConfig(),bad.vidrift);assertEquals(OneTouchConfig(),bad.onetouchtv);assertEquals(CastleApiVersions(),bad.castletv.apiVersions)
+        for(name in listOf("vidrift","onetouchtv","castletv"))assertEquals(name,ResolveConfig().engineEntries[name],bad.engineEntries[name])
+        assertTrue(bad.hosts().none { it.contains("bad.example") })
     }
 
     @Test fun malformedNewProviderBasesNeverReplaceSafeDefaults(){
@@ -41,9 +43,6 @@ class ProviderHealingParityTest {
                 assertTrue(name,parsed.hosts().none { it.contains("bad.example") })
                 assertEquals(ResolveConfig().engineEntries[name],parsed.engineEntries[name])
             }
-            val mixed=ResolveConfig.parse("""{"$name":{"bases":["https://","https://valid.example/","https://valid.example"]}}""")
-            val bases=if(name=="vidrift")mixed.vidrift.bases else mixed.onetouchtv.bases
-            assertEquals(listOf("https://valid.example"),bases)
         }
     }
 

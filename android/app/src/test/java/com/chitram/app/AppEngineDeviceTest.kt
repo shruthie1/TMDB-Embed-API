@@ -289,9 +289,8 @@ class AppEngineDeviceTest {
         val hc = EngineRecords.device().first { it.id == "hubcloud" }
         for (n in listOf("seal0")) assertTrue(n, com.chitram.app.engine.EngineSecrets.secretValue(hc, n) { id, f -> com.chitram.app.engine.ServedConfig.field(id, f) } != null)
         // OneTouchTV (engine on this app, compiled resolver kept): key and iv from the compiled defaults, and the shipped section has them too.
-        val ot = store.current().onetouchtv
-        assertEquals(32, ot.key.toByteArray().size)
-        assertEquals(16, ot.iv.toByteArray().size)
+        assertEquals(32, (com.chitram.app.engine.ServedConfig.field("onetouchtv", "key") as kotlinx.serialization.json.JsonPrimitive).content.toByteArray().size)
+        assertEquals(16, (com.chitram.app.engine.ServedConfig.field("onetouchtv", "iv") as kotlinx.serialization.json.JsonPrimitive).content.toByteArray().size)
         assertTrue(com.chitram.app.engine.ServedConfig.field("onetouchtv", "key") != null && com.chitram.app.engine.ServedConfig.field("onetouchtv", "iv") != null)
     }
 
@@ -330,7 +329,7 @@ class AppEngineDeviceTest {
         assertTrue("castletv shipped and runnable: ${EngineRecords.skipped()}", "castletv" in deviceIds())
         assertTrue("the engine takes castletv", OnDeviceResolver.engineFor("castletv", EngineRecords.device()) != null)
         // The shipped record and the APK's config sections (store refreshed with both hosts refused) drive the engine.
-        assertTrue("config section from the APK", com.chitram.app.engine.ServedConfig.field("castletv", "bases") != null || store.current().castletv.bases.isNotEmpty())
+        assertTrue("config section from the APK", com.chitram.app.engine.ServedConfig.field("castletv", "bases") != null)
         val rp = CastletvEngineReplayTest.BodyReplay(c)
         val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
         val client = refusingOurHosts(rp.client, seen)
