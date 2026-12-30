@@ -1120,12 +1120,14 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private suspend fun joinLate(r: PlayRequest, d: Deferred<List<Source>>, preferred: String, pin: String?, manualPin: Boolean) {
         val rows = d.await()
         if (request != r || rows.isEmpty()) return
-        val lateTwins = joinSources(r) { list ->
-            // The VM rows are on screen: a device twin waits behind its VM row (no row disappears); every other device row shows.
-            val lead = StartRace.deviceLeads(list.filter { it.onDevice == null }, rows, vmShown = true)
-            Ranking.merge(list, lead.device, preferred, pin, manualPin) to lead.twins
+        val lead = joinSources(r) { list ->
+            // R3: a device row takes its VM twin's place and the VM row is its backup; the row playing
+            // (or picked) stays, with the device row waiting behind it as before. Every other device row shows.
+            val (base, lead) = StartRace.lateDevice(list, rows, setOfNotNull(current?.id, manualPickId), r.runtimeMin)
+            Ranking.merge(base, lead.device, preferred, pin, manualPin) to lead
         } ?: return
-        twins = twins + lateTwins
+        twins = twins + lead.twins
+        backups = lead.backups + backups
         android.util.Log.i("Chitram", "on-device ${rows.size} row(s) joined late")
         applyPlan()
         if (framedThisPlay) readFileTags()

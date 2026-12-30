@@ -32,8 +32,9 @@ class AppDeviceLeadsTest {
     private fun firstList(vm: List<Source>, device: List<Source>): List<Source> {
         val vmSrc = SourceText.read("java/com/chitram/app/player/PlayerVm.kt")
         if (vmSrc.contains("StartRace.deviceLeads(backend, first.device")) {
-            val m = StartRace.Companion::class.java.getMethod("deviceLeads", List::class.java, List::class.java, Boolean::class.javaPrimitiveType, Int::class.javaObjectType)
-            val l = m.invoke(StartRace.Companion, vm, device, false, null)!!
+            val m = StartRace.Companion::class.java.methods.first { it.name == "deviceLeads" && !it.isSynthetic }
+            val args = arrayOf<Any?>(vm, device, false, null, emptySet<String>()).copyOf(m.parameterCount)
+            val l = m.invoke(StartRace.Companion, *args)!!
             val lv = l.javaClass.getMethod("getVm").invoke(l) as List<Source>
             val ld = l.javaClass.getMethod("getDevice").invoke(l) as List<Source>
             return Ranking.merge(lv, ld, "Telugu")
@@ -110,17 +111,24 @@ class AppDeviceLeadsTest {
         assertTrue(shown.lengthSuspect)
     }
 
-    /** Device rows that land after the VM rows are on screen: no shown row disappears. */
-    @Test fun lateDeviceRowsNeverHideAShownRow() {
+    /**
+     * Device rows that land after the VM rows are on screen: the VM row playing (or picked) stays,
+     * and its device twin waits behind it. A VM row not playing gives way (R3, AppOwnRowsWinTest).
+     */
+    @Test fun lateDeviceRowsNeverHideAPlayingRow() {
         val v = row("v", "CastleTV", "CastleTV", listOf("Telugu"), false)
         val d = row("d", "CastleTV", "CastleTV", listOf("Telugu"), true)
         val other = row("d2", "CastleTV", "CastleTV", listOf("Hindi"), true)
-        val l = StartRace.deviceLeads(listOf(v), listOf(d, other), vmShown = true)
+        val l = StartRace.deviceLeads(listOf(v), listOf(d, other), vmShown = true, keep = setOf("v"))
         assertEquals(listOf(v), l.vm)
         assertEquals(listOf("d2"), l.device.map { it.id })
         assertEquals(mapOf("castletv" to d), l.twins)
+        val swapped = StartRace.deviceLeads(listOf(v), listOf(d, other), vmShown = true)
+        assertTrue(swapped.vm.isEmpty())
+        assertEquals(setOf("v"), swapped.replaced)
+        assertEquals(mapOf("d" to v), swapped.backups)
         val join = SourceText.read("java/com/chitram/app/player/PlayerVm.kt").substringAfter("private suspend fun joinLate(").substringBefore("\n    }\n")
-        assertTrue(join.contains("vmShown = true"))
+        assertTrue(join.contains("StartRace.lateDevice("))
     }
 
     @Test fun netmirrorMappleAndVaplayerRowsDoNotChange() {
