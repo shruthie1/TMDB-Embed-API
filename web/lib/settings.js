@@ -36,8 +36,9 @@ export function languageSummary(codes) {
 
 /**
  * Settings groups, only from things that exist today. No Playback group: the
- * web's only remembered playback choices (subtitle size and timing,
- * lib/subtitles.js) are set inside the player and have no APK twin. No
+ * web's remembered playback choices are set inside the player. Subtitle size
+ * and timing (lib/subtitles.js) have no APK twin; subtitles off
+ * (lib/player/subsOff.js) has one in the APK player. No
  * update check and no exposed version on web. So: Language, plus App on
  * Android browsers, where the APK link was already offered.
  */
