@@ -356,16 +356,7 @@ enum class VideoFit(val label: String, val resizeMode: Int) {
 
 /** Player choices kept across sessions. */
 class PlayerPrefs(private val kv: KeyValue) {
-    companion object { const val FIT = "player:fit"; const val TV_FIT = "player:fitTv"; const val SUBS = "player:subs" }
-    /** The viewer's last phone choice, or null before they pick one. */
-    var fit: VideoFit?
-        get() = VideoFit.parse(kv.get(FIT))
-        set(v) = kv.put(FIT, v?.name)
-
-    /** The viewer's last TV choice (own key, so an old stored Fill does not hold the TV on a crop). */
-    var tvFit: VideoFit?
-        get() = VideoFit.parse(kv.get(TV_FIT))
-        set(v) = kv.put(TV_FIT, v?.name)
+    companion object { const val SUBS = "player:subs" }
 
     /**
      * Every film starts in Fit width on the REAL picture, baked bars removed
@@ -374,11 +365,9 @@ class PlayerPrefs(private val kv: KeyValue) {
      * the old 10% crop limit left side bars on phones). A stored choice is NOT read: a crop
      * picked for one film or one screen stuck to every later film (a phone Fill
      * choice cut every 16:9 film). A hand choice holds for the film being
-     * watched only (PlayerScreen state). [fit]/[tvFit] stay readable so an old
-     * value does no harm, but nothing writes them any more.
+     * watched only (PlayerScreen state). Old saved values (player:fit, player:fitTv) stay unread.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun fitFor(isTv: Boolean): VideoFit = VideoFit.FitWidth
+    fun fitFor(): VideoFit = VideoFit.FitWidth
 
     /** Subtitles on/off, client-wide, from the last explicit pick; null = never chosen (SubsPolicy). */
     var subsOn: Boolean?

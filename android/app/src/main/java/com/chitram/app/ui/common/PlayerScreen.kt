@@ -244,7 +244,7 @@ private fun PlayerScreenBody(req: PlayRequest, isTv: Boolean, onBack: () -> Unit
     val playerPrefs = App.instance.playerPrefs
     // Every film starts in Fit width on the real picture; a hand choice holds
     // for this film only and is not saved (PlayerPrefs.fitFor).
-    var fit by remember { mutableStateOf(playerPrefs.fitFor(isTv)) }
+    var fit by remember { mutableStateOf(playerPrefs.fitFor()) }
     val playFocus = remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
     val remote = remember { PlayerRemote() }

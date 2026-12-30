@@ -191,7 +191,7 @@ class AutoFitTest {
         for ((w, h) in listOf(800.0 to 360.0, 360.0 to 800.0, 1024.0 to 768.0, 960.0 to 540.0, 915.0 to 412.0, 919.0 to 412.0)) {
             for ((vw, vh) in listOf(1920.0 to 1080.0, 1280.0 to 720.0, 1920.0 to 800.0, 1440.0 to 1080.0)) {
                 for (bar in listOf(0.0, 0.125)) {
-                    val o = AutoFit.fitBox(AutoFit.modeOf(PlayerPrefs(MemoryKeyValue()).fitFor(isTv = false)), w, h, vw, vh, AutoFit.Bars(bar, bar))
+                    val o = AutoFit.fitBox(AutoFit.modeOf(PlayerPrefs(MemoryKeyValue()).fitFor()), w, h, vw, vh, AutoFit.Bars(bar, bar))
                     assertTrue("$w x $h $vw x $vh $bar sides cut", maxOf(o.cut.left, o.cut.right) < 1e-6)
                     assertTrue("$w x $h $vw x $vh $bar side bars", o.black.left + o.black.right < 1e-6)
                     assertEquals("$w x $h $vw x $vh $bar width", w, o.visible.w, 1e-6)
@@ -218,11 +218,11 @@ class AutoFitTest {
 
     @Test fun everyFilmStartsInFitWidthAndAStoredChoiceIsIgnored() {
         val kv = MemoryKeyValue()
-        kv.put(PlayerPrefs.FIT, "Fill"); kv.put(PlayerPrefs.TV_FIT, "Stretch")
+        kv.put("player:fit", "Fill"); kv.put("player:fitTv", "Stretch")
         val p = PlayerPrefs(kv)
-        assertEquals(VideoFit.FitWidth, p.fitFor(isTv = false))
-        assertEquals(VideoFit.FitWidth, p.fitFor(isTv = true))
-        assertEquals("width", AutoFit.modeOf(p.fitFor(isTv = true)))
+        assertEquals(VideoFit.FitWidth, p.fitFor())
+        assertEquals(VideoFit.FitWidth, p.fitFor())
+        assertEquals("width", AutoFit.modeOf(p.fitFor()))
         // an old "auto" mode string is Fit width; unknown ones too
         assertEquals("width", AutoFit.normalizeFit("auto"))
         assertEquals("width", AutoFit.normalizeFit(null))
@@ -236,7 +236,7 @@ class AutoFitTest {
             val (sw, sh) = nums(c.getValue("stage")); val (vw, vh) = nums(c.getValue("video"))
             val b = c["bars"]?.let { nums(it) } ?: listOf(0.0, 0.0, 0.0, 0.0)
             val bars = AutoFit.Bars(b[0], b[1], b[2], b[3])
-            for (mode in listOf(AutoFit.modeOf(PlayerPrefs(MemoryKeyValue()).fitFor(isTv = false)), "auto")) {
+            for (mode in listOf(AutoFit.modeOf(PlayerPrefs(MemoryKeyValue()).fitFor()), "auto")) {
                 val got = AutoFit.resolveFit(mode, sw, sh, vw, vh, bars)
                 if (got != c.getValue("want").jsonPrimitive.content) wrong += "$name $mode -> $got"
                 val o = AutoFit.fitBox(mode, sw, sh, vw, vh, bars)

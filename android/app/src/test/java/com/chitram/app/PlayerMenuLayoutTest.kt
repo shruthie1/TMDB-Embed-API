@@ -49,7 +49,7 @@ class PlayerMenuLayoutTest {
         assertEquals(MenuTap.Fit, menuTap(rows[0])) // pick: apply, sheet stays open
         assertEquals(MenuTap.Close, menuTap(rows[1])) // re-pick current: close (A2)
         // the default is the Fit width row itself, checked
-        val def = fitItems(com.chitram.app.data.PlayerPrefs(com.chitram.app.data.MemoryKeyValue()).fitFor(isTv = true))
+        val def = fitItems(com.chitram.app.data.PlayerPrefs(com.chitram.app.data.MemoryKeyValue()).fitFor())
         assertEquals(listOf("fit:FitWidth"), def.filter { it.selected }.map { it.key })
     }
     @Test fun noSeparateAutoFitAnyMore() {
