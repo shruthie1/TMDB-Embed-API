@@ -232,7 +232,7 @@ test('prewarm: /api/resolve-config passes boolean prewarm through (built-in v8 d
     for (const k of ['vaplayer', 'showsst', 'onetouchtv', 'vidout']) assert.strictEqual(snap[k].prewarm, false, k);
     // The static web copy the APK falls back to carries the same flags.
     const web = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'public', 'resolve-config.json'), 'utf8'));
-    assert.equal(web.version, 20);
+    assert.equal(web.version, 21);
     assert.deepStrictEqual(web.showsst, snap.showsst, 'web fallback and VM must ship the same API/player pairs');
     for (const k of Object.keys(snap)) if (snap[k] && typeof snap[k] === 'object' && 'prewarm' in snap[k]) assert.strictEqual(web[k].prewarm, snap[k].prewarm, k);
 
