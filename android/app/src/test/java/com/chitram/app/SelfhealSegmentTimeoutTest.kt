@@ -49,11 +49,11 @@ class SelfhealSegmentTimeoutTest {
         assertEquals(35_000L, PlayPolicy.hardMs(ott))
         assertEquals(PlayPolicy.SWITCH_HARD_MS, PlayPolicy.hardMs(castle))
         // 25 s alive, no frame yet: OneTouchTV still waits, the default calls it dead.
-        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.switchVerdict(25_000, alive = true, frames = false, hardMs = PlayPolicy.hardMs(ott)))
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(25_000, alive = true, frames = false, hardMs = PlayPolicy.hardMs(castle)))
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(35_000, alive = true, frames = false, hardMs = PlayPolicy.hardMs(ott)))
+        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.startVerdict(25_000, alive = true, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null, hardMs = PlayPolicy.hardMs(ott)))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(25_000, alive = true, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null, hardMs = PlayPolicy.hardMs(castle)))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(35_000, alive = true, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null, hardMs = PlayPolicy.hardMs(ott)))
         // No life at all is still dead at 8 s: a slow provider is not a silent one.
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(8_000, alive = false, frames = false, hardMs = PlayPolicy.hardMs(ott)))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(8_000, alive = false, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null, hardMs = PlayPolicy.hardMs(ott)))
     }
 
     @Test fun playerClientReadTimeoutFollowsTheProvider() {

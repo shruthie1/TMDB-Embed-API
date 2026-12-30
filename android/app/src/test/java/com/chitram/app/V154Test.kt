@@ -15,16 +15,17 @@ import org.junit.Test
  */
 class V154Test {
     private val gap = PlayPolicy.SWITCH_FLOW_GAP_MS
+    // startVerdict: a byte 100 ms ago while flowing; no byte yet while not.
 
     @Test fun bytesStillFlowingAt8sAreNotDead() {
-        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.switchVerdict(8_000, alive = false, frames = false, flowing = true))
-        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.switchVerdict(30_000, alive = false, frames = false, flowing = true))
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(PlayPolicy.SWITCH_FLOWING_MAX_MS, alive = false, frames = false, flowing = true))
+        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.startVerdict(8_000, alive = false, frames = false, flowing = true, sinceByteMs = 100, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.startVerdict(30_000, alive = false, frames = false, flowing = true, sinceByteMs = 100, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(PlayPolicy.SWITCH_FLOWING_MAX_MS, alive = false, frames = false, flowing = true, sinceByteMs = 100, activeBps = null, remainingBytes = null))
     }
 
     @Test fun bytesStoppedKeepsTheOldCuts() {
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(8_000, alive = false, frames = false, flowing = false))
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(20_000, alive = true, frames = false, flowing = false))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(8_000, alive = false, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(20_000, alive = true, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
     }
 
     @Test fun flowingIsMeasuredFromThisPlaysBytes() {

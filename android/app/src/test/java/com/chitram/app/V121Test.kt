@@ -164,14 +164,14 @@ class V121Test {
 
     // ---- U6: dead-source verdict ----------------------------------------------
 
-    @Test fun switchVerdict() {
+    @Test fun startVerdictDeadSourceCuts() {
         assertEquals(8_000L, PlayPolicy.SWITCH_NO_LIFE_MS)
         assertEquals(20_000L, PlayPolicy.SWITCH_HARD_MS)
-        assertEquals(PlayPolicy.Switch.LANDED, PlayPolicy.switchVerdict(500, alive = true, frames = true))
-        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.switchVerdict(7_999, alive = false, frames = false))
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(8_000, alive = false, frames = false))
-        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.switchVerdict(19_999, alive = true, frames = false))
-        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.switchVerdict(20_000, alive = true, frames = false))
+        assertEquals(PlayPolicy.Switch.LANDED, PlayPolicy.startVerdict(500, alive = true, frames = true, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.startVerdict(7_999, alive = false, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(8_000, alive = false, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.WAIT, PlayPolicy.startVerdict(19_999, alive = true, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
+        assertEquals(PlayPolicy.Switch.DEAD, PlayPolicy.startVerdict(20_000, alive = true, frames = false, flowing = false, sinceByteMs = null, activeBps = null, remainingBytes = null))
     }
 
     // ---- U7: auto-advance keeps the playing language --------------------------

@@ -198,17 +198,6 @@ object PlayPolicy {
     const val SWITCH_HARD_MS = 20_000L
 
     /**
-     * One look at a stream that has not shown a frame yet. `alive`: any buffer,
-     * a known duration or a ready player. `frames`: it is playing.
-     */
-    fun switchVerdict(elapsedMs: Long, alive: Boolean, frames: Boolean, flowing: Boolean = false, hardMs: Long = SWITCH_HARD_MS): Switch = when {
-        frames -> Switch.LANDED
-        elapsedMs >= (if (flowing) maxOf(SWITCH_FLOWING_MAX_MS, hardMs) else hardMs) -> Switch.DEAD
-        elapsedMs >= SWITCH_NO_LIFE_MS && !alive && !flowing -> Switch.DEAD
-        else -> Switch.WAIT
-    }
-
-    /**
      * 1.2.54: bytes still arriving are life. A progressive mp4 with a large moov
      * (NetMirror bcdnxw, measured 7.3 MB at the front) has no duration and no
      * buffer until all of it is in. While a byte came within [SWITCH_FLOW_GAP_MS]
