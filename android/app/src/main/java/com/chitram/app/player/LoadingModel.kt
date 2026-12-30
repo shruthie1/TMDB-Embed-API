@@ -43,8 +43,6 @@ object LoadingModel {
     const val ADD_AUDIO_TOTAL_MS = 30_000L
 
     const val CHECK_SERVER = "check:server"
-    const val CHECK_MAPPLE = "check:mapple"
-    const val CHECK_VAPLAYER = "check:vaplayer"
 
     enum class Phase(val key: String) {
         FINDING("finding"), FINDING_SLOW("finding-slow"), FOUND("found"), STARTING("starting"),

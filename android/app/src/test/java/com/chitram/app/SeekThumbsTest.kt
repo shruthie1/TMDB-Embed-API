@@ -143,8 +143,6 @@ class SeekThumbsTest {
     }
 
     @Test fun lowRamFireTvDecodesSmallerTiles() {
-        assertEquals(2, ThumbVtt.sampleSize(lowRam = true))
-        assertEquals(1, ThumbVtt.sampleSize(lowRam = false))
         // Full O.M sprite as ARGB is about 23 MB; one tile at sample 1 in RGB_565 is about 63 KB.
         assertTrue(ThumbVtt.tileCacheBytes(lowRam = true) <= 2 * 1024 * 1024)
         assertTrue(ThumbVtt.tileCacheBytes(lowRam = false) <= 8 * 1024 * 1024)

@@ -285,14 +285,6 @@ object AutoFit {
         }
     }
 
-    /** Where the frame and the real picture go on a stage (same maths as web fitBox). */
-    /** Share of the visible picture height that filling the width would cut (web widthCut). */
-    fun widthCut(stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): Double {
-        if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return 0.0
-        val o = fitBox("width", stageW, stageH, videoW, videoH, bars)
-        return if (o.picture.h > 0) (o.cut.top + o.cut.bottom) / o.picture.h else 0.0
-    }
-
     private val MODES = listOf("width", "contain", "cover", "fill")
 
     /** web normalizeFit: the old "auto" (default before 1.2.107) and unknown values are Fit width. */
@@ -303,6 +295,7 @@ object AutoFit {
     fun resolveFit(mode: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): String =
         normalizeFit(mode)
 
+    /** Where the frame and the real picture go on a stage (same maths as web fitBox). */
     fun fitBox(mode0: String, stageW: Double, stageH: Double, videoW: Double, videoH: Double, bars: Bars = NO_BARS): Layout {
         val mode = normalizeFit(mode0)
         val aw = videoW * (1 - bars.left - bars.right)

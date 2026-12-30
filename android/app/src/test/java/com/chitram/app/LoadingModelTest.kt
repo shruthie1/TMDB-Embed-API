@@ -136,8 +136,8 @@ class LoadingModelTest {
     @Test fun searchPhaseShowsTheThreeCheckRows() {
         val v = LoadingModel.view(input(7_000, checks = listOf(
             Check(LoadingModel.CHECK_SERVER, "Chitram server", 0),
-            Check(LoadingModel.CHECK_MAPPLE, "Mapple (on phone)", 0, 4_000, found = 1),
-            Check(LoadingModel.CHECK_VAPLAYER, "VaPlayer (on phone)", 0, 6_000, found = 0),
+            Check("check:mapple", "Mapple (on phone)", 0, 4_000, found = 1),
+            Check("check:vaplayer", "VaPlayer (on phone)", 0, 6_000, found = 0),
         )))
         assertEquals(listOf("Checking… 7s", "1 link · 4.0s", "nothing found · 6.0s"), v.rows.map { it.status })
         assertTrue(v.rows.none { it.clickable })

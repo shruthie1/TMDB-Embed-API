@@ -101,13 +101,6 @@ object ThumbVtt {
         return w to w * cue.h / cue.w
     }
 
-    /**
-     * Decode at half size on a low-RAM device (Fire TV Stick). A 238x132 tile is
-     * then 119x66 RGB_565, about 16 KB; full size about 63 KB. The whole O.M
-     * sprite as ARGB would be about 23 MB, so it is never decoded whole.
-     */
-    fun sampleSize(lowRam: Boolean) = if (lowRam) 2 else 1
-
     /** Memory for decoded tiles: about 60 full tiles on low RAM, 60 more elsewhere. */
     fun tileCacheBytes(lowRam: Boolean) = if (lowRam) 1 * 1024 * 1024 else 4 * 1024 * 1024
 }

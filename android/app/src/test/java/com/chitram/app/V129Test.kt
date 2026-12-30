@@ -1,6 +1,7 @@
 package com.chitram.app
 
-import com.chitram.app.player.netmirrorCheck
+import com.chitram.app.player.providerCheck
+import com.chitram.app.resolve.OnDeviceResolver
 import com.chitram.app.player.streamCount
 import com.chitram.app.resolve.StepException
 import kotlinx.coroutines.runBlocking
@@ -20,19 +21,19 @@ class V129Test {
     }
 
     @Test fun `netmirror check with no rows says so`() = runBlocking {
-        val (rows, note) = netmirrorCheck { emptyList<String>() }
+        val (rows, note) = providerCheck(OnDeviceResolver.NETMIRROR) { emptyList<String>() }
         assertTrue(rows.isEmpty())
         assertEquals("Not on NetMirror", note)
     }
 
     @Test fun `netmirror check with rows reports the count`() = runBlocking {
-        val (rows, note) = netmirrorCheck { listOf("a", "b") }
+        val (rows, note) = providerCheck(OnDeviceResolver.NETMIRROR) { listOf("a", "b") }
         assertEquals(2, rows.size)
         assertEquals("2 added", note)
     }
 
     @Test fun `netmirror step failure says unavailable`() = runBlocking {
-        val (rows, note) = netmirrorCheck<String> { throw StepException("netmirror", 0, "login") }
+        val (rows, note) = providerCheck<String>(OnDeviceResolver.NETMIRROR) { throw StepException("netmirror", 0, "login") }
         assertTrue(rows.isEmpty())
         assertEquals("NetMirror unavailable", note)
     }

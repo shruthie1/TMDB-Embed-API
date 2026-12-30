@@ -100,13 +100,6 @@ internal const val REFRESH_KEY = "refresh:sources"
 internal fun streamCount(n: Int) = if (n == 1) "1 stream" else "$n streams"
 
 /**
- * Runs a NetMirror check and says what it found, so the tap is never silent. With no
- * rows the note says why: paused (minutes left), budget spent, unavailable, or not on NetMirror.
- */
-internal suspend fun <T> netmirrorCheck(resolve: suspend () -> List<T>): Pair<List<T>, String> =
-    providerCheck(com.chitram.app.resolve.OnDeviceResolver.NETMIRROR, resolve = resolve)
-
-/**
  * 1.2.67: the Check row of any on-device provider. With no rows the note gives the
  * real reason the resolver recorded: paused (minutes left), failed (the step error),
  * held back, no network; else "Not on <provider>".

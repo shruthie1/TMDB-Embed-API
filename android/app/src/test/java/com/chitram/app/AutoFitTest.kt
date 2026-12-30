@@ -236,8 +236,6 @@ class AutoFitTest {
             val (sw, sh) = nums(c.getValue("stage")); val (vw, vh) = nums(c.getValue("video"))
             val b = c["bars"]?.let { nums(it) } ?: listOf(0.0, 0.0, 0.0, 0.0)
             val bars = AutoFit.Bars(b[0], b[1], b[2], b[3])
-            val cut = AutoFit.widthCut(sw, sh, vw, vh, bars)
-            if (abs(cut - c.getValue("cut").jsonPrimitive.double) > 5e-4) wrong += "$name cut $cut"
             for (mode in listOf(AutoFit.modeOf(PlayerPrefs(MemoryKeyValue()).fitFor(isTv = false)), "auto")) {
                 val got = AutoFit.resolveFit(mode, sw, sh, vw, vh, bars)
                 if (got != c.getValue("want").jsonPrimitive.content) wrong += "$name $mode -> $got"

@@ -643,7 +643,7 @@ class NetmirrorTest {
     // ---- 1.2.66: NetMirror shows nothing for most titles (Amaran) ----------------------------
 
     private suspend fun check(od: OnDeviceResolver, id: Long, title: String = "Test Movie", tap: Boolean = true) =
-        com.chitram.app.player.netmirrorCheck {
+        com.chitram.app.player.providerCheck(OnDeviceResolver.NETMIRROR) {
             if (tap) kotlinx.coroutines.withContext(UserTap()) { od.resolveAll(OnDeviceResolver.NETMIRROR, "movie", id, 0, 0, codecs, "Telugu", fresh = true, title = title) }
             else od.resolveAll(OnDeviceResolver.NETMIRROR, "movie", id, 0, 0, codecs, "Telugu", fresh = true, title = title)
         }
