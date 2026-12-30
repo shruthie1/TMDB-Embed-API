@@ -51,7 +51,8 @@ low.m3u8
     @Test fun hubcloudConfigUsesNormalEnableFingerprintAndDnsBoundaries() {
         val config = ResolveConfig.parse("""{"version":6,"hubcloud":{"base":"https://approved.example","budgetMs":6000,"prewarm":true}}""")
         assertEquals("https://approved.example", config.hubcloud.base)
-        assertTrue("approved.example" in config.hosts())
+        // The app's hubcloud record reads its own base (no served seed field), so that host is warmed.
+        assertTrue("hdplay4u.net" in config.hosts())
         assertTrue("hubcloud" in config.prewarm)
         assertNotEquals(ResolveConfig().fingerprint("hubcloud"), config.fingerprint("hubcloud"))
         val disabled = ResolveConfig.parse("""{"hubcloud":{"enabled":false}}""")

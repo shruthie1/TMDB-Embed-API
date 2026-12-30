@@ -169,7 +169,9 @@ data class TmdbAuth(val apiKey: String = "") {
 }
 
 /** The engine entries of a config with no `providers` list: the records the APK ships (ResolveConfig.engineEntries). */
-private val SHIPPED_ENGINE_ENTRIES: Map<String, String> by lazy { ResolveConfig.engineEntries(null, null) }
+private val SHIPPED_ENGINE_RUNS: Map<String, Pair<String, JsonObject?>> by lazy { ResolveConfig.engineRuns(null, null) }
+private val SHIPPED_ENGINE_ENTRIES: Map<String, String> by lazy { SHIPPED_ENGINE_RUNS.mapValues { it.value.first } }
+private val SHIPPED_ENGINE_SOURCES: Map<String, JsonObject> by lazy { ResolveConfig.sourcesOf(SHIPPED_ENGINE_RUNS) }
 
 /**
  * Served `deviceRepair` block (client self-heal spec S5, 7.4): may this device repair a
@@ -234,25 +236,37 @@ data class ResolveConfig(
      * the app kept for it. Default: the records the APK ships.
      */
     val engineEntries: Map<String, String> = SHIPPED_ENGINE_ENTRIES,
+    /** The `source` of each record in [engineEntries], by id (the record run, else the served entry). */
+    val engineSources: Map<String, JsonObject> = SHIPPED_ENGINE_SOURCES,
+    /** Every object section of the served document, by name (empty: nothing served). */
+    val sections: Map<String, JsonObject> = emptyMap(),
 ) {
     /**
      * 1.2.65: hosts the phone's resolvers connect to first, for a DNS warm-up (HedgedDns.warm).
-     * Enabled providers only; NetMirror's first domain only (no domain sweep).
+     * Enabled providers only. Built-in resolvers: their own config (NetMirror's first domain only,
+     * no domain sweep). Engine records: the record's base and host lists, and the section fields
+     * it reads its hosts from (heal.startHost.seedField, hosts.pairs.fromConfig.field, heal.fields).
      */
     fun hosts(): List<String> {
         val urls = ArrayList<String>()
         if (enabled("mapple")) urls += mapple.bases
         if (enabled("vaplayer")) urls += vaplayer.wrapperBases + vaplayer.apiUrl + vaplayer.playerOrigin
-        if (enabled("castletv")) urls += castletv.bases
-        if (enabled("multimovies")) urls += multimovies.bases
         if (enabled("netmirror")) urls += netmirror.domains.take(1)
-        if (enabled("vidout")) urls += vidout.base
-        if (enabled("hubcloud")) urls += hubcloud.base
-        if (enabled("showsst")) urls += showsst.mirrors.flatMap { listOf(it.api, it.player) }
-        if (enabled("onetouchtv")) urls += onetouchtv.bases + onetouchtv.front
-        if (enabled("vidrift")) urls += vidrift.bases
+        for ((id, src) in engineSources) {
+            if (!enabled(id)) continue
+            val heal = src["heal"] as? JsonObject
+            val fields = listOfNotNull(
+                ((heal?.get("startHost") as? JsonObject)?.get("seedField") as? JsonPrimitive)?.contentOrNull,
+                (((src["hosts"] as? JsonObject)?.get("pairs") as? JsonObject)?.get("fromConfig") as? JsonObject)?.let { (it["field"] as? JsonPrimitive)?.contentOrNull },
+            ) + (heal?.get("fields") as? JsonObject)?.keys.orEmpty()
+            urls += urlsIn(src["base"]) + urlsIn(src["hosts"]) + fields.flatMap { urlsIn(sectionField(id, it)) }
+        }
         return urls.mapNotNull { runCatching { java.net.URI(it).host }.getOrNull() }.distinct()
     }
+
+    /** Field [field] of section [id]: served, else as this APK ships it (the value the engine reads, ServedConfig.field). */
+    private fun sectionField(id: String, field: String): JsonElement? =
+        sections[id]?.get(field) ?: (SHIPPED_SECTIONS[id] as? JsonObject)?.get(field)
 
     /**
      * On/off: the record (`providers[p].on`), the apk route word `off`, and a section `enabled:false`.
@@ -282,6 +296,17 @@ data class ResolveConfig(
         /** Owner 2026-11-22: the Telugu workhorses that resolve on the device. */
         val DEFAULT_PREWARM = setOf("mapple", "vidrift", "multimovies", "castletv", "netmirror")
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+        /** The sections the APK ships with its engine records (ServedConfig reads the same text). */
+        private val SHIPPED_SECTIONS: JsonObject by lazy {
+            runCatching { json.parseToJsonElement(com.chitram.app.data.ShippedEngineRecords.SECTIONS) as JsonObject }.getOrDefault(JsonObject(emptyMap()))
+        }
+        /** Every https URL string in [e], through lists and objects. */
+        private fun urlsIn(e: JsonElement?): List<String> = when (e) {
+            is JsonPrimitive -> listOfNotNull(e.takeIf { it.isString }?.content?.takeIf { it.startsWith("https://") })
+            is JsonArray -> e.flatMap { urlsIn(it) }
+            is JsonObject -> e.values.flatMap { urlsIn(it) }
+            else -> emptyList()
+        }
         private val SECTIONS = listOf("mapple", "vaplayer", "netmirror", "castletv", "multimovies", "vidout", "hubcloud", "showsst", "vidrift", "onetouchtv")
 
         /**
@@ -297,6 +322,7 @@ data class ResolveConfig(
             val root = json.parseToJsonElement(text) as? JsonObject ?: return ResolveConfig()
             val d = ResolveConfig()
             val providers = com.chitram.app.data.ProviderRecords.parse(root["providers"])
+            val runs = engineRuns(root["providers"], root.int("version"))
             return ResolveConfig(
                 version = root.int("version") ?: d.version,
                 ttlSec = root.long("ttlSec")?.coerceIn(60, 7 * 86400L) ?: d.ttlSec,
@@ -336,9 +362,11 @@ data class ResolveConfig(
                 prewarmExplicit = providers.keys.any { prewarmFlag(root, it) != null },
                 tmdb = (root["tmdb"] as? JsonObject)?.str("apiKey")?.trim()?.takeIf { validTmdbKey(it) }?.let { TmdbAuth(it) } ?: d.tmdb,
                 providers = providers,
-                engineEntries = engineEntries(root["providers"], root.int("version")),
+                engineEntries = runs.mapValues { it.value.first },
+                engineSources = sourcesOf(runs),
                 ordering = com.chitram.app.data.Lift.weightsOf(root["ordering"]),
                 deviceRepair = (root["deviceRepair"] as? JsonObject)?.let { deviceRepair(it) } ?: d.deviceRepair,
+                sections = root.filterValues { it is JsonObject }.mapValues { it.value as JsonObject },
             ).let { c -> c.copy(favourites = com.chitram.app.data.ProviderRecords.favourites(root["providers"], c.providers)) }
         }
 
@@ -346,18 +374,24 @@ data class ResolveConfig(
          * id -> text of the engine record the app runs for it with this `providers` list and config
          * [version]; an id it runs none for keeps its served `type: json-source` entry (first wins).
          */
-        internal fun engineEntries(list: JsonElement?, version: Int?): Map<String, String> {
-            val out = LinkedHashMap<String, String>()
+        internal fun engineEntries(list: JsonElement?, version: Int?): Map<String, String> = engineRuns(list, version).mapValues { it.value.first }
+
+        /** [engineEntries] with each entry's `source` object beside its text. */
+        internal fun engineRuns(list: JsonElement?, version: Int?): Map<String, Pair<String, JsonObject?>> {
+            val out = LinkedHashMap<String, Pair<String, JsonObject?>>()
             for (e in (list as? kotlinx.serialization.json.JsonArray).orEmpty()) {
                 val o = e as? JsonObject ?: continue
                 if ((o["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "json-source") continue
                 val id = (o["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
-                out.putIfAbsent(id, o.toString())
+                out.putIfAbsent(id, o.toString() to (o["source"] as? JsonObject))
             }
             val runs = com.chitram.app.engine.EngineRecords.select(list, version)
-            for (r in runs) OnDeviceResolver.engineFor(r.id, runs)?.let { out[r.id] = it.toString() }
+            for (r in runs) OnDeviceResolver.engineFor(r.id, runs)?.let { out[r.id] = it.toString() to it.source }
             return out
         }
+
+        internal fun sourcesOf(runs: Map<String, Pair<String, JsonObject?>>): Map<String, JsonObject> =
+            runs.mapNotNull { (id, v) -> v.second?.let { id to it } }.toMap()
 
         private val TMDB_V3 = Regex("^[a-f0-9]{32}$")
         private val TMDB_V4 = Regex("^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")

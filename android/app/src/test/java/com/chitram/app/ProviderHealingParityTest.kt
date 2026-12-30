@@ -23,7 +23,9 @@ class ProviderHealingParityTest {
         val c=ResolveConfig.parse(doc)
         assertEquals("/v/{id}",c.vidrift.moviePath);assertEquals("https://ott.example",c.onetouchtv.bases.single())
         assertEquals("v3.3.0",c.castletv.apiVersions.video)
-        assertTrue(c.hosts().containsAll(listOf("drift.example","ott.example","front.example")))
+        // Warm-up follows what the app's engine record reads: onetouchtv's served front (heal.fields).
+        // The served vidrift and onetouchtv bases are not read by the app records, so they are not warmed.
+        assertTrue(c.hosts().contains("front.example"))
         for(name in listOf("vidrift","onetouchtv","castletv"))assertNotEquals(name,ResolveConfig().fingerprint(name),c.fingerprint(name))
         assertNotEquals(c.fingerprint("onetouchtv"),c.copy(onetouchtv=c.onetouchtv.copy(iv="abcdefghijklmnop")).fingerprint("onetouchtv"))
         assertNotEquals(c.fingerprint("vidrift"),c.copy(vidrift=c.vidrift.copy(moviePath="/next/{id}")).fingerprint("vidrift"))

@@ -89,7 +89,16 @@ class SettingsFromRecordsTest {
             assertTrue("$n lost ${old - hosts.toSet()}", hosts.containsAll(old))
             assertEquals("$n: one NetMirror domain", 1, hosts.count { it.startsWith("mobiledetect") || it.startsWith("mobidetect") })
             assertEquals(hosts.distinct(), hosts)
+            // Engine-only servers the typed code skipped are warmed now.
+            assertTrue(n, hosts.containsAll(listOf("vidrock.net", "streams.theneozen.com", "stream.hls.lol", "player.silverlinehub.org")))
         }
+        // A served host field the record reads (castletv heal.startHost.seedField bases) is warmed; a server that is off is not.
+        val web = Json.parseToJsonElement(webText).jsonObject
+        val moved = ResolveConfig.parse(JsonObject(web + ("castletv" to JsonObject((web["castletv"] as JsonObject) +
+            ("bases" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("https://castle.moved.example"))))))).toString())
+        assertTrue("castle.moved.example" in moved.hosts())
+        val off = ResolveConfig.parse(JsonObject(web + ("hubcloud" to JsonObject(mapOf("enabled" to JsonPrimitive(false))))).toString())
+        assertFalse("hdplay4u.net" in off.hosts())
     }
 
     // C3: the fingerprint follows the served section text.
