@@ -116,9 +116,8 @@ test('VM fallback when the own run times out', async () => {
   const vm = vmAnswer(vmRows());
   const { agg } = backend({ own: () => new Promise(() => {}), vm, timeoutMs: 30 });
   const r = await agg();
-  // The VM answered first with rows (a gap exists): it goes out at once, partial, so the client's
-  // full=1 follow-up asks again (test/webOwnFirstList.test.js).
-  assert.deepEqual(r.body, { ...vm.body, partial: true });
+  // The own run timed out inside the head start: the VM answer goes out as is.
+  assert.deepEqual(r.body, vm.body);
 });
 
 test('VM fallback when the own run has no rows for a server', async () => {

@@ -3,7 +3,8 @@
 // our server answered at 0.4-1.1 s, the own run at 9.4-11.6 s, and the first list waited for the
 // own run whenever a server is a gap (castletv always is), so it went out at 9.4-11.6 s. The live
 // site sends our server's first list at 1.4 s. Now the first side with rows answers; the client's
-// full=1 follow-up brings the rest, and own rows lead their server then. Fakes only, no network.
+// full=1 follow-up brings the rest, and own rows lead their server then. Since the own head start
+// (test/webOwnHeadStart.test.js) the VM rows wait for it first. Fakes only, no network.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createOwnStreams } = require('../lib/web/ownStreams');
@@ -24,6 +25,8 @@ function make({ own, vm, gaps = ['castletv'] }) {
     fetchVm: async (p) => { calls.vm.push(p); return vm(p); },
     ownIds: () => new Set(['silverline']), gapIds: () => new Set(gaps),
     sort: teluguFirst, log: () => {}, ownTimeoutMs: 2000, vmStartMs: 1000, totalBudgetMs: 3000,
+    // A short own head start (test/webOwnHeadStart.test.js): the VM rows go out at 100 ms, the own run answers at 400.
+    headStartMs: 50, handoverMs: 50,
   });
   const agg = async (query = {}) => {
     const t0 = Date.now();

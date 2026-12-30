@@ -107,7 +107,7 @@ test('I: every environment name server code reads is either passed to the child 
         // app path repairs only change what apps are served; a provider test never serves apps
         'DEVICE_REPAIRS',
         // the web host's own streams backend (lib/web/ownStreams.js): its VM address and own-run limit
-        'API_ORIGIN', 'WEB_OWN_STREAMS_TIMEOUT_MS',
+        'API_ORIGIN', 'WEB_OWN_STREAMS_TIMEOUT_MS', 'WEB_OWN_HEAD_START_MS',
         // signs the per-row segment wait (lib/routing/segmentWait.js), shared by web host and VM only
         'SEGMENT_WAIT_KEY',
         // aggregate-route settings, moved from apiServer.js into lib/pipeline/engineCore.js;
