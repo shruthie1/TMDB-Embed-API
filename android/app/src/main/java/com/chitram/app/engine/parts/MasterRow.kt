@@ -9,10 +9,10 @@ import com.chitram.app.resolve.shared.SourceKey
  * Shared engine part (moved from resolve/TaggedHls.kt, 2026-12-26).
  * One row from a master whose ONLY language source is its own
  * #EXT-X-MEDIA:TYPE=AUDIO LANGUAGE tags (server twin lib/media/masterRow.js).
- * Used by VIDOUT and HubCloud (MultiMovies servers).
+ * Used by engine records whose masters tag their own audio.
  *
  * - Audio: the first variant's group only. A master that repeats every
- *   rendition in a failover group (Insertunit did) would double the Audio menu.
+ *   rendition in a failover group would double the Audio menu.
  * - An untagged rendition stays unknown: its NAME is not kept, so no label is
  *   read back from it (AudioTrack.label falls back to the name).
  * - DEFAULT stays as the master says. The player picks the viewer's language

@@ -2462,7 +2462,7 @@ class JsonSourceEngine(private val client: OkHttpClient, private val deps: Engin
          * The string literals of `self.__next_f.push([1,"..."])`, as the pattern
          * `self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)` finds them (Node json-source), scanned in
          * one pass: java.util.regex recurses once per character there and overflows the stack on a
-         * large page chunk (silverline film page, wave 1 replay). A backslash before a line end
+         * large page chunk (a film page in the wave 1 replay). A backslash before a line end
          * ends the try, as `.` does not match one.
          */
         internal fun rscLiterals(html: String): List<String> {
