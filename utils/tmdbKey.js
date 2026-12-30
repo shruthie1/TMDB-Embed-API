@@ -1,13 +1,18 @@
 const { config } = require('./config');
 
+// The key our server serves to every client (resolve-config `tmdb.apiKey`), for a host with none of its own.
+let served = null;
+function setServedTmdbKey(key) { served = typeof key === 'string' && key.trim() ? key.trim() : null; }
+function servedTmdbKey() { return served; }
+
 function getTmdbApiKey() {
   if (config.tmdbApiKeys && config.tmdbApiKeys.length) {
     const idx = Math.floor(Math.random() * config.tmdbApiKeys.length);
     return config.tmdbApiKeys[idx];
   }
   // Fallback legacy single value (config or env)
-  // Last: the web host's name for the same key (web/lib/catalog.js), so its own run's lookups work.
-  return config.tmdbApiKey || process.env.TMDB_API_KEY || process.env.TMDB_V3_KEY || null;
+  // TMDB_V3_KEY: the web host's name for the same key (web/lib/catalog.js). Last: the served one.
+  return config.tmdbApiKey || process.env.TMDB_API_KEY || process.env.TMDB_V3_KEY || served;
 }
 
 /**
@@ -26,4 +31,4 @@ function tmdbError(e, key = null) {
   return out;
 }
 
-module.exports = { getTmdbApiKey, tmdbSafeText, tmdbError };
+module.exports = { getTmdbApiKey, setServedTmdbKey, servedTmdbKey, tmdbSafeText, tmdbError };
