@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { endpoint, sourcesFromResponse } from '../lib/backend';
-import { vaEmbedChoice, shouldAutoEmbed } from '../lib/player/vaEmbed';
 
 // Owner rule 2026-11-21: mapple and VaPlayer are APK-only. The browser never
 // asks the server for them, never shows their rows, and never offers the
@@ -22,9 +23,10 @@ describe('web surface', () => {
   });
 
   it('offers no VaPlayer embed row', () => {
-    const embed = vaEmbedChoice({ imdbId: 'tt11821912', mediaType: 'movie' });
-    expect(embed).toBeNull();
-    // and so never switches to it on its own, even with zero sources
-    expect(shouldAutoEmbed({ embed, error: { message: 'none' }, sources: [] })).toBe(false);
+    // No embed row, no embed frame and no automatic switch to one.
+    for (const f of ['../components/Player.jsx', '../components/PlayerControls.jsx']) {
+      const src = readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8');
+      expect(src).not.toMatch(/vaEmbed|EmbedStage|vaplayer\.ru/);
+    }
   });
 });

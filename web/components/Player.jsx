@@ -26,9 +26,7 @@ import {
   CHECK_SERVER, Copy, Phase, Reason, RowState, labelRows, loadingView, noLanguageLeftNotice, reasonFromText,
 } from '../lib/player/loadingModel';
 import { stallAction } from '../lib/player/switchRules';
-import EmbedStage from './player/EmbedStage';
 import useFocusTrap from './useFocusTrap';
-import { VA_EMBED_ID, vaEmbedChoice, shouldAutoEmbed } from '../lib/player/vaEmbed';
 import { failoverLanguage, markDead, nextAlive, qualityHeight, deadKey } from '../lib/player/deadSources';
 import { signOfLife, lateReturn } from '../lib/player/startRace';
 import { fatalAction, fatalFromOldSource } from '../lib/player/fatalPolicy';
@@ -239,12 +237,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
     mediaType: title.mediaType, tmdbId: title.tmdbId, season, episode,
     before: refreshBefore, onRows: refreshOnRows,
   });
-
-  // The VaPlayer embed is on the stage (see vaEmbed below). Declared here
-  // because the key handler must step aside while it is.
-  const [embedOn, setEmbedOn] = useState(false);
-  const embedOnRef = useRef(false);
-  embedOnRef.current = embedOn;
 
   // A manual pick that fails goes back to what was playing, at the same
   // position, with a one-line notice. See lib/player/useSwitchGuard.js.
@@ -976,13 +968,13 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
   // Audio playing over a black screen raises no hls.js error (HEVC on Chrome
   // Android, The Paradise 2026-11-19). Treat it as fatal so the normal
-  // failover path and its toast run. Not for the embed or an audio-only row.
+  // failover path and its toast run. Not for an audio-only row.
   // TV: Home stops the film (APK BackHold.kt).
-  useBackHold({ videoRef, enabled: tvRemote, streamKey: `${stream?.masterUrl || ''}:${embedOn}` });
+  useBackHold({ videoRef, enabled: tvRemote, streamKey: stream?.masterUrl || '' });
   useNoPictureGuard({
     videoRef,
     streamKey: stream?.masterUrl || null,
-    enabled: !embedOn && !stream?.audioOnly,
+    enabled: !stream?.audioOnly,
     onNoPicture: () => onFatal({ details: 'noVideoFrames', fatal: true,
       message: 'This device cannot show the picture for this stream.' }, hlsInstance.current),
   });
@@ -1375,8 +1367,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
         || e.key === 'BrowserBack' || e.key === 'GoBack'
         || e.keyCode === 461 || e.keyCode === 10009 || e.keyCode === 8
         || media === 'stop';
-      // Inside the embed their player owns the keys; only Back is ours.
-      if (embedOnRef.current && !isBack) return;
       if (isBack) {
         const back = tvPlayerBack({ menuOpen, chooserOpen: sourceChooserOpen,
           controlsVisible: controls.visible, framed: framedOnce });
@@ -1943,13 +1933,13 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       height: failoverCtxRef.current.height,
       at: v?.currentTime || 0,
       stable: Boolean(v && !v.paused && !v.ended && v.readyState >= 3
-        && !srcSwitch.current && !stallStageRef.current && !embedOnRef.current),
+        && !srcSwitch.current && !stallStageRef.current),
     };
   };
   const warm = useMemo(() => createWarmScheduler({ getState: () => warmStateRef.current() }), []);
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !stream || !started || embedOn) { warm.stop(); return undefined; }
+    if (!v || !stream || !started) { warm.stop(); return undefined; }
     // Every `playing` re-arms the full 10s delay, so a stall or a seek
     // restarts the clock; any stop of playback cancels the round in flight.
     const on = () => warm.start();
@@ -1963,7 +1953,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       v.removeEventListener('playing', on);
       stops.forEach((e) => v.removeEventListener(e, off));
     };
-  }, [stream, started, embedOn, warm, videoRef]);
+  }, [stream, started, warm, videoRef]);
 
   const endSourceSwitch = useCallback(() => {
     clearInterval(srcTick.current);
@@ -2438,53 +2428,6 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
   const pairLanguages = String(currentSourceId ?? '').startsWith('pair-')
     ? (lastPair.current?.audio?.languages || null) : null;
 
-  // VaPlayer's own page in an iframe, the last Servers row. See
-  // lib/player/vaEmbed.js. `embedOn` is the one switch: while it is set the
-  // stage shows the frame and our video is paused underneath, so picking our
-  // current source again resumes where it was.
-  const vaEmbed = useMemo(() => vaEmbedChoice({
-    imdbId: title.imdbId, mediaType: title.mediaType, season, episode,
-  }), [title.imdbId, title.mediaType, season, episode]);
-  const autoEmbedUsed = useRef(false);
-  useEffect(() => {
-    setEmbedOn(false);
-    autoEmbedUsed.current = false;
-  }, [title.tmdbId, title.mediaType, season, episode]);
-  const pickEmbed = useCallback(() => {
-    if (!vaEmbed) return;
-    try { videoRef.current?.pause(); } catch { /* element gone */ }
-    setMenuOpen(false);
-    setEmbedOn(true);
-  }, [vaEmbed]);
-  // A Servers row picked from inside the embed: back to our player.
-  const leaveEmbed = useCallback((choice) => {
-    setEmbedOn(false);
-    const src = choice?.source;
-    if (!src) return;
-    if (stream && src.id === currentSourceId) {
-      videoRef.current?.play().catch(() => {});
-      return;
-    }
-    pickSource(src);
-  }, [stream, currentSourceId, pickSource]);
-  // Automatic only when the resolve returned NO sources at all. Once per
-  // title, so Close is not undone.
-  useEffect(() => {
-    if (embedOn || autoEmbedUsed.current) return;
-    if (!shouldAutoEmbed({ embed: vaEmbed, error, sources })) return;
-    autoEmbedUsed.current = true;
-    try { videoRef.current?.pause(); } catch { /* element gone */ }
-    setEmbedOn(true);
-  }, [embedOn, vaEmbed, error, sources]);
-  // The TV bar lists sources itself; the embed rides along as one more entry.
-  const tvSources = useMemo(
-    () => (vaEmbed ? [...menuSources, { ...vaEmbed, provider: vaEmbed.label }] : menuSources),
-    [menuSources, vaEmbed]);
-  const pickTvSource = useCallback((s) => {
-    if (s?.id === VA_EMBED_ID) pickEmbed();
-    else pickSource(s);
-  }, [pickEmbed, pickSource]);
-
   // Real play on this stream (the play position, not a frame or an event):
   // a hand pick keeps its way back until PLAY_RESET_MS of it (useSwitchGuard).
   // A jump over 1.5 s is a seek, not play.
@@ -2748,12 +2691,12 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
         <div className="tvscrub-label" aria-hidden="true">{clockText(tvScrubState.target)}</div>
       )}
 
-      {stream && useNative && !embedOn && framedOnce && (
+      {stream && useNative && framedOnce && (
         <TvBar
-          sources={tvSources}
+          sources={menuSources}
           currentSource={currentSource}
           currentSourceId={currentSourceId}
-          onPickSource={pickTvSource}
+          onPickSource={pickSource}
           sourcesPending={sourcesPending}
           refreshSources={refreshSources}
           audioTracks={menuAudioTracks}
@@ -2780,11 +2723,9 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
         />
       )}
 
-      {stream && !useNative && !embedOn && (
+      {stream && !useNative && (
         <PlayerControls
           cast={cast}
-          embed={vaEmbed}
-          onPickEmbed={pickEmbed}
           videoRef={videoRef}
           title={title.title}
           logo={title.logo}
@@ -2897,7 +2838,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
 
       {/* From Play to the first frame: the search AND an attached stream
           with no picture yet. Mid-film switches keep .pbuffering above. */}
-      {!framedOnce && !error && !embedOn && (
+      {!framedOnce && !error && (
         <Loading view={loadView} title={title.title} logo={title.logo}
           meta={isTv ? `S${season} E${episode}${epTitle ? ` · ${epTitle}` : ''}` : null}
           onArt={Boolean(title.backdrop)}
@@ -2914,12 +2855,7 @@ export default function Player({ title, startAt = 0, season = 0, episode = 0,
       {notice && !error && (
         <div className="toast" role="status" key={notice.id}>{notice.text}</div>
       )}
-      {embedOn && vaEmbed && (
-        <EmbedStage url={vaEmbed.url} tv={useNative}
-                    choices={[...videoChoices(sources), vaEmbed]}
-                    onPick={leaveEmbed} onClose={onClose} />
-      )}
-      {error && !embedOn && (
+      {error && (
         <PlayerError error={error} embeds={embeds}
           headline={loadView.headline} detail={attempts.length ? loadView.detail : null}
           onRetry={retryAll} onClose={onClose}

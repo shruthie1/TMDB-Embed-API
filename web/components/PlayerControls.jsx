@@ -293,7 +293,6 @@ export default function PlayerControls({
   // The language the viewer last picked (Player wantLang): the label's
   // fallback when the stream's track carries no language tag.
   wantLang = null,
-  embed = null, onPickEmbed,
   cast = null,
   // True while the loading screen covers the bar (before the first frame):
   // nothing behind it can take focus or a tap.
@@ -334,10 +333,6 @@ export default function PlayerControls({
   // rowLabels), so the menu, the server chip and the advance toast agree.
   const videoList = useMemo(() => videoChoices(sources)
     .map((c) => (labels?.[c.id] ? { ...c, label: labels[c.id] } : c)), [sources, labels]);
-  // The Servers rows: our sources, then the VaPlayer embed LAST when the
-  // title has one (lib/player/vaEmbed.js).
-  const serverList = useMemo(
-    () => (embed ? [...videoList, embed] : videoList), [videoList, embed]);
   const audioList = useMemo(
     () => audioChoices(sources, currentSourceId, audioTracks),
     [sources, currentSourceId, audioTracks],
@@ -731,14 +726,13 @@ export default function PlayerControls({
   );
   const videoPick = (
     <>
-          <VideoMenu choices={serverList} currentId={currentSourceId}
+          <VideoMenu choices={videoList} currentId={currentSourceId}
                      currentSource={currentSource} lead={playingLanguage}
                      onCheckSources={onCheckSources} checkingSources={checkingSources}
                      refresh={refreshSources}
                      onPick={(c) => {
                        openMenu(null);
-                       if (c?.embed) onPickEmbed?.(c);
-                       else if (c?.source) onPickSource?.(c.source);
+                       if (c?.source) onPickSource?.(c.source);
                      }}
                      open={menu === 'video'} onTouch={touchSheet}
                      provider={videoProvider} onProvider={setVideoProvider}

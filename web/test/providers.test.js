@@ -12,7 +12,6 @@ import { displayName } from '../lib/player/loadingModel';
 import { videoLabels } from '../lib/player/trackChoices';
 import { oneTouchRowsCached } from '../lib/clientPrewarm';
 import { resolveOneTouchRows } from '../lib/oneTouchClient';
-import { shouldAutoEmbed, vaEmbedRow } from '../lib/player/vaEmbed';
 
 const okFetch = (providers) => async () => ({ ok: true, json: async () => ({ version: 1, providers }) });
 const live = (id, patch) => ({ ...shipped.find((r) => r.id === id), ...patch });
@@ -119,16 +118,6 @@ describe('off', () => {
     let fetched = 0;
     expect(await resolveOneTouchRows({ type: 'movie', tmdbId: 1, fetchImpl: async () => { fetched += 1; } })).toEqual([]);
     expect(fetched).toBe(0);
-  });
-
-  it('the VaPlayer embed follows state only, not its web surface', async () => {
-    const title = { imdbId: 'tt1234567', mediaType: 'movie' };
-    const embed = vaEmbedRow(title);
-    expect(embed).not.toBeNull();
-    expect(shouldAutoEmbed({ embed, error: 'x', sources: [] })).toBe(true);
-    await loadLiveProviders({ fetchImpl: okFetch([live('vaplayer', { state: 'off' })]) });
-    expect(vaEmbedRow(title)).toBeNull();
-    expect(shouldAutoEmbed({ embed, error: 'x', sources: [] })).toBe(false);
   });
 });
 

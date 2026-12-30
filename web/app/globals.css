@@ -2653,16 +2653,6 @@ html .sync-bar:focus-visible {outline:none}
 .pmenu-sheet .sub-seg-btn{border:0;border-radius:var(--radius-sm)}
 /* Phone: the settings menu is a bottom sheet, rounded on top only. */
 
-/* VaPlayer embed on the stage (components/player/EmbedStage.jsx): their
-   player fills it, our Close and Servers float top-left and top-right. */
-.embed-stage{position:absolute;inset:0;z-index:var(--z-player);background:var(--color-player-bg)}
-.embed-stage-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--color-player-bg)}
-.embed-stage-bar{position:absolute;top:calc(env(safe-area-inset-top, 0px) + var(--space-2));left:var(--space-3);right:var(--space-3);
-  display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);pointer-events:none}
-.embed-stage-bar>*{pointer-events:auto}
-.embed-stage-bar .ov-back{position:static}
-.embed-stage-bar .pmenu{top:calc(100% + 10px);bottom:auto}
-
 /* ErrorBoundary fallback outside the player: cover the viewport, since the
    player container it would normally sit in may be the thing that crashed. */
 .boundary-screen{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.88)}
@@ -2749,7 +2739,7 @@ body:has(.hero-art) .topbar::before{opacity:0}
 .pmenu-copy .pmenu-meta{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-xs);line-height:1.25}
 @media (max-width:639px){
   /* Drag handle: says "bottom sheet" at a glance. */
-  .pctl .pmenu-unified::before,.embed-stage .pmenu-unified::before{
+  .pctl .pmenu-unified::before{
     content:"";flex:none;align-self:center;width:36px;height:4px;margin-top:var(--space-1-5);
     border-radius:var(--radius-full,999px);background:rgb(var(--rgb-white) / .24);
   }

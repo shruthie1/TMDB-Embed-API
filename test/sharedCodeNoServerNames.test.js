@@ -30,7 +30,6 @@ const ALLOW = {
     'lib/providers/testChild.js': { names: ['netmirror', 'vidrift', 'showsst', 'vidout', 'vaplayer', 'vidrock', 'mapple'], why: 'env variable prefixes and the NetMirror state file name: stored data the admin test passes through' },
     'web/lib/backend.js': { names: ['netmirror'], why: 'R8: NetMirror row ids and catalogue flag the web player reads' },
     'web/lib/player/startRace.js': { names: ['netmirror'], why: 'R8: NetMirror rows never join the start race' },
-    'web/lib/player/vaEmbed.js': { names: ['vaplayer'], why: 'R8 group: VaPlayer embed keeps its own code' },
     'web/lib/adminProviders.js': { names: ['netmirror', 'multimovies'], why: 'R8 NetMirror one-test warning (CLAUDE.md rule 5); "multimovies" is the stored catalogue page id' },
     // Per-server protocol modules, called only from providers/<id>.js. Turning them into
     // generic steps is a redesign with stream risk (R9): listed as gaps, not hidden.
