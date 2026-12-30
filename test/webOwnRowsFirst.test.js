@@ -46,3 +46,27 @@ test('server first on the full=1 follow-up: the own rows are waited for and lead
   assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 1', 'silverline vm tamil']);
   assert.equal(r.body.streams[0].playRoute, 'direct');
 });
+
+// ---- review W1, W2 (ported from the reviewer's zzReviewOwn) ----------------
+
+test('W1: the VM-first partial answer is no-store, like every other partial answer', async () => {
+  const vmCached = () => wait(5, { ...answer([vmRow]), headers: { 'cache-control': 'private, max-age=300' } });
+  const { agg } = make({ own: () => wait(200, answer([row('silverline', 1)])), vm: vmCached });
+  const r = await agg();
+  assert.equal(r.body.partial, true);
+  assert.equal(r.headers['cache-control'], 'no-store');
+});
+
+test('W2: a VM answer with no rows does not win over the own run still going', async () => {
+  const { agg } = make({ own: () => wait(200, answer([row('silverline', 1)])), vm: () => wait(5, answer([])) });
+  const r = await agg();
+  assert.deepEqual(r.body.streams.map((s) => s.title), ['silverline 1']);
+  assert.equal(r.body.streams[0].playRoute, 'direct');
+});
+
+test('W2: the own run fails after an empty VM answer: the VM answer goes out', async () => {
+  const { agg } = make({ own: () => wait(100, { status: 500, headers: {}, body: null }), vm: () => wait(5, answer([])) });
+  const r = await agg();
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.streams, []);
+});

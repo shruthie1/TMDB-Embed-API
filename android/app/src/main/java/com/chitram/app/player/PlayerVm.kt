@@ -327,6 +327,8 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     private var twins: Map<String, Source> = emptyMap()
     /** Device row id -> its VM twin (StartRace.deviceLeads, dropVmDupes, fullTwins): tried next when that device row fails (R11). */
     private var backups: Map<String, Source> = emptyMap()
+    /** VM row id -> its device row that landed after the VM rows were on screen (StartRace.deviceLeads vmShown): opened as that row (ownView). */
+    private var ownFor: Map<String, Source> = emptyMap()
     /** Providers whose VM row already fell back to the device once in this title. */
     private val twinTried = HashSet<String>()
     /** On-device providers already re-resolved once for this title. */
@@ -817,6 +819,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         silentPicks.clear()
         twins = emptyMap()
         backups = emptyMap()
+        ownFor = emptyMap()
         refreshedOnce = false
         manualPickId = null
         manualFallback = null
@@ -869,6 +872,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             deviceBg?.cancel()
             twins = emptyMap()
             backups = emptyMap()
+            ownFor = emptyMap()
         }
         player.stop()
         phase = Phase.Resolving
@@ -954,6 +958,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
             val lead = StartRace.deviceLeads(backend, first.device, runtimeMin = r.runtimeMin)
             twins = lead.twins
             backups = lead.backups
+            ownFor = emptyMap()
             val list = Ranking.merge(lead.vm, lead.device, preferred, pin, manualPin)
             putSources(list, loadedFor = r)
             if (firstListSize == 0) firstListSize = list.size
@@ -1121,13 +1126,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         val rows = d.await()
         if (request != r || rows.isEmpty()) return
         val lead = joinSources(r) { list ->
-            // R3: a device row takes its VM twin's place and the VM row is its backup; the row playing
-            // (or picked) stays, with the device row waiting behind it as before. Every other device row shows.
-            val (base, lead) = StartRace.lateDevice(list, rows, setOfNotNull(current?.id, manualPickId), r.runtimeMin)
-            Ranking.merge(base, lead.device, preferred, pin, manualPin) to lead
+            // The VM rows are on screen and none is removed: a device row that matches one is its own
+            // stream (ownFor), played when that row is opened (R3, play/ownView); every other device row shows.
+            val lead = StartRace.deviceLeads(list.filter { it.onDevice == null }, rows, vmShown = true, runtimeMin = r.runtimeMin)
+            Ranking.merge(list, lead.device, preferred, pin, manualPin) to lead
         } ?: return
         twins = twins + lead.twins
-        backups = lead.backups + backups
+        ownFor = ownFor + lead.own
         android.util.Log.i("Chitram", "on-device ${rows.size} row(s) joined late")
         applyPlan()
         if (framedThisPlay) readFileTags()
@@ -1224,6 +1229,12 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
     fun play(row: Source, startMs: Long = player.currentPosition.coerceAtLeast(0), pairAudio: Source? = null, audioLanguage: String? = selectedAudioLanguage, fused: Boolean = false) {
         if (otherRequest(row)) return // every switch path: a row of another request never plays
         stopPreviews() // the preview decoder goes before the main source changes
+        // R3: a VM row with its own device stream plays that stream under its own id; the VM stream is its backup (toBackup).
+        val opened = row
+        @Suppress("NAME_SHADOWING") val row = ownOf(opened)?.also { o ->
+            backups = backups + (o.id to opened)
+            android.util.Log.i("Chitram", "[route] ${opened.provider} opened on device (own stream; server row is the backup)")
+        } ?: opened
         // Direct when the server's provider config allows it, else the proxied url
         // (DirectRoute). A direct failure never moves the row to its proxy.
         stopHedgeUnless(row)
@@ -1906,8 +1917,13 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         startHedge(r, head, pick.rows, pos, lateHead!!.startedAt)
     }
 
+    /** [row] as it opens (StartRace.ownView), or null when it opens as it is. */
+    private fun ownOf(row: Source): Source? = StartRace.ownView(row, ownFor, tried, twinTried, request?.runtimeMin)
+
     /** A hedge on [head] (RowRace.Hedge): the start hedge, or a late one whose delays count from [startedAt], the head's start. */
-    private fun startHedge(r: PlayRequest, head: Source, rows: List<Source>, pos: Long, startedAt: Long) {
+    private fun startHedge(r: PlayRequest, head: Source, probed: List<Source>, pos: Long, startedAt: Long) {
+        // The probes check the stream each row opens with (R3): its own device stream when it has one.
+        val rows = probed.map { ownOf(it) ?: it }
         hedgeSeen += rows.map { it.id }
         val movie = r.type != "tv"
         var h: RowRace.Hedge? = null
@@ -3246,6 +3262,7 @@ class PlayerVm(app: Application) : AndroidViewModel(app) {
         fullJob?.cancel(); tagJob?.cancel(); endFullWait()
         twins = lead.twins
         backups = lead.backups
+        ownFor = emptyMap()
         putSources(list, loadedFor = r)
         listReady = true
         refreshModel = refreshModel.finish(t, RefreshModel.outcome(before, list, false, preferred))

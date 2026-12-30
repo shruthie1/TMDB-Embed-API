@@ -5,15 +5,21 @@ import com.chitram.app.data.Source
 import com.chitram.app.data.SubtitleRef
 import com.chitram.app.player.StartRace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
  * R3 (fix3-own, 2026-12-30): when the app's own resolver and our server both find the same
- * server, the app's row wins and the server's row is only its fallback. Live, app 1.2.118, film
- * 1322273: Silverline and Cineverse device rows landed after the server rows were on screen and
- * waited hidden behind them, so the plays went out with resolvePath=server.
+ * server, the app's stream wins and the server's stream is only its fallback. Live, app 1.2.118,
+ * film 1322273: Silverline and Cineverse device rows landed after the server rows were on screen
+ * and waited hidden behind them, so the plays went out with resolvePath=server.
+ *
+ * No shown row is removed or re-keyed (review A1-A3): the device row becomes the server row's own
+ * stream (Lead.own) and is chosen when that row is opened (StartRace.ownView, PlayerVm.play).
  */
 class AppOwnRowsWinTest {
     @Before fun shipped() = com.chitram.app.engine.EngineRecords.use(null)
@@ -25,57 +31,121 @@ class AppOwnRowsWinTest {
     ) = Source(id, provider, provider, url, false, quality, emptyList(), langs, false, false, subs, null, null, false,
         onDevice = if (device) provider else null, audioLanguages = langs, headers = headers)
 
-    /** What PlayerVm.joinLate does with device rows that land after the server rows are listed. */
-    private fun joinLate(list: List<Source>, device: List<Source>, keep: Set<String>): Pair<List<Source>, StartRace.Companion.Lead> {
-        val (base, lead) = StartRace.lateDevice(list, device, keep)
-        return Ranking.merge(base, lead.device, "Telugu") to lead
+    private val vmSrc by lazy { SourceText.read("java/com/chitram/app/player/PlayerVm.kt") }
+    private fun body(start: String) = vmSrc.substringAfter(start).substringBefore("\n    }\n")
+
+    /** PlayerVm.joinLate: the list after device rows land, and the Lead it keeps. */
+    private fun joinLate(list: List<Source>, device: List<Source>): Pair<List<Source>, StartRace.Companion.Lead> {
+        val lead = StartRace.deviceLeads(list.filter { it.onDevice == null }, device, vmShown = true)
+        return Ranking.merge(list, lead.device, "Telugu") to lead
     }
 
-    @Test fun serverFirstThenOwnRowsWin() {
+    @Test fun serverFirstThenTheRowOpensOnTheDevice() {
         for (p in listOf("silverline", "cineverse")) {
             val v = row("v-$p", p, false, url = "https://cdn.example/$p/a.m3u8?sig=vm")
             val d = row("d-$p", p, true, url = "https://cdn.example/$p/a.m3u8?sig=own")
-            val other = row("x", "castletv", false)
-            val (list, lead) = joinLate(listOf(v, other), listOf(d), keep = emptySet())
-            assertEquals(p, setOf("d-$p", "x"), list.map { it.id }.toSet())
-            assertEquals(p, "device", if (list.first { it.provider == p }.onDevice != null) "device" else "server")
-            assertEquals(p, v, lead.backups["d-$p"])
+            val (list, lead) = joinLate(listOf(v, row("x", "castletv", false)), listOf(d))
+            assertEquals(p, setOf("v-$p", "x"), list.map { it.id }.toSet())
+            val opened = StartRace.ownView(list.first { it.id == "v-$p" }, lead.own, emptySet(), emptySet())
+            assertNotNull(p, opened)
+            assertEquals(p, "v-$p", opened!!.id) // the row on screen is the row playing
+            assertEquals(p, "device", if (opened.onDevice != null) "device" else "server") // resolvePath
+            assertEquals(p, d.url, opened.url)
         }
-        val join = SourceText.read("java/com/chitram/app/player/PlayerVm.kt").substringAfter("private suspend fun joinLate(").substringBefore("\n    }\n")
-        assertTrue(join.contains("StartRace.lateDevice("))
-        assertTrue(join.contains("backups = lead.backups + backups"))
+        assertTrue(body("private suspend fun joinLate(").contains("ownFor = ownFor + lead.own"))
+        val play = body("    fun play(row: Source,")
+        assertTrue(play.contains("val row = ownOf(opened)"))
+        assertTrue(play.contains("backups = backups + (o.id to opened)"))
     }
 
-    @Test fun aRowAlreadyPlayingIsNotSwapped() {
+    @Test fun theFocusedRowStaysInTheListWhenItsTwinLands() {
         val v = row("v", "silverline", false)
         val d = row("d", "silverline", true)
-        val (list, lead) = joinLate(listOf(v), listOf(d), keep = setOf("v"))
+        val (list, lead) = joinLate(listOf(v), listOf(d))
         assertEquals(listOf("v"), list.map { it.id })
-        assertEquals(mapOf("silverline" to d), lead.twins)
-        assertTrue(lead.backups.isEmpty())
-        val join = SourceText.read("java/com/chitram/app/player/PlayerVm.kt").substringAfter("private suspend fun joinLate(").substringBefore("\n    }\n")
-        assertTrue(join.contains("setOfNotNull(current?.id, manualPickId)"))
+        assertEquals(listOf(v), lead.vm)
+        assertTrue(lead.device.isEmpty())
     }
 
-    @Test fun aFailedOwnRowStillTriesTheServerRow() {
+    @Test fun aTapJustAfterTheTwinLandsPlaysTheOwnStream() {
+        val v = row("v", "silverline", false)
+        val d = row("d", "silverline", true)
+        val (list, lead) = joinLate(listOf(v), listOf(d))
+        val opened = StartRace.ownView(list.single(), lead.own, emptySet(), emptySet())
+        assertEquals(d.url, opened?.url)
+        assertEquals("v", opened?.id)
+    }
+
+    /** No cross-thread read: the merge lambda reads only its list and rows; the twin map is set after, on the caller. */
+    @Test fun aTwinThatLandsBetweenComputeAndApplyChangesNoRowThatStarted() {
+        val join = body("private suspend fun joinLate(")
+        val lambda = join.substringAfter("joinSources(r) { list ->").substringBefore("} ?: return")
+        assertFalse(lambda.contains("current"))
+        assertFalse(lambda.contains("manualPickId"))
+        assertFalse(join.contains("play("))
+        // A row already open (current, already the own stream) is never re-opened by ownView.
+        val v = row("v", "silverline", false)
+        val d = row("d", "silverline", true)
+        val opened = StartRace.ownView(v, mapOf("v" to d), emptySet(), emptySet())!!
+        assertNull(StartRace.ownView(opened, mapOf("v" to d), emptySet(), emptySet()))
+    }
+
+    @Test fun theHedgeProbesTheOwnStream() {
+        assertTrue(body("private fun startHedge(").contains("val rows = probed.map { ownOf(it) ?: it }"))
+        val v = row("v", "silverline", false)
+        val d = row("d", "silverline", true)
+        val probed = listOf(v).map { StartRace.ownView(it, mapOf("v" to d), emptySet(), emptySet()) ?: it }
+        assertEquals(listOf("v"), probed.map { it.id })
+        assertEquals(d.url, probed.single().url)
+    }
+
+    @Test fun aFailedOwnStreamTriesTheServerStreamThenNotTheDeviceAgain() {
         val v = row("v", "cineverse", false, url = "https://vm.example/p/master.m3u8")
         val d = row("d", "cineverse", true, url = "https://cdn.example/p/master.m3u8")
-        val (_, lead) = joinLate(listOf(v), listOf(d), keep = emptySet())
-        assertEquals(v, StartRace.backupFor(lead.device.single(), lead.backups, tried = emptySet()))
+        val (_, lead) = joinLate(listOf(v), listOf(d))
+        val opened = StartRace.ownView(v, lead.own, emptySet(), emptySet())!!
+        val backups = mapOf(opened.id to v) // play() registers it
+        assertEquals(v, StartRace.backupFor(opened, backups, tried = emptySet()))
+        // toBackup marks the server's device side spent: the backup opens as the server stream.
+        assertNull(StartRace.ownView(v, lead.own, tried = setOf("v"), twinTried = setOf("cineverse")))
     }
 
-    @Test fun nothingIsLostInTheSwap() {
+    @Test fun nothingIsLostInTheOwnStream() {
         val file = "https://cdn.example/f/master.m3u8"
         val h = mapOf("Referer" to "https://src.example/")
         val d = row("d", "silverline", true, url = "$file?sig=1", quality = "Auto", headers = h)
         val v = row("v", "silverline", false, url = "$file?sig=2", langs = listOf("Telugu", "Tamil"),
             subs = listOf(SubtitleRef("https://s.example/en.vtt", "English"))).copy(languageSource = "ts-pmt")
-        val (list, _) = joinLate(listOf(v), listOf(d), keep = emptySet())
-        val shown = list.single()
-        assertEquals("d", shown.id)
-        assertEquals(listOf("Telugu", "Tamil"), shown.languages)
-        assertEquals("1080p", shown.quality)
-        assertEquals(listOf("English"), shown.subtitles.map { it.lang })
-        assertEquals(h, shown.headers)
+        val opened = StartRace.ownView(v, mapOf("v" to d), emptySet(), emptySet())!!
+        assertEquals("v", opened.id)
+        assertEquals("$file?sig=1", opened.url)
+        assertEquals(listOf("Telugu", "Tamil"), opened.languages)
+        assertEquals("1080p", opened.quality)
+        assertEquals(listOf("English"), opened.subtitles.map { it.lang })
+        assertEquals(h, opened.headers)
+    }
+
+    // ---- review A4 (ported from ZzReviewOwnRowsTest) ----
+
+    @Test fun aSecondDeviceMirrorIsNeverLost() {
+        val v = row("v", "silverline", false, url = "https://cdn.example/a/master.m3u8?sig=vm")
+        val d1 = row("d1", "silverline", true, url = "https://cdn.example/a/master.m3u8?sig=own")
+        val d2 = row("d2", "silverline", true, url = "https://mirror.example/b/master.m3u8")
+        val (list, lead) = joinLate(listOf(v), listOf(d1, d2))
+        assertEquals(setOf("v", "d2"), list.map { it.id }.toSet())
+        assertEquals("d1", lead.own["v"]?.id)
+    }
+
+    @Test fun anOwnRowPairsWithItsOwnFile() {
+        val v1 = row("v1", "silverline", false, url = "https://cdn.example/f1/master.m3u8?sig=vm")
+        val v2 = row("v2", "silverline", false, url = "https://cdn.example/f2/master.m3u8?sig=vm")
+        val d2 = row("d2", "silverline", true, url = "https://cdn.example/f2/master.m3u8?sig=own")
+        val (list, lead) = joinLate(listOf(v1, v2), listOf(d2))
+        assertEquals(listOf("v1", "v2"), list.map { it.id }.sorted())
+        assertEquals(mapOf("v2" to "d2"), lead.own.mapValues { it.value.id })
+        // The first answer pairs by file too: d2 replaces v2, v1 stays.
+        val first = StartRace.deviceLeads(listOf(v1, v2), listOf(d2))
+        assertEquals(listOf("v1"), first.vm.map { it.id })
+        assertEquals("v2", first.backups["d2"]?.id)
     }
 }

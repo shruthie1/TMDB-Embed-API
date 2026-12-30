@@ -199,44 +199,75 @@ class StartRace(
          * ([sameForViewer]), are one row. [vmShown] false (first answer, refresh): the device row
          * shows, with the richer facts of the two ([richer]), and the VM row is its backup
          * ([Lead.backups]), tried next when it fails. [vmShown] true (device rows that land after the
-         * VM rows are on screen, R3 fix3-own 2026-12-30): the device row takes the VM row's place the
-         * same way, and the VM row is its backup ([Lead.replaced] names the VM rows taken out). Only a
-         * VM row in [keep] (playing, or the viewer's pick) stays, with the device row as its twin as
-         * before: a playing row is never interrupted. Every other row of either side shows.
+         * VM rows are on screen, R3 fix3-own 2026-12-30): no shown row is removed or re-keyed. The
+         * device row is that VM row's own stream ([Lead.own], VM row id -> device row): when the VM
+         * row is opened, it plays the device stream ([ownView]) and the VM stream is its backup.
+         * Each device row pairs with the VM row it truly matches ([pairs]: the same file first, else
+         * the same for the viewer); a device row with no match shows. Every other row of either side shows.
          * Servers without a device twin (record `resolveOn: device`) keep [splitTwins] exactly.
          */
         data class Lead(val vm: List<Source>, val device: List<Source>, val twins: Map<String, Source>, val backups: Map<String, Source>,
-                        val replaced: Set<String> = emptySet())
+                        val own: Map<String, Source> = emptyMap())
 
-        fun deviceLeads(backend: List<Source>, device: List<Source>, vmShown: Boolean = false, runtimeMin: Int? = null, keep: Set<String> = emptySet()): Lead {
+        fun deviceLeads(backend: List<Source>, device: List<Source>, vmShown: Boolean = false, runtimeMin: Int? = null): Lead {
             val (twinable, other) = device.partition { FailPolicy.hasDeviceTwin(it.provider) }
             val (otherShown, otherTwins) = splitTwins(backend, other)
-            fun fileOf(s: Source) = com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
-            val vmLeft = backend.toMutableList()
+            val match = pairs(backend, twinable)
             val shown = ArrayList<Source>()
             val twins = LinkedHashMap(otherTwins)
             val backups = LinkedHashMap<String, Source>()
-            val replaced = LinkedHashSet<String>()
-            for (d in twinable) {
-                val i = vmLeft.indexOfFirst { v -> v.onDevice == null && v.provider.equals(d.provider, ignoreCase = true) && (fileOf(v) == fileOf(d) || sameForViewer(d, v)) }
-                if (i < 0) { shown += d; continue }
-                if (vmShown && vmLeft[i].id in keep) { twins.putIfAbsent(d.provider.lowercase(), d); continue }
-                val v = vmLeft.removeAt(i)
-                shown += richer(d, v, runtimeMin)
-                backups[d.id] = v
-                if (vmShown) replaced += v.id
+            val own = LinkedHashMap<String, Source>()
+            val taken = HashSet<Int>()
+            twinable.forEachIndexed { k, d ->
+                val i = match[k]
+                if (i == null) { shown += d; return@forEachIndexed }
+                val v = backend[i]
+                taken += i
+                if (vmShown) {
+                    own[v.id] = d
+                    twins.putIfAbsent(d.provider.lowercase(), d)
+                } else {
+                    shown += richer(d, v, runtimeMin)
+                    backups[d.id] = v
+                }
             }
-            return Lead(vmLeft, otherShown + shown, twins, backups, replaced)
+            val vmLeft = if (vmShown) backend else backend.filterIndexed { i, _ -> i !in taken }
+            return Lead(vmLeft, otherShown + shown, twins, backups, own)
         }
 
         /**
-         * Device rows that land after the VM rows are on screen (PlayerVm.joinLate): [list] without
-         * the VM rows a device row replaced, and the [Lead] (device rows to add, twins, backups).
-         * [keep]: row ids that must stay (the row playing, the viewer's pick).
+         * Device row index -> the VM row index it truly matches (A4). The same file
+         * (FileTags.fileKey) pairs first; then a VM row still free that is the same for the viewer
+         * ([sameForViewer]: label, languages, quality, subtitles, headers). One VM row per device row.
          */
-        fun lateDevice(list: List<Source>, device: List<Source>, keep: Set<String>, runtimeMin: Int? = null): Pair<List<Source>, Lead> {
-            val lead = deviceLeads(list.filter { it.onDevice == null }, device, vmShown = true, runtimeMin = runtimeMin, keep = keep)
-            return list.filter { it.id !in lead.replaced } to lead
+        fun pairs(backend: List<Source>, device: List<Source>): Map<Int, Int> {
+            fun fileOf(s: Source) = com.chitram.app.resolve.FileTags.fileKey(s.directUrl ?: s.url)
+            fun ok(v: Source, d: Source) = v.onDevice == null && v.provider.equals(d.provider, ignoreCase = true)
+            val out = HashMap<Int, Int>()
+            val used = HashSet<Int>()
+            device.forEachIndexed { k, d ->
+                val i = backend.indices.firstOrNull { it !in used && ok(backend[it], d) && fileOf(backend[it]) == fileOf(d) } ?: return@forEachIndexed
+                out[k] = i; used += i
+            }
+            device.forEachIndexed { k, d ->
+                if (k in out) return@forEachIndexed
+                val i = backend.indices.firstOrNull { it !in used && ok(backend[it], d) && sameForViewer(d, backend[it]) } ?: return@forEachIndexed
+                out[k] = i; used += i
+            }
+            return out
+        }
+
+        /**
+         * R3 at the moment a row is opened (PlayerVm.play, the hedge's probes): a VM row with an own
+         * device stream ([own]) that has not failed ([tried]; [twinTried]: the device side of its
+         * server already failed this title) plays the device stream, with the richer facts of the
+         * two ([richer]) and the VM row's id, so the row on screen is the row playing. Null: play [row] as it is.
+         */
+        fun ownView(row: Source, own: Map<String, Source>, tried: Set<String>, twinTried: Set<String>, runtimeMin: Int? = null): Source? {
+            if (row.onDevice != null) return null
+            val d = own[row.id] ?: return null
+            if (d.id in tried || row.provider.lowercase() in twinTried) return null
+            return richer(d, row, runtimeMin).copy(id = row.id)
         }
 
         /**
