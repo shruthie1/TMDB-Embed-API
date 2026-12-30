@@ -570,7 +570,7 @@ object PlayPolicy {
             .thenBy { it.index }
 
     /**
-     * Every row not in [dead], in [nextAlive]'s order (PreCheck probes the first of them).
+     * Every row not in [dead], in [nextAlive]'s order.
      * A row with the same file as a dead row comes after the others, but before any row that
      * declares only another language. Each key is worked out once per row: [fileKeyOf] parses
      * a url, and a comparator calls its keys about 2 n log n times.

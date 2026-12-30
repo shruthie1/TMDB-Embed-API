@@ -13,10 +13,8 @@ import com.chitram.app.player.PlayPolicy
 import com.chitram.app.player.PreCheck
 import com.chitram.app.resolve.FirstSegment
 import com.chitram.app.resolve.StreamCache
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -28,8 +26,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * O.M: Operation Mole 1384528, APK 1.2.81 on the phone (2026-12-19 20:04 IST):
@@ -137,82 +133,7 @@ class SegmentRefusedFastTest {
         assertEquals(FailPolicy.Action.FAILOVER, FailPolicy.onSegmentRefused(va, deviceRetried = true))
     }
 
-    // ---- C: bounded parallel pre-check ---------------------------------------------
-
-    private val ok = FirstSegment.Result(FirstSegment.Verdict.OK, 206)
-    private val refused = FirstSegment.Result(FirstSegment.Verdict.REFUSED, 403)
-
-    @Test fun theHighestRankedPassingRowPlaysEvenWhenALaterOneAnswersFirst() = runBlocking {
-        val rows = listOf(row("hc", "hubcloud", listOf("Telugu")), row("vr", "vidrock", listOf("Telugu")), row("vr2", "vidrock", listOf("Telugu")))
-        val pick = coroutineScope {
-            PreCheck.choose(this, rows, "Telugu") { s -> if (s.id == "hc") { delay(200); ok } else ok }
-        }
-        assertEquals("hc", pick?.id)
-    }
-
-    @Test fun aRefusedHeadIsSkippedInsideItsLanguage() = runBlocking {
-        val rows = listOf(row("vb", "multimovies", listOf("Telugu")), row("hc", "hubcloud", listOf("Telugu")), row("ta", "vidrift", listOf("Tamil")))
-        val marked = ArrayList<String>()
-        val pick = coroutineScope {
-            PreCheck.choose(this, rows, "Telugu", onVerdict = { s, r -> if (r.verdict == FirstSegment.Verdict.REFUSED) marked += s.id }) { s ->
-                if (s.id == "vb") refused else ok
-            }
-        }
-        assertEquals("hc", pick?.id)
-        assertEquals(listOf("vb"), marked)
-    }
-
-    @Test fun aLaterLanguageNeverBeatsTheViewersLanguage() = runBlocking {
-        // Every Telugu row in the window is refused: Tamil is NOT probed or picked; serial behaviour takes over.
-        val probed = java.util.Collections.synchronizedList(ArrayList<String>())
-        val rows = listOf(row("vb", "multimovies", listOf("Telugu")), row("gd", "gdmirror", listOf("Telugu")), row("ta", "vidrift", listOf("Tamil")))
-        val pick = coroutineScope { PreCheck.choose(this, rows, "Telugu") { s -> probed += s.id; if (s.provider == "vidrift") ok else refused } }
-        assertNull(pick)
-        assertFalse(probed.contains("ta"))
-    }
-
-    @Test fun anUnknownAnswerNeverReordersLiveRows() = runBlocking {
-        // The head times out (no verdict): it is not proven dead, so it still plays first.
-        val rows = listOf(row("hc", "hubcloud", listOf("Telugu")), row("vr", "vidrock", listOf("Telugu")))
-        val t0 = System.currentTimeMillis()
-        val pick = coroutineScope { PreCheck.choose(this, rows, "Telugu", capMs = 300) { s -> if (s.id == "hc") { delay(5_000); ok } else ok } }
-        assertEquals("hc", pick?.id)
-        assertTrue("capped", System.currentTimeMillis() - t0 < 2_000)
-    }
-
-    @Test fun atMostThreeProbesRunAtOnce() = runBlocking {
-        val rows = (1..6).map { row("r$it", "p$it", listOf("Telugu")) }
-        val now = AtomicInteger(); val peak = AtomicInteger(); val calls = AtomicInteger()
-        coroutineScope {
-            PreCheck.choose(this, rows, "Telugu") { _ ->
-                calls.incrementAndGet(); peak.accumulateAndGet(now.incrementAndGet(), ::maxOf); delay(100); now.decrementAndGet(); refused
-            }
-        }
-        assertTrue("peak ${peak.get()}", peak.get() <= PreCheck.MAX_PROBES)
-        assertTrue("calls ${calls.get()}", calls.get() <= PreCheck.MAX_PROBES)
-    }
-
-    @Test fun progressiveNetmirrorAndKnownRefusedRowsAreNotProbed() = runBlocking {
-        val probed = java.util.Collections.synchronizedList(ArrayList<String>())
-        val rows = listOf(row("nm", "netmirror", listOf("Telugu")), row("hc", "hubcloud", listOf("Telugu")))
-        val pick = coroutineScope { PreCheck.choose(this, rows, "Telugu") { s -> probed += s.id; ok } }
-        assertEquals("nm", pick?.id) // no verdict: never skipped
-        assertFalse(probed.contains("nm"))
-        val rows2 = listOf(row("vb", "multimovies", listOf("Telugu"), refused = true), row("mp4", "x", listOf("Telugu"), progressive = true), row("hc", "hubcloud", listOf("Telugu")))
-        probed.clear()
-        val pick2 = coroutineScope { PreCheck.choose(this, rows2, "Telugu") { s -> probed += s.id; ok } }
-        assertEquals("mp4", pick2?.id)
-        assertFalse(probed.contains("vb"))
-        assertFalse(probed.contains("mp4"))
-    }
-
-    @Test fun aSingleCandidateIsNotProbed() = runBlocking {
-        val calls = AtomicInteger()
-        val rows = listOf(row("hc", "hubcloud", listOf("Telugu")), row("ta", "vidrift", listOf("Tamil")))
-        val pick = coroutineScope { PreCheck.choose(this, rows, "Telugu") { _ -> calls.incrementAndGet(); refused } }
-        assertEquals("hc", pick?.id)
-        assertEquals(0, calls.get())
-    }
+    // ---- C: a refused row is marked, never dropped ----------------------------------
 
     @Test fun markKeepsEveryRowAndLanguage() {
         val rows = listOf(row("vb", "multimovies", listOf("Telugu", "Tamil")), row("hc", "hubcloud", listOf("Telugu")))
@@ -241,31 +162,24 @@ class SegmentRefusedFastTest {
         }
     }
 
-    @Test fun probeReportsARefusedFirstSegment() = runBlocking {
+    private fun call(url: String, range: Boolean) =
+        OkHttpClient().newCall(Request.Builder().url(url).apply { if (range) header("Range", "bytes=0-15") }.build())
+
+    @Test fun statusReportsARefusedFirstSegment() {
         serve { MockResponse().setResponseCode(403) }
-        val r = FirstSegment.probe(OkHttpClient(), server.url("/m/master.m3u8").toString(), 5_000)
-        assertEquals(FirstSegment.Verdict.REFUSED, r.verdict)
-        assertEquals(403, r.code)
+        assertEquals(403, FirstSegment.status(::call, server.url("/m/lo.m3u8").toString()))
     }
 
-    @Test fun probeAcceptsAPlayableFirstSegmentWithASmallRange() = runBlocking {
+    @Test fun statusAsksThePlayableFirstSegmentWithASmallRange() {
         serve { MockResponse().setResponseCode(206).setBody("G".repeat(16)) }
-        val r = FirstSegment.probe(OkHttpClient(), server.url("/m/master.m3u8").toString(), 5_000)
-        assertEquals(FirstSegment.Verdict.OK, r.verdict)
-        val reqs = (0 until server.requestCount).map { server.takeRequest() }
-        val seg = reqs.single { it.path == "/s/seg0.ts" }
+        assertEquals(206, FirstSegment.status(::call, server.url("/m/lo.m3u8").toString()))
+        val seg = (0 until server.requestCount).map { server.takeRequest() }.single { it.path == "/s/seg0.ts" }
         assertEquals("bytes=0-15", seg.getHeader("Range"))
-        // The start rung (480p under the start cap) is probed, as the player loads it first.
-        assertTrue(reqs.any { it.path == "/m/lo.m3u8" })
     }
 
-    @Test fun probeCallsAServerErrorOrSilenceUnknown() = runBlocking {
+    @Test fun statusGivesAServerErrorAndAFailedVariantAsTheyAre() {
         serve { MockResponse().setResponseCode(502) }
-        assertEquals(FirstSegment.Verdict.UNKNOWN, FirstSegment.probe(OkHttpClient(), server.url("/m/master.m3u8").toString(), 5_000).verdict)
-        serve { MockResponse().setBody("x").setHeadersDelay(5, TimeUnit.SECONDS) }
-        val t0 = System.currentTimeMillis()
-        assertEquals(FirstSegment.Verdict.UNKNOWN, FirstSegment.probe(OkHttpClient(), server.url("/m/master.m3u8").toString(), 400).verdict)
-        assertTrue(System.currentTimeMillis() - t0 < 2_000)
+        assertEquals(502, FirstSegment.status(::call, server.url("/m/lo.m3u8").toString()))
+        assertEquals(404, FirstSegment.status(::call, server.url("/m/missing.m3u8").toString()))
     }
-
 }

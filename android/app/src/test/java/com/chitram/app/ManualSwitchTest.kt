@@ -8,16 +8,10 @@ import com.chitram.app.data.Source
 import com.chitram.app.data.StreamsResponse
 import com.chitram.app.player.FailPolicy
 import com.chitram.app.player.PlayPolicy
-import com.chitram.app.player.PreCheck
-import com.chitram.app.resolve.FirstSegment
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Collections
 
 /**
  * 1.2.82 on the phone, O.M 1384528 (2026-12-19 20:47 to 20:53 IST): "switching to
@@ -113,41 +107,5 @@ class ManualSwitchTest {
     @Test fun automaticFailoverAndPicksBeforeAFrameAreUnchanged() {
         assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.FAILOVER, pickedByHand = false, hasPrevious = true))
         assertFalse(FailPolicy.backToPrevious(FailPolicy.Action.FAILOVER, pickedByHand = true, hasPrevious = false))
-    }
-
-    // ---- (c) the head starts at once; only failover candidates are checked --------------
-
-    private val ok = FirstSegment.Result(FirstSegment.Verdict.OK, 206)
-    private val refused = FirstSegment.Result(FirstSegment.Verdict.REFUSED, 403)
-
-    @Test fun scoutNeverProbesTheHead() = runBlocking {
-        val rows = listOf(row("hc", "hubcloud"), row("vb", "multimovies"), row("vr", "vidrock"), row("cv", "cineverse"))
-        val probed = Collections.synchronizedList(mutableListOf<String>())
-        coroutineScope { PreCheck.scout(rows, "Telugu", emptySet()) { s -> probed += s.id; ok } }
-        assertFalse("head is playing, not probed: $probed", "hc" in probed)
-        assertEquals(setOf("vb", "vr", "cv"), probed.toSet())
-    }
-
-    @Test fun scoutReportsRefusalsAndNotTimeouts() = runBlocking {
-        val rows = listOf(row("hc", "hubcloud"), row("vb", "multimovies"), row("vr", "vidrock"))
-        val marked = Collections.synchronizedList(mutableListOf<String>())
-        coroutineScope {
-            PreCheck.scout(rows, "Telugu", emptySet(), capMs = 200, onVerdict = { s, r -> if (r.verdict == FirstSegment.Verdict.REFUSED) marked += s.id }) { s ->
-                if (s.id == "vb") refused else { delay(5_000); ok }
-            }
-        }
-        assertEquals(listOf("vb"), marked.toList())
-    }
-
-    @Test fun scoutStaysInTheHeadLanguageAndSkipsKnownRows() {
-        val rows = listOf(row("hc", "hubcloud"), row("vb", "multimovies", refused = true), row("nm", "netmirror"),
-            row("vr", "vidrock"), row("ta", "tamilrow", langs = listOf("Tamil")))
-        assertEquals(listOf("vr"), PreCheck.candidates(rows, "Telugu", skip = emptySet()).map { it.id })
-        assertEquals(emptyList<String>(), PreCheck.candidates(rows, "Telugu", skip = setOf("vr")).map { it.id })
-    }
-
-    @Test fun scoutIsBounded() {
-        val rows = (0..9).map { row("r$it", "p$it") }
-        assertEquals(PreCheck.MAX_PROBES, PreCheck.candidates(rows, "Telugu", emptySet()).size)
     }
 }

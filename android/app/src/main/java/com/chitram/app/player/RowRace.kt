@@ -19,7 +19,7 @@ import okhttp3.Request
 
 /**
  * Start race (RACE-SPEC.md, 2026-12-24; same contract and constants as the web's
- * web/lib/player/startRace.js). Replaces the 1.2.83 background scout (PreCheck).
+ * web/lib/player/startRace.js). Replaces the 1.2.83 background scout.
  *
  * Why: TMDB 1402181 on a Fire TV took 61.4 s to the first frame; about 46 s went
  * to dead rows tried one at a time, one Vidrift row given the 20 s no-frame limit
